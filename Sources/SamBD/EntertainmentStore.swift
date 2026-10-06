@@ -475,6 +475,80 @@ final class EntertainmentStore: ObservableObject {
 }
 
 actor EntertainmentCatalogueWorker {
+  // Store each source once rather than repeating its name/root in every media version.
+  private struct CachedVersion: Codable {
+    let source: String
+    let url: URL
+    let name: String
+    let relativePath: String
+    let artwork: URL?
+    let size: Int64?
+    let modified: Date?
+    let discovered: Date
+    let season: Int?
+    let episode: Int?
+    let progress: Double
+    let duration: Double
+    let lastPlayed: Date?
+    init(_ version: EntertainmentVersion) {
+      let media = version.media
+      source = media.categoryID.uuidString
+      url = media.entry.url
+      name = media.entry.name
+      relativePath = media.relativePath
+      artwork = media.artworkURL
+      size = media.entry.size
+      modified = media.entry.modifiedAt
+      discovered = version.firstDiscovered
+      season = version.season
+      episode = version.episode
+      progress = version.progressSeconds
+      duration = version.duration
+      lastPlayed = version.lastPlayed
+    }
+    func restore(sources: [String: GlobalSearchRoot]) throws -> EntertainmentVersion {
+      guard let root = sources[source] else {
+        throw LibraryIndexError.database("Incomplete Home snapshot")
+      }
+      let media = GlobalSearchResult(
+        categoryID: root.id, categoryName: root.name, categoryRoot: root.url,
+        entry: DirectoryEntry(name: name, url: url, kind: .file, size: size, modifiedAt: modified),
+        relativePath: relativePath, artworkURL: artwork)
+      return EntertainmentVersion(
+        media: media, firstDiscovered: discovered, progressSeconds: progress,
+        duration: duration, lastPlayed: lastPlayed, season: season, episode: episode)
+    }
+  }
+  private struct CachedTitle: Codable {
+    let id: String
+    let name: String
+    let year: String?
+    let kind: EntertainmentKind
+    let metadata: EntertainmentMetadata?
+    let versions: [CachedVersion]
+    init(_ title: EntertainmentTitle) {
+      id = title.id
+      name = title.name
+      year = title.year
+      kind = title.kind
+      metadata = title.metadata
+      versions = title.versions.map(CachedVersion.init)
+    }
+    func restore(sources: [String: GlobalSearchRoot]) throws -> EntertainmentTitle {
+      EntertainmentTitle(
+        id: id, name: name, year: year, kind: kind,
+        versions: try versions.map { try $0.restore(sources: sources) }, metadata: metadata)
+    }
+  }
+  private struct Snapshot: Codable {
+    var format = 2
+    let revision: Int
+    let corrections: Data
+    let sources: [String: GlobalSearchRoot]
+    let titles: [CachedTitle]
+    let enrichmentIDs: Set<String>
+    let saved: Date
+  }
   struct Prepared: Sendable {
     var titles: [EntertainmentTitle]
     let enrichmentIDs: Set<String>
@@ -482,8 +556,31 @@ actor EntertainmentCatalogueWorker {
   }
   func prepare(index: LibraryIndex, personal: EntertainmentPersonalData) async throws -> Prepared {
     let started = Date.now
-    let versions = try await index.inventory()
-    var titles = EntertainmentGrouping.group(versions, corrections: personal.matchCorrections)
+    let revision = try await index.revision()
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys]
+    let corrections = try encoder.encode(personal.matchCorrections)
+    let cacheURL = index.url.appendingPathExtension("home-cache")
+    var savedTitles: [EntertainmentTitle]?
+    if let data = try? Data(contentsOf: cacheURL),
+      let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data), snapshot.format == 2,
+      snapshot.revision == revision, snapshot.corrections == corrections,
+      let restored = try? snapshot.titles.map({ try $0.restore(sources: snapshot.sources) })
+    {
+      if Date.now.timeIntervalSince(snapshot.saved) < 86400 {
+        return Prepared(
+          titles: restored,
+          enrichmentIDs: snapshot.enrichmentIDs, metadataQueryCount: 0)
+      }
+      savedTitles = restored
+    }
+    var titles: [EntertainmentTitle]
+    if let savedTitles {
+      titles = savedTitles
+    } else {
+      let versions = try await index.inventory()
+      titles = EntertainmentGrouping.group(versions, corrections: personal.matchCorrections)
+    }
     var enrichmentIDs: Set<String> = []
     var queryCount = 0
     for start in stride(from: 0, to: titles.count, by: 200) {
@@ -519,6 +616,22 @@ actor EntertainmentCatalogueWorker {
     Logger(subsystem: "SamBD", category: "Catalogue").info(
       "Prepared \(titles.count) titles with \(queryCount) metadata queries in \(Date.now.timeIntervalSince(started)) seconds"
     )
+    if try await index.revision() == revision {
+      var sources: [String: GlobalSearchRoot] = [:]
+      for title in titles {
+        for version in title.versions {
+          let media = version.media
+          sources[media.categoryID.uuidString] = GlobalSearchRoot(
+            id: media.categoryID, name: media.categoryName, url: media.categoryRoot)
+        }
+      }
+      let snapshot = Snapshot(
+        revision: revision, corrections: corrections, sources: sources,
+        titles: titles.map(CachedTitle.init), enrichmentIDs: enrichmentIDs, saved: .now)
+      if let data = try? JSONEncoder().encode(snapshot) {
+        try? data.write(to: cacheURL, options: .atomic)
+      }
+    }
     return Prepared(titles: titles, enrichmentIDs: enrichmentIDs, metadataQueryCount: queryCount)
   }
 }

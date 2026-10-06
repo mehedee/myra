@@ -107,8 +107,11 @@ final class AppCoordinator: ObservableObject {
       player.onPlaybackEnded = { [weak self] media in
         self?.entertainment.markPlaybackEnded(media: media)
       }
-      Task { await entertainment.reload() }
-      library.refresh(roots: searchRoots, onlyIfDue: true)
+      library.refresh(
+        roots: searchRoots, onlyIfDue: true,
+        prepare: { [weak self] in
+          await self?.entertainment.reload()
+        })
     } catch {
       errorMessage = error.localizedDescription
     }
@@ -132,7 +135,11 @@ final class AppCoordinator: ObservableObject {
       categories.append(category)
       categories.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
       await selectCategory(category)
-      library.refresh(roots: searchRoots)
+      library.refresh(
+        roots: searchRoots,
+        scopes: searchRoots.filter { $0.id == category.id }.map {
+          IndexScope(root: $0, folder: $0.url)
+        })
       return true
     } catch {
       errorMessage = error.localizedDescription
@@ -153,7 +160,11 @@ final class AppCoordinator: ObservableObject {
       try modelContext?.save()
       categories.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
       if currentCategory?.id == category.id { await selectCategory(category) }
-      library.refresh(roots: searchRoots)
+      library.refresh(
+        roots: searchRoots,
+        scopes: searchRoots.filter { $0.id == category.id }.map {
+          IndexScope(root: $0, folder: $0.url)
+        })
       return true
     } catch {
       errorMessage = error.localizedDescription
@@ -162,6 +173,7 @@ final class AppCoordinator: ObservableObject {
   }
 
   func deleteCategory(_ category: Category) {
+    library.cancel()
     clearGlobalSearch()
     if currentCategory?.id == category.id {
       currentCategory = nil
@@ -172,7 +184,13 @@ final class AppCoordinator: ObservableObject {
     modelContext?.delete(category)
     categories.removeAll { $0.id == category.id }
     try? modelContext?.save()
-    library.refresh(roots: searchRoots)
+    library.setRoots(searchRoots)
+    Task {
+      do {
+        try await library.database().synchronizeSources(searchRoots)
+        await entertainment.reload()
+      } catch { errorMessage = error.localizedDescription }
+    }
   }
 
   func selectCategory(_ category: Category) async {
@@ -221,7 +239,7 @@ final class AppCoordinator: ObservableObject {
     }
   }
 
-  func refreshLibraryIndex() { library.refresh(roots: searchRoots, manual: true) }
+  func refreshLibraryIndex() { library.refresh(roots: searchRoots, manual: true, onlyIfDue: true) }
 
   func exportEntertainmentData() throws -> Data {
     try entertainment.exportArchive(

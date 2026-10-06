@@ -55,8 +55,8 @@ ditto "$PROJECT_ROOT/Vendor/VLCKit.xcframework/macos-arm64_x86_64/VLCKit.framewo
   "$TEST_FRAMEWORKS_DIR/VLCKit.framework"
 swift test --skip-build
 zsh Scripts/build-dmg.sh
-[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' .build/dmg/products/SamBD.app/Contents/Info.plist)" == "2.0.3" ]]
-[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' .build/dmg/products/SamBD.app/Contents/Info.plist)" == "5" ]]
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' .build/dmg/products/SamBD.app/Contents/Info.plist)" == "2.0.4" ]]
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' .build/dmg/products/SamBD.app/Contents/Info.plist)" == "6" ]]
 codesign --verify --deep --strict --verbose=2 .build/dmg/products/SamBD.app
 otool -L .build/dmg/products/SamBD.app/Contents/MacOS/SamBD
 print "SamBD update verification and DMG build completed."

@@ -31,13 +31,15 @@ private final class IndexConnection: @unchecked Sendable {
 
 actor LibraryIndex {
   private let connection: IndexConnection
+  nonisolated let url: URL
   private var hasTrigram = false
   private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
-  init(url: URL) throws {
+  init(url: URL, searchable: Bool = true) throws {
+    self.url = url
     try FileManager.default.createDirectory(
       at: url.deletingLastPathComponent(),
-      withIntermediateDirectories: true)
+      withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     let connection = try IndexConnection(url: url)
     self.connection = connection
     var versionStatement: OpaquePointer?
@@ -45,12 +47,12 @@ actor LibraryIndex {
     let version =
       sqlite3_step(versionStatement) == SQLITE_ROW ? sqlite3_column_int(versionStatement, 0) : 0
     sqlite3_finalize(versionStatement)
-    guard version <= 2 else {
+    guard version <= 3 else {
       throw LibraryIndexError.database("This index was created by a newer SamBD version.")
     }
-    if version == 1 {
+    if version > 0 && version < 3 {
       // SQLite backup includes committed WAL pages, unlike copying the database file.
-      let backupURL = url.appendingPathExtension("v1-backup")
+      let backupURL = url.appendingPathExtension("v\(version)-backup")
       if !FileManager.default.fileExists(atPath: backupURL.path) {
         var destination: OpaquePointer?
         guard sqlite3_open(backupURL.path, &destination) == SQLITE_OK, let destination else {
@@ -109,6 +111,20 @@ actor LibraryIndex {
         throw LibraryIndexError.database(String(cString: sqlite3_errmsg(connection.handle)))
       }
     }
+    let folderSchema = """
+      BEGIN IMMEDIATE;
+      CREATE TABLE IF NOT EXISTS folders(category TEXT NOT NULL, root TEXT NOT NULL,
+        url TEXT NOT NULL, payload TEXT NOT NULL, checked REAL NOT NULL, PRIMARY KEY(category,url));
+      CREATE TABLE IF NOT EXISTS index_state(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL);
+      INSERT OR IGNORE INTO index_state VALUES(1,0);
+      PRAGMA user_version=3;
+      COMMIT;
+      """
+    guard sqlite3_exec(connection.handle, folderSchema, nil, nil, nil) == SQLITE_OK else {
+      _ = sqlite3_exec(connection.handle, "ROLLBACK", nil, nil, nil)
+      throw LibraryIndexError.database("Could not migrate folder snapshots.")
+    }
+    guard searchable else { return }
     // Older deployment runtimes may not support trigram. Preserve literal substring matching.
     let fts = """
       CREATE VIRTUAL TABLE IF NOT EXISTS video_fts USING fts5(search_name,
@@ -147,11 +163,23 @@ actor LibraryIndex {
     }
     sqlite3_finalize(statement)
     try transaction {
+      let changedSources =
+        !obsolete.isEmpty
+        || roots.contains { root in
+          ((try? count(
+            "SELECT COUNT(*) FROM videos WHERE category=? AND (root<>? OR category_name<>?)",
+            [root.id.uuidString, root.url.absoluteString, root.name])) ?? 0) > 0
+        }
+      if changedSources { try execute("UPDATE index_state SET revision=revision+1 WHERE id=1") }
       for id in obsolete {
         try execute("DELETE FROM videos WHERE category=?", [id])
         try execute("DELETE FROM source_scans WHERE category=?", [id])
+        try execute("DELETE FROM folders WHERE category=?", [id])
       }
       for root in roots {
+        try execute(
+          "DELETE FROM folders WHERE category=? AND root<>?",
+          [root.id.uuidString, root.url.absoluteString])
         try execute(
           "DELETE FROM videos WHERE category=? AND root<>?",
           [root.id.uuidString, root.url.absoluteString])
@@ -201,6 +229,7 @@ actor LibraryIndex {
           modified=excluded.modified,generation=excluded.generation
         """)
       defer { sqlite3_finalize(statement) }
+      try execute("UPDATE index_state SET revision=revision+1 WHERE id=1")
       for result in results {
         try Task.checkCancellation()
         let boundary = try URLBoundary(root: result.categoryRoot)
@@ -244,6 +273,164 @@ actor LibraryIndex {
       sqlite3_bind_double(statement, 3, now.timeIntervalSince1970)
       try stepDone(statement)
     }
+  }
+
+  func revision() throws -> Int { try count("SELECT revision FROM index_state WHERE id=1") }
+
+  private func count(_ sql: String, _ values: [String] = []) throws -> Int {
+    let statement = try prepare(sql)
+    defer { sqlite3_finalize(statement) }
+    for (offset, value) in values.enumerated() { bind(value, to: statement, at: Int32(offset + 1)) }
+    guard sqlite3_step(statement) == SQLITE_ROW else { throw databaseError() }
+    return Int(sqlite3_column_int64(statement, 0))
+  }
+
+  func folder(_ scope: IndexScope) throws -> IndexedFolder? {
+    let statement = try prepare("SELECT payload FROM folders WHERE category=? AND root=? AND url=?")
+    defer { sqlite3_finalize(statement) }
+    for (i, value) in [
+      scope.root.id.uuidString, scope.root.url.absoluteString, scope.folder.absoluteString,
+    ].enumerated() {
+      bind(value, to: statement, at: Int32(i + 1))
+    }
+    guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
+    return try JSONDecoder().decode(IndexedFolder.self, from: Data(string(statement, 0).utf8))
+  }
+
+  func saveFolder(_ value: IndexedFolder, scope: IndexScope) throws {
+    try Task.checkCancellation()
+    let payload = String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
+    try execute(
+      "INSERT OR REPLACE INTO folders VALUES(?,?,?,?,?)",
+      [
+        scope.root.id.uuidString, scope.root.url.absoluteString, scope.folder.absoluteString,
+        payload,
+        String(value.checked.timeIntervalSince1970),
+      ])
+  }
+
+  func folderRows(roots: [GlobalSearchRoot]) throws -> [IndexFolderRow] {
+    var rows: [IndexFolderRow] = []
+    for root in roots {
+      let boundary = try URLBoundary(root: root.url)
+      let completed = try prepare("SELECT completed FROM source_scans WHERE category=? AND root=?")
+      bind(root.id.uuidString, to: completed, at: 1)
+      bind(root.url.absoluteString, to: completed, at: 2)
+      let sourceDate =
+        sqlite3_step(completed) == SQLITE_ROW
+        ? Date(timeIntervalSince1970: sqlite3_column_double(completed, 0)) : nil
+      sqlite3_finalize(completed)
+      var sourceRows: [String: IndexFolderRow] = [:]
+      let statement = try prepare(
+        "SELECT url,checked FROM folders WHERE category=? AND root=? ORDER BY url")
+      defer { sqlite3_finalize(statement) }
+      bind(root.id.uuidString, to: statement, at: 1)
+      bind(root.url.absoluteString, to: statement, at: 2)
+      while sqlite3_step(statement) == SQLITE_ROW {
+        guard let url = URL(string: string(statement, 0)), boundary.contains(url) else { continue }
+        let scope = IndexScope(root: root, folder: url)
+        sourceRows[scope.prefix] = IndexFolderRow(
+          scope: scope, checked: Date(timeIntervalSince1970: sqlite3_column_double(statement, 1)),
+          files: 0)
+      }
+      let rootScope = IndexScope(root: root, folder: root.url)
+      if sourceRows[rootScope.prefix] == nil {
+        sourceRows[rootScope.prefix] = IndexFolderRow(
+          scope: rootScope, checked: sourceDate, files: 0)
+      }
+      // Existing v2 indexes already contain paths. Infer their tree before any network refresh.
+      // Counts include descendants; use one streamed URL query rather than an inventory allocation.
+      var counts: [String: Int] = [:]
+      let files = try prepare("SELECT url FROM videos WHERE category=? AND root=?")
+      defer { sqlite3_finalize(files) }
+      bind(root.id.uuidString, to: files, at: 1)
+      bind(root.url.absoluteString, to: files, at: 2)
+      while sqlite3_step(files) == SQLITE_ROW {
+        guard let url = URL(string: string(files, 0)) else { continue }
+        var folder = url.deletingLastPathComponent()
+        while boundary.contains(folder) {
+          let scope = IndexScope(
+            root: root, folder: folder.path == root.url.path ? root.url : folder)
+          counts[scope.prefix, default: 0] += 1
+          if sourceRows[scope.prefix] == nil {
+            sourceRows[scope.prefix] = IndexFolderRow(scope: scope, checked: sourceDate, files: 0)
+          }
+          if folder.path == root.url.path { break }
+          let parent = folder.deletingLastPathComponent()
+          if parent.path == folder.path { break }
+          folder = parent
+        }
+      }
+      for (prefix, row) in sourceRows {
+        rows.append(
+          IndexFolderRow(scope: row.scope, checked: row.checked, files: counts[prefix] ?? 0))
+      }
+    }
+    return rows.sorted { $0.scope.folder.absoluteString < $1.scope.folder.absoluteString }
+  }
+
+  func publish(stagingURL: URL, scopes: [IndexScope], generation: UUID) throws
+    -> IndexRefreshSummary
+  {
+    try Task.checkCancellation()
+    try execute("ATTACH DATABASE ? AS incoming", [stagingURL.path])
+    defer { try? execute("DETACH DATABASE incoming") }
+    var summary = IndexRefreshSummary()
+    try transaction {
+      for scope in IndexScope.compact(scopes) {
+        try Task.checkCancellation()
+        let values = [
+          scope.root.id.uuidString, scope.root.url.absoluteString, String(scope.prefix.count),
+          scope.prefix,
+        ]
+        let selected = "category=? AND root=? AND substr(url,1,?)=?"
+        summary.added += try count(
+          "SELECT COUNT(*) FROM incoming.videos s WHERE \(selected) AND NOT EXISTS(SELECT 1 FROM main.videos a WHERE a.category=s.category AND a.url=s.url)",
+          values)
+        let differs =
+          "a.root IS NOT s.root OR a.category_name IS NOT s.category_name OR a.name IS NOT s.name OR a.relative_path IS NOT s.relative_path OR a.artwork IS NOT s.artwork OR a.size IS NOT s.size OR a.modified IS NOT s.modified"
+        summary.changed += try count(
+          "SELECT COUNT(*) FROM incoming.videos s WHERE \(selected) AND EXISTS(SELECT 1 FROM main.videos a WHERE a.category=s.category AND a.url=s.url AND (\(differs)))",
+          values)
+        summary.removed += try count(
+          "SELECT COUNT(*) FROM main.videos a WHERE \(selected) AND NOT EXISTS(SELECT 1 FROM incoming.videos s WHERE s.category=a.category AND s.url=a.url)",
+          values)
+        try execute(
+          """
+          INSERT INTO main.videos SELECT * FROM incoming.videos WHERE \(selected)
+          ON CONFLICT(category,url) DO UPDATE SET root=excluded.root,category_name=excluded.category_name,
+          name=excluded.name,search_name=excluded.search_name,relative_path=excluded.relative_path,
+          artwork=excluded.artwork,size=excluded.size,modified=excluded.modified,generation=excluded.generation
+          WHERE videos.root IS NOT excluded.root OR videos.category_name IS NOT excluded.category_name
+          OR videos.name IS NOT excluded.name OR videos.relative_path IS NOT excluded.relative_path
+          OR videos.artwork IS NOT excluded.artwork OR videos.size IS NOT excluded.size OR videos.modified IS NOT excluded.modified
+          """, values)
+        try execute(
+          "DELETE FROM main.videos WHERE \(selected) AND NOT EXISTS(SELECT 1 FROM incoming.videos s WHERE s.category=main.videos.category AND s.url=main.videos.url)",
+          values)
+        let folderSelected = "category=? AND root=? AND (url=? OR substr(url,1,?)=?)"
+        let folderValues = [
+          scope.root.id.uuidString, scope.root.url.absoluteString, scope.folder.absoluteString,
+          String(scope.prefix.count), scope.prefix,
+        ]
+        try execute("DELETE FROM main.folders WHERE \(folderSelected)", folderValues)
+        try execute(
+          "INSERT INTO main.folders SELECT * FROM incoming.folders WHERE \(folderSelected)",
+          folderValues)
+        if scope.folder == scope.root.url {
+          try execute(
+            "INSERT OR REPLACE INTO source_scans VALUES(?,?,?)",
+            [
+              scope.root.id.uuidString, scope.root.url.absoluteString,
+              String(Date.now.timeIntervalSince1970),
+            ])
+        }
+      }
+      if summary.added + summary.changed + summary.removed > 0 {
+        try execute("UPDATE index_state SET revision=revision+1 WHERE id=1")
+      }
+    }
+    return summary
   }
 
   func search(_ rawQuery: String, limit: Int = 500, offset: Int = 0) throws -> [GlobalSearchResult]
@@ -381,6 +568,7 @@ actor LibraryIndex {
     bind(payload, to: statement, at: 2)
     sqlite3_bind_double(statement, 3, Date.now.timeIntervalSince1970)
     try stepDone(statement)
+    try execute("UPDATE index_state SET revision=revision+1 WHERE id=1")
   }
 
   func savePlaybackPosition(url: URL, seconds: Double, duration: Double) throws {
@@ -409,6 +597,7 @@ actor LibraryIndex {
     try execute("BEGIN IMMEDIATE")
     do {
       try body()
+      try Task.checkCancellation()
       try execute("COMMIT")
     } catch {
       try? execute("ROLLBACK")
@@ -448,30 +637,67 @@ actor LibraryIndex {
 }
 
 actor LibraryIndexer {
-  private let scanner: GlobalSearchService
-
+  private let scanner: GlobalSearchService?
+  private let directoryService: DirectoryService?
+  private let maximumConcurrentFolders: Int
+  private(set) var summary = IndexRefreshSummary()
   init(directoryService: DirectoryService, maximumConcurrentFolders: Int = 2) {
-    scanner = GlobalSearchService(
-      directoryService: directoryService, maximumConcurrentFolders: maximumConcurrentFolders)
+    self.directoryService = directoryService
+    self.scanner = nil
+    self.maximumConcurrentFolders = maximumConcurrentFolders
   }
-  init(scanner: GlobalSearchService) { self.scanner = scanner }
+  init(scanner: GlobalSearchService) {
+    self.scanner = scanner
+    directoryService = nil
+    maximumConcurrentFolders = 2
+  }
 
   func refresh(
     roots: [GlobalSearchRoot], index: LibraryIndex, generation: UUID,
+    scopes: [IndexScope]? = nil, policies: IndexPolicies = .init(), automatic: Bool = false,
+    full: Bool = false,
     concurrencyLimit: (@Sendable () async -> Int)? = nil,
     update: @escaping @Sendable (GlobalSearchSnapshot) async -> Void
   ) async throws -> GlobalSearchSnapshot {
-    try await index.synchronizeSources(roots)
-    if roots.isEmpty { return GlobalSearchSnapshot(results: [], progress: .init(), failures: []) }
-    let snapshot = try await scanner.search(
-      query: "", roots: roots, matchAllVideos: true,
-      batchSink: { batch in try await index.upsert(batch, generation: generation) },
+    let selected = IndexScope.compact(scopes ?? roots.map { IndexScope(root: $0, folder: $0.url) })
+    if selected.isEmpty {
+      return GlobalSearchSnapshot(results: [], progress: .init(), failures: [])
+    }
+    let temp = FileManager.default.temporaryDirectory.appending(
+      path: "SamBD-staging-\(generation)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: temp) }
+    let staged = try LibraryIndex(url: temp.appending(path: "Index.sqlite"), searchable: false)
+    let loader = directoryService.map {
+      IndexListingLoader(
+        service: $0, active: index, staging: staged, roots: roots, policies: policies,
+        selected: selected, automatic: automatic, full: full)
+    }
+    let service: GlobalSearchService
+    if let scanner {
+      service = scanner
+    } else if let loader {
+      service = GlobalSearchService(maximumConcurrentFolders: maximumConcurrentFolders) {
+        url, boundary in
+        try await loader.listing(at: url, boundary: boundary)
+      }
+    } else {
+      throw LibraryIndexError.database("No directory loader available")
+    }
+    let selectedIDs = Set(selected.map { $0.root.id })
+    let snapshot = try await service.search(
+      query: "", roots: roots.filter { selectedIDs.contains($0.id) }, matchAllVideos: true,
+      scopes: selected,
+      batchSink: { batch in try await staged.upsert(batch, generation: generation) },
       concurrencyLimit: concurrencyLimit, update: update)
     try Task.checkCancellation()
     let failed = Set(snapshot.failures.map(\.categoryID))
-    for root in roots where !failed.contains(root.id) {
-      try Task.checkCancellation()
-      try await index.completeSource(root, generation: generation)
+    summary = try await index.publish(
+      stagingURL: staged.url, scopes: selected.filter { !failed.contains($0.root.id) },
+      generation: generation)
+    if let loader {
+      let scanned = await loader.summary
+      summary.checked = scanned.checked
+      summary.unchanged = scanned.unchanged
     }
     return snapshot
   }

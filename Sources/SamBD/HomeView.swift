@@ -120,7 +120,6 @@ struct HomeView: View {
     }
     .contentMargins(.top, 36, for: .scrollContent)
     .mediaHeaderScrollEffect()
-    .task { await store.reload() }
     .task(id: filter) {
       let request = filter
       let catalogue = store.catalogue
@@ -399,7 +398,7 @@ private struct EntertainmentCard: View {
           }
         } label: {
           Image(systemName: "ellipsis")
-        }.menuStyle(.borderlessButton).frame(width: 22)
+        }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 22)
       }
     }.frame(width: 170)
   }

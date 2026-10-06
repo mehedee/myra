@@ -178,3 +178,73 @@ provider and opt-in benchmark). The benchmark passed separately in both modes.
 Native fullscreen, local VLC resume/auto-next/repeat/track tests passed on the final
 run. The earlier native transition timeout was transient; no playback code was
 changed to bypass it. Build artifact: dist/SamBD.dmg, version 2.0.3 build 5.
+
+## 2.0.4 / build 6 — staged refresh, folder schedules, saved Home (2026-10-07)
+
+Home restores a revision-checked catalogue snapshot before automatic network indexing.
+Source names and roots are stored once per snapshot, reducing duplicate cache data.
+Watch history is merged from current personal data. Metadata and match corrections
+invalidate the snapshot; daily metadata freshness checks reuse the grouped titles.
+Home no longer requests a second startup preparation. Cancelling startup indexing
+leaves the independently running Home restore intact.
+
+Index Management is available through the footer refresh menu and Settings. Its
+expandable source/folder tree supports inherited Daily, Weekly and Manual-only
+policies, selected-scope refresh, explicit full rescan, pause and cancellation.
+Existing indexed file paths supply the folder tree immediately on migration, before
+any directory snapshots exist. File counts include descendants. Added/edited sources
+refresh only their own scope; source deletion cancels the previous scan and removes
+only the deleted source. Schedule choices persist locally.
+
+Automatic work selects due scopes instead of refreshing every source when one is
+stale. Per-directory snapshots retain parsed entries and HTTP ETag/Last-Modified
+validators. Conditional GET handles 304 responses without parsing HTML. Unchanged
+parents still allow independent child checks. Servers without validators use fresh
+listings and compare entries; they cannot provide a guaranteed change-only request
+stream without a server change feed. Folder snapshots are established on the first
+successful refresh. An excluded Manual-only branch without a snapshot fails safely
+with an instruction to refresh that branch once; it never causes index deletion.
+Full rescan bypasses schedules and validators inside the explicitly selected scope.
+Pause takes effect between folder batches; in-flight requests can finish.
+
+Every refresh writes bounded batches to a private temporary staging database. Staging
+has no FTS index. Completed selected scopes promote in one SQLite transaction after
+scanning finishes. Sources with any failed folder conservatively retain all their
+selected scopes. Cancellation discards staged changes. Unselected sources/siblings,
+first discovery timestamps, metadata and playback remain intact. Identical published
+video rows are not updated, and unchanged refreshes do not rebuild Home/search.
+Missing manual-only branches are retained during parent refreshes until explicitly
+rescanned. No existing source synchronization receives a selected-source subset.
+
+Schema v3 adds folder snapshots and a catalogue revision. The existing SQLite backup
+API saves LibraryIndex.sqlite.v2-backup before v2 migration, including committed WAL
+pages. Migration and cancellation/promotion checks are transactional. Source URL
+boundaries remain enforced, and cached media URLs are not sent to metadata providers.
+No new dependency, authentication change, installation, Git commit or push occurred.
+The Home card overflow menu now hides its indicator and displays only the ellipsis.
+
+Final foreground verification: 102 tests, zero failures, three skips (live provider,
+opt-in scanner memory benchmark, opt-in isolated Home profile). Both native Home and
+Index Management snapshots were inspected. Local VLC playback, resume, auto-next,
+repeat, track defaults and native fullscreen checks passed. A startup-cancellation
+regression found during the first suite was fixed and covered by the passing reruns.
+Strict formatting/lint and project syntax checks passed. Release/DMG, bundle version,
+signing and disk-image validation results are recorded by the verification script.
+
+Read-only SQLite backup of the existing live index supplied an isolated profile:
+112,384 videos / 30,096 grouped titles. Separate foreground test processes measured
+cold preparation 10.061 seconds, peak test-process RSS 643,399,680 bytes (~614 MiB);
+saved snapshot restore 0.805 seconds, peak RSS 411,484,160 bytes (~392 MiB). Snapshot
+size dropped from ~125 MiB to ~80 MiB after normalizing shared source data. These are
+catalogue preparation measurements, excluding native Home projection/rendering,
+poster fetching and database-opening/migration time. They do not establish total app
+memory, live-network refresh CPU or frame timing. Logs are /tmp/sambd-home-cold-profile.log,
+/tmp/sambd-home-cached-profile.log and /tmp/sambd-incremental-final-verification.log.
+The installed library was not migrated or refreshed for this measurement.
+
+Rollback: dist/SamBD.previous.dmg retains the preceding verification candidate
+(also 2.0.4). For a rollback to 2.0.3 or earlier, close the app and restore the
+pre-migration SQLite backup through a reviewed recovery procedure: those versions
+cannot open schema v3. Personal JSON remains separate. Deferred work: provider-specific
+change manifests, resumable interrupted scans, catalogue pagination, and live
+Instruments profiling of complete app memory/network refresh/frame timing.

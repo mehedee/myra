@@ -15,7 +15,7 @@ struct EntertainmentMetadata: Codable, Sendable, Equatable {
   var episodeReleaseDates: [String: String]? = nil
 }
 
-struct EntertainmentVersion: Identifiable, Sendable, Hashable {
+struct EntertainmentVersion: Identifiable, Sendable, Hashable, Codable {
   var media: GlobalSearchResult
   var firstDiscovered: Date
   var progressSeconds: Double = 0
@@ -33,7 +33,7 @@ struct EntertainmentVersion: Identifiable, Sendable, Hashable {
   }
 }
 
-struct EntertainmentTitle: Identifiable, Sendable {
+struct EntertainmentTitle: Identifiable, Sendable, Codable {
   var id: String
   var name: String
   var year: String?

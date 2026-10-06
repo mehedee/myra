@@ -115,6 +115,29 @@ final class EntertainmentUISnapshotTests: XCTestCase {
   }
 
   @MainActor
+  func testIndexManagementRendersSchedulesAndSelectionControls() async throws {
+    _ = NSApplication.shared
+    let directory = FileManager.default.temporaryDirectory.appending(
+      path: "SamBD-index-ui-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let index = try LibraryIndex(url: directory.appending(path: "Index.sqlite"))
+    let library = LibraryController(index: index)
+    let root = GlobalSearchRoot(
+      id: UUID(), name: "Movies", url: URL(string: "https://media.example/Movies/")!)
+    library.setRoots([root])
+    let scope = IndexScope(root: root, folder: root.url)
+    try await index.saveFolder(
+      IndexedFolder(
+        listing: DirectoryListing(url: root.url, entries: [], artworkURL: nil), checked: .now),
+      scope: scope)
+    library.setSchedule(.weekly, scope: scope)
+    await library.loadFolderRows()
+    XCTAssertEqual(library.folderRows.count, 1)
+    try await renderHosted(
+      IndexManagementView(library: library), width: 900, height: 620, name: "index-management.png")
+  }
+
+  @MainActor
   private func renderHosted<V: View>(
     _ view: V, width: CGFloat, height: CGFloat, name: String, light: Bool = false,
     scroll: Bool = false
