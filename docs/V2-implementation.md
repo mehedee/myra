@@ -248,3 +248,28 @@ pre-migration SQLite backup through a reviewed recovery procedure: those version
 cannot open schema v3. Personal JSON remains separate. Deferred work: provider-specific
 change manifests, resumable interrupted scans, catalogue pagination, and live
 Instruments profiling of complete app memory/network refresh/frame timing.
+
+## 2.0.5 / build 7 — Pick Something window (2026-10-07)
+
+Pick Something opens a native modal window instead of inserting a suggestion shelf
+on Home. The window reuses Details: poster, synopsis, ratings, release information,
+watchlist/watched/collection actions, match correction, and episode/version lists.
+Another Pick replaces the content within the same window and resets per-title form
+state. Suggestions respect Home filters, exclude watched titles, and avoid the
+current pick when another eligible title exists. Empty results show guidance.
+
+Play/Resume closes the suggestion; multi-file titles open the existing chooser
+only after the suggestion is dismissed. Escape/Close dismisses the window. Network
+routing, database schema, and dependencies are unchanged.
+
+Verification includes selection regression checks (empty/all-watched, one eligible
+title, alternate selection, watched exclusion) and native hosted snapshots for the
+populated and empty suggestion views. Existing playback and version/episode tests
+remain part of the foreground verification suite. No live-provider artwork is
+required for the deterministic snapshot fixtures.
+
+Final foreground suite: 102 tests, zero failures, three optional checks skipped.
+Populated and empty native snapshots were inspected. The first suite stalled in an
+existing VLCKit repeat callback lock wait; its stack sample was retained under
+/tmp/sambd-pick-vlc-sample.txt. The complete rerun passed, including actual VLC
+repeat/resume/episode progression and native fullscreen tests, without player changes.
