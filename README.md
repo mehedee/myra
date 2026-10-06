@@ -89,3 +89,7 @@ Personal Library → Export / Import provides a portable JSON backup and preview
 The additive index schema migration backs up the version-1 index. Personal records are stored separately in `EntertainmentPersonal.json`, and playback preferences/markers in UserDefaults; rebuilding the index does not remove these records. Corrupt personal files are preserved without overwriting. Followed-show notifications are opt-in and subject to macOS authorization.
 
 Implementation and verification contract: [docs/V2-implementation.md](docs/V2-implementation.md).
+
+## Windows and Linux
+
+A separate .NET/Avalonia version for Windows and Linux lives in [`desktop/`](desktop/README.md). It does not change or build the macOS app.
