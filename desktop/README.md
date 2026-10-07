@@ -34,7 +34,12 @@ x86-64. Runs under X11, and under Wayland through XWayland.
 | Embedded player (libVLC): resume, English audio/subtitle defaults, natural-order auto-next, repeat, speed, subtitle files, fullscreen, keyboard | Ported |
 | Open in external VLC, copy link, reveal in Explorer, light/dark theme | Ported |
 | `SamBD.exe <url-or-file>` plays a video directly | New |
-| OMDb/TMDB metadata, OpenSubtitles search, Home/Watchlist/Collections, export/import | Not ported yet |
+| Home (shelves, filters, Pick Something), Details, Watchlist/Collections, followed shows | Ported |
+| OMDb/TMDB metadata, Correct Match, OpenSubtitles search, release versions and chooser | Ported |
+| Index Management (daily/weekly/manual schedules, staged refresh, full rescan), schema v3 index | Ported |
+| Offline Library, Personal Library export/import (macOS-compatible JSON), playback preferences, intro/outro markers | Ported |
+| API keys | Stored with DPAPI on Windows (Keychain on macOS), 0600 file on Linux |
+| Followed-show notifications | In-app toast on Windows, `notify-send` on Linux |
 | "Play on Sam Online" (Apple Shortcuts) | Dropped (macOS only) |
 
 ## Layout
@@ -46,6 +51,11 @@ tests/             xUnit tests for SamBD.Core, plus end-to-end media and listing
 tools/SamBD.UiCheck  Headless end-to-end checks against a live listing server, real aria2 and real libVLC
 build/             Windows and Linux packaging, Linux installer, packaged-app smoke test
 ```
+
+## Update an installed copy (from WSL)
+
+`./build/update-windows.sh [install-dir]` builds the zip, closes SamBD, keeps the old folder as `<install-dir>.previous`, copies the new build in and starts it again.
+The first start of 2.0.5 migrates the index to schema v3 and keeps `LibraryIndex.sqlite.v2-backup`; older builds cannot open a v3 index, so restore that backup before rolling back.
 
 ## Build
 
@@ -76,6 +86,9 @@ On Windows: `powershell -ExecutionPolicy Bypass -File build\package-windows.ps1`
 | Sources, downloads, settings | `%APPDATA%\SamBD\SamBD.json` | `~/.config/SamBD/SamBD.json` |
 | Search index, resume points | `%APPDATA%\SamBD\LibraryIndex.sqlite` | `~/.config/SamBD/LibraryIndex.sqlite` |
 | Player preferences | `%APPDATA%\SamBD\PlayerPreferences.json` | `~/.config/SamBD/PlayerPreferences.json` |
+| Personal library, folder schedules | `%APPDATA%\SamBD\EntertainmentPersonal.json`, `IndexPolicies.json` | `~/.config/SamBD/` |
+| API keys | `%APPDATA%\SamBD\Secrets\` | `~/.config/SamBD/Secrets/` |
+| Subtitle cache | `%LOCALAPPDATA%\SamBD\Cache\Subtitles` | `~/.cache/SamBD/Subtitles` |
 | Downloads (default) | `Downloads\SamBD` | `~/Downloads/SamBD` |
 
 ## Licences
