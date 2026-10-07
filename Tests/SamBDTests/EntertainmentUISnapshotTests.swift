@@ -60,6 +60,22 @@ final class EntertainmentUISnapshotTests: XCTestCase {
     XCTAssertEqual(coordinator.entertainment.catalogue.count, 3)
     let dune = try XCTUnwrap(coordinator.entertainment.catalogue.first { $0.name == "Dune" })
     XCTAssertEqual(dune.versions.count, 2)
+    let catalogue = coordinator.entertainment.catalogue
+    XCTAssertNil(EntertainmentPick.select(from: [], watched: [], excluding: nil))
+    XCTAssertNil(
+      EntertainmentPick.select(from: catalogue, watched: Set(catalogue.map(\.id)), excluding: nil))
+    XCTAssertEqual(
+      EntertainmentPick.select(from: [dune], watched: [], excluding: dune.id)?.id, dune.id)
+    let alternate = try XCTUnwrap(catalogue.first { $0.id != dune.id })
+    for _ in 0..<100 {
+      XCTAssertEqual(
+        EntertainmentPick.select(from: [dune, alternate], watched: [], excluding: dune.id)?.id,
+        alternate.id)
+      XCTAssertEqual(
+        EntertainmentPick.select(from: [dune, alternate], watched: [alternate.id], excluding: nil)?
+          .id,
+        dune.id)
+    }
     for title in coordinator.entertainment.catalogue {
       let metadata = EntertainmentMetadata(
         providerID: title.kind == .movie ? 438631 : 95396,
@@ -77,6 +93,17 @@ final class EntertainmentUISnapshotTests: XCTestCase {
     coordinator.entertainment.createCollection(name: "Weekend Movies")
     await coordinator.entertainment.reload()
     XCTAssertNotNil(coordinator.entertainment.catalogue.first { $0.id == dune.id }?.resumeVersion)
+    let enrichedPick = try XCTUnwrap(coordinator.entertainment.catalogue.first { $0.id == dune.id })
+    try await renderHosted(
+      EntertainmentPickView(
+        title: enrichedPick, store: coordinator.entertainment, filters: "all sources",
+        anotherPick: {}, play: { _ in }),
+      width: 900, height: 740, name: "pick-suggestion.png")
+    try await renderHosted(
+      EntertainmentPickView(
+        title: nil, store: coordinator.entertainment, filters: "all sources",
+        anotherPick: {}, play: { _ in }),
+      width: 720, height: 560, name: "pick-empty.png")
     try await renderHosted(
       HomeView(coordinator: coordinator, store: coordinator.entertainment), width: 780,
       height: 1400, name: "home-compact.png")
@@ -112,6 +139,29 @@ final class EntertainmentUISnapshotTests: XCTestCase {
       height: 850, name: "player-native-toolbar.png")
     coordinator.player.stop()
     await coordinator.shutdown()
+  }
+
+  @MainActor
+  func testIndexManagementRendersSchedulesAndSelectionControls() async throws {
+    _ = NSApplication.shared
+    let directory = FileManager.default.temporaryDirectory.appending(
+      path: "SamBD-index-ui-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let index = try LibraryIndex(url: directory.appending(path: "Index.sqlite"))
+    let library = LibraryController(index: index)
+    let root = GlobalSearchRoot(
+      id: UUID(), name: "Movies", url: URL(string: "https://media.example/Movies/")!)
+    library.setRoots([root])
+    let scope = IndexScope(root: root, folder: root.url)
+    try await index.saveFolder(
+      IndexedFolder(
+        listing: DirectoryListing(url: root.url, entries: [], artworkURL: nil), checked: .now),
+      scope: scope)
+    library.setSchedule(.weekly, scope: scope)
+    await library.loadFolderRows()
+    XCTAssertEqual(library.folderRows.count, 1)
+    try await renderHosted(
+      IndexManagementView(library: library), width: 900, height: 620, name: "index-management.png")
   }
 
   @MainActor

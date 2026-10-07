@@ -6,7 +6,7 @@ enum EntryKind: String, Codable, Sendable {
   case file
 }
 
-struct DirectoryEntry: Identifiable, Hashable, Sendable {
+struct DirectoryEntry: Identifiable, Hashable, Sendable, Codable {
   let id: URL
   let name: String
   let url: URL
@@ -24,7 +24,7 @@ struct DirectoryEntry: Identifiable, Hashable, Sendable {
   }
 }
 
-struct DirectoryListing: Sendable {
+struct DirectoryListing: Sendable, Codable {
   let url: URL
   let entries: [DirectoryEntry]
   let artworkURL: URL?
@@ -56,7 +56,7 @@ struct LibrarySearchState {
   }
 }
 
-struct GlobalSearchRoot: Identifiable, Hashable, Sendable {
+struct GlobalSearchRoot: Identifiable, Hashable, Sendable, Codable {
   let id: UUID
   let name: String
   let url: URL
@@ -67,7 +67,7 @@ struct GlobalSearchResultID: Hashable, Sendable {
   let url: URL
 }
 
-struct GlobalSearchResult: Identifiable, Hashable, Sendable {
+struct GlobalSearchResult: Identifiable, Hashable, Sendable, Codable {
   let categoryID: UUID
   let categoryName: String
   let categoryRoot: URL

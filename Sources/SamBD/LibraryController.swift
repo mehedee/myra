@@ -5,6 +5,38 @@ import OSLog
 @MainActor
 final class LibraryController: ObservableObject {
   @Published private(set) var isRefreshing = false
+  @Published var isPaused = false
+  @Published var showIndexManagement = false
+  @Published private(set) var folderRows: [IndexFolderRow] = []
+  @Published var policies: IndexPolicies = {
+    guard let data = UserDefaults.standard.data(forKey: "indexFolderPolicies"),
+      let value = try? JSONDecoder().decode(IndexPolicies.self, from: data)
+    else { return .init() }
+    return value
+  }()
+  {
+    didSet {
+      if let data = try? JSONEncoder().encode(policies) {
+        UserDefaults.standard.set(data, forKey: "indexFolderPolicies")
+      }
+    }
+  }
+  private(set) var roots: [GlobalSearchRoot] = []
+  func setRoots(_ roots: [GlobalSearchRoot]) { self.roots = roots }
+
+  func loadFolderRows() async {
+    do { folderRows = try await database().folderRows(roots: roots) } catch {
+      errorMessage = error.localizedDescription
+    }
+  }
+  func setSchedule(_ schedule: IndexSchedule?, scope: IndexScope) {
+    policies.overrides[scope.id] = schedule
+  }
+  func refreshSelected(_ scopes: [IndexScope], full: Bool = false) {
+    refresh(roots: roots, manual: true, scopes: scopes, full: full)
+  }
+  func refreshDue() { refresh(roots: roots, manual: true, onlyIfDue: true) }
+
   @Published private(set) var progress = GlobalSearchProgress()
   @Published private(set) var failures: [GlobalSearchFailure] = []
   @Published private(set) var lastRefresh: Date?
@@ -54,7 +86,12 @@ final class LibraryController: ObservableObject {
     }
   }
 
-  func refresh(roots: [GlobalSearchRoot], manual: Bool = false, onlyIfDue: Bool = false) {
+  func refresh(
+    roots: [GlobalSearchRoot], manual: Bool = false, onlyIfDue: Bool = false,
+    scopes: [IndexScope]? = nil, full: Bool = false, prepare: (@MainActor () async -> Void)? = nil
+  ) {
+    self.roots = roots
+    isPaused = false
     let previous = refreshTask
     previous?.cancel()
     refreshID = UUID()
@@ -64,25 +101,50 @@ final class LibraryController: ObservableObject {
     errorMessage = nil
     refreshTask = Task(priority: .utility) { [weak self] in
       await previous?.value
+      guard !Task.isCancelled, self?.refreshID == id else { return }
+      if let prepare {
+        // Cancelling an index refresh must not cancel the initial Home restore.
+        let restore = Task { await prepare() }
+        await restore.value
+      }
       guard let self, !Task.isCancelled, refreshID == id else { return }
+      var changed = false
       do {
         let index = try await database()
         try Task.checkCancellation()
+        let previousRevision = try await index.revision()
         try await index.synchronizeSources(roots)
+        changed = try await index.revision() != previousRevision
         lastRefresh = try await index.lastRefresh()
-        let due = try await index.needsRefresh(roots)
-        if onlyIfDue && !due {
+        folderRows = try await index.folderRows(roots: roots)
+        let selected: [IndexScope]
+        if let scopes {
+          selected = IndexScope.compact(scopes)
+        } else if onlyIfDue {
+          selected = IndexScope.compact(
+            folderRows.filter { policies.schedule(for: $0.scope).isDue($0.checked) }.map(\.scope))
+        } else {
+          selected = roots.map { IndexScope(root: $0, folder: $0.url) }
+        }
+        if selected.isEmpty {
           isRefreshing = false
           refreshTask = nil
+          if manual { completionMessage = "All scheduled folders are up to date." }
+          if try await index.revision() != previousRevision { didUpdate?() }
           return
         }
         failures = []
         let indexer = LibraryIndexer(directoryService: DirectoryService())
         let started = Date.now
         let snapshot = try await indexer.refresh(
-          roots: roots, index: index, generation: id,
+          roots: roots, index: index, generation: id, scopes: selected, policies: policies,
+          automatic: onlyIfDue, full: full,
           concurrencyLimit: { [weak self] in
-            await MainActor.run {
+            while await MainActor.run(body: { self?.isPaused == true }) {
+              if Task.isCancelled { return 1 }
+              try? await Task.sleep(for: .milliseconds(200))
+            }
+            return await MainActor.run {
               guard let self else { return 1 }
               return Self.folderConcurrency(
                 mode: self.indexingMode, playing: self.isPlaying?() == true,
@@ -104,6 +166,7 @@ final class LibraryController: ObservableObject {
         logger.info(
           "Index completed: \(snapshot.progress.matchesFound) videos, \(snapshot.progress.foldersVisited) folders, \(Date.now.timeIntervalSince(started)) seconds"
         )
+        changed = try await index.revision() != previousRevision
         progress = snapshot.progress
         failures = snapshot.failures
         lastRefresh = try await index.lastRefresh()
@@ -112,12 +175,10 @@ final class LibraryController: ObservableObject {
             failures.isEmpty
             ? ""
             : " \(failures.count) source(s) could not be fully refreshed; previous records were retained."
-          completionMessage =
-            "Indexed \(progress.matchesFound) videos across \(progress.foldersVisited) folders."
-            + suffix
+          completionMessage = await indexer.summary.text + suffix
         }
       } catch is CancellationError {
-        // Partially indexed rows remain searchable; no missing-file cleanup is performed.
+        // Staging is discarded; the published index remains intact.
       } catch {
         guard refreshID == id else { return }
         errorMessage = error.localizedDescription
@@ -126,21 +187,24 @@ final class LibraryController: ObservableObject {
       guard refreshID == id else { return }
       isRefreshing = false
       refreshTask = nil
-      didUpdate?()
+      isPaused = false
+      await loadFolderRows()
+      if changed { didUpdate?() }
     }
   }
 
   func cancel() {
     let previous = refreshTask
     previous?.cancel()
-    refreshTask = nil
     refreshID = UUID()
     isRefreshing = false
+    isPaused = false
     let id = refreshID
     Task { [weak self] in
       await previous?.value
       guard let self, self.refreshID == id else { return }
-      self.didUpdate?()
+      self.refreshTask = nil
+      // All scan writes were staged; no catalogue reload is needed on cancellation.
     }
   }
 }

@@ -181,11 +181,15 @@ struct LibraryIndexStatusView: View {
         }
         Spacer()
       }
-      Button(action: refresh) {
+      Menu {
+        Button("Refresh due folders", action: refresh)
+        Button("Choose folders…") { library.showIndexManagement = true }
+        Button("Full rescan…") { library.showIndexManagement = true }
+      } label: {
         Image(systemName: "arrow.clockwise")
       }
+      .menuIndicator(.hidden)
       .buttonStyle(.borderless)
-      .disabled(library.isRefreshing)
       .help("Refresh library index")
       .accessibilityLabel("Refresh library index")
       .accessibilityIdentifier("index.refresh")
@@ -199,6 +203,7 @@ struct LibraryIndexStatusView: View {
     }
     .font(.caption).padding(.horizontal, 14).frame(height: 30)
     .background(.regularMaterial)
+    .sheet(isPresented: $library.showIndexManagement) { IndexManagementView(library: library) }
     .alert(
       "Library Index Refresh",
       isPresented: Binding(
@@ -245,13 +250,17 @@ struct MediaSettingsSection: View {
       )
       .font(.caption).foregroundStyle(.secondary)
       Text(
-        "SamBD refreshes in the background on launch when the last successful scan is at least 24 hours old."
+        "Home loads your saved library first. Only due folders are checked automatically, using their daily, weekly, or manual schedule."
       )
       if let date = library.lastRefresh { LabeledContent("Last refresh", value: date.formatted()) }
-      Button("Refresh Library Index", action: refresh).disabled(library.isRefreshing)
+      Button("Refresh due folders", action: refresh).disabled(library.isRefreshing)
+      Button("Manage folders and schedules…") { library.showIndexManagement = true }
       if library.isRefreshing {
         Text("Indexing. Home updates when the scan finishes; your library stays available.").font(
           .caption)
+        Button(library.isPaused ? "Continue Indexing" : "Pause Indexing") {
+          library.isPaused.toggle()
+        }
         Button("Cancel Indexing") { library.cancel() }
       }
       Text(

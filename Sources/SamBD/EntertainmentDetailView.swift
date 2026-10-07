@@ -5,6 +5,8 @@ struct EntertainmentDetailView: View {
   let title: EntertainmentTitle
   @ObservedObject var store: EntertainmentStore
   let play: (EntertainmentTitle) -> Void
+  var pickFilters: String? = nil
+  var anotherPick: (() -> Void)? = nil
   @Environment(\.dismiss) private var dismiss
   @State private var correctedTitle = ""
   @State private var correctedYear = ""
@@ -20,9 +22,20 @@ struct EntertainmentDetailView: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 18) {
         HStack {
-          Text(current.displayName).font(.largeTitle.bold())
+          VStack(alignment: .leading, spacing: 6) {
+            if let pickFilters {
+              Label("Your pick", systemImage: "dice").font(.headline).foregroundStyle(.secondary)
+              Text("An unwatched title matching \(pickFilters).")
+                .font(.caption).foregroundStyle(.secondary)
+            }
+            Text(current.displayName).font(.largeTitle.bold())
+          }
           Spacer()
-          Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+          if let anotherPick {
+            Button(action: anotherPick) { Label("Another Pick", systemImage: "dice") }
+          }
+          Button(anotherPick == nil ? "Done" : "Close") { dismiss() }
+            .keyboardShortcut(.cancelAction)
         }
         HStack(alignment: .top, spacing: 22) {
           AsyncImage(url: current.posterURL) { image in
@@ -404,5 +417,41 @@ struct SeasonEpisodeList: View {
         }
       }
     }
+  }
+}
+
+/// Uses the same information and playback actions as Details, without a Home shelf.
+struct EntertainmentPickView: View {
+  let title: EntertainmentTitle?
+  @ObservedObject var store: EntertainmentStore
+  let filters: String
+  let anotherPick: () -> Void
+  let play: (EntertainmentTitle) -> Void
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    if let title {
+      EntertainmentDetailView(
+        title: title, store: store, play: play, pickFilters: filters, anotherPick: anotherPick
+      ).id(title.id)
+    } else {
+      VStack(spacing: 20) {
+        ContentUnavailableView(
+          "No unwatched titles match", systemImage: "dice",
+          description: Text("Try broadening your Home filters or refreshing your library."))
+        Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+      }.padding(24).frame(minWidth: 720, minHeight: 560)
+    }
+  }
+}
+
+/// Retains current filters and only repeats a title when it is the sole eligible choice.
+enum EntertainmentPick {
+  static func select(
+    from titles: [EntertainmentTitle], watched: Set<String>, excluding previousID: String?
+  ) -> EntertainmentTitle? {
+    var eligible = titles.filter { !watched.contains($0.id) }
+    if eligible.count > 1 { eligible.removeAll { $0.id == previousID } }
+    return eligible.randomElement()
   }
 }

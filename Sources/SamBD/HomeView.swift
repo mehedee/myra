@@ -17,6 +17,7 @@ struct HomeView: View {
   @State private var pendingChoice: EntertainmentTitle?
   @State private var showingCollections = false
   @State private var showingTransfer = false
+  @State private var showingPick = false
   @State private var randomPick: EntertainmentTitle?
   @State private var randomPickFilters = "your current filters"
   @State private var expandedShelves: Set<String> = []
@@ -59,26 +60,6 @@ struct HomeView: View {
           )
           .frame(minHeight: 280)
         } else {
-          if let pick = randomPick {
-            HStack(alignment: .top, spacing: 16) {
-              Image(systemName: "dice.fill").font(.largeTitle).foregroundStyle(.tint)
-              VStack(alignment: .leading, spacing: 8) {
-                Text("Tonight’s pick: \(pick.displayName)").font(.title2.bold())
-                Text(
-                  "An unwatched title matching \(randomPickFilters). Availability is based on your latest index."
-                )
-                .foregroundStyle(.secondary)
-                HStack {
-                  Button("Play") { start(pick, resume: false) }.buttonStyle(.borderedProminent)
-                  Button("Details") { details = pick }
-                  Button("Another pick") { pickSomething() }
-                  Button("Dismiss") { randomPick = nil }
-                }
-              }
-              Spacer()
-            }.padding(18).background(
-              .quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 16))
-          }
           shelf(
             "Continue Watching", subtitle: "Resume unfinished movies and episodes",
             titles: filtered.filter {
@@ -120,7 +101,6 @@ struct HomeView: View {
     }
     .contentMargins(.top, 36, for: .scrollContent)
     .mediaHeaderScrollEffect()
-    .task { await store.reload() }
     .task(id: filter) {
       let request = filter
       let catalogue = store.catalogue
@@ -133,16 +113,13 @@ struct HomeView: View {
         prepared = projection
       } catch is CancellationError {} catch {}
     }
-    .sheet(
-      item: $details,
-      onDismiss: {
-        if let pending = pendingChoice {
-          pendingChoice = nil
-          choosing = pending
-        }
-      }
-    ) { title in
+    .sheet(item: $details, onDismiss: presentPendingChoice) { title in
       EntertainmentDetailView(title: title, store: store, play: { start($0) })
+    }
+    .sheet(isPresented: $showingPick, onDismiss: presentPendingChoice) {
+      EntertainmentPickView(
+        title: randomPick, store: store, filters: randomPickFilters,
+        anotherPick: { pickSomething() }, play: { start($0) })
     }
     .sheet(item: $choosing) { title in
       EntertainmentVersionChooser(title: title, store: store) { version in
@@ -280,16 +257,19 @@ struct HomeView: View {
   private func start(_ title: EntertainmentTitle, resume: Bool = true) {
     if resume, let version = title.resumeVersion {
       details = nil
+      showingPick = false
       coordinator.resumeVersion(version)
       return
     }
     guard !title.versions.isEmpty else { return }
     if title.versions.count == 1, let version = title.versions.first {
       details = nil
+      showingPick = false
       coordinator.playChosenVersion(version.media)
-    } else if details != nil {
+    } else if details != nil || showingPick {
       pendingChoice = title
       details = nil
+      showingPick = false
     } else {
       choosing = title
     }
@@ -301,13 +281,18 @@ struct HomeView: View {
     return (votes * metadata.rating + 50 * 6.5) / (votes + 50)
   }
 
-  private func pickSomething() {
-    var candidates = filtered.filter { !store.personal.watched.contains($0.id) }
-    if candidates.count > 1, let previous = randomPick {
-      candidates.removeAll { $0.id == previous.id }
+  private func presentPendingChoice() {
+    if let pending = pendingChoice {
+      pendingChoice = nil
+      choosing = pending
     }
-    randomPick = candidates.randomElement()
+  }
+
+  private func pickSomething() {
+    randomPick = EntertainmentPick.select(
+      from: filtered, watched: store.personal.watched, excluding: randomPick?.id)
     randomPickFilters = filterDescription
+    showingPick = true
   }
 
   private var filterDescription: String {
@@ -399,7 +384,7 @@ private struct EntertainmentCard: View {
           }
         } label: {
           Image(systemName: "ellipsis")
-        }.menuStyle(.borderlessButton).frame(width: 22)
+        }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 22)
       }
     }.frame(width: 170)
   }

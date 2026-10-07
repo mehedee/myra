@@ -21,6 +21,7 @@ enum DirectoryError: LocalizedError {
 
 struct URLBoundary: Sendable {
   let root: URL
+  var sourceID: UUID?
 
   init(root: URL) throws {
     guard let scheme = root.scheme?.lowercased(), ["http", "https"].contains(scheme),
@@ -84,12 +85,31 @@ actor DirectoryService {
   }
 
   func listing(at url: URL, boundary: URLBoundary) async throws -> DirectoryListing {
+    try await conditionalListing(at: url, boundary: boundary, cached: nil).listing
+  }
+
+  func conditionalListing(at url: URL, boundary: URLBoundary, cached: IndexedFolder?) async throws
+    -> IndexedFolder
+  {
     guard boundary.contains(url) else { throw DirectoryError.outsideCategoryRoot }
     var request = URLRequest(url: url)
     request.timeoutInterval = 30
+    request.cachePolicy = .reloadIgnoringLocalCacheData
+    if let tag = cached?.etag {
+      request.setValue(tag, forHTTPHeaderField: "If-None-Match")
+    } else if let modified = cached?.lastModified {
+      request.setValue(modified, forHTTPHeaderField: "If-Modified-Since")
+    }
     request.setValue("SamBD/1.0", forHTTPHeaderField: "User-Agent")
     let (data, response) = try await session.data(for: request)
     guard let http = response as? HTTPURLResponse else { throw DirectoryError.unsupportedListing }
+    guard let finalURL = http.url, boundary.contains(finalURL) else {
+      throw DirectoryError.outsideCategoryRoot
+    }
+    if http.statusCode == 304, var cached {
+      cached.checked = .now
+      return cached
+    }
     guard (200..<300).contains(http.statusCode) else {
       throw DirectoryError.badResponse(http.statusCode)
     }
@@ -105,7 +125,10 @@ actor DirectoryService {
     let visibleEntries = parsedEntries.filter {
       $0.kind == .folder || MediaFileType.isVideo($0)
     }
-    return DirectoryListing(url: url, entries: visibleEntries, artworkURL: artworkURL)
+    return IndexedFolder(
+      listing: DirectoryListing(url: url, entries: visibleEntries, artworkURL: artworkURL),
+      checked: .now, etag: http.value(forHTTPHeaderField: "ETag"),
+      lastModified: http.value(forHTTPHeaderField: "Last-Modified"))
   }
 
   static func parse(html: String, baseURL: URL, boundary: URLBoundary) throws -> [DirectoryEntry] {
@@ -251,6 +274,7 @@ actor GlobalSearchService {
     query rawQuery: String,
     roots: [GlobalSearchRoot],
     matchAllVideos: Bool = false,
+    scopes: [IndexScope]? = nil,
     batchSink: (@Sendable ([GlobalSearchResult]) async throws -> Void)? = nil,
     concurrencyLimit: (@Sendable () async -> Int)? = nil,
     update: @escaping @Sendable (GlobalSearchSnapshot) async -> Void
@@ -262,13 +286,20 @@ actor GlobalSearchService {
     var queue: [GlobalSearchFolder] = []
     var visited = Set<GlobalSearchFolderID>()
     var outstandingFolders: [UUID: Int] = [:]
-    for root in roots {
-      let boundary = try URLBoundary(root: root.url)
+    let initial = scopes ?? roots.map { IndexScope(root: $0, folder: $0.url) }
+    for scope in initial {
+      let root = scope.root
+      var boundary = try URLBoundary(root: root.url)
+      boundary.sourceID = root.id
+      guard boundary.contains(scope.folder) else { throw DirectoryError.outsideCategoryRoot }
+      let relative = scope.folder.path.dropFirst(boundary.root.path.count).split(separator: "/")
+        .map(String.init)
       let folder = GlobalSearchFolder(
-        root: root, boundary: boundary, url: boundary.root, relativeComponents: [])
-      queue.append(folder)
-      visited.insert(GlobalSearchFolderID(categoryID: root.id, url: boundary.root))
-      outstandingFolders[root.id] = 1
+        root: root, boundary: boundary, url: scope.folder, relativeComponents: relative)
+      if visited.insert(GlobalSearchFolderID(categoryID: root.id, url: scope.folder)).inserted {
+        queue.append(folder)
+        outstandingFolders[root.id, default: 0] += 1
+      }
     }
 
     var results: [GlobalSearchResult] = []
