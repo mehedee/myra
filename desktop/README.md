@@ -53,7 +53,8 @@ follow [Upgrade an existing desktop profile](#upgrade-an-existing-desktop-profil
 | Fuzzy Global search (typos and reordered words, exact mode, provider-title aliases) | Ported |
 | Myra AI: the 16 on-demand experiences, reviewed actions with undo, daily limit, separate cloud/history/subtitle permissions | Ported with OpenAI and Claude (your own API key); Disabled by default |
 | Apple on-device AI (Apple Intelligence) | Dropped (macOS only) |
-| Myra icon families and variants (Settings → Appearance) | Ported for window, taskbar and sidebar icons; the executable icon stays the same |
+| Shell and Settings from macOS 4.0.0: unified toolbar, grouped sidebar, Light/Dark tokens, six Settings tabs | Ported; see [Shell and Settings](docs/shell-and-settings-4.0.md) |
+| Myra icon families and variants (Settings → General) | Ported for window, taskbar and sidebar icons; the executable icon stays the same |
 | Free-first subtitles: files next to local media, remembered cache per title, manual file, OpenSubtitles.org web search | Ported |
 | Offline Library, Personal Library export/import (macOS-compatible JSON), playback preferences, intro/outro markers | Ported |
 | API keys (TMDB, OMDb, OpenSubtitles, OpenAI, Claude) | Stored with DPAPI on Windows (Keychain on macOS), 0600 file on Linux |

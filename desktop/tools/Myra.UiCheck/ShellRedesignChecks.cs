@@ -496,6 +496,68 @@ internal static class ShellRedesignChecks
         SettingsHooks.CreateAiSettings = null;
     }
 
+    /// Design tokens and the shared components, rendered in Light and Dark.
+    public static async Task ComponentsAsync(string output, Action<bool, string> check, Func<Func<bool>, int, Task> pump)
+    {
+        check(MyraAccentPalette.Color(MyraAccent.Multicolor, dark: false) == Avalonia.Media.Color.Parse("#5B4BDB")
+            && MyraAccentPalette.Color(MyraAccent.Multicolor, dark: true) == Avalonia.Media.Color.Parse("#8B7CFF")
+            && MyraAccentPalette.Parse("") == MyraAccent.Multicolor && MyraAccentPalette.Parse("nonsense") == MyraAccent.Multicolor
+            && Enum.GetValues<MyraAccent>().Length == 9, "the Myra indigo accent and the nine macOS accent choices");
+        var fluent = Application.Current!.Styles.OfType<Avalonia.Themes.Fluent.FluentTheme>().First();
+        MyraAccentPalette.Apply(MyraAccent.Blue);
+        check(fluent.Palettes[Avalonia.Styling.ThemeVariant.Light].Accent == Avalonia.Media.Color.Parse("#007AFF")
+            && fluent.Palettes[Avalonia.Styling.ThemeVariant.Dark].Accent == Avalonia.Media.Color.Parse("#0A84FF"), "choosing an accent sets the Fluent accent for Light and Dark");
+        MyraAccentPalette.Apply(MyraAccent.Multicolor);
+
+        var chosen = new List<string>();
+        var on = new HashSet<string> { "Drama" };
+        var chips = new ChipBar<string>([new("Drama", "Drama", true), new("Comedy", "Comedy", true), new("Hide", "Hide watched")], on.Contains,
+            id => { if (!on.Remove(id)) on.Add(id); chosen.Add(id); });
+        var segmentValue = "Grid";
+        var segmented = new SegmentedControl<string>([("Grid", "Grid"), ("List", "List")], segmentValue, v => segmentValue = v);
+        var pills = new WrapPanel { ItemSpacing = 8 };
+        foreach (var style in Enum.GetValues<StatusPillStyle>()) pills.Children.Add(new StatusPill(style.ToString(), style));
+        var card = new RowCard(
+        [
+            new RowCardItem("a", "Some.Show.S01E01.720p.mkv", Tags: ["mkv"], Meta: ["1.2 GB", "4.1 MB/s"], Status: new StatusPill("Downloading", StatusPillStyle.Live), Progress: 0.42,
+                Actions: [new RowCardAction("Pause", "IconPause", () => { }), new RowCardAction("Cancel", "IconStop", () => { })]),
+            new RowCardItem("b", "Arrival.Point.2025.1080p.mkv", "IconTv", Meta: ["Completed"], Status: new StatusPill("Done", StatusPillStyle.Ok),
+                Actions: [new RowCardAction("Retry", null, () => { }, IsTextButton: true)]),
+        ]);
+        var picker = new MyraAccentPicker(MyraAccent.Multicolor, _ => { });
+        var host = new StackPanel { Margin = new Avalonia.Thickness(24), Spacing = 14, Width = 640 };
+        host.Children.Add(new SectionHeader("Section header", 12, "See All", () => { }));
+        host.Children.Add(pills);
+        host.Children.Add(chips);
+        host.Children.Add(segmented);
+        host.Children.Add(picker);
+        host.Children.Add(card);
+        host.Children.Add(new SettingsGroup("Settings group", "A note under the panel.",
+            new SettingsToggleRow("Switch row", true, _ => { }, "Detail line"),
+            new SettingsRow("Select row", null, SettingsSelect.Create("Select row", SettingsSelect.Numbers([1, 2, 3]), 2, _ => { }))));
+        var window = new Window { Width = 700, Height = 900, Content = new ScrollViewer { Content = host } };
+        window.Show();
+        await pump(() => false, 250);
+        var pillClasses = pills.Children.OfType<StatusPill>().Select(p => p.Classes.Contains("statuspill") && (p.Variant == StatusPillStyle.Neutral || p.Classes.Contains(p.Variant.ToString().ToLowerInvariant()))).ToList();
+        check(pillClasses.Count == 5 && pillClasses.All(x => x), "StatusPill carries the style class for each of ok, warn, err, live and neutral");
+        var chipButtons = chips.GetVisualDescendants().OfType<ToggleButton>().ToList();
+        check(chipButtons.Count == 3 && chipButtons[0].IsChecked == true && chipButtons[1].IsChecked == false, "ChipBar shows the selected chip as on");
+        chipButtons[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        check(chosen.SequenceEqual(["Comedy"]) && chipButtons[1].IsChecked == true, "clicking a chip toggles it");
+        var segments = segmented.GetVisualDescendants().OfType<RadioButton>().ToList();
+        segments[1].IsChecked = true;
+        check(segmentValue == "List" && segmented.Selection == "List", "SegmentedControl reports the chosen segment");
+        check(card.GetVisualDescendants().OfType<ProgressBar>().Count() == 1 && card.GetVisualDescendants().OfType<Button>().Count() == 3, "RowCard shows a progress bar and its actions");
+        foreach (var (mode, suffix) in new[] { (AppThemeMode.Light, "light"), (AppThemeMode.Dark, "dark") })
+        {
+            App.ApplyTheme(mode);
+            await pump(() => false, 200);
+            Capture(window, output, $"60-components-{suffix}.png");
+        }
+        App.ApplyTheme(AppThemeMode.System);
+        window.Close();
+    }
+
     /// The main window in Light and Dark, with Home and Sources.
     public static async Task MainWindowShotsAsync(MainWindow window, MainViewModel vm, string output, Func<Func<bool>, int, Task> pump)
     {

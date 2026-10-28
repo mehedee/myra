@@ -196,6 +196,7 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
     await ShellChecks.RunAsync(window, vm, services, root, output, data, Check, Pump);
     await ShellRedesignChecks.RunAsync(window, vm, services, root, output, Check, Pump);
     await ShellRedesignChecks.SettingsAsync(services, output, Check, Pump);
+    await ShellRedesignChecks.ComponentsAsync(output, Check, Pump);
     await ShellRedesignChecks.MainWindowShotsAsync(window, vm, output, Pump);
     await AiChecks.RunAsync(window, vm, services, output, Check, Pump);
 
