@@ -11,13 +11,14 @@ namespace Myra.App.Views;
 public static class AboutAttribution
 {
     /// macOS release this port matches. Used when the assembly carries no explicit version.
-    public const string ParityVersion = "2.0.5";
+    public const string ParityVersion = "4.0.0";
 
     public const string TmdbNotice = "This product uses the TMDB API but is not endorsed or certified by TMDB.";
     public const string TmdbDetail = "Metadata and images for personal, noncommercial use.";
     public const string OmdbNotice = "Online movie information is provided by OMDb under CC BY-NC 4.0, for personal noncommercial use.";
     public const string VlcNotice = "Embedded playback uses libVLC from the VideoLAN project, licensed under the LGPL 2.1 or later. Source: https://code.videolan.org/videolan/vlc";
     public const string Aria2Notice = "Downloads are handled by aria2, licensed under the GPL 2 or later. Myra starts it as a separate program. Source: https://github.com/aria2/aria2";
+    public const string TorrentNotice = "Experimental torrents use MonoTorrent, Mono.Nat and ReusableTasks, licensed under the MIT License. Source: https://github.com/alanmcgovern/monotorrent";
     public const string SubtitleNotice = "Online subtitles come from OpenSubtitles.com. Only title and episode information is sent, never your media URL.";
 
     public static string Version
@@ -59,7 +60,7 @@ public static class AboutAttribution
 
     public static IEnumerable<Control> Notices()
     {
-        foreach (var notice in new[] { OmdbNotice, VlcNotice, Aria2Notice, SubtitleNotice })
+        foreach (var notice in new[] { OmdbNotice, VlcNotice, Aria2Notice, TorrentNotice, SubtitleNotice })
             yield return AppDialog.Muted(notice);
     }
 }
