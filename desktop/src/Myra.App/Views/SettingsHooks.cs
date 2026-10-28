@@ -11,11 +11,30 @@ public static class SettingsHooks
     /// Builds the AI settings control. Discovery shows it in the "Myra AI" group, or a "not available" note when null.
     public static Func<AppServices, Control>? CreateAiSettings { get; set; }
 
-    /// Hook for the updater worker: General shows this control in the "Updates" group (automatic checks,
-    /// current version, Check Now). When null, the group shows the version and a "not available yet" note.
-    public static Func<AppServices, Control>? CreateUpdatesSettings { get; set; }
+    /// The rows of General's "Updates" group (current version and Check Now, automatic checks, last check, state, release
+    /// notes, download progress, Install and Relaunch). Return a <see cref="SettingsRowList"/> for several rows; any other
+    /// control is one row. When null, the group shows the version and a "not available yet" note.
+    public static Func<AppServices, Control>? CreateUpdatesSettings { get; set; } = Myra.App.Updates.UpdatesSettingsView.Create;
 
-    /// Hook for the torrent worker: the Torrents tab shows this control (enable networking, cache limits,
-    /// seeding, sources). When null, the tab shows a "not available yet" note.
-    public static Func<AppServices, Control>? CreateTorrentSettings { get; set; }
+    /// The Torrents tab. Return a <see cref="SettingsRowList"/> of the groups of the tab (Privacy, Streaming, Discovery
+    /// Sources): each becomes a group of the page. Any other control is added to the page as it is. When null, the tab shows a "not available yet" note.
+    public static Func<AppServices, Control>? CreateTorrentSettings { get; set; };
+}
+
+/// A control that stands for several rows of one settings group. Settings moves each row into the group.
+public sealed class SettingsRowList : StackPanel
+{
+    public SettingsRowList Add(Control row)
+    {
+        Children.Add(row);
+        return this;
+    }
+
+    /// Removes the rows from this list so a group can adopt them.
+    public IReadOnlyList<Control> TakeRows()
+    {
+        var rows = Children.ToList();
+        Children.Clear();
+        return rows;
+    }
 }
