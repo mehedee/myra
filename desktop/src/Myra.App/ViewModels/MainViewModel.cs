@@ -630,13 +630,13 @@ public sealed partial class MainViewModel : ObservableObject
     /// The latest refresh (startup, footer button, source change). Checks await it.
     public Task IndexTask { get; private set; } = Task.CompletedTask;
 
-    /// Footer refresh button: due folders, with a completion message.
+    /// Immediate user refresh, independent of the scheduled due-folder refresh.
     [RelayCommand]
     private void RefreshIndexNow()
     {
         // A manual refresh also retries an index that failed to open (for example, a locked file).
         _services.RetryIndex();
-        RefreshIndex(manual: true);
+        RefreshIndex(manual: true, IndexRefreshMode.All);
     }
 
     [RelayCommand] private Task OpenIndexManagementAsync() => WithOwner(owner => Dialogs.ShowIndexManagementAsync(owner));
@@ -678,11 +678,22 @@ public sealed partial class MainViewModel : ObservableObject
         if (manual && outcome.CompletionMessage is { } message) IndexCompletionMessage = message;
     }
 
+    public IndexRefreshState IndexRefreshState => _services.IndexRefresh.State;
+    public IndexRefreshSummary IndexRefreshSummary => _services.IndexRefresh.Summary;
+    public IReadOnlyList<IndexPathFailure> IndexFailedPaths => _services.IndexRefresh.FailedPaths;
+    public GlobalSearchProgress IndexProgress => _services.IndexRefresh.Progress;
+    public string? IndexRefreshError => _services.IndexRefresh.Error;
+
     private void UpdateIndexState() => UpdateIndexState(keepStatus: false);
 
     private void UpdateIndexState(bool keepStatus)
     {
         var controller = _services.IndexRefresh;
+        OnPropertyChanged(nameof(IndexRefreshState));
+        OnPropertyChanged(nameof(IndexRefreshSummary));
+        OnPropertyChanged(nameof(IndexFailedPaths));
+        OnPropertyChanged(nameof(IndexProgress));
+        OnPropertyChanged(nameof(IndexRefreshError));
         IsIndexing = controller.IsRefreshing;
         IsIndexPaused = controller.IsPaused;
         var p = controller.Progress;

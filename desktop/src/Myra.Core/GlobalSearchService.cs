@@ -28,8 +28,11 @@ public sealed class GlobalSearchService
         Func<int>? concurrencyLimit = null,
         CancellationToken cancellationToken = default,
         IReadOnlyList<IndexScope>? scopes = null,
-        Func<CancellationToken, Task>? beforeBatch = null)
+        Func<CancellationToken, Task>? beforeBatch = null,
+        int batchSize = 250,
+        Func<GlobalSearchRoot, Uri, string, Task>? failedFolderSink = null)
     {
+        batchSize = Math.Max(1, batchSize);
         var query = rawQuery.Trim();
         if (!matchAllVideos && query.Length < 3) throw new GlobalSearchException(GlobalSearchErrorKind.QueryTooShort);
         if (roots.Count == 0) throw new GlobalSearchException(GlobalSearchErrorKind.NoSources);
@@ -111,7 +114,7 @@ public sealed class GlobalSearchService
                             if (resultIds.Add(result.Id))
                             {
                                 results.Add(result);
-                                if (batchSink is not null && results.Count >= 250)
+                                if (batchSink is not null && results.Count >= batchSize)
                                 {
                                     await batchSink(results, cancellationToken).ConfigureAwait(false);
                                     results = [];
@@ -122,6 +125,9 @@ public sealed class GlobalSearchService
                 }
                 else
                 {
+                    // Storage errors in this sink must stop traversal, rather than become listing failures.
+                    if (failedFolderSink is not null)
+                        await failedFolderSink(folder.Root, folder.Url, error ?? "Directory listing failed.").ConfigureAwait(false);
                     failures[folder.Root.Id] = failures.TryGetValue(folder.Root.Id, out var failure)
                         ? failure with { FailedFolders = failure.FailedFolders + 1 }
                         : new GlobalSearchFailure(folder.Root.Id, folder.Root.Name, 1, $"{folder.Url.AbsolutePath}: {error}");

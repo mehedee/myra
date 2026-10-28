@@ -319,7 +319,7 @@ public sealed class IndexRefreshTests : IDisposable
     }
 
     [Fact]
-    public async Task FailedSourcePublishesNoPartialChangesButSuccessfulSourceCompletes()
+    public async Task FailedSourceKeepsValidRecordsAndSuccessfulSourceCompletes()
     {
         using var index = new LibraryIndex(DatabasePath());
         var bad = Root("Bad");
@@ -340,7 +340,8 @@ public sealed class IndexRefreshTests : IDisposable
         var snapshot = await new LibraryIndexer(scanner).RefreshAsync([bad, good], index, Guid.NewGuid(), Ignore);
         var after = index.Inventory();
         Assert.Single(snapshot.Failures);
-        Assert.Equal([old], after.Where(v => v.Media.CategoryId == bad.Id).Select(v => v.Media));
+        Assert.DoesNotContain(after, v => v.Media == old);
+        Assert.Contains(after, v => v.Media.CategoryId == bad.Id && v.Media.Entry.Name == "New.Movie.mkv");
         Assert.Single(after, v => v.Media.CategoryId == good.Id);
         Assert.True(index.NeedsRefresh([bad]));
         Assert.False(index.NeedsRefresh([good]));

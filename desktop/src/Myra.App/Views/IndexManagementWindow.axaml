@@ -17,7 +17,7 @@
     </StackPanel>
     <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,12,0,0">
       <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
-        <Button x:Name="RefreshDueButton" Content="Refresh due folders" />
+        <StackPanel Orientation="Horizontal" Spacing="8"><Button x:Name="RefreshLibraryButton" Content="Refresh Library" /><Button x:Name="RefreshDueButton" Content="Refresh due folders" /></StackPanel>
         <Button Grid.Column="2" x:Name="FullRescanButton" Content="Full rescan…" />
         <Button Grid.Column="3" x:Name="RefreshSelectedButton" Content="Refresh selected" Classes="accent" IsDefault="True" />
       </Grid>
@@ -29,6 +29,9 @@
         <Button Grid.Column="1" x:Name="PauseButton" Content="Pause" VerticalAlignment="Top" />
         <Button Grid.Column="2" x:Name="CancelButton" Content="Cancel" VerticalAlignment="Top" />
       </Grid>
+      <ScrollViewer MaxHeight="100" HorizontalScrollBarVisibility="Disabled">
+        <TextBlock x:Name="FailedPathsText" TextWrapping="Wrap" />
+      </ScrollViewer>
       <TextBlock x:Name="ResultText" TextWrapping="Wrap" IsVisible="False" />
       <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
                  Text="Refresh selected includes subfolders and respects manual-only branches. Full rescan checks every folder in the selected scope, including manual-only branches." />

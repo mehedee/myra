@@ -203,3 +203,33 @@ public sealed class InMemorySecretStore : ISecretStore
         }
     }
 }
+
+/// Optional metadata credentials load in the background. Reads return the latest cached value.
+/// Index startup and the UI never wait for credential storage.
+public sealed class MetadataSecretCache : ISecretStore
+{
+    private readonly ISecretStore _store;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _values = new();
+
+    public MetadataSecretCache(ISecretStore store)
+    {
+        _store = store;
+        Loading = Task.Run(() =>
+        {
+            foreach (var name in new[] { SecretNames.TmdbReadToken, SecretNames.OmdbApiKey })
+            {
+                try { _values.TryAdd(name, _store.Read(name)); }
+                catch (SecretStoreException) { _values.TryAdd(name, ""); }
+            }
+        });
+    }
+
+    public Task Loading { get; }
+    private static bool IsMetadata(string name) => name is SecretNames.TmdbReadToken or SecretNames.OmdbApiKey;
+    public string Read(string name) => IsMetadata(name) ? _values.GetValueOrDefault(name, "") : _store.Read(name);
+    public void Save(string name, string value)
+    {
+        _store.Save(name, value);
+        if (IsMetadata(name)) _values[name] = value;
+    }
+}

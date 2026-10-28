@@ -26,7 +26,7 @@ public sealed class AppServices
         Aria2 = new Aria2Controller();
         Downloads = new DownloadManager(Store, Aria2, new DownloadPlanner(Directory));
         PlayerState = Create("Player preferences", () => PlayerPersonalState.Load(), () => new PlayerPersonalState());
-        Secrets = Create("Saved credentials", () => SecretStore.CreateDefault(), () => new InMemorySecretStore());
+        Secrets = new MetadataSecretCache(Create("Saved credentials", () => SecretStore.CreateDefault(), () => new InMemorySecretStore()));
         IndexRefresh = Create("Index schedules", () => new IndexRefreshController(() => Index, new DirectoryService()),
             () => new IndexRefreshController(() => Index, new DirectoryService(), new IndexPolicies(),
                 Path.Combine(Path.GetTempPath(), "Myra-fallback-" + Environment.ProcessId, "IndexPolicies.json")));

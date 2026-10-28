@@ -1,5 +1,16 @@
 namespace Myra.Core;
 
+public enum IndexRefreshState
+{
+    Idle,
+    Running,
+    Paused,
+    Cancelled,
+    Failed,
+    Partial,
+    Completed,
+}
+
 /// Kind of refresh request.
 public enum IndexRefreshMode
 {
@@ -43,6 +54,10 @@ public sealed class IndexRefreshController
     public Func<bool> IsPlaying { get; set; } = () => false;
     public Func<bool> IsLowPower { get; set; } = () => false;
 
+    public IndexRefreshState State { get; private set; } = IndexRefreshState.Idle;
+    public IndexRefreshSummary Summary { get; private set; } = new();
+    public IReadOnlyList<IndexPathFailure> FailedPaths { get; private set; } = [];
+    public string? Error { get; private set; }
     public bool IsRefreshing { get; private set; }
     public bool IsPaused { get; private set; }
     public GlobalSearchProgress Progress { get; private set; } = new();
@@ -80,7 +95,13 @@ public sealed class IndexRefreshController
     {
         try
         {
-            FolderRows = await Task.Run(() => _index().FolderRows(roots)).ConfigureAwait(false);
+            var loaded = await Task.Run(() =>
+            {
+                var index = _index();
+                return (Rows: index.FolderRows(roots), Paths: index.FailedPaths());
+            }).ConfigureAwait(false);
+            FolderRows = loaded.Rows;
+            FailedPaths = loaded.Paths;
         }
         catch (Exception)
         {
@@ -101,6 +122,7 @@ public sealed class IndexRefreshController
         {
             if (!IsRefreshing || IsPaused) return;
             IsPaused = true;
+            State = IndexRefreshState.Paused;
             _resume = NewResume(false);
         }
         StateChanged?.Invoke(this, EventArgs.Empty);
@@ -111,6 +133,7 @@ public sealed class IndexRefreshController
         lock (_lock)
         {
             IsPaused = false;
+            if (IsRefreshing) State = IndexRefreshState.Running;
             _resume.TrySetResult();
         }
         StateChanged?.Invoke(this, EventArgs.Empty);
@@ -122,7 +145,7 @@ public sealed class IndexRefreshController
         get { lock (_lock) return _previous; }
     }
 
-    /// Cancels the running refresh. Staged changes are discarded; the published index is unchanged.
+    /// Cancels traversal. Committed video chunks remain; reconciliation is skipped.
     public void Cancel()
     {
         lock (_lock)
@@ -133,8 +156,8 @@ public sealed class IndexRefreshController
         }
     }
 
-    /// Starts a refresh after any previous one stops. prepare (for example the Home restore) runs
-    /// first and is not cancelled by Cancel. full bypasses schedules and validators in the selection.
+    /// Starts a refresh after any previous one stops. Optional preparation runs independently.
+    /// full bypasses schedules and validators in the selection.
     public Task<IndexRefreshOutcome> RefreshAsync(
         IReadOnlyList<GlobalSearchRoot> roots, IndexRefreshMode mode, bool manual,
         IReadOnlyList<IndexScope>? scopes = null, bool full = false, Func<Task>? prepare = null)
@@ -147,6 +170,9 @@ public sealed class IndexRefreshController
             cancellation = _current = new CancellationTokenSource();
             previous = _previous;
             IsRefreshing = true;
+            State = IndexRefreshState.Running;
+            Error = null;
+            Summary = new();
             IsPaused = false;
             _resume.TrySetResult();
             Progress = new GlobalSearchProgress { SourcesTotal = roots.Count };
@@ -154,6 +180,7 @@ public sealed class IndexRefreshController
         // The whole run, including opening the index, stays off the caller's (UI) thread.
         var task = Task.Run(() => RunAsync(roots, mode, manual, scopes, full, prepare, previous, cancellation));
         lock (_lock) _previous = task;
+        StateChanged?.Invoke(this, EventArgs.Empty);
         return task;
     }
 
@@ -174,22 +201,22 @@ public sealed class IndexRefreshController
         string? error = null;
         string? completion = null;
         var cancelled = false;
+        LibraryIndex? active = null;
+        LibraryIndexer? indexer = null;
+        long? beforeRevision = null;
         try
         {
-            // A failed preparation (for example the Home restore) must not leave IsRefreshing set.
-            if (prepare is not null)
+            // Optional Home/metadata preparation must never gate traversal.
+            if (prepare is not null) _ = Task.Run(async () =>
             {
-                try
-                {
-                    await prepare().ConfigureAwait(false);
-                }
-                catch (Exception failure) when (failure is not OperationCanceledException)
-                {
-                }
-            }
+                try { await prepare().ConfigureAwait(false); }
+                catch (Exception) { /* Home reports its own preparation errors. */ }
+            });
             token.ThrowIfCancellationRequested();
-            var index = _index();
+            var index = active = _index();
+            FailedPaths = index.FailedPaths();
             var before = await Task.Run(index.Revision, token).ConfigureAwait(false);
+            beforeRevision = before;
             await Task.Run(() => index.SynchronizeSources(roots), token).ConfigureAwait(false);
             LastRefresh = await Task.Run(index.LastRefresh, token).ConfigureAwait(false);
             FolderRows = await Task.Run(() => index.FolderRows(roots), token).ConfigureAwait(false);
@@ -206,7 +233,7 @@ public sealed class IndexRefreshController
                 return Finish(new IndexRefreshOutcome(changed, false, summary, [], Progress, null, completion), cancellation);
             }
             Failures = [];
-            var indexer = new LibraryIndexer(_directory);
+            indexer = new LibraryIndexer(_directory);
             var last = DateTimeOffset.MinValue;
             var snapshot = await indexer.RefreshAsync(
                 roots, index, Guid.NewGuid(),
@@ -216,6 +243,8 @@ public sealed class IndexRefreshController
                     last = DateTimeOffset.UtcNow;
                     Progress = s.Progress;
                     Failures = s.Failures;
+                    FailedPaths = index.FailedPaths();
+                    Summary = indexer.Summary;
                     StateChanged?.Invoke(this, EventArgs.Empty);
                     return Task.CompletedTask;
                 },
@@ -249,6 +278,19 @@ public sealed class IndexRefreshController
             error = failure.Message;
             if (manual) completion = "Refresh failed: " + failure.Message;
         }
+        summary = indexer?.Summary ?? summary;
+        if (active is not null)
+        {
+            try
+            {
+                FailedPaths = active.FailedPaths();
+                changed = beforeRevision is { } revision && active.Revision() != revision;
+            }
+            catch (Exception failure)
+            {
+                error ??= failure.Message;
+            }
+        }
         if (!cancelled)
         {
             try
@@ -269,6 +311,10 @@ public sealed class IndexRefreshController
         {
             if (_current == cancellation)
             {
+                Summary = outcome.Summary;
+                Error = outcome.Error;
+                State = outcome.Cancelled ? IndexRefreshState.Cancelled : outcome.Error is not null ? IndexRefreshState.Failed
+                    : outcome.Failures.Count > 0 ? IndexRefreshState.Partial : IndexRefreshState.Completed;
                 IsRefreshing = false;
                 IsPaused = false;
                 _current = null;

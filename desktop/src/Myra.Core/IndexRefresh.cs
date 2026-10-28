@@ -193,13 +193,18 @@ public sealed record IndexRefreshSummary
     public int Removed { get; set; }
     public int Checked { get; set; }
     public int Unchanged { get; set; }
+    public int FailedFiles { get; set; }
+    public int FailedDirectories { get; set; }
 
     public string Text =>
         $"Checked {Checked} folders · {Unchanged} unchanged · {Added} files added · {Changed} updated · {Removed} removed";
 }
 
-/// Snapshot-aware folder loader for one refresh. It writes snapshots to the private staging index only;
-/// the published index changes when the completed scopes are promoted.
+/// A durable failure history entry. Directory URLs include a trailing slash.
+public sealed record IndexPathFailure(Guid CategoryId, string CategoryName, string Url, bool IsDirectory, string Message);
+
+/// Snapshot-aware folder loader for one refresh. Snapshots stay staged until reconciliation;
+/// validated video chunks are committed separately while traversal continues.
 internal sealed class IndexListingLoader(
     DirectoryService service,
     LibraryIndex active,
@@ -229,7 +234,7 @@ internal sealed class IndexListingLoader(
         if (useCache)
         {
             // A manual-only branch cannot be safely reconciled without an existing complete snapshot.
-            value = old ?? throw new LibraryIndexException("Refresh this manual-only folder once to establish its snapshot.");
+            value = old ?? throw new InvalidOperationException("Refresh this manual-only folder once to establish its snapshot.");
         }
         else
         {
@@ -248,7 +253,14 @@ internal sealed class IndexListingLoader(
                     entries.Add(entry);
             value = value with { Listing = value.Listing with { Entries = entries } };
         }
-        await Task.Run(() => staging.SaveFolder(value, scope), cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await Task.Run(() => staging.SaveFolder(value, scope), cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            throw new LibraryIndexException("Could not save the directory snapshot.", error);
+        }
         return value.Listing;
     }
 

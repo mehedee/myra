@@ -28,11 +28,12 @@ public partial class IndexManagementWindow : Window
         _services = services;
         _controller = services.IndexRefresh;
 
+        RefreshLibraryButton.Click += async (_, _) => await RunAsync(IndexRefreshMode.All, null, false);
         RefreshDueButton.Click += async (_, _) => await RunAsync(IndexRefreshMode.Due, null, false);
         RefreshSelectedButton.Click += async (_, _) => await RunAsync(IndexRefreshMode.Selected, SelectedScopes(), false);
         FullRescanButton.Click += async (_, _) =>
         {
-            var confirmed = await new ConfirmDialog("Fully rescan the selected folders? Your published library remains available until the scan completes.").ShowDialog<bool>(this);
+            var confirmed = await new ConfirmDialog("Fully rescan the selected folders? Valid files are saved during the scan. Cancellation keeps saved batches.").ShowDialog<bool>(this);
             if (confirmed) await RunAsync(IndexRefreshMode.Selected, SelectedScopes(), true);
         };
         PauseButton.Click += (_, _) =>
@@ -95,7 +96,14 @@ public partial class IndexManagementWindow : Window
     {
         if (_closed || _controller is null) return;
         var busy = _controller.IsRefreshing;
-        ProgressPanel.IsVisible = busy;
+        ProgressPanel.IsVisible = true;
+        ProgressBar.IsVisible = busy;
+        PauseButton.IsVisible = busy;
+        CancelButton.IsVisible = busy;
+        RefreshLibraryButton.IsEnabled = !busy;
+        var summary = _controller.Summary;
+        ProgressText.Text = $"{_controller.State} · {_controller.Progress.FoldersVisited} folders · {_controller.Progress.MatchesFound} videos · {summary.Added} added · {summary.Changed} updated · {summary.Removed} removed";
+        FailedPathsText.Text = string.Join(Environment.NewLine, _controller.FailedPaths.Select(f => $"{f.Url}: {f.Message}"));
         if (busy)
         {
             var progress = _controller.Progress;

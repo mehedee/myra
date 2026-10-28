@@ -396,6 +396,54 @@ public sealed class LibraryIndex : IDisposable
         }
     }
 
+    /// Failure history is a sidecar, so schema 4 indexes need no migration or full backup.
+    /// Downgrade: close Myra and use the index unchanged; older builds ignore this sidecar.
+    public IReadOnlyList<IndexPathFailure> FailedPaths()
+    {
+        lock (_lock)
+        {
+            ThrowIfDisposed();
+            var file = Path + ".failed-paths.json";
+            return File.Exists(file)
+                ? System.Text.Json.JsonSerializer.Deserialize<List<IndexPathFailure>>(File.ReadAllText(file)) ?? []
+                : [];
+        }
+    }
+
+    public void RecordFailure(IndexPathFailure failure)
+    {
+        lock (_lock)
+        {
+            var failures = FailedPaths().Where(f => f.CategoryId != failure.CategoryId || f.Url != failure.Url).ToList();
+            failures.Add(failure);
+            AtomicFile.WriteAllText(Path + ".failed-paths.json", System.Text.Json.JsonSerializer.Serialize(failures));
+        }
+    }
+
+    /// Counts content changes and commits one validated chunk. Unchanged rows retain their revision.
+    internal IndexRefreshSummary CommitBatch(IReadOnlyList<GlobalSearchResult> records, Guid generation, CancellationToken token)
+    {
+        lock (_lock)
+        {
+            var summary = new IndexRefreshSummary();
+            var changed = new List<GlobalSearchResult>();
+            foreach (var record in records)
+            {
+                using var command = Command("SELECT name,relative_path,artwork,size,modified FROM videos WHERE category=$a AND url=$b",
+                    SourceKey(record.CategoryId), record.Entry.Url.AbsoluteUri);
+                using var reader = command.ExecuteReader();
+                if (!reader.Read()) { summary.Added++; changed.Add(record); }
+                else if (reader.GetString(0) != record.Entry.Name || reader.GetString(1) != record.RelativePath
+                    || (reader.IsDBNull(2) ? null : reader.GetString(2)) != record.ArtworkUrl?.AbsoluteUri
+                    || (reader.IsDBNull(3) ? (long?)null : reader.GetInt64(3)) != record.Entry.Size
+                    || (reader.IsDBNull(4) ? (double?)null : reader.GetDouble(4)) != (record.Entry.ModifiedAt is { } m ? ToUnix(m) : null))
+                { summary.Changed++; changed.Add(record); }
+            }
+            Upsert(changed, generation, token);
+            return summary;
+        }
+    }
+
     /// Legacy whole-source completion: prunes rows from older generations and records the scan time.
     public void CompleteSource(GlobalSearchRoot root, Guid generation, DateTimeOffset? now = null)
     {
@@ -486,7 +534,7 @@ public sealed class LibraryIndex : IDisposable
 
     /// Promotes completed scopes from a staging index in one transaction. Identical rows are not
     /// rewritten, first-discovery dates are preserved, and the revision changes only when content changed.
-    public IndexRefreshSummary Publish(string stagingPath, IReadOnlyList<IndexScope> scopes, CancellationToken cancellationToken = default)
+    public IndexRefreshSummary Publish(string stagingPath, IReadOnlyList<IndexScope> scopes, CancellationToken cancellationToken = default, IReadOnlyList<IndexPathFailure>? failures = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var summary = new IndexRefreshSummary();
@@ -497,6 +545,11 @@ public sealed class LibraryIndex : IDisposable
             {
                 Transaction(() =>
                 {
+                    // Protect failed paths only for this traversal. Historical failures remain visible.
+                    Execute("CREATE TEMP TABLE protected_paths(category TEXT, url TEXT, directory INTEGER)");
+                    foreach (var failure in failures ?? [])
+                        Execute("INSERT INTO protected_paths VALUES($a,$b,$c)", SourceKey(failure.CategoryId), failure.Url, failure.IsDirectory ? 1 : 0);
+                    const string protectedVideo = "NOT EXISTS(SELECT 1 FROM protected_paths p WHERE p.category=main.videos.category AND (main.videos.url=p.url OR (p.directory=1 AND substr(main.videos.url,1,length(p.url))=p.url)))";
                     foreach (var scope in IndexScope.Compact(scopes))
                     {
                         cancellationToken.ThrowIfCancellationRequested();
@@ -507,7 +560,7 @@ public sealed class LibraryIndex : IDisposable
                             + "OR a.modified IS NOT s.modified";
                         summary.Added += Count($"SELECT COUNT(*) FROM incoming.videos s WHERE {selected} AND NOT EXISTS(SELECT 1 FROM main.videos a WHERE a.category=s.category AND a.url=s.url)", values);
                         summary.Changed += Count($"SELECT COUNT(*) FROM incoming.videos s WHERE {selected} AND EXISTS(SELECT 1 FROM main.videos a WHERE a.category=s.category AND a.url=s.url AND ({differs}))", values);
-                        summary.Removed += Count($"SELECT COUNT(*) FROM main.videos a WHERE {selected} AND NOT EXISTS(SELECT 1 FROM incoming.videos s WHERE s.category=a.category AND s.url=a.url)", values);
+                        summary.Removed += Count($"SELECT COUNT(*) FROM main.videos a WHERE {selected} AND {protectedVideo.Replace("main.videos", "a")} AND NOT EXISTS(SELECT 1 FROM incoming.videos s WHERE s.category=a.category AND s.url=a.url)", values);
                         Execute($"""
                             INSERT INTO main.videos SELECT * FROM incoming.videos WHERE {selected}
                             ON CONFLICT(category,url) DO UPDATE SET root=excluded.root,category_name=excluded.category_name,
@@ -517,13 +570,13 @@ public sealed class LibraryIndex : IDisposable
                             OR videos.name IS NOT excluded.name OR videos.relative_path IS NOT excluded.relative_path
                             OR videos.artwork IS NOT excluded.artwork OR videos.size IS NOT excluded.size OR videos.modified IS NOT excluded.modified
                             """, values);
-                        Execute($"DELETE FROM main.videos WHERE {selected} AND NOT EXISTS(SELECT 1 FROM incoming.videos s WHERE s.category=main.videos.category AND s.url=main.videos.url)", values);
+                        Execute($"DELETE FROM main.videos WHERE {selected} AND {protectedVideo} AND NOT EXISTS(SELECT 1 FROM incoming.videos s WHERE s.category=main.videos.category AND s.url=main.videos.url)", values);
 
                         const string folderSelected = "category=$a AND root=$b AND (url=$c OR substr(url,1,$d)=$e)";
                         object?[] folderValues = [SourceKey(scope.Root.Id), scope.Root.Url.AbsoluteUri, scope.Folder.AbsoluteUri, scope.Prefix.Length, scope.Prefix];
-                        Execute($"DELETE FROM main.folders WHERE {folderSelected}", folderValues);
-                        Execute($"INSERT INTO main.folders SELECT * FROM incoming.folders WHERE {folderSelected}", folderValues);
-                        if (scope.Folder.SameAs(scope.Root.Url))
+                        Execute($"DELETE FROM main.folders WHERE {folderSelected} AND NOT EXISTS(SELECT 1 FROM protected_paths p WHERE p.category=main.folders.category AND p.directory=1 AND substr(main.folders.url,1,length(p.url))=p.url)", folderValues);
+                        Execute($"INSERT OR REPLACE INTO main.folders SELECT * FROM incoming.folders WHERE {folderSelected}", folderValues);
+                        if (scope.Folder.SameAs(scope.Root.Url) && !(failures ?? []).Any(f => f.CategoryId == scope.Root.Id))
                             Execute("INSERT OR REPLACE INTO source_scans VALUES($a,$b,$c)", SourceKey(scope.Root.Id), scope.Root.Url.AbsoluteUri, Now());
                     }
                     if (summary.Added + summary.Changed + summary.Removed > 0) BumpRevision();
@@ -531,6 +584,7 @@ public sealed class LibraryIndex : IDisposable
             }
             finally
             {
+                Execute("DROP TABLE IF EXISTS temp.protected_paths");
                 Execute("DETACH DATABASE incoming");
             }
         }
@@ -904,8 +958,7 @@ public sealed class LibraryIndex : IDisposable
     }
 }
 
-/// Refreshes the index through a private staging database. Completed scopes are published atomically;
-/// sources with any failed folder keep all their previous records; cancellation discards staged work.
+/// Commits valid videos in chunks while scanning. Reconciles completed traversals with failed paths preserved.
 public sealed class LibraryIndexer
 {
     private readonly GlobalSearchService? _scanner;
@@ -993,6 +1046,27 @@ public sealed class LibraryIndexer
         {
             GlobalSearchSnapshot snapshot;
             IndexListingLoader? loader = null;
+            using var scanCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            Exception? fatal = null;
+            var pending = new List<GlobalSearchResult>();
+            var pathFailures = new List<IndexPathFailure>();
+            var failureLock = new object();
+            void Record(IndexPathFailure failure)
+            {
+                lock (failureLock)
+                {
+                    index.RecordFailure(failure);
+                    pathFailures.Add(failure);
+                    if (failure.IsDirectory) Summary.FailedDirectories++;
+                    else Summary.FailedFiles++;
+                }
+            }
+            void Commit(List<GlobalSearchResult> records)
+            {
+                var written = index.CommitBatch(records, generation, cancellationToken);
+                Summary.Added += written.Added;
+                Summary.Changed += written.Changed;
+            }
             using (var staged = new LibraryIndex(stagingPath, searchable: false))
             {
                 GlobalSearchService service;
@@ -1003,21 +1077,79 @@ public sealed class LibraryIndexer
                 else
                 {
                     loader = new IndexListingLoader(_directoryService!, index, staged, roots, policies ?? new IndexPolicies(), selected, automatic, full);
-                    service = new GlobalSearchService(loader.ListingAsync, _maximumConcurrentFolders);
+                    service = new GlobalSearchService(async (url, boundary, token) =>
+                    {
+                        try { return await loader.ListingAsync(url, boundary, token).ConfigureAwait(false); }
+                        catch (Exception error) when (error is not OperationCanceledException)
+                        {
+                            if (error is SqliteException or LibraryIndexException)
+                            {
+                                Interlocked.CompareExchange(ref fatal, error, null);
+                                scanCancellation.Cancel();
+                                throw new OperationCanceledException(token);
+                            }
+                            throw;
+                        }
+                    }, _maximumConcurrentFolders);
                 }
                 var selectedIds = selected.Select(s => s.Root.Id).ToHashSet();
-                snapshot = await service.SearchAsync(
-                    "", roots.Where(r => selectedIds.Contains(r.Id)).ToList(), update, matchAllVideos: true,
-                    batchSink: (batch, token) => Task.Run(() => staged.Upsert(batch, generation, token), token),
-                    concurrencyLimit: concurrencyLimit,
-                    cancellationToken: cancellationToken,
-                    scopes: selected,
-                    beforeBatch: beforeBatch).ConfigureAwait(false);
+                try
+                {
+                    snapshot = await service.SearchAsync(
+                        "", roots.Where(r => selectedIds.Contains(r.Id)).ToList(), update, matchAllVideos: true,
+                        batchSink: (batch, token) => Task.Run(() =>
+                        {
+                            var valid = new List<GlobalSearchResult>();
+                            foreach (var record in batch)
+                            {
+                                try
+                                {
+                                    if (!new UrlBoundary(record.CategoryRoot).Contains(record.Entry.Url) || record.RelativePath.Split('/').Contains(".."))
+                                        throw new DirectoryException(DirectoryErrorKind.OutsideCategoryRoot);
+                                }
+                                catch (DirectoryException error)
+                                {
+                                    Record(new(record.CategoryId, record.CategoryName, record.Entry.Url.AbsoluteUri, false, error.Message));
+                                    continue;
+                                }
+                                valid.Add(record);
+                            }
+                            staged.Upsert(valid, generation, token);
+                            foreach (var record in valid)
+                            {
+                                pending.Add(record);
+                                if (pending.Count == 500) { Commit(pending); pending.Clear(); }
+                            }
+                        }, token),
+                        concurrencyLimit: concurrencyLimit,
+                        cancellationToken: scanCancellation.Token,
+                        scopes: selected,
+                        beforeBatch: beforeBatch,
+                        batchSize: 500,
+                        failedFolderSink: (root, url, message) =>
+                        {
+                            Record(new(root.Id, root.Name, url.AbsoluteUri, true, message));
+                            return Task.CompletedTask;
+                        }).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (fatal is not null) { throw fatal; }
                 cancellationToken.ThrowIfCancellationRequested();
+                if (pending.Count > 0) Commit(pending);
             }
-            var failed = snapshot.Failures.Select(f => f.CategoryId).ToHashSet();
-            var publishable = selected.Where(s => !failed.Contains(s.Root.Id)).ToList();
-            var summary = await Task.Run(() => index.Publish(stagingPath, publishable, cancellationToken), cancellationToken).ConfigureAwait(false);
+            var summary = await Task.Run(() => index.Publish(stagingPath, selected, cancellationToken, pathFailures), cancellationToken).ConfigureAwait(false);
+            summary.Added += Summary.Added;
+            summary.Changed += Summary.Changed;
+            summary.FailedFiles = Summary.FailedFiles;
+            summary.FailedDirectories = Summary.FailedDirectories;
+            var combined = snapshot.Failures.ToList();
+            foreach (var group in pathFailures.Where(f => !f.IsDirectory).GroupBy(f => f.CategoryId))
+            {
+                var message = $"{group.Count()} files failed: {group.First().Url}";
+                var position = combined.FindIndex(f => f.CategoryId == group.Key);
+                if (position >= 0) combined[position] = combined[position] with { Message = combined[position].Message + "; " + message };
+                else combined.Add(new GlobalSearchFailure(group.Key, group.First().CategoryName, 0, message));
+            }
+            snapshot = snapshot with { Failures = combined, Progress = snapshot.Progress with { FailedSources = combined.Count } };
             if (loader is not null)
             {
                 summary.Checked = loader.CheckedFolders;
