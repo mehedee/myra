@@ -1,0 +1,147 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!--
+    Home page styles (macOS HomeView: hero buttons, HomeChip, poster card and Up Next still).
+    Included by the Home views, so they do not change any other page. Pair with DesignTokens.axaml.
+    Classes: Button.hero (+ .prominent), Button.hchip, Border.hcard / .hoverbar / .poster,
+    Border.hstill / .hoverplay, TextBlock.hsubtitle / .hmeta.
+  -->
+
+  <!-- Tonight's pick: buttons on the dark banner (.btn, .btn.primary, .btn.glass) -->
+  <Style Selector="Button.hero">
+    <Setter Property="Background" Value="#2EFFFFFF" />
+    <Setter Property="BorderBrush" Value="#40FFFFFF" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="White" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="12,6" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="MinHeight" Value="0" />
+  </Style>
+  <Style Selector="Button.hero:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#47FFFFFF" />
+    <Setter Property="BorderBrush" Value="#40FFFFFF" />
+    <Setter Property="TextElement.Foreground" Value="White" />
+  </Style>
+  <Style Selector="Button.hero:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#47FFFFFF" />
+    <Setter Property="TextElement.Foreground" Value="White" />
+  </Style>
+  <Style Selector="Button.hero.prominent">
+    <Setter Property="Background" Value="{DynamicResource MyraAccentBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MyraAccentBrush}" />
+  </Style>
+  <Style Selector="Button.hero.prominent:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource MyraAccentBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MyraAccentBrush}" />
+    <Setter Property="Opacity" Value="0.88" />
+  </Style>
+  <Style Selector="Button.hero.on">
+    <Setter Property="Background" Value="#66FFFFFF" />
+  </Style>
+  <Style Selector="Button.hero PathIcon">
+    <Setter Property="Width" Value="13" />
+    <Setter Property="Height" Value="13" />
+  </Style>
+
+  <!-- Capsule chip button (HomeChip): Browse by -->
+  <Style Selector="Button.hchip">
+    <Setter Property="Background" Value="{DynamicResource MyraFillBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MyraLineBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="999" />
+    <Setter Property="Padding" Value="11,4" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+  <Style Selector="Button.hchip:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource MyraFill2Brush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MyraLineBrush}" />
+  </Style>
+
+  <!-- A borderless button that wraps artwork: no hover wash over the picture -->
+  <Style Selector="Button.tile">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="VerticalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.tile:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.tile:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+
+  <!-- A disabled icon button (the end of a list) fades instead of showing the disabled wash -->
+  <Style Selector="Button.iconbtn:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Opacity" Value="0.3" />
+  </Style>
+
+  <!-- Text -->
+  <Style Selector="TextBlock.hsubtitle">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Foreground" Value="{DynamicResource MyraText2Brush}" />
+  </Style>
+  <Style Selector="TextBlock.hmeta">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Foreground" Value="{DynamicResource MyraText2Brush}" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+
+  <!-- Poster card (.card, .poster): actions appear on hover or keyboard focus -->
+  <Style Selector="Border.hcard Border.hoverbar">
+    <Setter Property="Opacity" Value="0" />
+  </Style>
+  <Style Selector="Border.hcard:pointerover Border.hoverbar, Border.hcard:focus-within Border.hoverbar">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="Border.hcard Border.poster">
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.hcard:pointerover Border.poster, Border.hcard:focus-within Border.poster">
+    <Setter Property="BorderBrush" Value="{DynamicResource MyraAccentBrush}" />
+  </Style>
+  <Style Selector="Border.hoverbar Button">
+    <Setter Property="Background" Value="#33FFFFFF" />
+    <Setter Property="Foreground" Value="White" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="Padding" Value="8,5" />
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+  <Style Selector="Border.hoverbar Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#59FFFFFF" />
+    <Setter Property="TextElement.Foreground" Value="White" />
+  </Style>
+  <Style Selector="Border.hoverbar Button.play">
+    <Setter Property="Background" Value="{DynamicResource MyraAccentBrush}" />
+  </Style>
+  <Style Selector="Border.hoverbar Button.play:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource MyraAccentBrush}" />
+    <Setter Property="Opacity" Value="0.88" />
+  </Style>
+  <Style Selector="Border.hoverbar PathIcon">
+    <Setter Property="Width" Value="12" />
+    <Setter Property="Height" Value="12" />
+  </Style>
+
+  <!-- Up Next still (.still): a play button fades in on hover -->
+  <Style Selector="Border.hstill Border.hoverplay">
+    <Setter Property="Opacity" Value="0" />
+  </Style>
+  <Style Selector="Border.hstill:pointerover Border.hoverplay, Border.hstill:focus-within Border.hoverplay">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="Border.hstill Border.stillframe">
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.hstill:pointerover Border.stillframe, Border.hstill:focus-within Border.stillframe">
+    <Setter Property="BorderBrush" Value="{DynamicResource MyraAccentBrush}" />
+  </Style>
+</Styles>
