@@ -36,6 +36,9 @@ public sealed class AppServices
             () => new EntertainmentStore(() => Index,
                 Path.Combine(Path.GetTempPath(), "Myra-fallback-" + Environment.ProcessId, "EntertainmentPersonal.json"),
                 Secrets, isIndexing: () => IndexRefresh.IsRefreshing));
+        Updates = Create("Windows updates", () => new Myra.Core.Updates.WindowsUpdateService(),
+            () => new Myra.Core.Updates.WindowsUpdateService(settingsPath: Path.Combine(Path.GetTempPath(), "Myra-fallback-" + Environment.ProcessId, "WindowsUpdates.json")));
+        Updates.StartBackgroundChecks();
         Metadata = new MetadataService();
         Subtitles = new OpenSubtitlesService();
         // Myra AI never runs here: the service only loads its settings and usage count.
@@ -67,6 +70,7 @@ public sealed class AppServices
     public ISecretStore Secrets { get; }
     public IndexRefreshController IndexRefresh { get; }
     public EntertainmentStore Entertainment { get; }
+    public Myra.Core.Updates.WindowsUpdateService Updates { get; }
     public MetadataService Metadata { get; }
     public OpenSubtitlesService Subtitles { get; }
 
@@ -163,6 +167,7 @@ public sealed class AppServices
     public void Shutdown()
     {
         if (Interlocked.Exchange(ref _shutdown, 1) != 0) return;
+        Updates.Dispose();
         IndexRefresh.Cancel();
         try
         {

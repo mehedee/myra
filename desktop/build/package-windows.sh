@@ -21,6 +21,8 @@ dotnet publish src/Myra.App/Myra.App.csproj -c Release -r win-x64 --self-contain
   -p:PublishReadyToRun=false -p:DebugType=none -o "$OUT"
 
 mkdir -p "$OUT/tools" "$OUT/licenses"
+dotnet publish tools/Myra.UpdateTool/Myra.UpdateTool.csproj -c Release -r win-x64 --self-contained true \
+  -p:PublishSingleFile=true -p:DebugType=none -o "$OUT/tools"
 unzip -q -j -o "build/cache/$ARIA2_ZIP" "*/aria2c.exe" -d "$OUT/tools"
 unzip -q -j -o -p "build/cache/$ARIA2_ZIP" "*/COPYING" > "$OUT/licenses/aria2-COPYING.txt"
 cp LICENSE-VLC.txt "$OUT/licenses/VLC-LGPL-2.1.txt"
