@@ -1,4 +1,5 @@
 using Myra.Core;
+using Myra.Core.Torrents;
 
 namespace Myra.App.Services;
 
@@ -42,6 +43,13 @@ public sealed class AppServices
         Ai = Create("Myra AI settings", () => CreateAi(Secrets),
             () => new AiService(Secrets, settingsPath: Path.Combine(Path.GetTempPath(), "Myra-fallback-" + Environment.ProcessId, "MyraAI.json"),
                 usagePath: Path.Combine(Path.GetTempPath(), "Myra-fallback-" + Environment.ProcessId, "MyraAIUsage.json")));
+        // Experimental torrents: nothing is opened or contacted until the Transfers page calls LoadAsync,
+        // and networking waits for consent and a link the user adds.
+        Torrents = new TorrentService(new TorrentServiceOptions
+        {
+            Secrets = Secrets,
+            DownloadDirectory = () => Store.Settings.DownloadDirectory,
+        });
         // Leftover staging databases from a crash; locked (running) ones are skipped.
         _ = Task.Run(() => LibraryIndexer.CleanStaleStaging());
     }
@@ -69,6 +77,9 @@ public sealed class AppServices
     public EntertainmentStore Entertainment { get; }
     public MetadataService Metadata { get; }
     public OpenSubtitlesService Subtitles { get; }
+
+    /// Experimental torrents (discovery, transfers, loopback streams for the player).
+    public TorrentService Torrents { get; }
 
     /// Myra AI (settings, keys through Secrets, requests, reviewed actions). Requests run only when the user asks.
     public AiService Ai { get; }
@@ -196,6 +207,14 @@ public sealed class AppServices
         try
         {
             PlayerState.Save();
+        }
+        catch (Exception)
+        {
+        }
+        // Saves torrent resume data and stops the engine; off the UI thread like aria2 below.
+        try
+        {
+            Task.Run(Torrents.ShutdownAsync).Wait(TimeSpan.FromSeconds(10));
         }
         catch (Exception)
         {
