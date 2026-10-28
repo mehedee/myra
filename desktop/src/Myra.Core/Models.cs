@@ -275,6 +275,8 @@ public sealed partial class AppSettings : ObservableObject
     [ObservableProperty] private int _retryCount = 5;
     [ObservableProperty] private string _speedLimit = "0";
     [ObservableProperty] private AppThemeMode _theme = AppThemeMode.System;
+    /// Accent colour name (a MyraAccent name in the app). Empty or unknown means Multicolor, Myra's indigo.
+    [ObservableProperty] private string _accentColor = "";
     [ObservableProperty] private IndexingMode _indexingMode = IndexingMode.Balanced;
     /// Global search tolerates typos and reordered words. Off means exact substring matching.
     [ObservableProperty] private bool _fuzzyGlobalSearch = true;

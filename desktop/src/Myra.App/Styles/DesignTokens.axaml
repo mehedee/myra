@@ -1,0 +1,68 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!--
+    Myra design tokens (macOS DesignSystem/DesignTokens.swift). Surfaces and text resolve per theme variant,
+    so Light and Dark follow the system theme in the main window and in Settings.
+    The accent is not defined here: Fluent's SystemAccentColor family carries it (see MyraAccentPalette).
+  -->
+  <x:Double x:Key="MyraSpacingXxs">4</x:Double>
+  <x:Double x:Key="MyraSpacingXs">8</x:Double>
+  <x:Double x:Key="MyraSpacingS">12</x:Double>
+  <x:Double x:Key="MyraSpacingM">16</x:Double>
+  <x:Double x:Key="MyraSpacingL">24</x:Double>
+  <CornerRadius x:Key="MyraRadiusControl">8</CornerRadius>
+  <CornerRadius x:Key="MyraRadiusCard">14</CornerRadius>
+  <CornerRadius x:Key="MyraRadiusPanel">12</CornerRadius>
+  <CornerRadius x:Key="MyraRadiusGroup">10</CornerRadius>
+
+  <ResourceDictionary.ThemeDictionaries>
+    <ResourceDictionary x:Key="Light">
+      <SolidColorBrush x:Key="MyraWindowBrush" Color="#F5F5F7" />
+      <SolidColorBrush x:Key="MyraContentBrush" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="MyraSidebarBrush" Color="#ECECF0" />
+      <SolidColorBrush x:Key="MyraFillBrush" Color="#0B000000" />
+      <SolidColorBrush x:Key="MyraFill2Brush" Color="#14000000" />
+      <SolidColorBrush x:Key="MyraLineBrush" Color="#14000000" />
+      <SolidColorBrush x:Key="MyraLineStrongBrush" Color="#24000000" />
+      <SolidColorBrush x:Key="MyraTextBrush" Color="#1D1D1F" />
+      <SolidColorBrush x:Key="MyraText2Brush" Color="#6E6E73" />
+      <SolidColorBrush x:Key="MyraText3Brush" Color="#8E8E93" />
+      <SolidColorBrush x:Key="MyraOkBrush" Color="#1F9D55" />
+      <SolidColorBrush x:Key="MyraWarnBrush" Color="#D97706" />
+      <SolidColorBrush x:Key="MyraErrBrush" Color="#D92D20" />
+      <SolidColorBrush x:Key="MyraOkSoftBrush" Color="#1F1F9D55" />
+      <SolidColorBrush x:Key="MyraWarnSoftBrush" Color="#24D97706" />
+      <SolidColorBrush x:Key="MyraErrSoftBrush" Color="#1FD92D20" />
+      <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#1F9D55" />
+      <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#1A8A4A" />
+      <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#157A41" />
+      <SolidColorBrush x:Key="ToggleSwitchStrokeOn" Color="#1F9D55" />
+      <SolidColorBrush x:Key="ToggleSwitchStrokeOnPointerOver" Color="#1A8A4A" />
+      <SolidColorBrush x:Key="ToggleSwitchStrokeOnPressed" Color="#157A41" />
+    </ResourceDictionary>
+    <ResourceDictionary x:Key="Dark">
+      <SolidColorBrush x:Key="MyraWindowBrush" Color="#1C1C1E" />
+      <SolidColorBrush x:Key="MyraContentBrush" Color="#2A2A2D" />
+      <SolidColorBrush x:Key="MyraSidebarBrush" Color="#242427" />
+      <SolidColorBrush x:Key="MyraFillBrush" Color="#0FFFFFFF" />
+      <SolidColorBrush x:Key="MyraFill2Brush" Color="#1CFFFFFF" />
+      <SolidColorBrush x:Key="MyraLineBrush" Color="#14FFFFFF" />
+      <SolidColorBrush x:Key="MyraLineStrongBrush" Color="#29FFFFFF" />
+      <SolidColorBrush x:Key="MyraTextBrush" Color="#F5F5F7" />
+      <SolidColorBrush x:Key="MyraText2Brush" Color="#A1A1A6" />
+      <SolidColorBrush x:Key="MyraText3Brush" Color="#8E8E93" />
+      <SolidColorBrush x:Key="MyraOkBrush" Color="#34C759" />
+      <SolidColorBrush x:Key="MyraWarnBrush" Color="#FF9F0A" />
+      <SolidColorBrush x:Key="MyraErrBrush" Color="#FF453A" />
+      <SolidColorBrush x:Key="MyraOkSoftBrush" Color="#1F34C759" />
+      <SolidColorBrush x:Key="MyraWarnSoftBrush" Color="#24FF9F0A" />
+      <SolidColorBrush x:Key="MyraErrSoftBrush" Color="#1FFF453A" />
+      <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#34C759" />
+      <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#30B552" />
+      <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#2AA148" />
+      <SolidColorBrush x:Key="ToggleSwitchStrokeOn" Color="#34C759" />
+      <SolidColorBrush x:Key="ToggleSwitchStrokeOnPointerOver" Color="#30B552" />
+      <SolidColorBrush x:Key="ToggleSwitchStrokeOnPressed" Color="#2AA148" />
+    </ResourceDictionary>
+  </ResourceDictionary.ThemeDictionaries>
+</ResourceDictionary>
