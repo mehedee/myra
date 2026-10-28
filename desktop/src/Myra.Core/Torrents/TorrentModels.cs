@@ -281,6 +281,8 @@ public sealed record TorrentJob(TorrentIdentity Identity, string Name, TorrentSo
 {
     public int? SelectedFileIndex { get; init; }
     public bool KeepDownload { get; init; }
+    /// File waiting to be copied to Downloads when it completes. Cleared after a successful copy.
+    public int? PendingExportIndex { get; init; }
     public DateTimeOffset AddedAt { get; init; } = DateTimeOffset.Now;
     /// The selected file was fully downloaded and verified. Shown as Completed after a restart.
     public bool Completed { get; init; }

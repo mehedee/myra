@@ -47,6 +47,8 @@ public sealed class TorrentService : IAsyncDisposable
     private CancellationTokenSource? _status;
     private CancellationTokenSource? _import;
     private (TorrentIdentity Identity, int Index)? _activePlayback;
+    /// Increases with every playback start. A close request applies only to the playback it was made for.
+    private long _playbackGeneration;
     private DateTimeOffset _lastResumeSave = DateTimeOffset.MinValue;
     private int _shutdown;
 
@@ -136,6 +138,7 @@ public sealed class TorrentService : IAsyncDisposable
             {
                 // Restart paused: recover Keep Download protections before allowing transfers or cleanup.
                 _cache.Protect(job.Identity, active: false, retained: job.KeepDownload);
+                if (job.PendingExportIndex is { } pending) _downloadIntent[job.Id] = pending;
                 _transfers[job.Id] = job.Completed ? new TorrentTransfer { State = "Completed", Completed = true } : new TorrentTransfer();
             }
         }
@@ -409,6 +412,8 @@ public sealed class TorrentService : IAsyncDisposable
             SelectedFileIndex = file.Index,
             KeepDownload = job.KeepDownload || download,
             Completed = job.SelectedFileIndex == file.Index && job.Completed,
+            // Saved, so a restart before completion still copies the file to Downloads.
+            PendingExportIndex = download ? file.Index : play ? null : job.PendingExportIndex,
         };
         _database!.Save(job);
         Replace(job);
@@ -426,7 +431,11 @@ public sealed class TorrentService : IAsyncDisposable
         {
             _streams[url] = (identity, file.Index);
             _transfers[job.Id] = Transfer(job.Id) with { Paused = false, Completed = false, Exported = false, State = "Downloading" };
-            if (play) _activePlayback = (identity, file.Index);
+            if (play)
+            {
+                _activePlayback = (identity, file.Index);
+                _playbackGeneration++;
+            }
         }
         if (!play) return null;
         var progress = _database.Progress(identity, file.Index);
@@ -608,14 +617,22 @@ public sealed class TorrentService : IAsyncDisposable
 
     /// The stream becomes unreachable. Without Keep Download or a download in progress, the transfer stops
     /// and its cache is deleted ("keep after watching" off).
-    public Task PlayerClosedAsync() => Run(async () =>
+    /// A close queued behind the next episode's start belongs to the previous playback and is ignored.
+    public Task PlayerClosedAsync()
+    {
+        long generation;
+        lock (_state) generation = _playbackGeneration;
+        return PlayerClosedAsync(generation);
+    }
+
+    private Task PlayerClosedAsync(long generation) => Run(async () =>
     {
         TorrentIdentity identity;
         TorrentSession? session;
         bool forget;
         lock (_state)
         {
-            if (_activePlayback is not { } playback) return;
+            if (_activePlayback is not { } playback || _playbackGeneration != generation) return;
             identity = playback.Identity;
             _activePlayback = null;
             _sessions.TryGetValue(identity.RawValue, out session);
@@ -644,6 +661,7 @@ public sealed class TorrentService : IAsyncDisposable
         }).ConfigureAwait(false);
         if (pending?.Magnet is { } magnet) await AddMagnetAsync(magnet).ConfigureAwait(false);
         else if (pending?.TorrentData is { } data) await ImportTorrentAsync(data).ConfigureAwait(false);
+        else if (pending?.DiscoveryItem is { } item) await ImportDiscoveryAsync(item).ConfigureAwait(false);
     }
 
     public void DeclineConsent() => Set(() => ConsentRequest = null);
@@ -673,8 +691,14 @@ public sealed class TorrentService : IAsyncDisposable
     // ---------- Discovery ----------
 
     /// Imports a discovery result: magnets directly, otherwise the .torrent is downloaded (16 MB limit).
+    /// Without consent nothing is fetched: the item waits as the consent request and continues after Grant.
     public Task ImportDiscoveryAsync(TorrentDiscoveryItem item)
     {
+        if (item.Magnet is null && !HasConsent)
+        {
+            Set(() => ConsentRequest = new PendingTorrentLink(DiscoveryItem: item));
+            return Task.CompletedTask;
+        }
         CancelImport();
         var cancellation = _import = new CancellationTokenSource();
         Set(() => Importing = true);
@@ -852,9 +876,19 @@ public sealed class TorrentService : IAsyncDisposable
             }
             File.Move(temporary, destination);
             temporary = null;
+            if (Find(identity) is { PendingExportIndex: { } pending } saved && pending == fileIndex)
+            {
+                saved = saved with { PendingExportIndex = null };
+                _database!.Save(saved);
+                Replace(saved);
+            }
             Set(() =>
             {
-                lock (_state) _transfers[identity.RawValue] = Transfer(identity.RawValue) with { Exported = true, State = "Saved to Downloads" };
+                lock (_state)
+                {
+                    if (_downloadIntent.TryGetValue(identity.RawValue, out var intent) && intent == fileIndex) _downloadIntent.Remove(identity.RawValue);
+                    _transfers[identity.RawValue] = Transfer(identity.RawValue) with { Exported = true, State = "Saved to Downloads" };
+                }
                 Notice = $"Saved {Path.GetFileName(destination)} to Downloads.";
             });
         }

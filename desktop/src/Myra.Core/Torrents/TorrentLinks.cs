@@ -59,10 +59,11 @@ public static class TorrentLinkRouter
 }
 
 /// A link waiting for the one-time networking consent before it may be used.
-public sealed record PendingTorrentLink(string? Magnet = null, byte[]? TorrentData = null)
+/// A discovery result waits here before its .torrent or Archive metadata is fetched.
+public sealed record PendingTorrentLink(string? Magnet = null, byte[]? TorrentData = null, TorrentDiscoveryItem? DiscoveryItem = null)
 {
     public bool Equals(PendingTorrentLink? other) =>
-        other is not null && Magnet == other.Magnet
+        other is not null && Magnet == other.Magnet && Equals(DiscoveryItem, other.DiscoveryItem)
         && (TorrentData is null ? other.TorrentData is null : other.TorrentData is not null && TorrentData.AsSpan().SequenceEqual(other.TorrentData));
 
     public override int GetHashCode() => HashCode.Combine(Magnet, TorrentData?.Length);

@@ -92,13 +92,18 @@ public partial class SettingsWindow : Window
         SelectTab(SettingsTab.General);
 
         SaveButton.Click += (_, _) => Save();
-        CloseButton.Click += (_, _) =>
+        CloseButton.Click += (_, _) => Close();
+        // Every close path (Close, the X button, Alt+F4) saves typed credentials too. A failed save keeps the
+        // window open once to show the error; closing again leaves without saving.
+        Closing += (_, e) =>
         {
-            Save();
-            Close();
+            if (_closeSaveFailed || Save()) return;
+            _closeSaveFailed = true;
+            e.Cancel = true;
         };
-        Closed += (_, _) => Persist();
     }
+
+    private bool _closeSaveFailed;
 
     /// The tab on screen.
     public SettingsTab SelectedTab { get; private set; }
