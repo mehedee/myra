@@ -30,6 +30,7 @@ public sealed partial class EntertainmentStore
     private readonly Lock _lock = new();
     private EntertainmentPersonalData _personal = new();
     private IReadOnlyList<EntertainmentTitle> _catalogue = [];
+    private IReadOnlyList<HomeCategory> _homeShelves = [];
     private HashSet<string> _newEpisodeIds = [];
     private HashSet<string> _enrichmentIds = [];
     private readonly CancellationTokenSource _stopping = new();
@@ -77,6 +78,8 @@ public sealed partial class EntertainmentStore
     public string? ErrorMessage { get; private set; }
     public bool IsEnriching => Volatile.Read(ref _enriching) == 1;
     public bool IsClearingContinueWatching => Volatile.Read(ref _clearingContinueWatching) == 1;
+    /// Up Next replaced Continue Watching in 4.0; these are the same operation under the new name.
+    public bool IsClearingUpNext => IsClearingContinueWatching;
 
     /// Incremented whenever catalogue, personal data or new-episode markers change.
     public long ProjectionRevision { get; private set; }
@@ -89,6 +92,13 @@ public sealed partial class EntertainmentStore
     public IReadOnlyList<EntertainmentTitle> Catalogue
     {
         get { lock (_lock) return _catalogue; }
+    }
+
+    /// Automatic category shelves built from the whole catalogue after each reload, in the default order.
+    /// Home applies its filters on top (HomeShelfBuilder.Shelves); this list feeds the Customise Home sheet.
+    public IReadOnlyList<HomeCategory> HomeShelves
+    {
+        get { lock (_lock) return _homeShelves; }
     }
 
     public IReadOnlySet<string> NewEpisodeIds
@@ -177,6 +187,8 @@ public sealed partial class EntertainmentStore
                 }
                 if (!again)
                 {
+                    var shelves = HomeCategoryBuilder.Categories(prepared.Titles);
+                    lock (_lock) _homeShelves = shelves;
                     RaiseChanged();
                     SaveSearchAliases(prepared.Titles);
                     DiscoverEpisodes();
@@ -271,6 +283,8 @@ public sealed partial class EntertainmentStore
             _index().SavePlaybackPosition(media.Entry.Url, seconds, duration);
         }
     }
+
+    public Task<bool> ClearUpNextAsync() => ClearContinueWatchingAsync();
 
     /// Clears unfinished progress from both durable stores. Watched and finished records are retained.
     public async Task<bool> ClearContinueWatchingAsync()
@@ -458,6 +472,52 @@ public sealed partial class EntertainmentStore
 
     public bool ToggleWatchlist(string titleId) => Mutate(data => Toggle(data.Watchlist, titleId));
     public bool ToggleWatched(string titleId) => Mutate(data => Toggle(data.Watched, titleId));
+
+    // ---------- Recommendation feedback ----------
+
+    /// More Like This, Less Like This and Not Tonight. Like and Dislike are exclusive toggles; Not Tonight
+    /// hides the title for MyraRecommendationFeedback.DismissalLifetime. Saved in personal data.
+    public bool React(MyraReaction reaction, string titleId, DateTimeOffset? at = null) => Mutate(data =>
+    {
+        var feedback = data.RecommendationFeedback ?? new MyraRecommendationFeedback();
+        feedback.Apply(reaction, titleId, at ?? DateTimeOffset.Now);
+        data.RecommendationFeedback = feedback;
+    });
+
+    // ---------- Home categories (Customise Home) ----------
+
+    /// The saved choices, or the defaults when none were saved.
+    public HomeCategoryPreferences HomeCategoryPreferences => Personal.HomeCategories?.Clone() ?? new HomeCategoryPreferences();
+
+    /// Every automatic shelf in the user's arrangement, including hidden shelves for the Customise Home sheet.
+    public List<ArrangedHomeCategory> ArrangedHomeCategories() => HomeCategoryPreferences.Arrange(HomeShelves);
+
+    public bool SetHomeCategoryHidden(string id, bool isHidden) => MutateHomeCategories(p => p.SetHidden(id, isHidden));
+
+    public bool SetHomeCategoryPinned(string id, bool isPinned) => MutateHomeCategories(p => p.SetPinned(id, isPinned));
+
+    /// Moves one shelf to destination in the current arrangement, then stores the full order.
+    public bool MoveHomeCategory(string id, int destination)
+    {
+        var current = ArrangedHomeCategories().Select(c => c.Id).ToList();
+        return MutateHomeCategories(p => p.Move(id, destination, current));
+    }
+
+    public bool SetHomeCategoryOrder(IEnumerable<string> ids)
+    {
+        var order = ids.ToList();
+        return MutateHomeCategories(p => p.SetOrder(order));
+    }
+
+    /// Restores the default order, pins and visibility for every automatic shelf.
+    public bool ResetHomeCategories() => Mutate(data => data.HomeCategories = new HomeCategoryPreferences());
+
+    private bool MutateHomeCategories(Action<HomeCategoryPreferences> change) => Mutate(data =>
+    {
+        var preferences = data.HomeCategories ?? new HomeCategoryPreferences();
+        change(preferences);
+        data.HomeCategories = preferences;
+    });
 
     /// Following records the series' current episodes as the baseline, so only later ones are new.
     public bool ToggleFollow(string titleId)
@@ -665,6 +725,19 @@ public sealed partial class EntertainmentStore
         foreach (var collection in cleaned.Collections) collection.TitleIds = PortableIds(collection.TitleIds);
         cleaned.History = PortableDictionary(cleaned.History);
         cleaned.MatchCorrections = PortableDictionary(cleaned.MatchCorrections);
+        if (cleaned.RecommendationFeedback is { } feedback)
+        {
+            // Feedback is advisory: two references that differ only by credentials merge instead of failing the export.
+            feedback.Liked = feedback.Liked.Select(PortableId).ToHashSet();
+            feedback.Disliked = feedback.Disliked.Select(PortableId).ToHashSet();
+            var dismissed = new Dictionary<string, DateTimeOffset>();
+            foreach (var (id, date) in feedback.Dismissed)
+            {
+                var portable = PortableId(id);
+                dismissed[portable] = dismissed.TryGetValue(portable, out var existing) && existing > date ? existing : date;
+            }
+            feedback.Dismissed = dismissed;
+        }
         ArchivePlayerState? player = playerState is null ? null : ArchivePlayerState.From(playerState) with
         {
             Markers = PortableDictionary(playerState.Markers),
@@ -769,6 +842,8 @@ public sealed partial class EntertainmentStore
         foreach (var (key, value) in incoming.MatchCorrections) result.MatchCorrections[key] = value;
         foreach (var (key, value) in incoming.History)
             if (!result.History.TryGetValue(key, out var old) || old.Updated <= value.Updated) result.History[key] = value;
+        if (incoming.RecommendationFeedback is { } feedback)
+            result.RecommendationFeedback = MyraRecommendationFeedback.Merge(result.RecommendationFeedback, feedback);
         return result;
     }
 

@@ -52,6 +52,10 @@ public sealed record PersonalImportPreview(EntertainmentArchive Archive)
     public int Followed => Archive.Personal.Followed.Count;
     public int History => Archive.Personal.History.Count;
     public int MatchCorrections => Archive.Personal.MatchCorrections.Count;
+    /// More Like This, Less Like This and Not Tonight entries.
+    public int Feedback => Archive.Personal.RecommendationFeedback is { } feedback
+        ? feedback.Liked.Count + feedback.Disliked.Count + feedback.Dismissed.Count
+        : 0;
     public int MarkerConfigurations => Archive.PlayerState?.Markers.Count ?? 0;
 
     /// Markers keyed by local file paths may need the same files on this machine.
@@ -61,7 +65,8 @@ public sealed record PersonalImportPreview(EntertainmentArchive Archive)
 
     public string Summary =>
         $"{Sources} sources • {Watchlist} watchlist • {Watched} watched • {Collections} collections • {Followed} followed • "
-        + $"{History} history • {MatchCorrections} match corrections • {MarkerConfigurations} skip marker configurations";
+        + $"{History} history • {MatchCorrections} match corrections • {MarkerConfigurations} skip marker configurations"
+        + (Feedback > 0 ? $" • {Feedback} recommendation feedback" : "");
 }
 
 /// FullBackupPath is the "Myra-before-import-{id}" folder with the complete pre-import state.

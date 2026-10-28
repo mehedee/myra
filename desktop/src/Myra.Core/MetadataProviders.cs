@@ -72,6 +72,7 @@ public sealed class DiscoveryService
         [JsonPropertyName("name")] public string? Name { get; set; }
         [JsonPropertyName("overview")] public string? Overview { get; set; }
         [JsonPropertyName("poster_path")] public string? PosterPath { get; set; }
+        [JsonPropertyName("backdrop_path")] public string? BackdropPath { get; set; }
         [JsonPropertyName("vote_average")] public double? VoteAverage { get; set; }
         [JsonPropertyName("vote_count")] public int? VoteCount { get; set; }
         [JsonPropertyName("release_date")] public string? ReleaseDate { get; set; }
@@ -196,6 +197,7 @@ public sealed class DiscoveryService
             Title = item.Title ?? item.Name ?? title.Name,
             Overview = item.Overview ?? "",
             PosterUrl = item.PosterPath is { Length: > 0 } poster && Uri.TryCreate("https://image.tmdb.org/t/p/w500" + poster, UriKind.Absolute, out var p) ? p : null,
+            BackdropUrl = item.BackdropPath is { Length: > 0 } backdrop && Uri.TryCreate("https://image.tmdb.org/t/p/w780" + backdrop, UriKind.Absolute, out var b) ? b : null,
             Rating = item.VoteAverage ?? 0,
             VoteCount = item.VoteCount ?? 0,
             ReleaseDate = item.ReleaseDate ?? item.FirstAirDate,
