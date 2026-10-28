@@ -248,10 +248,14 @@ public sealed record HomeCatalogueProjection
     public IReadOnlyList<string> Languages { get; init; } = [];
     public IReadOnlyList<string> Years { get; init; } = [];
     public IReadOnlyList<string> Sources { get; init; } = [];
+    /// Automatic category shelves built from Filtered (so they respect Home filters), with the user's pins,
+    /// order and hidden choices applied. Hidden shelves are dropped.
+    public IReadOnlyList<HomeAutomaticShelf> AutomaticShelves { get; init; } = [];
 }
 
 public enum HomeShelfKind
 {
+    /// The Up Next row (named "Continue Watching" before 4.0). See UpNext.Tiles for the wide tiles.
     ContinueWatching,
     TopRatedMovies,
     SeriesToWatch,
@@ -324,6 +328,7 @@ public static class HomeProjection
             Languages = languages.Order(StringComparer.Ordinal).ToList(),
             Years = years.OrderDescending(StringComparer.Ordinal).ToList(),
             Sources = sources.Order(StringComparer.Ordinal).ToList(),
+            AutomaticShelves = HomeShelfBuilder.Shelves(filtered, personal.HomeCategories ?? new HomeCategoryPreferences()),
         };
     }
 
@@ -345,7 +350,7 @@ public static class HomeProjection
         episodeId ??= FollowedEpisodes.EpisodeId;
         var shelves = new List<HomeShelf>
         {
-            new(HomeShelfKind.ContinueWatching, "Continue Watching", "Resume unfinished movies and episodes",
+            new(HomeShelfKind.ContinueWatching, UpNext.Name, UpNext.Subtitle,
                 projection.Filtered.Where(t => t.ResumeVersion is not null && !personal.Watched.Contains(t.Id)).ToList()),
             new(HomeShelfKind.TopRatedMovies, "Top Rated Movies", "TMDB ratings weighted by vote count • minimum 20 votes", projection.Movies),
             new(HomeShelfKind.SeriesToWatch, "Series to Watch", "Unwatched shows available in your sources", projection.Series),

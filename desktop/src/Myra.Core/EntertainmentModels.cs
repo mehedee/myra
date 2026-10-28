@@ -31,6 +31,8 @@ public sealed record EntertainmentMetadata
     public string Title { get; init; } = "";
     public string Overview { get; init; } = "";
     [JsonPropertyName("posterURL")] public Uri? PosterUrl { get; init; }
+    /// TMDB backdrop (w780) for wide banners. Null for metadata cached before this field existed.
+    [JsonPropertyName("backdropURL")] public Uri? BackdropUrl { get; init; }
     public double Rating { get; init; }
     public int VoteCount { get; init; }
     public string? ReleaseDate { get; init; }
@@ -139,6 +141,10 @@ public sealed class EntertainmentPersonalData
     public Dictionary<string, EntertainmentMatchCorrection> MatchCorrections { get; set; } = [];
     public EntertainmentPreferences Preferences { get; set; } = new();
     public Dictionary<string, EntertainmentPlaybackRecord> History { get; set; } = [];
+    /// More Like This, Less Like This and Not Tonight. Null for profiles written before feedback existed.
+    public MyraRecommendationFeedback? RecommendationFeedback { get; set; }
+    /// Automatic Home shelf choices (Customise Home). Null means the defaults.
+    public HomeCategoryPreferences? HomeCategories { get; set; }
 
     public EntertainmentPersonalData Clone() => new()
     {
@@ -151,6 +157,8 @@ public sealed class EntertainmentPersonalData
         MatchCorrections = new Dictionary<string, EntertainmentMatchCorrection>(MatchCorrections),
         Preferences = new EntertainmentPreferences { Notifications = Preferences.Notifications },
         History = new Dictionary<string, EntertainmentPlaybackRecord>(History),
+        RecommendationFeedback = RecommendationFeedback?.Clone(),
+        HomeCategories = HomeCategories?.Clone(),
     };
 
     /// Same limits as macOS. Throws InvalidImportException when a document is unsafe to keep.
@@ -165,7 +173,10 @@ public sealed class EntertainmentPersonalData
             && Collections.All(c => c is not null && c.Name is { Length: > 0 and <= 200 } && NoNulls(c.TitleIds))
             && Collections.Select(c => c.Id).Distinct().Count() == Collections.Count
             && History.Values.All(r => r is not null && double.IsFinite(r.Seconds) && double.IsFinite(r.Duration) && r.Seconds >= 0 && r.Duration >= 0)
-            && MatchCorrections.Values.All(c => c is not null && c.Title is { Length: > 0 and <= 300 } && (c.ProviderId is null || c.ProviderId > 0));
+            && MatchCorrections.Values.All(c => c is not null && c.Title is { Length: > 0 and <= 300 } && (c.ProviderId is null || c.ProviderId > 0))
+            && (RecommendationFeedback is null
+                || (NoNulls(RecommendationFeedback.Liked) && NoNulls(RecommendationFeedback.Disliked)
+                    && RecommendationFeedback.Dismissed is not null && RecommendationFeedback.Dismissed.Keys.All(k => k is not null)));
         if (!valid) throw new InvalidImportException("Invalid personal library data.");
     }
 }

@@ -182,7 +182,7 @@ public class EntertainmentTests
         personal.Collections.Add(new EntertainmentCollection { Name = "Weekend", TitleIds = ["popular"] });
         var shelves = HomeProjection.Shelves(projection, personal, new HashSet<string>());
         Assert.Equal(
-            ["Continue Watching", "Top Rated Movies", "Series to Watch", "Latest Releases", "Recently Added", "Watchlist", "Weekend"],
+            ["Up Next", "Top Rated Movies", "Series to Watch", "Latest Releases", "Recently Added", "Watchlist", "Weekend"],
             shelves.Select(s => s.Name));
         Assert.Equal(["popular"], shelves[^1].Titles.Select(t => t.Id));
     }
