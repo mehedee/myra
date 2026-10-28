@@ -1,0 +1,67 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Myra.App.ViewModels"
+             xmlns:home="using:Myra.App.HomeUi"
+             x:Class="Myra.App.HomeUi.UpNextRow"
+             x:DataType="home:UpNextViewModel">
+  <UserControl.Styles>
+    <StyleInclude Source="avares://Myra/Home/HomeStyles.axaml" />
+  </UserControl.Styles>
+  <!-- Up Next (macOS HomeView.upNextRow): wide 16:9 stills with progress and time left. -->
+  <StackPanel Spacing="0">
+    <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8" Margin="0,26,0,4">
+      <TextBlock Text="{Binding Name}" Classes="sectionTitle" VerticalAlignment="Center" x:Name="UpNextTitle" />
+      <TextBlock Grid.Column="1" Text="{Binding Count}" Foreground="{DynamicResource MyraText3Brush}" VerticalAlignment="Center" />
+      <Button Grid.Column="3" Classes="iconbtn" x:Name="UpNextMenuButton" ToolTip.Tip="Up Next options" AutomationProperties.Name="Up Next options"
+              Click="OnMenuClick">
+        <PathIcon Data="{StaticResource IconMore}" />
+      </Button>
+    </Grid>
+    <TextBlock Text="{Binding Subtitle}" Classes="hsubtitle" Margin="0,0,0,12" />
+    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Padding="0,0,0,8">
+      <ItemsControl ItemsSource="{Binding Tiles}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <VirtualizingStackPanel Orientation="Horizontal" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="home:UpNextTileViewModel">
+            <StackPanel Width="260" Margin="0,0,16,6" Spacing="6">
+              <Border Classes="hstill" Background="Transparent" ContextRequested="OnTileContextRequested">
+                <Border Classes="stillframe" Height="146" CornerRadius="10" BorderThickness="2" ClipToBounds="True"
+                        Background="{DynamicResource MyraFillBrush}">
+                  <Button Classes="tile" Command="{Binding Home.PlayCommand}" CommandParameter="{Binding}"
+                          AutomationProperties.Name="{Binding ResumeLabel}" ToolTip.Tip="{Binding ResumeLabel}">
+                    <Panel>
+                      <home:ArtworkView Title="{Binding DisplayName}" Candidates="{Binding Artwork}" DecodeWidth="520" LabelSize="16" />
+                      <Border VerticalAlignment="Bottom" Height="64">
+                        <Border.Background>
+                          <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                            <GradientStop Color="#00000000" Offset="0" />
+                            <GradientStop Color="#A6000000" Offset="1" />
+                          </LinearGradientBrush>
+                        </Border.Background>
+                      </Border>
+                      <StackPanel VerticalAlignment="Bottom" Margin="10,0,10,8" Spacing="8">
+                        <TextBlock Text="{Binding DisplayName}" FontSize="13" FontWeight="Bold" Foreground="White" MaxLines="1"
+                                   TextTrimming="CharacterEllipsis" />
+                        <ProgressBar Classes="slim" Value="{Binding ProgressPercent}" Maximum="100" IsVisible="{Binding HasProgress}"
+                                     Foreground="White" Background="#4DFFFFFF" CornerRadius="2" />
+                      </StackPanel>
+                      <Border Classes="hoverplay" Width="44" Height="44" CornerRadius="22" Background="#59FFFFFF" HorizontalAlignment="Center"
+                              VerticalAlignment="Center" IsHitTestVisible="False">
+                        <PathIcon Data="{StaticResource IconPlay}" Width="18" Height="18" Foreground="White" />
+                      </Border>
+                    </Panel>
+                  </Button>
+                </Border>
+              </Border>
+              <TextBlock Text="{Binding Subtitle}" Classes="hmeta" />
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+  </StackPanel>
+</UserControl>

@@ -1,0 +1,79 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Myra.App.ViewModels"
+             xmlns:home="using:Myra.App.HomeUi"
+             x:Class="Myra.App.HomeUi.TonightBanner"
+             x:DataType="home:TonightViewModel">
+  <UserControl.Styles>
+    <StyleInclude Source="avares://Myra/Home/HomeStyles.axaml" />
+  </UserControl.Styles>
+  <!-- Tonight's pick (macOS HomeView.tonightBanner): blurred backdrop under a dark gradient. Always shows a reason. -->
+  <Border x:Name="BannerFrame" Height="290" CornerRadius="18" ClipToBounds="True" Background="Black" IsVisible="{Binding HasPick}"
+          ContextRequested="OnContextRequested">
+    <Panel>
+      <home:ArtworkView Title="{Binding Name}" Candidates="{Binding Backdrop}" DecodeWidth="780" Opacity="0.7" ShowLabel="False" x:Name="Backdrop">
+        <!-- Scaled up a little so the blur's soft edge falls outside the clipped frame. -->
+        <home:ArtworkView.RenderTransform>
+          <ScaleTransform ScaleX="1.1" ScaleY="1.1" />
+        </home:ArtworkView.RenderTransform>
+        <home:ArtworkView.Effect>
+          <BlurEffect Radius="30" />
+        </home:ArtworkView.Effect>
+      </home:ArtworkView>
+      <Border>
+        <Border.Background>
+          <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+            <GradientStop Color="#8C000000" Offset="0" />
+            <GradientStop Color="#1A000000" Offset="0.65" />
+            <GradientStop Color="#1A000000" Offset="1" />
+          </LinearGradientBrush>
+        </Border.Background>
+      </Border>
+      <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="28,0,28,26" Spacing="0" MaxWidth="900">
+        <TextBlock Text="{Binding Eyebrow}" FontSize="11" FontWeight="SemiBold" LetterSpacing="0.9" Foreground="#D9FFFFFF" x:Name="Eyebrow" />
+        <TextBlock Text="{Binding Name}" FontSize="32" FontWeight="Bold" Foreground="White" MaxLines="2" TextTrimming="CharacterEllipsis"
+                   TextWrapping="Wrap" Margin="0,6,0,4" x:Name="TitleText" />
+        <TextBlock Text="{Binding Facts}" FontSize="12" Foreground="#E6FFFFFF" Margin="0,0,0,14" x:Name="FactsText" />
+        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,16">
+          <PathIcon Data="{StaticResource IconSparkles}" Width="13" Height="13" Foreground="#E6FFFFFF" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding Reason}" FontSize="13" Foreground="#E6FFFFFF" TextWrapping="Wrap" x:Name="ReasonText" />
+        </StackPanel>
+        <WrapPanel ItemSpacing="8" LineSpacing="8" Orientation="Horizontal">
+          <Button Classes="hero prominent" x:Name="PlayButton" Command="{Binding PlayCommand}" AutomationProperties.Name="Play">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <PathIcon Data="{StaticResource IconPlay}" />
+              <TextBlock Text="{Binding PlayLabel}" />
+            </StackPanel>
+          </Button>
+          <Button Classes="hero" x:Name="AnotherButton" Command="{Binding AnotherCommand}" ToolTip.Tip="Show another suggestion"
+                  AutomationProperties.Name="Another">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <PathIcon Data="{x:Static home:HomeIcons.Shuffle}" />
+              <TextBlock Text="Another" />
+            </StackPanel>
+          </Button>
+          <Button Classes="hero" x:Name="LikeButton" Command="{Binding LikeCommand}" Classes.on="{Binding IsLiked}"
+                  AutomationProperties.Name="More Like This">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <PathIcon Data="{x:Static home:HomeIcons.ThumbUp}" />
+              <TextBlock Text="More Like This" />
+            </StackPanel>
+          </Button>
+          <Button Classes="hero" x:Name="NotTonightButton" Command="{Binding NotTonightCommand}" ToolTip.Tip="Hide this title for about 18 hours"
+                  AutomationProperties.Name="Not Tonight">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <PathIcon Data="{x:Static home:HomeIcons.Moon}" />
+              <TextBlock Text="Not Tonight" />
+            </StackPanel>
+          </Button>
+          <Button Classes="hero" x:Name="WhyButton" Click="OnWhyClick" AutomationProperties.Name="Why?">
+            <TextBlock Text="Why?" />
+          </Button>
+          <Button Classes="hero" x:Name="MoreButton" Click="OnMoreClick" ToolTip.Tip="More: Another Pick, Less Like This" AutomationProperties.Name="More actions">
+            <PathIcon Data="{StaticResource IconMore}" />
+          </Button>
+        </WrapPanel>
+      </StackPanel>
+    </Panel>
+  </Border>
+</UserControl>

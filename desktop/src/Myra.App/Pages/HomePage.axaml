@@ -5,9 +5,9 @@
              x:Class="Myra.App.Pages.HomePage"
              x:DataType="vm:MainViewModel">
   <!--
-    Home page (sidebar: Watch Now > Home). Hosts the existing Home view. The shell toolbar now owns search,
-    Pick Something, Myra AI, Filters and More, so the view's own header is hidden. The Home worker replaces
-    HomeView and drops that header. DataContext is the MainViewModel; the view gets MainViewModel.Home.
+    Home page (sidebar: Watch Now > Home). Hosts HomeView, which holds Tonight's pick, Up Next and the shelves.
+    The shell toolbar owns search, Pick Something, Myra AI, Filters and More. DataContext is the MainViewModel;
+    the view gets MainViewModel.Home.
   -->
-  <views:HomeView DataContext="{Binding Home}" ShowHeader="False" x:Name="Home" />
+  <views:HomeView DataContext="{Binding Home}" x:Name="Home" />
 </UserControl>
