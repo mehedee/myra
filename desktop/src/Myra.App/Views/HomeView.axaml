@@ -8,7 +8,7 @@
   <!-- Home (macOS HomeView): search and actions, a scrollable filter row, then the shelves. -->
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" x:Name="Scroller">
     <StackPanel Margin="28,20,28,28" Spacing="24">
-      <StackPanel Spacing="10">
+      <StackPanel Spacing="10" x:Name="HeaderPanel">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
           <TextBox Text="{Binding Query}" Watermark="Find a movie or series" MinWidth="180" Height="38"
                    VerticalContentAlignment="Center" CornerRadius="10" x:Name="QueryBox">

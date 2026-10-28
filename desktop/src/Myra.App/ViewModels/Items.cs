@@ -78,6 +78,12 @@ public static class ShellConverters
     public static readonly IValueConverter Icon = new FuncValueConverter<string?, object?>(key =>
         key is not null && Avalonia.Application.Current?.TryGetResource(key, null, out var value) == true ? value : null);
 
+    /// The accent brush when true (an active filter), otherwise the default foreground.
+    public static readonly IValueConverter AccentIfTrue = new FuncValueConverter<bool, object?>(on =>
+        on && Avalonia.Application.Current?.TryGetResource("MyraAccentBrush", Avalonia.Application.Current.ActualThemeVariant, out var value) == true
+            ? value
+            : Avalonia.AvaloniaProperty.UnsetValue);
+
     public static readonly IValueConverter Bookmark = new FuncValueConverter<bool, object?>(on =>
         Avalonia.Application.Current?.TryGetResource(on ? "IconBookmarkFilled" : "IconBookmark", null, out var value) == true ? value : null);
 }

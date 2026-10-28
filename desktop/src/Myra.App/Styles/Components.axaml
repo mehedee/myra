@@ -1,0 +1,248 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!--
+    Shared component styles (macOS DesignSystem/Components.swift). Pair them with the tokens in DesignTokens.axaml.
+    Classes: Border.group / .panel / .sidebar, Button.toolbar / .iconbtn / .link, ToggleButton.chip,
+    ProgressBar.slim, TextBox.search, TextBlock.groupTitle / .rowTitle / .rowDetail / .sectionTitle,
+    Border.statuspill (+ .ok .warn .err .live .neutral), ListBox.sidebar.
+  -->
+  <Styles.Resources>
+    <SolidColorBrush x:Key="MyraAccentSoftBrush" Color="{DynamicResource SystemAccentColor}" Opacity="0.16" />
+    <SolidColorBrush x:Key="MyraAccentBrush" Color="{DynamicResource SystemAccentColor}" />
+  </Styles.Resources>
+
+  <Style Selector="Window">
+    <Setter Property="Background" Value="{DynamicResource MyraWindowBrush}" />
+  </Style>
+
+  <!-- Surfaces -->
+  <Style Selector="Border.sidebar">
+    <Setter Property="Background" Value="{DynamicResource MyraSidebarBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MyraLineBrush}" />
+    <Setter Property="BorderThickness" Value="0,0,1,0" />
+  </Style>
+  <Style Selector="Border.toolbar">
+    <Setter Property="Background" Value="{DynamicResource MyraWindowBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MyraLineBrush}" />
+    <Setter Property="BorderThickness" Value="0,0,0,1" />
+  </Style>
+  <Style Selector="Border.group">
+    <Setter Property="Background" Value="{DynamicResource MyraContentBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MyraLineBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{DynamicResource MyraRadiusGroup}" />
+    <Setter Property="ClipToBounds" Value="True" />
+  </Style>
+  <Style Selector="Border.panel">
+    <Setter Property="Background" Value="{DynamicResource MyraContentBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MyraLineBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{DynamicResource MyraRadiusPanel}" />
+    <Setter Property="ClipToBounds" Value="True" />
+  </Style>
+  <Style Selector="Border.line">
+    <Setter Property="Background" Value="{DynamicResource MyraLineBrush}" />
+    <Setter Property="Height" Value="1" />
+  </Style>
+
+  <!-- Text -->
+  <Style Selector="TextBlock.groupTitle">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource MyraText2Brush}" />
+    <Setter Property="Margin" Value="4,0,0,0" />
+  </Style>
+  <Style Selector="TextBlock.groupNote">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="Foreground" Value="{DynamicResource MyraText2Brush}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="Margin" Value="4,0,0,0" />
+  </Style>
+  <Style Selector="TextBlock.rowTitle">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="Foreground" Value="{DynamicResource MyraTextBrush}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+  <Style Selector="TextBlock.rowDetail">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="Foreground" Value="{DynamicResource MyraText2Brush}" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+  <Style Selector="TextBlock.sectionTitle">
+    <Setter Property="FontSize" Value="17" />
+    <Setter Property="FontWeight" Value="Bold" />
+  </Style>
+  <Style Selector="TextBlock.navGroup">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource MyraText3Brush}" />
+    <Setter Property="Margin" Value="10,14,0,4" />
+  </Style>
+
+  <!-- Buttons -->
+  <Style Selector="Button.toolbar, ToggleButton.toolbar">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="9,6" />
+    <Setter Property="MinHeight" Value="30" />
+    <Setter Property="CornerRadius" Value="{DynamicResource MyraRadiusControl}" />
+  </Style>
+  <Style Selector="Button.toolbar:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.toolbar:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource MyraFill2Brush}" />
+  </Style>
+  <Style Selector="Button.toolbar:pressed /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.toolbar:checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource MyraFill2Brush}" />
+  </Style>
+  <Style Selector="Button.toolbar.primary">
+    <Setter Property="Background" Value="{DynamicResource MyraAccentBrush}" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="Button.toolbar.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource MyraAccentBrush}" />
+    <Setter Property="Opacity" Value="0.88" />
+  </Style>
+  <Style Selector="Button.iconbtn">
+    <Setter Property="Width" Value="28" />
+    <Setter Property="Height" Value="28" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="{DynamicResource MyraText2Brush}" />
+    <Setter Property="CornerRadius" Value="7" />
+  </Style>
+  <Style Selector="Button.iconbtn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource MyraFill2Brush}" />
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource MyraTextBrush}" />
+  </Style>
+  <Style Selector="Button.iconbtn PathIcon">
+    <Setter Property="Width" Value="14" />
+    <Setter Property="Height" Value="14" />
+  </Style>
+
+  <!-- Chips (.chip, .chip.on) -->
+  <Style Selector="ToggleButton.chip">
+    <Setter Property="Background" Value="{DynamicResource MyraFillBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MyraLineBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="999" />
+    <Setter Property="Padding" Value="11,4" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+  <Style Selector="ToggleButton.chip:checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource MyraAccentBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MyraAccentBrush}" />
+    <Setter Property="TextElement.Foreground" Value="White" />
+  </Style>
+
+  <!-- Progress (.progress): a 4 px bar -->
+  <Style Selector="ProgressBar.slim">
+    <Setter Property="Height" Value="4" />
+    <Setter Property="MinHeight" Value="4" />
+    <Setter Property="Background" Value="{DynamicResource MyraFill2Brush}" />
+  </Style>
+
+  <!-- Search (.search) -->
+  <Style Selector="TextBox.search">
+    <Setter Property="CornerRadius" Value="{DynamicResource MyraRadiusControl}" />
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="Padding" Value="4,5" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+
+  <!-- Select (.select) -->
+  <Style Selector="ComboBox.select">
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="Padding" Value="10,3,6,3" />
+    <Setter Property="MinWidth" Value="120" />
+    <Setter Property="HorizontalAlignment" Value="Right" />
+  </Style>
+
+  <!-- Status pill (.status) -->
+  <Style Selector="Border.statuspill">
+    <Setter Property="CornerRadius" Value="999" />
+    <Setter Property="Padding" Value="8,2" />
+    <Setter Property="Background" Value="{DynamicResource MyraFillBrush}" />
+  </Style>
+  <Style Selector="Border.statuspill TextBlock">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource MyraText2Brush}" />
+  </Style>
+  <Style Selector="Border.statuspill Ellipse">
+    <Setter Property="Fill" Value="{DynamicResource MyraText2Brush}" />
+  </Style>
+  <Style Selector="Border.statuspill.ok"><Setter Property="Background" Value="{DynamicResource MyraOkSoftBrush}" /></Style>
+  <Style Selector="Border.statuspill.ok TextBlock"><Setter Property="Foreground" Value="{DynamicResource MyraOkBrush}" /></Style>
+  <Style Selector="Border.statuspill.ok Ellipse"><Setter Property="Fill" Value="{DynamicResource MyraOkBrush}" /></Style>
+  <Style Selector="Border.statuspill.warn"><Setter Property="Background" Value="{DynamicResource MyraWarnSoftBrush}" /></Style>
+  <Style Selector="Border.statuspill.warn TextBlock"><Setter Property="Foreground" Value="{DynamicResource MyraWarnBrush}" /></Style>
+  <Style Selector="Border.statuspill.warn Ellipse"><Setter Property="Fill" Value="{DynamicResource MyraWarnBrush}" /></Style>
+  <Style Selector="Border.statuspill.err"><Setter Property="Background" Value="{DynamicResource MyraErrSoftBrush}" /></Style>
+  <Style Selector="Border.statuspill.err TextBlock"><Setter Property="Foreground" Value="{DynamicResource MyraErrBrush}" /></Style>
+  <Style Selector="Border.statuspill.err Ellipse"><Setter Property="Fill" Value="{DynamicResource MyraErrBrush}" /></Style>
+  <Style Selector="Border.statuspill.live"><Setter Property="Background" Value="{DynamicResource MyraAccentSoftBrush}" /></Style>
+  <Style Selector="Border.statuspill.live TextBlock"><Setter Property="Foreground" Value="{DynamicResource MyraAccentBrush}" /></Style>
+  <Style Selector="Border.statuspill.live Ellipse"><Setter Property="Fill" Value="{DynamicResource MyraAccentBrush}" /></Style>
+
+  <!-- Selectable sidebar -->
+  <Style Selector="ListBox.sidebar">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Padding" Value="0" />
+  </Style>
+  <Style Selector="ListBox.sidebar ListBoxItem">
+    <Setter Property="Padding" Value="10,7" />
+    <Setter Property="Margin" Value="0,1" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="CornerRadius" Value="8" />
+  </Style>
+  <Style Selector="ListBox.sidebar ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource MyraFillBrush}" />
+  </Style>
+  <Style Selector="ListBox.sidebar ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource MyraAccentSoftBrush}" />
+  </Style>
+  <Style Selector="ListBox.sidebar ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource MyraAccentSoftBrush}" />
+  </Style>
+  <Style Selector="ListBox.sidebar ListBoxItem:selected:focus /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource MyraAccentSoftBrush}" />
+  </Style>
+  <Style Selector="ListBox.sidebar ListBoxItem:selected PathIcon.navIcon">
+    <Setter Property="Foreground" Value="{DynamicResource MyraAccentBrush}" />
+  </Style>
+
+  <!-- Settings tab strip -->
+  <Style Selector="RadioButton.settingsTab">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="8,6" />
+    <Setter Property="MinWidth" Value="70" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="PART_Tab" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}"
+                Padding="{TemplateBinding Padding}" MinWidth="{TemplateBinding MinWidth}">
+          <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="Center" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="RadioButton.settingsTab:pointerover /template/ Border#PART_Tab">
+    <Setter Property="Background" Value="{DynamicResource MyraFillBrush}" />
+  </Style>
+  <Style Selector="RadioButton.settingsTab:checked /template/ Border#PART_Tab">
+    <Setter Property="Background" Value="{DynamicResource MyraAccentSoftBrush}" />
+  </Style>
+  <Style Selector="RadioButton.settingsTab:checked PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource MyraAccentBrush}" />
+  </Style>
+  <Style Selector="RadioButton.settingsTab:checked TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource MyraAccentBrush}" />
+  </Style>
+</Styles>

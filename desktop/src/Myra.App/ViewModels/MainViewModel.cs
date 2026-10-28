@@ -10,16 +10,34 @@ namespace Myra.App.ViewModels;
 
 public sealed record SourceInput(string Name, string Url);
 
-/// Sidebar sections, in macOS order. Settings opens a dialog instead of a section.
+/// Pages the shell can show (macOS AppSection). Settings is a sidebar item that opens its own window, not a page.
+/// Personal (Watchlist and Collections) has no sidebar item; the More menu opens it.
 public enum ShellSection
 {
     Home,
-    Library,
-    OfflineLibrary,
+    Sources,
+    Downloads,
+    Transfers,
     Personal,
 }
 
-public sealed record ShellNavItem(ShellSection Section, string Label, string Icon);
+/// One selectable sidebar row. <see cref="Section"/> is null for Settings, which opens a window instead of a page.
+public sealed partial class ShellNavItem(ShellSection? section, string label, string icon, string group = "", bool startsGroup = false) : ObservableObject
+{
+    public ShellSection? Section { get; } = section;
+    public string Label { get; } = label;
+    public string Icon { get; } = icon;
+    /// Group title shown above the first row of the group ("Watch Now", "Library", "Torrents", "Myra").
+    public string Group { get; } = group;
+    public bool StartsGroup { get; } = startsGroup;
+
+    /// Count shown beside the row. The sidebar hides the badge when the count is zero.
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasBadge), nameof(BadgeText), nameof(AutomationName))] private int _badge;
+
+    public bool HasBadge => Badge > 0;
+    public string BadgeText => Badge.ToString("N0");
+    public string AutomationName => HasBadge ? $"{Label}, {Badge}" : Label;
+}
 
 public sealed partial class MainViewModel : ObservableObject
 {
@@ -48,7 +66,12 @@ public sealed partial class MainViewModel : ObservableObject
         Downloads.ErrorRaised += message => ErrorMessage = message;
         Downloads.Notice += ShowToast;
         Downloads.PropertyChanged += OnDownloadsChanged;
-        Store.Batches.CollectionChanged += (_, _) => Downloads.UpdateTotals();
+        Store.Batches.CollectionChanged += (_, _) =>
+        {
+            Downloads.UpdateTotals();
+            UpdateShellCounts();
+        };
+        InitializeShell();
         Store.Items.CollectionChanged += (_, _) =>
         {
             if (Offline.IsActive) _ = Offline.Reload();
@@ -90,19 +113,22 @@ public sealed partial class MainViewModel : ObservableObject
     public ObservableCollection<GlobalResultViewModel> GlobalResults { get; } = [];
     public ObservableCollection<GlobalSearchFailure> IndexFailures { get; } = [];
 
+    /// Sidebar rows in order: Watch Now (Home), Library (Sources, Downloaded), Torrents (Transfers), Myra (Settings).
     public IReadOnlyList<ShellNavItem> NavItems { get; } =
     [
-        new(ShellSection.Home, "Home", "IconHome"),
-        new(ShellSection.Library, "Library", "IconFolder"),
-        new(ShellSection.OfflineLibrary, "Offline Library", "IconDrive"),
-        new(ShellSection.Personal, "Watchlist & Collections", "IconBookmark"),
+        new(ShellSection.Home, "Home", "IconHome", "Watch Now", startsGroup: true),
+        new(ShellSection.Sources, "Sources", "IconServer", "Library", startsGroup: true),
+        new(ShellSection.Downloads, "Downloaded", "IconDownload", "Library"),
+        new(ShellSection.Transfers, "Transfers", "IconTransfers", "Torrents", startsGroup: true),
+        new(null, "Settings", "IconSettings", "Myra", startsGroup: true),
     ];
 
     /// The Pick Something window state last opened (for checks).
     public PickViewModel? LastPick { get; set; }
 
-    [ObservableProperty] private ShellNavItem _selectedNav;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsHome), nameof(IsLibrary), nameof(IsOffline), nameof(IsPersonal), nameof(SectionTitle), nameof(ShowInspector))]
+    [ObservableProperty] private ShellNavItem? _selectedNav;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsHome), nameof(IsSources), nameof(IsDownloads), nameof(IsTransfers), nameof(IsPersonal), nameof(SectionTitle), nameof(ShowInspector),
+        nameof(SearchPrompt), nameof(ToolbarSearchText), nameof(ShowHomeActions), nameof(ShowAskMyraRow))]
     private ShellSection _section = ShellSection.Home;
     [ObservableProperty] private Category? _selectedCategory;
     [ObservableProperty] private Uri? _currentUrl;
@@ -144,16 +170,20 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowThumbnails), nameof(ShowList))] private bool _hasVideos;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowChrome), nameof(ShowDownloadFooter), nameof(ShowInspector), nameof(ShowBrowserArea), nameof(ShowIndexCompletion))]
     private bool _isPlayerVisible;
+
+    partial void OnIsPlayerVisibleChanged(bool value) => UpdateToolbarAvailability();
     [ObservableProperty] private PlayerViewModel? _player;
 
     public bool IsHome => Section == ShellSection.Home;
-    public bool IsLibrary => Section == ShellSection.Library;
-    public bool IsOffline => Section == ShellSection.OfflineLibrary;
+    public bool IsSources => Section == ShellSection.Sources;
+    public bool IsDownloads => Section == ShellSection.Downloads;
+    public bool IsTransfers => Section == ShellSection.Transfers;
     public bool IsPersonal => Section == ShellSection.Personal;
     public string SectionTitle => Section switch
     {
-        ShellSection.Library => "Library",
-        ShellSection.OfflineLibrary => "Offline Library",
+        ShellSection.Sources => "Sources",
+        ShellSection.Downloads => "Downloaded",
+        ShellSection.Transfers => "Transfers",
         ShellSection.Personal => "Watchlist & Collections",
         _ => "Home",
     };
@@ -175,7 +205,7 @@ public sealed partial class MainViewModel : ObservableObject
     public bool ShowChrome => !IsPlayerFullscreen;
     public bool ShowBrowserArea => !IsPlayerVisible;
     public bool ShowDownloadFooter => (Downloads.HasRecords || Downloads.IsScanning) && ShowChrome;
-    public bool ShowInspector => IsLibrary && !IsPlayerVisible && Inspector.IsOpen;
+    public bool ShowInspector => IsSources && !IsPlayerVisible && Inspector.IsOpen;
     public string SearchWatermark => IsGlobalScope ? "Search all video files (3+ characters)" : "Search files and folders";
     public string SortNameLabel => SortField == DirectorySortField.Name ? (SortAscending ? "File / Folder Name ▲" : "File / Folder Name ▼") : "File / Folder Name";
     public string SortDateLabel => SortField == DirectorySortField.Date ? (SortAscending ? "Date Modified ▲" : "Date Modified ▼") : "Date Modified";
@@ -216,16 +246,34 @@ public sealed partial class MainViewModel : ObservableObject
 
     private bool _selectingQuietly;
 
-    partial void OnSelectedNavChanged(ShellNavItem value)
+    private bool _restoringNav;
+
+    partial void OnSelectedNavChanged(ShellNavItem? value)
     {
-        if (value is not null) Section = value.Section;
+        if (_restoringNav || value is null) return;
+        if (value.Section is { } section)
+        {
+            Section = section;
+            return;
+        }
+        // Settings opens its window; the page selection stays where it was.
+        _restoringNav = true;
+        SelectedNav = NavItems.FirstOrDefault(n => n.Section == Section);
+        _restoringNav = false;
+        _ = OpenSettingsAsync();
     }
 
     partial void OnSectionChanged(ShellSection value)
     {
-        if (SelectedNav?.Section != value) SelectedNav = NavItems.First(n => n.Section == value);
-        Offline.IsActive = value == ShellSection.OfflineLibrary;
+        if (SelectedNav?.Section != value)
+        {
+            _restoringNav = true;
+            SelectedNav = NavItems.FirstOrDefault(n => n.Section == value);
+            _restoringNav = false;
+        }
+        Offline.IsActive = value == ShellSection.Downloads;
         if (Offline.IsActive) _ = Offline.Reload();
+        RefreshToolbarActions();
     }
 
     [RelayCommand] private void ShowSection(ShellSection section) => Section = section;
@@ -235,8 +283,8 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnSelectedCategoryChanged(Category? value)
     {
         if (_selectingQuietly || value?.RootUrl is not { } root) return;
-        // Choosing a source in the sidebar browses it (macOS switches Global search back to Current).
-        Section = ShellSection.Library;
+        // Choosing a source browses it (macOS switches Global search back to Current).
+        Section = ShellSection.Sources;
         if (IsGlobalScope && SearchText.Length > 0) IsGlobalScope = false;
         _ = NavigateAsync(root);
     }
@@ -301,6 +349,8 @@ public sealed partial class MainViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(HasSources));
         OnPropertyChanged(nameof(HasNoSources));
+        UpdateShellCounts();
+        NotifyIndexFooter();
     }
 
     private async Task<Category?> ValidateSourceAsync(SourceInput input)
@@ -440,6 +490,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     partial void OnSearchTextChanged(string value)
     {
+        OnPropertyChanged(nameof(ToolbarSearchText));
         OnPropertyChanged(nameof(ShowingGlobalResults));
         OnPropertyChanged(nameof(ShowingBrowser));
         TrackGlobalTransition();
@@ -449,6 +500,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     partial void OnIsGlobalScopeChanged(bool value)
     {
+        OnPropertyChanged(nameof(SearchPrompt));
         TrackGlobalTransition();
         if (value)
         {
@@ -694,6 +746,7 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(IndexFailedPaths));
         OnPropertyChanged(nameof(IndexProgress));
         OnPropertyChanged(nameof(IndexRefreshError));
+        NotifyIndexFooter();
         IsIndexing = controller.IsRefreshing;
         IsIndexPaused = controller.IsPaused;
         var p = controller.Progress;
@@ -708,6 +761,7 @@ public sealed partial class MainViewModel : ObservableObject
             foreach (var failure in controller.Failures) IndexFailures.Add(failure);
             OnPropertyChanged(nameof(HasIndexFailures));
             OnPropertyChanged(nameof(IndexFailureLabel));
+            NotifyIndexFooter();
         }
     }
 
@@ -729,6 +783,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (e.PropertyName is nameof(DownloadManager.HasRecords) or nameof(DownloadManager.IsScanning))
             OnPropertyChanged(nameof(ShowDownloadFooter));
+        UpdateShellCounts();
     }
 
     [RelayCommand]
@@ -832,12 +887,14 @@ public sealed partial class MainViewModel : ObservableObject
     public Func<Task>? ShowAiSettings { get; set; }
 
     /// Opens the AI workspace on a tool, optionally with a title selected. AI runs only when the user asks there.
-    public async Task OpenAiAsync(AiFeature feature, EntertainmentTitle? title = null)
+    public async Task OpenAiAsync(AiFeature feature, EntertainmentTitle? title = null, string? prompt = null)
     {
         if (ShowAiWorkspace is null) return;
         EntertainmentTitle? play;
         using (var workspace = new AiWorkspaceViewModel(this, feature, title))
         {
+            // Prefilled text is shown only; nothing is sent until the user asks in the workspace.
+            if (!string.IsNullOrWhiteSpace(prompt)) workspace.Prompt = prompt.Trim();
             try
             {
                 play = await ShowAiWorkspace(workspace);
@@ -1209,8 +1266,10 @@ public sealed partial class MainViewModel : ObservableObject
         SaveStore();
         _services.IndexRefresh.Mode = Store.Settings.IndexingMode;
         App.ApplyTheme(Store.Settings.Theme);
+        Myra.App.Styles.MyraAccentPalette.Apply(Store.Settings.AccentColor);
         OnPropertyChanged(nameof(ThemeLabel));
         OnPropertyChanged(nameof(ThemeIcon));
+        NotifyAppearance();
         // A new TMDB token starts enrichment after the reload.
         _ = Entertainment.ReloadAsync();
     }

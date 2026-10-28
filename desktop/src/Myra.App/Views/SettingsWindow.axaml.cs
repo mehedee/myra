@@ -1,16 +1,46 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Platform.Storage;
+using Myra.App.Controls;
 using Myra.App.Services;
 using Myra.Core;
 
 namespace Myra.App.Views;
 
+/// Settings tabs in display order (macOS MyraSettingsTab, with Discovery for credentials and AI).
+public enum SettingsTab
+{
+    General,
+    Library,
+    Downloads,
+    Playback,
+    Discovery,
+    Torrents,
+}
+
+/// Settings window: six tabs of grouped rows and one shared Save Settings action.
+/// Changes to values apply as they are made, as on macOS. Save Settings also stores typed credentials and
+/// writes everything to disk; Close does the same, so closing never loses an edit.
 public partial class SettingsWindow : Window
 {
-    private static readonly (IndexingMode Mode, string Label)[] IndexingChoices =
-        [(IndexingMode.Balanced, "Balanced"), (IndexingMode.LowImpact, "Low impact")];
+    private static readonly (SettingsTab Tab, string Title, string Icon)[] TabInfo =
+    [
+        (SettingsTab.General, "General", "IconSettings"),
+        (SettingsTab.Library, "Library", "IconStack"),
+        (SettingsTab.Downloads, "Downloads", "IconDownload"),
+        (SettingsTab.Playback, "Playback", "IconPlay"),
+        (SettingsTab.Discovery, "Discovery", "IconSparkles"),
+        (SettingsTab.Torrents, "Torrents", "IconTransfers"),
+    ];
 
+    private readonly AppSettings _settings;
+    private readonly PlayerPersonalState _player;
     private readonly AppServices? _services;
+    private readonly Dictionary<SettingsTab, StackPanel> _pages = [];
+    private readonly Dictionary<SettingsTab, RadioButton> _tabs = [];
+    /// Work done by Save Settings, in addition to the settings file: typed credentials. Each returns an error message, or null.
+    private readonly List<Func<string?>> _pendingSaves = [];
 
     public SettingsWindow() : this(new AppSettings(), new PlayerPersonalState())
     {
@@ -19,49 +49,136 @@ public partial class SettingsWindow : Window
     public SettingsWindow(AppSettings settings, PlayerPersonalState player, AppServices? services = null)
     {
         InitializeComponent();
-        DataContext = settings;
+        _settings = settings;
+        _player = player;
         _services = services;
-        BuildAppearance(settings);
-        if (services is not null) BuildServices(services);
+        DataContext = settings;
 
-        IndexingBox.ItemsSource = IndexingChoices.Select(c => c.Label).ToList();
-        IndexingBox.SelectedIndex = Array.FindIndex(IndexingChoices, c => c.Mode == settings.IndexingMode);
-        IndexingBox.SelectionChanged += (_, _) => settings.IndexingMode = IndexingChoices[Math.Max(0, IndexingBox.SelectedIndex)].Mode;
-
-        var audio = PlayerLanguagePreference.Choices;
-        AudioBox.ItemsSource = audio.Select(c => c.Label).ToList();
-        AudioBox.SelectedIndex = Math.Max(0, Array.FindIndex(audio, c => c.Code == player.AudioLanguage));
-        AudioBox.SelectionChanged += (_, _) => player.AudioLanguage = audio[Math.Max(0, AudioBox.SelectedIndex)].Code;
-
-        (string Code, string Label)[] subtitles = [.. PlayerLanguagePreference.Choices, ("off", "Off")];
-        SubtitleBox.ItemsSource = subtitles.Select(c => c.Label).ToList();
-        SubtitleBox.SelectedIndex = Math.Max(0, Array.FindIndex(subtitles, c => c.Code == player.SubtitleLanguage));
-        SubtitleBox.SelectionChanged += (_, _) => player.SubtitleLanguage = subtitles[Math.Max(0, SubtitleBox.SelectedIndex)].Code;
-
-        BrowseDownloads.Click += async (_, _) =>
+        foreach (var (tab, title, icon) in TabInfo)
         {
-            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Download folder" });
-            if (folders.FirstOrDefault()?.TryGetLocalPath() is { } path) settings.DownloadDirectory = path;
-        };
-        BrowseAria2.Click += async (_, _) =>
-        {
-            if (await PickExecutable("aria2c") is { } path) settings.Aria2PathOverride = path;
-        };
-        BrowseVlc.Click += async (_, _) =>
-        {
-            if (await PickExecutable("vlc") is { } path) settings.VlcPathOverride = path;
-        };
+            var page = new StackPanel { IsVisible = false };
+            _pages[tab] = page;
+            TabPages.Children.Add(page);
+            var button = new RadioButton
+            {
+                Name = "Tab_" + tab,
+                GroupName = "SettingsTabs",
+                Classes = { "settingsTab" },
+                Content = new StackPanel
+                {
+                    Spacing = 4,
+                    Children =
+                    {
+                        new PathIcon { Data = ShellIcon.Geometry(icon), Width = 20, Height = 20, HorizontalAlignment = HorizontalAlignment.Center },
+                        new TextBlock { Text = title, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center },
+                    },
+                },
+            };
+            Avalonia.Automation.AutomationProperties.SetName(button, title);
+            button.IsCheckedChanged += (_, _) =>
+            {
+                if (button.IsChecked == true) ShowTab(tab);
+            };
+            _tabs[tab] = button;
+            TabStrip.Children.Add(button);
+        }
+
+        BuildGeneral();
+        BuildLibrary();
+        BuildDownloads();
+        BuildPlayback();
+        BuildDiscovery();
+        BuildTorrents();
+        SelectTab(SettingsTab.General);
+
+        SaveButton.Click += (_, _) => Save();
         CloseButton.Click += (_, _) =>
         {
-            try
-            {
-                player.Save();
-            }
-            catch (IOException)
-            {
-            }
+            Save();
             Close();
         };
+        Closed += (_, _) => Persist();
+    }
+
+    /// The tab on screen.
+    public SettingsTab SelectedTab { get; private set; }
+
+    public IReadOnlyList<SettingsTab> Tabs => TabInfo.Select(t => t.Tab).ToList();
+
+    /// The groups of one tab, in order, for checks.
+    public IReadOnlyList<string> GroupTitles(SettingsTab tab) =>
+        _pages[tab].Children.OfType<SettingsGroup>().Select(g => g.Title).ToList();
+
+    public void SelectTab(SettingsTab tab)
+    {
+        _tabs[tab].IsChecked = true;
+        ShowTab(tab);
+    }
+
+    private void ShowTab(SettingsTab tab)
+    {
+        SelectedTab = tab;
+        foreach (var (key, page) in _pages) page.IsVisible = key == tab;
+    }
+
+    /// The shared Save Settings action: typed credentials, settings, player preferences. Returns true when all succeeded.
+    public bool Save()
+    {
+        var errors = _pendingSaves.Select(save => save()).OfType<string>().ToList();
+        var persistError = Persist();
+        if (persistError is not null) errors.Add(persistError);
+        SaveStatus.Text = errors.Count == 0 ? "Settings saved." : string.Join(" ", errors);
+        return errors.Count == 0;
+    }
+
+    /// Writes the settings file and the player preferences. Returns an error message, or null.
+    private string? Persist()
+    {
+        try
+        {
+            _player.Save();
+            _settings.Clamp();
+            if (_services is not null)
+            {
+                _services.Store.Save();
+                _services.IndexRefresh.Mode = _settings.IndexingMode;
+            }
+            return null;
+        }
+        catch (IOException ex)
+        {
+            return "Could not save settings: " + ex.Message;
+        }
+    }
+
+    // ---------- Shared builders ----------
+
+    private StackPanel Page(SettingsTab tab) => _pages[tab];
+
+    private static SettingsRow TextRow(string title, string? detail, string? watermark, string value, Action<string> changed, out TextBox box, double width = 240)
+    {
+        box = new TextBox { Text = value, Watermark = watermark, Width = width, Classes = { "search" } };
+        var field = box;
+        OnText(field, changed);
+        return new SettingsRow(title, detail, box);
+    }
+
+    /// Runs <paramref name="changed"/> as soon as the box text changes. TextChanged is deferred, so Save Settings could miss a fresh edit.
+    private static void OnText(TextBox box, Action<string> changed) =>
+        box.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBox.TextProperty) changed(box.Text ?? "");
+        };
+
+    private static TextBox Secret(string watermark, double width = 240) =>
+        new() { PasswordChar = '•', Watermark = watermark, Width = width, Classes = { "search" } };
+
+    private static Button LinkRow(string text, string url) => AppDialog.LinkButton(text, url);
+
+    private async Task<string?> PickFolder(string title)
+    {
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = title });
+        return folders.FirstOrDefault()?.TryGetLocalPath();
     }
 
     private async Task<string?> PickExecutable(string name)
@@ -75,4 +192,13 @@ public partial class SettingsWindow : Window
         });
         return files.FirstOrDefault()?.TryGetLocalPath();
     }
+
+    private static TextBlock InlineStatus() => new()
+    {
+        Classes = { "rowDetail" },
+        TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+        TextTrimming = Avalonia.Media.TextTrimming.None,
+        IsVisible = false,
+        Margin = new Thickness(12, 9),
+    };
 }

@@ -1,0 +1,114 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Myra.App.ViewModels"
+             xmlns:core="using:Myra.Core"
+             x:Class="Myra.App.Chrome.ShellToolbar"
+             x:DataType="vm:MainViewModel">
+  <!--
+    Unified toolbar. Always: page title, search field, More. Home adds Pick Something, the Myra AI menu and
+    Filters (a popover with the active-filter summary). Other pages add their own actions from
+    MainViewModel.ToolbarActions (Refresh and Add Source, Pause All and Clear Completed, Open Link).
+  -->
+  <Border Classes="toolbar" Padding="14,8">
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+      <TextBlock Text="{Binding SectionTitle}" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center" Margin="2,0" TextTrimming="CharacterEllipsis" />
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+        <TextBox x:Name="SearchBox" Classes="search" Width="280" Text="{Binding ToolbarSearchText}" Watermark="{Binding SearchPrompt}"
+                 AutomationProperties.Name="{Binding SearchPrompt}">
+          <TextBox.InnerLeftContent>
+            <PathIcon Data="{StaticResource IconSearch}" Width="13" Height="13" Opacity="0.6" Margin="9,0,0,0" />
+          </TextBox.InnerLeftContent>
+          <TextBox.InnerRightContent>
+            <Button Classes="iconbtn" Width="24" Height="24" Command="{Binding ClearToolbarSearchCommand}" ToolTip.Tip="Clear search"
+                    IsVisible="{Binding HasToolbarSearchText}">
+              <PathIcon Data="{StaticResource IconClose}" Width="10" Height="10" />
+            </Button>
+          </TextBox.InnerRightContent>
+        </TextBox>
+
+        <!-- Home: Pick Something, Myra AI, Filters -->
+        <StackPanel Orientation="Horizontal" Spacing="2" IsVisible="{Binding ShowHomeActions}">
+          <Button x:Name="PickButton" Classes="toolbar" Command="{Binding Home.PickSomethingCommand}" IsEnabled="{Binding Home.CanPick}"
+                  ToolTip.Tip="Pick Something to watch" AutomationProperties.Name="Pick Something">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <PathIcon Data="{StaticResource IconDice}" Width="14" Height="14" />
+              <TextBlock Text="Pick" />
+            </StackPanel>
+          </Button>
+          <Button x:Name="AiButton" Classes="toolbar" ToolTip.Tip="Myra AI: recommendations, questions and collections" AutomationProperties.Name="Myra AI">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <PathIcon Data="{StaticResource IconSparkles}" Width="14" Height="14" />
+              <TextBlock Text="Myra AI" />
+              <PathIcon Data="{StaticResource IconChevronDown}" Width="9" Height="9" Opacity="0.6" />
+            </StackPanel>
+            <Button.Flyout>
+              <MenuFlyout>
+                <MenuItem Header="Recommend for Tonight…" Command="{Binding OpenAiCommand}" CommandParameter="{x:Static core:AiFeature.SmartPick}" />
+                <MenuItem Header="Ask Myra…" Command="{Binding OpenAiCommand}" CommandParameter="{x:Static core:AiFeature.Assistant}" />
+                <MenuItem Header="Make a Collection…" Command="{Binding OpenAiCommand}" CommandParameter="{x:Static core:AiFeature.Collection}" />
+              </MenuFlyout>
+            </Button.Flyout>
+          </Button>
+          <Button x:Name="FiltersButton" Classes="toolbar" ToolTip.Tip="Filter Home" AutomationProperties.Name="Filters">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <PathIcon Data="{StaticResource IconFilter}" Width="14" Height="14"
+                        Foreground="{Binding HasActiveFilters, Converter={x:Static vm:ShellConverters.AccentIfTrue}}" />
+              <TextBlock x:Name="FiltersLabel" Text="{Binding FilterButtonLabel}" />
+            </StackPanel>
+            <Button.Flyout>
+              <Flyout Placement="BottomEdgeAlignedRight">
+                <Border x:Name="FiltersPopover" Width="320" Padding="4" DataContext="{Binding}">
+                  <StackPanel Spacing="10">
+                    <TextBlock Text="Filters" FontWeight="SemiBold" FontSize="14" />
+                    <TextBlock x:Name="FilterSummaryText" Text="{Binding FilterSummary}" Classes="caption" TextWrapping="Wrap" />
+                    <Grid ColumnDefinitions="90,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="8" ColumnSpacing="8">
+                      <TextBlock Text="Genre" VerticalAlignment="Center" />
+                      <ComboBox Grid.Column="1" ItemsSource="{Binding Home.Genres}" SelectedIndex="{Binding Home.GenreIndex}" HorizontalAlignment="Stretch" />
+                      <TextBlock Grid.Row="1" Text="Language" VerticalAlignment="Center" />
+                      <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding Home.Languages}" SelectedIndex="{Binding Home.LanguageIndex}" HorizontalAlignment="Stretch" />
+                      <TextBlock Grid.Row="2" Text="Year" VerticalAlignment="Center" />
+                      <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Home.Years}" SelectedIndex="{Binding Home.YearIndex}" HorizontalAlignment="Stretch" />
+                      <TextBlock Grid.Row="3" Text="Source" VerticalAlignment="Center" />
+                      <ComboBox Grid.Row="3" Grid.Column="1" ItemsSource="{Binding Home.Sources}" SelectedIndex="{Binding Home.SourceIndex}" HorizontalAlignment="Stretch" />
+                      <TextBlock Grid.Row="4" Text="Rating" VerticalAlignment="Center" />
+                      <ComboBox Grid.Row="4" Grid.Column="1" ItemsSource="{Binding Home.RatingChoices}" SelectedIndex="{Binding Home.RatingIndex}" HorizontalAlignment="Stretch" />
+                    </Grid>
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Text="Hide watched" VerticalAlignment="Center" />
+                      <ToggleSwitch Grid.Column="1" IsChecked="{Binding Home.HideWatched}" OnContent="{x:Null}" OffContent="{x:Null}" MinWidth="0" />
+                    </Grid>
+                    <Button Content="Reset Filters" HorizontalAlignment="Right" Command="{Binding Home.ResetCommand}" IsEnabled="{Binding HasActiveFilters}" />
+                  </StackPanel>
+                </Border>
+              </Flyout>
+            </Button.Flyout>
+          </Button>
+        </StackPanel>
+
+        <!-- Other pages -->
+        <ItemsControl ItemsSource="{Binding ToolbarActions}" IsVisible="{Binding HasToolbarActions}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Orientation="Horizontal" Spacing="2" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ShellToolbarAction">
+              <Button Classes="toolbar" Classes.primary="{Binding IsPrimary}" Command="{Binding InvokeCommand}" IsEnabled="{Binding IsEnabled}"
+                      ToolTip.Tip="{Binding Tooltip}" ToolTip.ShowOnDisabled="True" AutomationProperties.Name="{Binding Title}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <PathIcon Data="{Binding Icon, Converter={x:Static vm:ShellConverters.Icon}}" Width="14" Height="14" />
+                  <TextBlock Text="{Binding Title}" />
+                </StackPanel>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <Button x:Name="MoreButton" Classes="toolbar" ToolTip.Tip="More actions" AutomationProperties.Name="More actions">
+          <PathIcon Data="{StaticResource IconMore}" Width="16" Height="16" />
+        </Button>
+      </StackPanel>
+    </Grid>
+  </Border>
+</UserControl>

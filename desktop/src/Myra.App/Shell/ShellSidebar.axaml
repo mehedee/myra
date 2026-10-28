@@ -1,0 +1,107 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Myra.App.ViewModels"
+             xmlns:core="using:Myra.Core"
+             x:Class="Myra.App.Chrome.ShellSidebar"
+             x:DataType="vm:MainViewModel">
+  <!-- Sidebar: brand, grouped selectable navigation (built in code from MainViewModel.NavItems), indexing footer. -->
+  <UserControl.Resources>
+    <DataTemplate x:Key="NavRow" x:DataType="vm:ShellNavItem">
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" AutomationProperties.Name="{Binding AutomationName}">
+        <PathIcon Classes="navIcon" Data="{Binding Icon, Converter={x:Static vm:ShellConverters.Icon}}" Width="15" Height="15" />
+        <TextBlock Grid.Column="1" Text="{Binding Label}" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="2" Text="{Binding BadgeText}" IsVisible="{Binding HasBadge}" VerticalAlignment="Center"
+                   FontSize="12" Foreground="{DynamicResource MyraText2Brush}" />
+      </Grid>
+    </DataTemplate>
+  </UserControl.Resources>
+
+  <Border Classes="sidebar">
+    <DockPanel Margin="10">
+      <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="6,6,0,6">
+        <Image x:Name="BrandLogo" Source="/Assets/Myra.png" Width="22" Height="22" />
+        <TextBlock Text="Myra" FontWeight="Bold" FontSize="16" VerticalAlignment="Center" />
+      </StackPanel>
+
+      <!-- Indexing status (macOS RootView sidebar footer) -->
+      <Border DockPanel.Dock="Bottom" x:Name="IndexFooter" Background="{DynamicResource MyraFillBrush}" CornerRadius="10" Padding="10" Margin="0,8,0,0">
+        <StackPanel Spacing="6">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <PathIcon x:Name="IndexFooterIcon" Data="{Binding IndexFooterIcon, Converter={x:Static vm:ShellConverters.Icon}}" Width="13" Height="13"
+                      Foreground="{DynamicResource MyraAccentBrush}" />
+            <TextBlock x:Name="IndexFooterTitle" Text="{Binding IndexFooterTitle}" FontSize="12" FontWeight="Bold" TextWrapping="Wrap" />
+          </StackPanel>
+          <StackPanel Spacing="2">
+            <TextBlock Text="{Binding IndexFooterTitles}" FontSize="12" Foreground="{DynamicResource MyraText2Brush}" />
+            <TextBlock x:Name="IndexFooterLine" Text="{Binding IndexFooterLine}" FontSize="12" Foreground="{DynamicResource MyraText2Brush}" />
+          </StackPanel>
+          <TextBlock x:Name="IndexFooterDetail" Text="{Binding IndexFooterDetail}" Classes="caption" TextWrapping="Wrap" />
+          <ProgressBar Classes="slim" IsIndeterminate="True" IsVisible="{Binding IsIndexing}" />
+
+          <!-- While a refresh runs: Pause or Resume, and Cancel. -->
+          <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsIndexing}">
+            <Button x:Name="IndexPauseButton" Padding="8,2" FontSize="12" Command="{Binding TogglePauseIndexingCommand}">
+              <Panel>
+                <TextBlock Text="Pause" IsVisible="{Binding !IsIndexPaused}" />
+                <TextBlock Text="Resume" IsVisible="{Binding IsIndexPaused}" />
+              </Panel>
+            </Button>
+            <Button x:Name="IndexCancelButton" Content="Cancel" Padding="8,2" FontSize="12" Command="{Binding CancelIndexingCommand}" />
+          </StackPanel>
+
+          <!-- Otherwise: an immediate Refresh Library, and the index management menu. -->
+          <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding ShowIndexManage}">
+            <Button x:Name="RefreshLibraryButton" Padding="8,2" FontSize="12" Command="{Binding RefreshIndexNowCommand}"
+                    ToolTip.Tip="Refresh Library now (Ctrl+R)">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <PathIcon Data="{StaticResource IconRefresh}" Width="11" Height="11" />
+                <TextBlock Text="Refresh Library" />
+              </StackPanel>
+            </Button>
+            <Button x:Name="ManageIndexButton" Padding="8,2" FontSize="12" ToolTip.Tip="Manage the library index">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <TextBlock Text="Manage" />
+                <PathIcon Data="{StaticResource IconChevronDown}" Width="9" Height="9" />
+              </StackPanel>
+              <Button.Flyout>
+                <MenuFlyout Placement="TopEdgeAlignedLeft">
+                  <MenuItem Header="Refresh Library" Command="{Binding RefreshIndexNowCommand}" />
+                  <MenuItem Header="Refresh Due Folders" Command="{Binding RefreshDueFoldersCommand}" />
+                  <MenuItem Header="Choose folders…" Command="{Binding OpenIndexManagementCommand}" />
+                  <MenuItem Header="Full rescan…" Command="{Binding OpenIndexManagementCommand}" />
+                  <Separator />
+                  <MenuItem Header="Index Management…" Command="{Binding OpenIndexManagementCommand}" />
+                </MenuFlyout>
+              </Button.Flyout>
+            </Button>
+          </StackPanel>
+
+          <TextBlock x:Name="IndexFooterError" Text="{Binding IndexFooterError}" IsVisible="{Binding HasIndexFooterError}"
+                     FontSize="11" Foreground="{DynamicResource MyraWarnBrush}" TextWrapping="Wrap" MaxLines="3" />
+          <Button x:Name="IndexIssuesButton" IsVisible="{Binding ShowIndexFailures}" Padding="6,1" FontSize="11" Classes="link"
+                  Foreground="{DynamicResource MyraWarnBrush}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <PathIcon Data="{StaticResource IconWarning}" Width="11" Height="11" />
+              <TextBlock Text="{Binding IndexFailureLabel}" />
+            </StackPanel>
+            <Button.Flyout>
+              <Flyout>
+                <ItemsControl ItemsSource="{Binding IndexIssueLines}" MaxWidth="460">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                      <TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,2" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </Flyout>
+            </Button.Flyout>
+          </Button>
+        </StackPanel>
+      </Border>
+
+      <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel x:Name="NavGroups" />
+      </ScrollViewer>
+    </DockPanel>
+  </Border>
+</UserControl>

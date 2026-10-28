@@ -1,14 +1,12 @@
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Reactive;
-using Myra.App.Services;
+using Myra.App.Chrome;
 using Myra.App.ViewModels;
 using Myra.Core;
 
 namespace Myra.App.Views;
 
-/// Main window: sidebar, sections, embedded player, index status and download footer.
+/// Main window: sidebar, unified toolbar, the page for the selected section, embedded player and download footer.
 /// It also opens the shell's own windows (Details, Pick, choosers, collections) for the view models.
 public partial class MainWindow : Window, IShellWindows
 {
@@ -17,21 +15,7 @@ public partial class MainWindow : Window, IShellWindows
     public MainWindow()
     {
         InitializeComponent();
-        EntryList.DoubleTapped += OnEntryDoubleTapped;
         KeyDown += OnKeyDown;
-        // The inspector is 460 px wide, capped by the library width; it overlays the browser.
-        LibraryArea.GetObservable(BoundsProperty).Subscribe(new AnonymousObserver<Rect>(bounds =>
-            InspectorPanel.Width = Math.Max(0, Math.Min(460, bounds.Width))));
-        // The sidebar logo shows the chosen Myra icon and follows later changes (Settings, theme).
-        ShowBrandLogo();
-        MyraAppearance.Changed += ShowBrandLogo;
-        Closed += (_, _) => MyraAppearance.Changed -= ShowBrandLogo;
-    }
-
-    private void ShowBrandLogo()
-    {
-        if (MyraAppearance.CurrentName.Length > 0 && MyraAppearance.Image(MyraAppearance.CurrentName) is { } image)
-            BrandLogo.Source = image;
     }
 
     private MainViewModel? ViewModel => DataContext as MainViewModel;
@@ -43,6 +27,7 @@ public partial class MainWindow : Window, IShellWindows
         base.OnDataContextChanged(e);
         if (ViewModel is not { } vm) return;
         vm.Windows = this;
+        vm.FocusSearchRequested += Toolbar.FocusSearch;
         vm.ShowSourceDialog = category => new SourceDialog(category).ShowDialog<SourceInput?>(this);
         vm.Confirm = ConfirmAsync;
         vm.CopyText = async text =>
@@ -73,18 +58,12 @@ public partial class MainWindow : Window, IShellWindows
         _playerWindow.Activate();
     }
 
-    private void OnEntryDoubleTapped(object? sender, TappedEventArgs e)
-    {
-        if (EntryList.SelectedItem is EntryViewModel item) ViewModel?.OpenEntryCommand.Execute(item);
-    }
-
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (ViewModel is not { } vm || vm.IsPlayerVisible) return;
-        if (e.Key == Key.F && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        if (MyraCommands.FromShortcut(e.Key, e.KeyModifiers) is { } command)
         {
-            vm.Section = ShellSection.Library;
-            SearchBox.Focus();
+            vm.Post(command);
             e.Handled = true;
         }
         else if (e.Key == Key.Escape && vm.ShowInspector && e.Source is not TextBox)
@@ -92,7 +71,7 @@ public partial class MainWindow : Window, IShellWindows
             vm.Inspector.Close();
             e.Handled = true;
         }
-        else if (e.Key == Key.Back && vm.IsLibrary && e.Source is not TextBox)
+        else if (e.Key == Key.Back && vm.IsSources && e.Source is not TextBox)
         {
             vm.NavigateUpCommand.Execute(null);
             e.Handled = true;
