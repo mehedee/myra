@@ -404,9 +404,17 @@ public sealed class LibraryIndex : IDisposable
         {
             ThrowIfDisposed();
             var file = Path + ".failed-paths.json";
-            return File.Exists(file)
-                ? System.Text.Json.JsonSerializer.Deserialize<List<IndexPathFailure>>(File.ReadAllText(file)) ?? []
-                : [];
+            if (!File.Exists(file)) return [];
+            try
+            {
+                return System.Text.Json.JsonSerializer.Deserialize<List<IndexPathFailure>>(File.ReadAllText(file)) ?? [];
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                // Keep the damaged history for inspection, and allow library refreshes to continue.
+                File.Move(file, file + ".corrupt-" + Guid.NewGuid().ToString("N"));
+                return [];
+            }
         }
     }
 

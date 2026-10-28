@@ -19,6 +19,24 @@ public sealed class IndexReliabilityTests : IDisposable
     }
 
     [Fact]
+    public void CorruptFailureHistoryIsPreservedAndDoesNotBlockNewFailures()
+    {
+        var root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Myra-history-" + Guid.NewGuid());
+        Directory.CreateDirectory(root);
+        try
+        {
+            using var index = new LibraryIndex(System.IO.Path.Combine(root, "index.sqlite"));
+            var sidecar = index.Path + ".failed-paths.json";
+            File.WriteAllText(sidecar, "{ broken");
+            Assert.Empty(index.FailedPaths());
+            Assert.Equal("{ broken", File.ReadAllText(Assert.Single(Directory.GetFiles(root, "*.corrupt-*"))));
+            index.RecordFailure(new(Guid.NewGuid(), "Movies", "https://example.test/a", false, "Failed"));
+            Assert.Single(index.FailedPaths());
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public async Task FiveHundredRecordsCommitDuringTraversalAndCancelSkipsReconciliation()
     {
         using var index = new LibraryIndex(PathFor());
