@@ -291,7 +291,7 @@ public sealed class AiService : IDisposable
             {
                 // Two generations: refuse before the first one when the second cannot run today.
                 ConsumeRequest(config, needed: 2);
-                var raw = await Generate(provider, config, key, IntentInstructions, $"User request (data): {safePrompt}", 350, token);
+                var raw = await Generate(provider, config, key, IntentInstructions, $"User request (data): {safePrompt}", 350, token, new AiGenerationPurpose.Intent(feature));
                 intent = AiPrivacy.Decode<AiSearchIntent>(raw);
             }
             token.ThrowIfCancellationRequested();
@@ -314,7 +314,7 @@ public sealed class AiService : IDisposable
                 throw new AiException(AiErrorKind.MissingContext, context.EmptyResultMessage(feature));
             ConsumeRequest(config);
             var maximumTokens = Math.Max(256, Math.Min(provider.MaximumOutputTokens, config.MaximumOutputTokens));
-            var answer = await Generate(provider, config, key, ResponseInstructions, context.Prompt, maximumTokens, token);
+            var answer = await Generate(provider, config, key, ResponseInstructions, context.Prompt, maximumTokens, token, new AiGenerationPurpose.Answer(feature, feature.OutputFormat()), context.Aliases.Keys.ToList());
             token.ThrowIfCancellationRequested();
             var wire = AiPrivacy.Decode<AiWireResponse>(answer);
             var result = Validate(wire, context.Aliases, feature, context.MaximumMinutes, provider.Title);
@@ -419,9 +419,10 @@ public sealed class AiService : IDisposable
         Raise();
     }
 
-    private async Task<string> Generate(IAiProvider provider, AiSettings config, string key, string instructions, string prompt, int maximumTokens, CancellationToken token)
+    private async Task<string> Generate(IAiProvider provider, AiSettings config, string key, string instructions, string prompt, int maximumTokens, CancellationToken token, AiGenerationPurpose purpose, IReadOnlyList<string>? aliases = null)
     {
-        var raw = await provider.GenerateAsync(new AiGenerationRequest(config.Model, key, instructions, prompt, maximumTokens, config.Language), token)
+        var raw = await provider.GenerateAsync(new AiGenerationRequest(config.Model, key, instructions, prompt, maximumTokens, config.Language)
+            { Purpose = purpose, Aliases = aliases ?? [] }, token)
             .ConfigureAwait(false);
         lock (_lock)
         {
@@ -668,7 +669,7 @@ public sealed class AiService : IDisposable
             if (!feature.AllowsActions()) throw new AiException(AiErrorKind.InvalidResponse);
             actions.Add(new AiAction(kind, ids, AiPrivacy.Text(value, 1000), action.Year, mediaKind));
         }
-        return new AiResponse(AiPrivacy.Text(wire.Summary, 12_000), recommendations, actions,
+        return new AiResponse(AiPrivacy.Text(wire.Summary, 12_000), recommendations.Take(3).ToList(), actions,
             wire.Tags.Select(t => AiPrivacy.Text(t, 80)).ToList(), provider, SourceNote);
     }
 

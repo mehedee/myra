@@ -14,7 +14,11 @@ public static class AiProviderIds
 }
 
 /// One generation call. Key is "" for local providers.
-public sealed record AiGenerationRequest(string Model, string Key, string Instructions, string Prompt, int MaximumTokens, string Language);
+public sealed record AiGenerationRequest(string Model, string Key, string Instructions, string Prompt, int MaximumTokens, string Language)
+{
+    public AiGenerationPurpose? Purpose { get; init; }
+    public IReadOnlyList<string> Aliases { get; init; } = [];
+}
 
 /// A text-generation backend. OpenAI and Claude are built in. A local provider (for example a model
 /// served on this computer) can be added by implementing this interface with IsCloud = false and

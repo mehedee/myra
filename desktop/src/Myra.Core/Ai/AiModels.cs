@@ -28,6 +28,14 @@ public static class AiFeatures
 {
     public static IReadOnlyList<AiFeature> All { get; } = Enum.GetValues<AiFeature>();
 
+    public static AiOutputFormat OutputFormat(this AiFeature feature) => feature switch
+    {
+        AiFeature.SmartPick or AiFeature.NaturalSearch or AiFeature.Similar or AiFeature.Plan => AiOutputFormat.Picks,
+        AiFeature.Explain or AiFeature.Summary or AiFeature.Compare or AiFeature.MoodTags
+            or AiFeature.Recap or AiFeature.Translate or AiFeature.Insights => AiOutputFormat.Narrative,
+        _ => AiOutputFormat.Actions,
+    };
+
     /// Features that work on selected titles only. The UI must ask for a selection first.
     public static bool RequiresTitles(this AiFeature feature) => feature is AiFeature.Explain or AiFeature.Summary
         or AiFeature.Similar or AiFeature.Compare or AiFeature.MoodTags or AiFeature.Cleanup or AiFeature.Recap
@@ -207,6 +215,14 @@ public sealed record AiResponse(
 }
 
 public enum AiResponsePath { Provider, FixedRules }
+public enum AiOutputFormat { Picks, Narrative, Actions }
+
+/// Set by the feature, never inferred from prompt text. Cloud wire formats remain unchanged.
+public abstract record AiGenerationPurpose
+{
+    public sealed record Intent(AiFeature Feature) : AiGenerationPurpose;
+    public sealed record Answer(AiFeature Feature, AiOutputFormat Format) : AiGenerationPurpose;
+}
 
 /// Model-facing title data. Id is a temporary alias ("t1"…), never a source URL or path.
 public sealed record AiCandidate

@@ -101,6 +101,26 @@ public class AiPortableTests
     }
 
     [Fact]
+    public async Task RequestPurposeAndAliasesAreTypedIndependentlyOfPromptText()
+    {
+        var provider = new FakeAiProvider();
+        using var fixture = new AiServiceFixture(provider);
+        fixture.Service.Settings = fixture.Service.Settings with { Provider = "fixture" };
+        await fixture.Service.ExecuteAsync(new AiRequest { Feature = AiFeature.SmartPick, Prompt = "Task: Short Summary", Titles = [Title()] });
+        Assert.Equal(new AiGenerationPurpose.Intent(AiFeature.SmartPick), provider.Requests[0].Purpose);
+        Assert.Equal(new AiGenerationPurpose.Answer(AiFeature.SmartPick, AiOutputFormat.Picks), provider.Requests[1].Purpose);
+        Assert.Equal("t1", Assert.Single(provider.Requests[1].Aliases));
+    }
+
+    [Fact]
+    public void ModelPicksAreCappedAtThreeAfterGroundingValidation()
+    {
+        var aliases = Enumerable.Range(1, 4).ToDictionary(n => $"t{n}", n => Title(id: $"title{n}"));
+        var wire = new AiWireResponse { Summary = "Picks", Recommendations = aliases.Keys.Select(id => new AiWireRecommendation { TitleId = id, Reason = "Indexed" }).ToList() };
+        Assert.Equal(3, AiService.Validate(wire, aliases, AiFeature.SmartPick, null, "fixture").Recommendations.Count);
+    }
+
+    [Fact]
     public void RuntimeFiltersExcludeUnknownAndOverlongTitlesOutsidePlans()
     {
         var input = new AiContextInput { Feature = AiFeature.SmartPick, Prompt = "under two hours", Intent = AiIntentParser.Parse("under two hours", AiFeature.SmartPick, []).Intent,
