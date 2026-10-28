@@ -20,6 +20,8 @@ dotnet publish src\Myra.App\Myra.App.csproj -c Release -r win-x64 --self-contain
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed" }
 
 New-Item -ItemType Directory -Force "$Out\tools", "$Out\licenses" | Out-Null
+dotnet publish tools\Myra.UpdateTool\Myra.UpdateTool.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DebugType=none -o "$Out\tools"
+if ($LASTEXITCODE -ne 0) { throw "updater publish failed" }
 $extract = Join-Path $env:TEMP "myra-aria2"
 Remove-Item -Recurse -Force $extract -ErrorAction SilentlyContinue
 Expand-Archive $cached -DestinationPath $extract
