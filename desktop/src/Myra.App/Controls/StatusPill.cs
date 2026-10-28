@@ -18,6 +18,8 @@ public enum StatusPillStyle
 /// A small capsule with a dot and a semibold label (macOS StatusPill). Colours come from Components.axaml.
 public sealed class StatusPill : Border
 {
+    protected override Type StyleKeyOverride => typeof(Border);
+
     private readonly TextBlock _label = new();
 
     public StatusPill(string text = "", StatusPillStyle style = StatusPillStyle.Neutral)

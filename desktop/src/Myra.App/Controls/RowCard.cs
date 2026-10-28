@@ -23,6 +23,8 @@ public sealed record RowCardItem(
 /// A panel of rows separated by 1 px lines (macOS RowCard). Downloads and Transfers use it.
 public sealed class RowCard : Border
 {
+    protected override Type StyleKeyOverride => typeof(Border);
+
     public RowCard(IEnumerable<RowCardItem> rows, bool showsThumbnails = true)
     {
         Classes.Add("panel");

@@ -152,12 +152,17 @@ public static class SubtitleIconChecks
         var window = new SettingsWindow(settings, services.PlayerState, services) { Height = 1700 };
         window.Show();
         await pump(() => false, 400);
-        check(HasText(window, "Myra Icon") && HasText(window, "AI settings are not available"), "Settings shows the icon picker and the AI section fallback");
+        check(HasText(window, "Myra icon"), "Settings shows the icon picker");
+        window.SelectTab(SettingsTab.Discovery);
+        await pump(() => false, 100);
+        check(HasText(window, "AI settings are not available"), "Settings shows the AI section fallback");
+        window.SelectTab(SettingsTab.General);
+        await pump(() => false, 100);
         var tiles = window.GetVisualDescendants().OfType<ToggleButton>().Where(t => t.Name?.StartsWith("IconFamily", StringComparison.Ordinal) == true).ToList();
         check(tiles.Count == 4, "Settings offers four icon families");
 
         var shell = new MainWindow();
-        var brand = shell.GetVisualDescendants().OfType<Image>().FirstOrDefault(i => i.Name == "BrandLogo");
+        var brand = Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(shell).OfType<Image>().FirstOrDefault(i => i.Name == "BrandLogo");
         var orbit = tiles.First(t => t.Name == "IconFamilyOrbit");
         Click(orbit);
         await pump(() => false, 200);
@@ -172,7 +177,7 @@ public static class SubtitleIconChecks
         await pump(() => other.Icon is not null, 2000);
         check(other.Icon is not null && ReferenceEquals(other.Icon, MyraAppearance.CurrentIcon), "a window opened later gets the chosen icon");
 
-        var variant = window.GetVisualDescendants().OfType<ComboBox>().First(c => c.ItemsSource is IEnumerable<string> items && items.Contains("Glass"));
+        var variant = window.GetVisualDescendants().OfType<ComboBox>().First(c => Avalonia.Automation.AutomationProperties.GetName(c) == "Icon style");
         variant.SelectedIndex = 3;
         await pump(() => false, 200);
         check(settings.IconVariant == "Glass" && MyraAppearance.CurrentName == "orbit-glass", "choosing Glass applies orbit-glass: " + MyraAppearance.CurrentName);
@@ -197,6 +202,7 @@ public static class SubtitleIconChecks
         SettingsHooks.CreateAiSettings = _ => new TextBlock { Text = "AI hook control" };
         var hooked = new SettingsWindow(settings, services.PlayerState, services) { Height = 1700 };
         hooked.Show();
+        hooked.SelectTab(SettingsTab.Discovery);
         await pump(() => false, 300);
         check(HasText(hooked, "AI hook control") && !HasText(hooked, "AI settings are not available"), "the AI section shows the hook control");
         hooked.Close();

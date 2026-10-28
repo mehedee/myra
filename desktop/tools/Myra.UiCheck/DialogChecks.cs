@@ -88,25 +88,31 @@ public static class DialogChecks
     {
         var window = await Open(new SettingsWindow(services.Store.Settings, services.PlayerState, services) { Height = 1500 }, "10-settings.png", pump);
         check(HasText(window, "This product uses the TMDB API but is not endorsed or certified by TMDB."), "Settings shows the TMDB notice");
-        check(HasText(window, "Home Discovery") && HasText(window, "Free-First Subtitles"), "Settings has Home Discovery and Free-First Subtitles");
+        window.SelectTab(SettingsTab.Discovery);
+        await pump(() => false, 100);
+        check(HasText(window, "Home Discovery"), "Settings has Home Discovery");
+        window.SelectTab(SettingsTab.Playback);
+        await pump(() => false, 100);
+        check(HasText(window, "Free-First Subtitles"), "Settings has Free-First Subtitles");
+        window.SelectTab(SettingsTab.Discovery);
+        await pump(() => false, 100);
         var omdb = Find<TextBox>(window, t => t.Watermark == "OMDb API Key (optional)");
-        var save = Find<Button>(window, b => b.Content as string == "Save API Key");
-        check(omdb is not null && save is not null, "Settings has OMDb key field");
-        if (omdb is not null && save is not null)
+        check(omdb is not null, "Settings has OMDb key field");
+        if (omdb is not null)
         {
             omdb.Text = "omdb-secret-123";
-            Click(save);
-            check(services.Secrets.Read(SecretNames.OmdbApiKey) == "omdb-secret-123", "OMDb key saved through ISecretStore");
+            check(window.Save() && services.Secrets.Read(SecretNames.OmdbApiKey) == "omdb-secret-123", "OMDb key saved through ISecretStore by Save Settings");
         }
         var token = Find<TextBox>(window, t => t.Watermark == "TMDB API Read Access Token");
-        var saveToken = Find<Button>(window, b => b.Content as string == "Save Token");
-        if (token is not null && saveToken is not null)
+        if (token is not null)
         {
             token.Text = "tmdb-secret-456";
-            Click(saveToken);
-            check(services.Secrets.Read(SecretNames.TmdbReadToken) == "tmdb-secret-456", "TMDB token saved through ISecretStore");
+            window.Save();
+            check(services.Secrets.Read(SecretNames.TmdbReadToken) == "tmdb-secret-456", "TMDB token saved through ISecretStore by Save Settings");
         }
-        var notify = Find<CheckBox>(window, c => c.Content as string == "Notify me about new episodes of followed series");
+        window.SelectTab(SettingsTab.General);
+        await pump(() => false, 100);
+        var notify = Find<ToggleSwitch>(window, c => Avalonia.Automation.AutomationProperties.GetName(c) == "Notify me about new episodes of followed series");
         if (notify is not null)
         {
             notify.IsChecked = true;
