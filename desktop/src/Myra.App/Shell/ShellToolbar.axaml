@@ -95,7 +95,7 @@
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:ShellToolbarAction">
               <Button Classes="toolbar" Classes.primary="{Binding IsPrimary}" Command="{Binding InvokeCommand}" IsEnabled="{Binding IsEnabled}"
-                      ToolTip.Tip="{Binding Tooltip}" AutomationProperties.Name="{Binding Title}">
+                      ToolTip.Tip="{Binding Tooltip}" ToolTip.ShowOnDisabled="True" AutomationProperties.Name="{Binding Title}">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                   <PathIcon Data="{Binding Icon, Converter={x:Static vm:ShellConverters.Icon}}" Width="14" Height="14" />
                   <TextBlock Text="{Binding Title}" />

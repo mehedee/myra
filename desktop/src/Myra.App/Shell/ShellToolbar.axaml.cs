@@ -47,7 +47,11 @@ public partial class ShellToolbar : UserControl
                 IsEnabled = availability.IsEnabled,
                 InputGesture = Gesture(command),
             };
-            if (availability.Reason is { } reason) ToolTip.SetTip(item, reason);
+            if (availability.Reason is { } reason)
+            {
+                ToolTip.SetTip(item, reason);
+                ToolTip.SetShowOnDisabled(item, true);
+            }
             item.Click += (_, _) => vm.Post(command);
             return item;
         }
