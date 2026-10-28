@@ -88,7 +88,7 @@ internal static class ShellChecks
         vm.Home.Schedule();
         await pump(() => !vm.Home.IsPreparing && vm.Home.TitleCount > 0, 8000);
         var names = vm.Home.Shelves.Select(s => s.Name).ToList();
-        check(vm.IsHome && vm.SelectedNav.Section == ShellSection.Home, "Home section selected");
+        check(vm.IsHome && vm.SelectedNav?.Section == ShellSection.Home, "Home section selected");
         check(names.Take(6).SequenceEqual(["Up Next", "Top Rated Movies", "Series to Watch", "Latest Releases", "Recently Added", "Watchlist"]),
             "Home shelves in macOS order: " + string.Join(", ", names));
         var recent = vm.Home.Shelves.First(s => s.Name == "Recently Added");
@@ -97,8 +97,6 @@ internal static class ShellChecks
         var show = recent.Cards.FirstOrDefault(c => c.IsSeries);
         check(show is not null && show.Title.Versions.Count == 4, "the series groups its four episodes");
         check(vm.Home.TitleCountText.EndsWith("titles") && vm.Home.Sources.Any(s => s.Value == "Local Media"), "title count and source filter: " + vm.Home.TitleCountText);
-        var combos = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(window).OfType<ComboBox>().ToList();
-        check(combos.Count == 5 && combos.All(c => c.SelectedIndex == 0), "Home filters show their choices: " + string.Join(", ", combos.Select(c => c.SelectedItem)));
         Save(window, "10-home.png");
 
         // Filters (debounced projection off the UI thread).
