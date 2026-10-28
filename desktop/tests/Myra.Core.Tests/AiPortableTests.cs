@@ -27,8 +27,19 @@ public class AiPortableTests
     [InlineData("English or Korean")]
     [InlineData("movies and series")]
     [InlineData("longer than 90 minutes")]
+    [InlineData("new movies")]
+    [InlineData("highly rated movies")]
     public void UncertainConstraintsPreventFallback(string prompt) =>
         Assert.False(AiIntentParser.Parse(prompt, AiFeature.SmartPick, [Title()]).IsConfident);
+
+    [Fact]
+    public void PluralGenreDoesNotRelaxTheRequest()
+    {
+        var parsed = AiIntentParser.Parse("comedies", AiFeature.SmartPick, [Title()]);
+        Assert.Equal("Comedy", parsed.Intent.Genre);
+        Assert.Equal("Comedy", parsed.Intent.Normalized("comedies").Genre);
+        Assert.Empty(AiFixtures.Prepare([Title()], AiFeature.SmartPick, "comedies", parsed.Intent).Aliases);
+    }
 
     [Fact]
     public void GenreSynonymsAndDecadeBoundsSurviveNormalization()

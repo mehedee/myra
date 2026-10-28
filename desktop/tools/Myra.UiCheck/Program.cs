@@ -50,6 +50,13 @@ void Save(MainWindow window, string name)
 if (nativeLinux) return await LinuxCursorChecks.StandaloneAsync(root, Check, Pump);
 if (Environment.GetEnvironmentVariable("MYRA_DIALOGS_ONLY") == "1") return await DialogChecks.StandaloneAsync(root, output);
 
+if (Environment.GetEnvironmentVariable("MYRA_PLAYER_LAYOUT_ONLY") == "1")
+{
+    PlayerLayoutChecks.Run(output, Check);
+    Console.WriteLine(failures.Count == 0 ? "ALL PLAYER LAYOUT CHECKS PASSED" : $"{failures.Count} CHECK(S) FAILED");
+    return failures.Count == 0 ? 0 : 1;
+}
+
 var work = Dispatcher.UIThread.InvokeAsync(async () =>
 {
     var services = new AppServices();

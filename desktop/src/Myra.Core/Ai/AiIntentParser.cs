@@ -32,8 +32,11 @@ public static class AiIntentParser
     private static bool Matches(string pattern, string text) =>
         Regex.IsMatch(text, @"\b(?:" + pattern + @")\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    private static string GenrePattern(string genre) => genre.EndsWith('y')
+        ? Regex.Escape(genre[..^1]) + "(?:y|ies)" : Regex.Escape(genre) + "s?";
+
     public static bool MentionsGenre(string genre, string prompt) =>
-        Matches(Regex.Escape(genre) + "s?", prompt)
+        Matches(GenrePattern(genre), prompt)
         || GenreAliases.Any(a => a.Genres.Contains(genre, StringComparer.OrdinalIgnoreCase) && Matches(a.Pattern, prompt));
 
     public static AiIntentParse Parse(string prompt, AiFeature feature, IReadOnlyList<EntertainmentTitle> titles)
@@ -59,7 +62,7 @@ public static class AiIntentParser
             .Where(g => MentionsGenre(g, text)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var alias in GenreAliases.Where(a => Matches(a.Pattern, text))) genres.UnionWith(alias.Genres);
         if (genres.Count > 1) confident = false;
-        foreach (var genre in genres) Take(@"\b" + Regex.Escape(genre) + @"s?\b");
+        foreach (var genre in genres) Take(@"\b" + GenrePattern(genre) + @"\b");
         foreach (var alias in GenreAliases) Take(@"\b(?:" + alias.Pattern + @")\b");
         var languages = Languages.Where(l => Matches(l.Key, text)).Select(l => l.Value).Distinct().ToList();
         if (languages.Count > 1) confident = false;
@@ -90,7 +93,7 @@ public static class AiIntentParser
             var amount = int.TryParse(m.Groups[1].Value, out var numeric) ? numeric : Numbers[m.Groups[1].Value];
             minutes = amount * (m.Groups[2].Value.StartsWith('h') ? 60 : 1);
         }
-        if (Matches(@"not|no|without|except|but|never|avoid|excluding|exclude|nothing|don't|doesn't|isn't|more than|at least|longer|shortest|longest|latest|oldest|best|worst|\d+|hours?|minutes?", text)) confident = false;
+        if (Matches(@"not|no|without|except|but|never|avoid|excluding|exclude|nothing|don't|doesn't|isn't|more than|at least|longer|shortest|longest|short|long|recent|recently|latest|new|newest|old|older|oldest|classic|last|past|top|best|worst|popular|trending|rated|rating|\d+|hours?|minutes?", text)) confident = false;
         var words = Regex.Matches(text, @"[\p{L}\p{N}]+").Select(m => m.Value).ToList();
         var titleWords = titles.SelectMany(t => Regex.Matches(t.Name.ToLowerInvariant(), @"[\p{L}\p{N}]+").Select(m => m.Value)).ToHashSet();
         var query = feature == AiFeature.NaturalSearch ? string.Join(' ', words.Where(w => w.Length > 1 && !new[] { "the", "and", "for", "with", "from", "something", "watch", "like", "want", "please", "find", "show", "me", "my" }.Contains(w) && titleWords.Contains(w))) : "";
