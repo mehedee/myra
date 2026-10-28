@@ -18,7 +18,7 @@ public static class SettingsHooks
 
     /// The Torrents tab. Return a <see cref="SettingsRowList"/> of the groups of the tab (Privacy, Streaming, Discovery
     /// Sources): each becomes a group of the page. Any other control is added to the page as it is. When null, the tab shows a "not available yet" note.
-    public static Func<AppServices, Control>? CreateTorrentSettings { get; set; };
+    public static Func<AppServices, Control>? CreateTorrentSettings { get; set; } = Myra.App.Torrents.TorrentSettingsView.Create;
 }
 
 /// A control that stands for several rows of one settings group. Settings moves each row into the group.

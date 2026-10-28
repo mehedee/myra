@@ -209,13 +209,16 @@ internal static class ShellRedesignChecks
         vm.ToolbarActions[1].InvokeCommand.Execute(null);
         check(services.Store.Batches.All(b => b.Status != TransferStatus.Completed), "Clear Completed removes the completed batch");
         check(!vm.ToolbarActions[1].IsEnabled && vm.ToolbarActions[1].Tooltip == "No completed downloads to clear.", "Clear Completed disables itself with a reason: " + vm.ToolbarActions[1].Tooltip);
-        check(Actions(ShellSection.Transfers).SequenceEqual(["Open Torrent Link"]) && !vm.ToolbarActions[0].IsEnabled, "Transfers toolbar: Open Torrent Link, disabled until the torrent worker hooks in");
+        check(Actions(ShellSection.Transfers).SequenceEqual(["Open Torrent Link"]) && vm.ToolbarActions[0].IsEnabled, "Transfers toolbar: Open Torrent Link, enabled by the torrent hook");
+        var torrentHook = vm.OpenTorrentLinkHandler;
+        vm.OpenTorrentLinkHandler = null;
+        check(!vm.ToolbarActions[0].IsEnabled && vm.Availability(MyraCommand.OpenTorrentLink).Reason is { Length: > 0 }, "Open Torrent Link disables itself with a reason when no handler is set");
         var linked = 0;
         vm.OpenTorrentLinkHandler = () => linked++;
         vm.Section = ShellSection.Home;
         vm.Post(MyraCommand.OpenTorrentLink);
         check(vm.Section == ShellSection.Transfers && linked == 1 && vm.ToolbarActions[0].IsEnabled, "Open Torrent Link goes to Transfers and calls the hook");
-        vm.OpenTorrentLinkHandler = null;
+        vm.OpenTorrentLinkHandler = torrentHook;
         // Keyboard shortcuts map to the same commands.
         check(MyraCommands.FromShortcut(Key.D2, KeyModifiers.Control) == MyraCommand.ShowSources && MyraCommands.FromShortcut(Key.F, KeyModifiers.Control) == MyraCommand.Find
             && MyraCommands.FromShortcut(Key.R, KeyModifiers.Control) == MyraCommand.RefreshLibrary && MyraCommands.FromShortcut(Key.K, KeyModifiers.Control | KeyModifiers.Shift) == MyraCommand.ClearCompletedDownloads,

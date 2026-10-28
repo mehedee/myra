@@ -50,6 +50,9 @@ void Save(MainWindow window, string name)
 if (nativeLinux) return await LinuxCursorChecks.StandaloneAsync(root, Check, Pump);
 if (Environment.GetEnvironmentVariable("MYRA_DIALOGS_ONLY") == "1") return await DialogChecks.StandaloneAsync(root, output);
 
+// Torrents run in isolated loopback mode with a stub discovery client: no check reaches a tracker, swarm or the internet.
+AppServices.CreateTorrents = services => PageCheckSupport.IsolatedTorrents(services, data);
+
 var work = Dispatcher.UIThread.InvokeAsync(async () =>
 {
     var services = new AppServices();
@@ -178,7 +181,6 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
         // Records survive a restart.
         var reloaded = AppStore.Load();
         Check(reloaded.Batches.Count == 4 && reloaded.Items.Count == 10, $"download records persisted ({reloaded.Batches.Count} batches, {reloaded.Items.Count} items)");
-        vm.ShowDownloadDetails = true;
         Save(window, "05-downloads.png");
         await services.Aria2.ShutdownAsync();
         Check(!services.Aria2.IsRunning, "aria2 shut down");
@@ -188,7 +190,6 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
         // Without aria2 the failure must be reported, not crash.
         await vm.Downloads.DownloadManifestAsync("Some.Show.S01E01.720p.mkv",
             [new DownloadManifestItem(new Uri(new Uri(root), "TV%20Series/Some%20Show/Season%201/Some.Show.S01E01.720p.mkv"), "Some Show/Some.Show.S01E01.720p.mkv", 1000)]);
-        vm.ShowDownloadDetails = true;
         Check(vm.Downloads.HasRecords && vm.Batches[0].Status == TransferStatus.Failed, "missing aria2 is reported");
         Save(window, "05-downloads.png");
     }
@@ -198,6 +199,9 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
     await ShellRedesignChecks.SettingsAsync(services, output, Check, Pump);
     await ShellRedesignChecks.ComponentsAsync(output, Check, Pump);
     await ShellRedesignChecks.MainWindowShotsAsync(window, vm, output, Pump);
+    await SourcesChecks.RunAsync(window, vm, services, root, output, Check, Pump);
+    await TransferChecks.RunAsync(window, vm, services, data, output, Check, Pump);
+    await SettingsTorrentUpdateChecks.RunAsync(services, data, output, Check, Pump);
     await AiChecks.RunAsync(window, vm, services, output, Check, Pump);
 
     // Player rules that need no libVLC.
