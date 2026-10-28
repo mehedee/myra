@@ -52,21 +52,22 @@
 
       <ContentControl x:Name="BottomSlot" DockPanel.Dock="Bottom">
         <ThemeVariantScope RequestedThemeVariant="Dark">
-        <Border x:Name="Controls" Background="#F0181818" BorderBrush="#33FFFFFF" BorderThickness="0,1,0,0" Padding="14,8">
-          <StackPanel Spacing="6">
+        <Border x:Name="Controls" Background="#E61C1C1C" BorderBrush="#2EFFFFFF" BorderThickness="1" CornerRadius="16" Padding="24" Margin="24,12,24,24" MaxWidth="920">
+          <StackPanel Spacing="12">
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
               <TextBlock Text="{Binding TimeText}" MinWidth="60" TextAlignment="Right" Foreground="White" VerticalAlignment="Center" FontFeatures="tnum" />
-              <views:PlayerSeekBar Grid.Column="1" x:Name="SeekBar" Height="22" Value="{Binding PositionFraction}"
-                                   Duration="{Binding Duration}" IsEnabled="{Binding IsSeekable}"
-                                   AutomationProperties.Name="Video playback position" />
               <Button Grid.Column="2" Command="{Binding ToggleRemainingCommand}" Background="Transparent" Padding="4,2"
                       ToolTip.Tip="Toggle duration / remaining time" AutomationProperties.Name="Toggle duration / remaining time">
                 <TextBlock Text="{Binding EndText}" MinWidth="60" Foreground="White" FontFeatures="tnum" />
               </Button>
             </Grid>
+              <views:PlayerSeekBar x:Name="SeekBar" Height="18" Value="{Binding PositionFraction}"
+                                   Duration="{Binding Duration}" IsEnabled="{Binding IsSeekable}"
+                                   AutomationProperties.Name="Video playback position" />
+
             <!-- Wide: one row (options left, transport centre, volume right). Narrow: three centred rows. See ArrangeControls. -->
-            <Grid x:Name="ControlRow" ColumnDefinitions="*,Auto,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="6">
-              <StackPanel x:Name="OptionsGroup" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+            <Grid x:Name="ControlRow" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" RowSpacing="16" ColumnSpacing="24">
+              <WrapPanel x:Name="OptionsGroup" Orientation="Horizontal" ItemSpacing="4" LineSpacing="4" VerticalAlignment="Center">
                 <Button x:Name="AudioMenuButton" Classes="icon" ToolTip.Tip="Audio" AutomationProperties.Name="Audio">
                   <PathIcon Data="{StaticResource IconAudio}" />
                 </Button>
@@ -102,7 +103,7 @@
                         ToolTip.Tip="Intro / outro markers" AutomationProperties.Name="Intro / outro markers">
                   <PathIcon Data="{StaticResource IconScissors}" />
                 </Button>
-              </StackPanel>
+              </WrapPanel>
 
               <StackPanel x:Name="TransportGroup" Grid.Column="1" Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center">
                 <Button Classes="icon" ToolTip.Tip="Previous video (P)" AutomationProperties.Name="Previous video" Command="{Binding PreviousCommand}">
@@ -116,7 +117,7 @@
                   </StackPanel>
                 </Button>
                 <Button Classes="icon accent" ToolTip.Tip="Play / Pause (Space)" AutomationProperties.Name="Play or pause"
-                        Command="{Binding PlayPauseCommand}" MinWidth="44">
+                        Command="{Binding PlayPauseCommand}" MinWidth="48" MinHeight="48">
                   <Panel>
                     <PathIcon Data="{StaticResource IconPause}" IsVisible="{Binding IsPlaying}" />
                     <PathIcon Data="{StaticResource IconPlay}" IsVisible="{Binding !IsPlaying}" />
@@ -174,11 +175,12 @@
             </StackPanel>
           </Border>
 
-          <Border Background="#E6202020" CornerRadius="10" Padding="18" HorizontalAlignment="Center" VerticalAlignment="Center"
+          <Border x:Name="BufferingCard" Background="#E61C1C1C" BorderBrush="#2EFFFFFF" BorderThickness="1" CornerRadius="16" Padding="20" Width="300" MinHeight="150" HorizontalAlignment="Center" VerticalAlignment="Center"
                   IsVisible="{Binding ShowBuffering}" IsHitTestVisible="False">
             <StackPanel Spacing="8" HorizontalAlignment="Center">
               <ProgressBar IsIndeterminate="True" Width="120" />
-              <TextBlock Text="Buffering…" Foreground="White" HorizontalAlignment="Center" />
+              <TextBlock Text="Buffering…" FontSize="26" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" />
+              <TextBlock Text="Waiting for playback to continue" FontSize="12" Opacity="0.7" Foreground="White" HorizontalAlignment="Center" />
             </StackPanel>
           </Border>
 

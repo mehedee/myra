@@ -395,12 +395,15 @@ public partial class PlayerView : UserControl
     /// Tiling window managers often make the player narrow; then stack the control groups.
     private void ArrangeControls(double width)
     {
-        var wide = width >= 900;
+        // Reserve a full row for secondary actions, including at small window sizes.
+        var wide = width >= 760;
         if (_wideControls == wide) return;
         _wideControls = wide;
-        Place(OptionsGroup, wide ? 0 : 1, 0, wide ? 1 : 3, wide ? HorizontalAlignment.Left : HorizontalAlignment.Center);
-        Place(TransportGroup, 0, wide ? 1 : 0, wide ? 1 : 3, HorizontalAlignment.Center);
-        Place(VolumeGroup, wide ? 0 : 2, wide ? 2 : 0, wide ? 1 : 3, wide ? HorizontalAlignment.Right : HorizontalAlignment.Center);
+        Place(TransportGroup, 0, 0, wide ? 1 : 3, wide ? HorizontalAlignment.Left : HorizontalAlignment.Center);
+        Place(VolumeGroup, wide ? 0 : 1, wide ? 2 : 0, wide ? 1 : 3, wide ? HorizontalAlignment.Right : HorizontalAlignment.Center);
+        Place(OptionsGroup, wide ? 1 : 2, 0, 3, HorizontalAlignment.Center);
+        ControlRow.RowDefinitions = RowDefinitions.Parse(wide ? "Auto,Auto" : "Auto,Auto,Auto");
+        OptionsGroup.MaxWidth = Math.Max(200, width - 100);
     }
 
     private static void Place(Control control, int row, int column, int span, HorizontalAlignment alignment)

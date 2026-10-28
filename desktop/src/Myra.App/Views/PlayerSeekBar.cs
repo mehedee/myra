@@ -7,7 +7,7 @@ using Myra.Core;
 
 namespace Myra.App.Views;
 
-/// Seekbar drawn like the macOS player: a full, high-contrast track, a 6 px progress bar and a visible thumb.
+/// Seekbar drawn like the macOS player: a 5 px track and a white played segment.
 public sealed class PlayerSeekBar : Control
 {
     public static readonly StyledProperty<double> ValueProperty =
@@ -51,23 +51,13 @@ public sealed class PlayerSeekBar : Control
 
     public override void Render(DrawingContext context)
     {
-        var enabled = IsEnabled;
-        var track = new Rect(SeekBarGeometry.Inset, Bounds.Height / 2 - 3, Math.Max(1, Bounds.Width - SeekBarGeometry.Inset * 2), 6);
-        var accent = AccentBrush();
-        // The chrome is always dark, so the unfilled track is light on dark.
-        context.DrawRectangle(new SolidColorBrush(Colors.White, 0.30), new Pen(new SolidColorBrush(Colors.White, 0.55), 1), new RoundedRect(track, 3));
-        var fraction = Shown;
-        if (fraction > 0)
-            context.DrawRectangle(enabled ? accent : new SolidColorBrush(Colors.Gray), null, new RoundedRect(new Rect(track.X, track.Y, track.Width * fraction, track.Height), 3));
-        var centre = new Point(track.X + track.Width * fraction, track.Center.Y);
-        context.DrawEllipse(new SolidColorBrush(enabled ? Colors.White : Colors.LightGray),
-            new Pen(enabled ? accent : new SolidColorBrush(Colors.Gray), 2), centre, 7, 7);
+        var track = new Rect(SeekBarGeometry.Inset, Bounds.Height / 2 - 2.5,
+            Math.Max(1, Bounds.Width - SeekBarGeometry.Inset * 2), 5);
+        context.DrawRectangle(new SolidColorBrush(Colors.White, 0.20), null, new RoundedRect(track, 2.5));
+        if (Shown > 0)
+            context.DrawRectangle(Brushes.White, null,
+                new RoundedRect(new Rect(track.X, track.Y, track.Width * Shown, track.Height), 2.5));
     }
-
-    private IBrush AccentBrush() =>
-        this.TryFindResource("SystemAccentColor", ActualThemeVariant, out var value) && value is Color color
-            ? new SolidColorBrush(color)
-            : new SolidColorBrush(Color.Parse("#3B82F6"));
 
     private double FractionAt(PointerEventArgs e) => SeekBarGeometry.Fraction(e.GetPosition(this).X, Bounds.Width);
 
