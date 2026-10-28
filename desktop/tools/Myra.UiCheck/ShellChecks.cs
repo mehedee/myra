@@ -89,7 +89,7 @@ internal static class ShellChecks
         await pump(() => !vm.Home.IsPreparing && vm.Home.TitleCount > 0, 8000);
         var names = vm.Home.Shelves.Select(s => s.Name).ToList();
         check(vm.IsHome && vm.SelectedNav?.Section == ShellSection.Home, "Home section selected");
-        check(names.Take(6).SequenceEqual(["Up Next", "Top Rated Movies", "Series to Watch", "Latest Releases", "Recently Added", "Watchlist"]),
+        check(names.Take(5).SequenceEqual(["Top Rated Movies", "Recently Added", "Series to Watch", "Latest Releases", "Watchlist"]),
             "Home shelves in macOS order: " + string.Join(", ", names));
         var recent = vm.Home.Shelves.First(s => s.Name == "Recently Added");
         var arrival = recent.Cards.FirstOrDefault(c => c.DisplayName.Contains("Arrival"));
@@ -137,33 +137,33 @@ internal static class ShellChecks
             services.Entertainment.RecordPlayback(second, 40, 100);
             services.Entertainment.SavePlaybackPosition(first, 30, 100);
             services.Entertainment.SavePlaybackPosition(second, 40, 100);
-            await pump(() => !vm.Home.IsPreparing && vm.Home.Shelves.Any(s => s.IsContinueWatching && s.Count == 1), 5000);
-            var clearButton = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(window).OfType<Button>()
-                .FirstOrDefault(b => b.DataContext is HomeShelfViewModel { IsContinueWatching: true } && Equals(b.Content, "Clear"));
-            check(clearButton is { IsVisible: true, IsEnabled: true }, "Continue Watching renders an enabled Clear button");
-            var clear = vm.Home.ClearContinueWatchingCommand.ExecuteAsync(null);
+            await pump(() => !vm.Home.IsPreparing && vm.Home.UpNext.Count == 1, 5000);
+            var upNextRow = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(window).OfType<Myra.App.HomeUi.UpNextRow>().FirstOrDefault();
+            var clearItem = upNextRow?.MenuItems().OfType<MenuItem>().FirstOrDefault(i => Equals(i.Header, "Clear Up Next…"));
+            check(upNextRow is { IsEffectivelyVisible: true } && clearItem is { IsEnabled: true }, "Up Next renders an enabled Clear Up Next… menu item");
+            var clear = vm.Home.ClearUpNextCommand.ExecuteAsync(null);
             await pump(() => Owned<ConfirmDialog>() is not null, 3000);
             var confirmation = Owned<ConfirmDialog>();
             check(confirmation is not null && services.Index.PlaybackPosition(first.Entry.Url) == 30,
                 "Clear asks for confirmation before changing progress");
             confirmation?.FindControl<Button>("CancelButton")?.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await pump(() => clear.IsCompleted, 3000);
-            if (!clear.IsCompleted) throw new InvalidOperationException("Continue Watching cancellation did not complete.");
+            if (!clear.IsCompleted) throw new InvalidOperationException("Up Next cancellation did not complete.");
             await clear;
             check(services.Index.PlaybackPosition(first.Entry.Url) == 30 && services.Entertainment.Personal.History.ContainsKey(second.Entry.Url.AbsoluteUri),
                 "cancelling Clear keeps both stores unchanged");
-            clear = vm.Home.ClearContinueWatchingCommand.ExecuteAsync(null);
+            clear = vm.Home.ClearUpNextCommand.ExecuteAsync(null);
             await pump(() => Owned<ConfirmDialog>() is not null, 3000);
             Owned<ConfirmDialog>()?.FindControl<Button>("OkButton")?.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await pump(() => clear.IsCompleted, 5000);
-            if (!clear.IsCompleted) throw new InvalidOperationException("Continue Watching clearing did not complete.");
+            if (!clear.IsCompleted) throw new InvalidOperationException("Up Next clearing did not complete.");
             await clear;
-            await pump(() => !vm.Home.IsPreparing && vm.Home.Shelves.All(s => !s.IsContinueWatching), 5000);
+            await pump(() => !vm.Home.IsPreparing && vm.Home.UpNext.Count == 0, 5000);
             check(services.Index.PlaybackPosition(first.Entry.Url) is null && services.Index.PlaybackPosition(second.Entry.Url) is null
                 && !services.Entertainment.Personal.History.ContainsKey(first.Entry.Url.AbsoluteUri)
                 && !services.Entertainment.Personal.History.ContainsKey(second.Entry.Url.AbsoluteUri),
                 "confirmed Clear removes progress from both stores, including filtered-out titles");
-            check(!vm.Home.ClearContinueWatchingCommand.CanExecute(null), "Clear is disabled when no unfinished titles remain");
+            check(!vm.Home.ClearUpNextCommand.CanExecute(null), "Clear is disabled when no unfinished titles remain");
         }
 
         // ---------- Pick Something: dismissed before the version chooser opens ----------
