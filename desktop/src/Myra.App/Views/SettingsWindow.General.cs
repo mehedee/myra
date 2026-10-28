@@ -17,7 +17,7 @@ public partial class SettingsWindow
         [(AppThemeMode.System, "System"), (AppThemeMode.Light, "Light"), (AppThemeMode.Dark, "Dark")];
 
     private static readonly (MyraIconVariant Variant, string Label)[] VariantChoices =
-        [(MyraIconVariant.Automatic, "Follow system"), (MyraIconVariant.Light, "Light"), (MyraIconVariant.Dark, "Dark"), (MyraIconVariant.Glass, "Glass")];
+        [(MyraIconVariant.Automatic, "Follow System"), (MyraIconVariant.Default, "Default"), (MyraIconVariant.Dark, "Dark"), (MyraIconVariant.Clear, "Clear"), (MyraIconVariant.Tinted, "Tinted")];
 
     internal static void ApplyTheme(AppThemeMode mode) => App.ApplyTheme(mode);
 
@@ -126,10 +126,10 @@ public partial class SettingsWindow
         foreach (var option in Enum.GetValues<MyraIconFamily>())
         {
             var preview = new Image { Width = 64, Height = 64 };
-            var label = new TextBlock { Text = option.ToString(), FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center };
+            var label = new TextBlock { Text = MyraIcons.Title(option), FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center };
             var content = new StackPanel { Spacing = 6, Children = { preview, label } };
             var button = new ToggleButton { Content = content, Padding = new Thickness(10), Tag = option, Name = "IconFamily" + option };
-            AutomationProperties.SetName(button, option + " icon");
+            AutomationProperties.SetName(button, MyraIcons.Title(option) + " icon");
             button.Click += (_, _) =>
             {
                 family = option;
@@ -146,7 +146,7 @@ public partial class SettingsWindow
         group.Add(new SettingsRow("Myra icon", "Changes the icon of every Myra window, its title bar and the taskbar. "
             + "The file icon of Myra.exe in Explorer stays the packaged one."));
         group.Add(row);
-        group.Add(new SettingsRow("Icon style", "Glass is a rendered glass-style image.", variantBox));
+        group.Add(new SettingsRow("Icon style", "Default, Dark, Clear or Tinted. Follow System uses the current theme.", variantBox));
         // Preview the tiles now, but keep the saved values untouched until the user picks something.
         Refresh(save: false);
     }

@@ -1,27 +1,37 @@
 namespace Myra.Core;
 
-public enum MyraIconFamily { Signature, Cinema, Orbit, Minimal }
+public enum MyraIconFamily { Aperture, Spotlight, RibbonM }
+public enum MyraIconVariant { Automatic, Default, Dark, Clear, Tinted }
 
-/// Automatic follows the system theme (Light or Dark). Glass is the rendered glass-style image.
-public enum MyraIconVariant { Automatic, Light, Dark, Glass }
-
-/// Names the bundled icon images. The settings store the two names as text, so an unknown or
-/// damaged value falls back to Signature and Automatic.
+/// Names the 4.0 icon renditions. Retired and damaged family values migrate to Aperture.
 public static class MyraIcons
 {
-    public const string DefaultFamily = "Signature";
+    public const string DefaultFamily = "Aperture";
     public const string DefaultVariant = "Automatic";
 
-    public static MyraIconFamily ParseFamily(string? value) =>
-        Enum.TryParse<MyraIconFamily>(value, ignoreCase: true, out var family) && Enum.IsDefined(family) ? family : MyraIconFamily.Signature;
+    public static MyraIconFamily ParseFamily(string? value)
+    {
+        if (value is not null && (value.Equals("ribbon-m", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("Ribbon M", StringComparison.OrdinalIgnoreCase))) return MyraIconFamily.RibbonM;
+        return Enum.TryParse<MyraIconFamily>(value, ignoreCase: true, out var family) && Enum.IsDefined(family)
+            ? family : MyraIconFamily.Aperture;
+    }
 
-    public static MyraIconVariant ParseVariant(string? value) =>
-        Enum.TryParse<MyraIconVariant>(value, ignoreCase: true, out var variant) && Enum.IsDefined(variant) ? variant : MyraIconVariant.Automatic;
+    public static MyraIconVariant ParseVariant(string? value)
+    {
+        if (string.Equals(value, "glass", StringComparison.OrdinalIgnoreCase)) return MyraIconVariant.Clear;
+        if (string.Equals(value, "light", StringComparison.OrdinalIgnoreCase)) return MyraIconVariant.Default;
+        return Enum.TryParse<MyraIconVariant>(value, ignoreCase: true, out var variant) && Enum.IsDefined(variant)
+            ? variant : MyraIconVariant.Automatic;
+    }
 
-    /// File name stem such as "cinema-dark". Automatic resolves to Light or Dark by the system theme.
+    public static string Title(MyraIconFamily family) => family == MyraIconFamily.RibbonM ? "Ribbon M" : family.ToString();
+
+    /// Automatic chooses Default in Light theme and Dark in Dark theme.
     public static string AssetName(MyraIconFamily family, MyraIconVariant variant, bool systemIsDark)
     {
-        var resolved = variant == MyraIconVariant.Automatic ? (systemIsDark ? MyraIconVariant.Dark : MyraIconVariant.Light) : variant;
-        return $"{family.ToString().ToLowerInvariant()}-{resolved.ToString().ToLowerInvariant()}";
+        var resolved = variant == MyraIconVariant.Automatic ? (systemIsDark ? MyraIconVariant.Dark : MyraIconVariant.Default) : variant;
+        var stem = family == MyraIconFamily.RibbonM ? "ribbon-m" : family.ToString().ToLowerInvariant();
+        return $"{stem}-{resolved.ToString().ToLowerInvariant()}";
     }
 }

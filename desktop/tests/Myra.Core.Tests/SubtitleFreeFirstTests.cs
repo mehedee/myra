@@ -143,12 +143,16 @@ public sealed class SubtitleFreeFirstTests : IDisposable
     }
 
     [Theory]
-    [InlineData("Cinema", "Dark", false, "cinema-dark")]
-    [InlineData("orbit", "Automatic", false, "orbit-light")]
-    [InlineData("orbit", "Automatic", true, "orbit-dark")]
-    [InlineData("Minimal", "Glass", true, "minimal-glass")]
-    [InlineData("nonsense", "", true, "signature-dark")]
-    [InlineData(null, "42", false, "signature-light")]
+    [InlineData("Cinema", "Dark", false, "aperture-dark")]
+    [InlineData("orbit", "Automatic", false, "aperture-default")]
+    [InlineData("orbit", "Automatic", true, "aperture-dark")]
+    [InlineData("Minimal", "Glass", true, "aperture-clear")]
+    [InlineData("Signature", "Light", false, "aperture-default")]
+    [InlineData("nonsense", "", true, "aperture-dark")]
+    [InlineData(null, "42", false, "aperture-default")]
+    [InlineData("Spotlight", "Tinted", false, "spotlight-tinted")]
+    [InlineData("ribbon-m", "Clear", false, "ribbon-m-clear")]
+    [InlineData("Ribbon M", "Default", true, "ribbon-m-default")]
     public void IconNamesResolveWithSafeFallbacks(string? family, string? variant, bool dark, string expected) =>
         Assert.Equal(expected, MyraIcons.AssetName(MyraIcons.ParseFamily(family), MyraIcons.ParseVariant(variant), dark));
 
@@ -157,7 +161,7 @@ public sealed class SubtitleFreeFirstTests : IDisposable
     {
         var path = Path.Combine(_temp.Path, "Myra.json");
         var store = AppStore.Load(path);
-        Assert.Equal("Signature", store.Settings.IconFamily);
+        Assert.Equal("Aperture", store.Settings.IconFamily);
         store.Settings.IconFamily = "Orbit";
         store.Settings.IconVariant = "Glass";
         store.Save();

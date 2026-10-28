@@ -148,6 +148,15 @@ public static class SubtitleIconChecks
     private static async Task IconChecks(AppServices services, string output, Action<bool, string> check, Func<Func<bool>, int, Task> pump)
     {
         var settings = services.Store.Settings;
+        settings.IconFamily = "Orbit";
+        settings.IconVariant = "glass";
+        MyraAppearance.Apply(settings);
+        check(settings.IconFamily == "Aperture" && settings.IconVariant == "Clear" && MyraAppearance.CurrentName == "aperture-clear",
+            "legacy Orbit and glass settings migrate to Aperture and Clear");
+        settings.IconVariant = "Automatic";
+        foreach (var family in Enum.GetValues<MyraIconFamily>())
+            foreach (var style in Enum.GetValues<MyraIconVariant>())
+                check(MyraAppearance.Image(family, style, false) is not null, $"{family} {style} rendition loads");
         SettingsHooks.CreateAiSettings = null;
         var window = new SettingsWindow(settings, services.PlayerState, services) { Height = 1700 };
         window.Show();
@@ -159,18 +168,18 @@ public static class SubtitleIconChecks
         window.SelectTab(SettingsTab.General);
         await pump(() => false, 100);
         var tiles = window.GetVisualDescendants().OfType<ToggleButton>().Where(t => t.Name?.StartsWith("IconFamily", StringComparison.Ordinal) == true).ToList();
-        check(tiles.Count == 4, "Settings offers four icon families");
+        check(tiles.Count == 3, "Settings offers Aperture, Spotlight and Ribbon M");
 
         var shell = new MainWindow();
         var brand = Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(shell).OfType<Image>().FirstOrDefault(i => i.Name == "BrandLogo");
-        var orbit = tiles.First(t => t.Name == "IconFamilyOrbit");
-        Click(orbit);
+        var spotlight = tiles.First(t => t.Name == "IconFamilySpotlight");
+        Click(spotlight);
         await pump(() => false, 200);
-        check(brand?.Source is not null && ReferenceEquals(brand.Source, MyraAppearance.Image("orbit-light")),
+        check(brand?.Source is not null && ReferenceEquals(brand.Source, MyraAppearance.Image("spotlight-default")),
             "the sidebar logo shows the chosen icon family");
-        check(settings.IconFamily == "Orbit" && MyraAppearance.CurrentName == "orbit-light", "choosing Orbit applies orbit-light: " + MyraAppearance.CurrentName);
+        check(settings.IconFamily == "Spotlight" && MyraAppearance.CurrentName == "spotlight-default", "choosing Spotlight applies spotlight-default: " + MyraAppearance.CurrentName);
         check(window.Icon is not null && ReferenceEquals(window.Icon, MyraAppearance.CurrentIcon), "the Settings window icon is the chosen icon");
-        check(AppStore.Load().Settings.IconFamily == "Orbit", "the family is saved in Myra.json");
+        check(AppStore.Load().Settings.IconFamily == "Spotlight", "the family is saved in Myra.json");
 
         var other = new Window { Width = 200, Height = 100 };
         other.Show();
@@ -180,21 +189,24 @@ public static class SubtitleIconChecks
         var variant = window.GetVisualDescendants().OfType<ComboBox>().First(c => Avalonia.Automation.AutomationProperties.GetName(c) == "Icon style");
         variant.SelectedIndex = 3;
         await pump(() => false, 200);
-        check(settings.IconVariant == "Glass" && MyraAppearance.CurrentName == "orbit-glass", "choosing Glass applies orbit-glass: " + MyraAppearance.CurrentName);
+        check(settings.IconVariant == "Clear" && MyraAppearance.CurrentName == "spotlight-clear", "choosing Clear applies spotlight-clear: " + MyraAppearance.CurrentName);
         check(ReferenceEquals(other.Icon, MyraAppearance.CurrentIcon), "an open window follows the icon change");
-        check(ReferenceEquals(brand?.Source, MyraAppearance.Image("orbit-glass")), "the sidebar logo follows the variant change");
-        check(AppStore.Load().Settings.IconVariant == "Glass", "the variant is saved in Myra.json");
-        foreach (var family in new[] { "Cinema", "Minimal", "Signature" })
+        check(ReferenceEquals(brand?.Source, MyraAppearance.Image("spotlight-clear")), "the sidebar logo follows the variant change");
+        check(AppStore.Load().Settings.IconVariant == "Clear", "the variant is saved in Myra.json");
+        foreach (var family in new[] { "RibbonM", "Aperture", "Spotlight" })
         {
             Click(tiles.First(t => t.Name == "IconFamily" + family));
-            check(MyraAppearance.CurrentName == family.ToLowerInvariant() + "-glass", family + " glass asset loads");
+            check(MyraAppearance.CurrentName == MyraIcons.AssetName(MyraIcons.ParseFamily(family), MyraIconVariant.Clear, false), family + " Clear asset loads");
         }
         variant.SelectedIndex = 2;
-        check(MyraAppearance.CurrentName == "signature-dark", "Dark variant applies signature-dark");
+        check(MyraAppearance.CurrentName == "spotlight-dark", "Dark variant applies spotlight-dark");
+        variant.SelectedIndex = 4;
+        check(settings.IconVariant == "Tinted" && MyraAppearance.CurrentName == "spotlight-tinted", "Tinted applies to existing windows");
         Capture(window, output, "17-settings-appearance.png");
         // Back to the defaults.
+        Click(tiles.First(t => t.Name == "IconFamilyAperture"));
         variant.SelectedIndex = 0;
-        check(settings.IconFamily == "Signature" && settings.IconVariant == "Automatic", "defaults restored");
+        check(settings.IconFamily == "Aperture" && settings.IconVariant == "Automatic", "defaults restored");
         window.Close();
         other.Close();
 

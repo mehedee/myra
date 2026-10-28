@@ -19,7 +19,7 @@ public static class MyraAppearance
     private static AppSettings? _settings;
     private static readonly List<WeakReference<Window>> Windows = [];
 
-    /// Name of the image in use, for example "cinema-dark". Empty before the first Apply.
+    /// Name of the image in use, for example "aperture-dark". Empty before the first Apply.
     public static string CurrentName { get; private set; } = "";
 
     /// Raised on the UI thread after the image in use changed (new family, variant or theme).
@@ -31,7 +31,7 @@ public static class MyraAppearance
     /// True when the app currently shows the Dark theme.
     public static bool SystemIsDark => Application.Current?.ActualThemeVariant == ThemeVariant.Dark;
 
-    /// The 256 px image for a name such as "orbit-glass", or null when the asset is missing.
+    /// The bundled image for a name such as "ribbon-m-clear", or null when the asset is missing.
     public static Bitmap? Image(string name)
     {
         lock (Bitmaps)
@@ -57,6 +57,9 @@ public static class MyraAppearance
     {
         var family = MyraIcons.ParseFamily(settings.IconFamily);
         var variant = MyraIcons.ParseVariant(settings.IconVariant);
+        // Canonicalize legacy choices in the settings object, ready for the next settings save.
+        settings.IconFamily = family.ToString();
+        settings.IconVariant = variant.ToString();
         _settings = settings;
         Hook();
         var name = MyraIcons.AssetName(family, variant, SystemIsDark);
