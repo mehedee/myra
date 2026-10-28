@@ -1,0 +1,13 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Myra.App.ViewModels"
+             xmlns:views="using:Myra.App.Views"
+             x:Class="Myra.App.Pages.HomePage"
+             x:DataType="vm:MainViewModel">
+  <!--
+    Home page (sidebar: Watch Now > Home). Hosts the existing Home view. The shell toolbar now owns search,
+    Pick Something, Myra AI, Filters and More, so the view's own header is hidden. The Home worker replaces
+    HomeView and drops that header. DataContext is the MainViewModel; the view gets MainViewModel.Home.
+  -->
+  <views:HomeView DataContext="{Binding Home}" ShowHeader="False" x:Name="Home" />
+</UserControl>

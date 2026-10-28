@@ -157,7 +157,7 @@ public static class SubtitleIconChecks
         check(tiles.Count == 4, "Settings offers four icon families");
 
         var shell = new MainWindow();
-        var brand = shell.FindControl<Image>("BrandLogo");
+        var brand = shell.GetVisualDescendants().OfType<Image>().FirstOrDefault(i => i.Name == "BrandLogo");
         var orbit = tiles.First(t => t.Name == "IconFamilyOrbit");
         Click(orbit);
         await pump(() => false, 200);

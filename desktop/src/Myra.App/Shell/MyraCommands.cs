@@ -1,0 +1,120 @@
+using Avalonia.Input;
+using Myra.App.ViewModels;
+
+namespace Myra.App.Chrome;
+
+/// Section-aware shell commands (macOS Shell/MyraCommands.swift). The More menu, the toolbar buttons and the
+/// keyboard shortcuts all post the same command through <see cref="MainViewModel.Post"/>, so they enable
+/// and disable together. Playback commands are not here: the player owns its own keys.
+public enum MyraCommand
+{
+    ShowHome,
+    ShowSources,
+    ShowDownloads,
+    ShowTransfers,
+    AddSource,
+    OpenTorrentLink,
+    ImportTorrentFile,
+    RefreshLibrary,
+    Find,
+    PauseAllDownloads,
+    ResumeAllDownloads,
+    ClearCompletedDownloads,
+    /// Toolbar actions on Home. The Home page performs them.
+    PickSomething,
+    AskMyra,
+    ShowSettings,
+}
+
+/// Live state the menus need to decide which items can act right now.
+public sealed record MyraCommandContext
+{
+    public bool IsPlayingMedia { get; init; }
+    public bool HasActiveDownloads { get; init; }
+    public bool HasPausedDownloads { get; init; }
+    public bool HasCompletedDownloads { get; init; }
+    public bool HasSources { get; init; } = true;
+    /// The Torrents worker sets <see cref="MainViewModel.OpenTorrentLinkHandler"/>; until then the torrent commands are disabled.
+    public bool TorrentsAvailable { get; init; }
+    public ShellSection CurrentSection { get; init; } = ShellSection.Home;
+}
+
+public readonly record struct MyraCommandAvailability(bool IsEnabled, string? Reason = null)
+{
+    public static MyraCommandAvailability Enabled => new(true);
+    public static MyraCommandAvailability Disabled(string reason) => new(false, reason);
+}
+
+public static class MyraCommands
+{
+    public static MyraCommandAvailability Availability(MyraCommand command, MyraCommandContext context) => command switch
+    {
+        MyraCommand.AddSource => context.CurrentSection == ShellSection.Sources
+            ? MyraCommandAvailability.Enabled : MyraCommandAvailability.Disabled("Open Sources to add a source."),
+        MyraCommand.Find => context.CurrentSection is ShellSection.Home or ShellSection.Sources or ShellSection.Downloads or ShellSection.Transfers or ShellSection.Personal
+            ? MyraCommandAvailability.Enabled : MyraCommandAvailability.Disabled("Find is available on Home, Sources and Downloaded."),
+        MyraCommand.RefreshLibrary => context.HasSources
+            ? MyraCommandAvailability.Enabled : MyraCommandAvailability.Disabled("Add a source to build your library."),
+        MyraCommand.PickSomething or MyraCommand.AskMyra => context.CurrentSection is ShellSection.Home or ShellSection.Personal
+            ? MyraCommandAvailability.Enabled : MyraCommandAvailability.Disabled("Open Home to use this action."),
+        MyraCommand.PauseAllDownloads => context.HasActiveDownloads
+            ? MyraCommandAvailability.Enabled : MyraCommandAvailability.Disabled("No downloads are running."),
+        MyraCommand.ResumeAllDownloads => context.HasPausedDownloads
+            ? MyraCommandAvailability.Enabled : MyraCommandAvailability.Disabled("No downloads are paused."),
+        MyraCommand.ClearCompletedDownloads => context.HasCompletedDownloads
+            ? MyraCommandAvailability.Enabled : MyraCommandAvailability.Disabled("No completed downloads to clear."),
+        MyraCommand.OpenTorrentLink or MyraCommand.ImportTorrentFile => context.TorrentsAvailable
+            ? MyraCommandAvailability.Enabled : MyraCommandAvailability.Disabled("Torrent transfers are not available yet."),
+        _ => MyraCommandAvailability.Enabled,
+    };
+
+    /// Windows keyboard shortcuts for the macOS key equivalents (Command becomes Control).
+    public static MyraCommand? FromShortcut(Key key, KeyModifiers modifiers)
+    {
+        if (modifiers == KeyModifiers.Control)
+            return key switch
+            {
+                Key.D1 or Key.NumPad1 => MyraCommand.ShowHome,
+                Key.D2 or Key.NumPad2 => MyraCommand.ShowSources,
+                Key.D3 or Key.NumPad3 => MyraCommand.ShowDownloads,
+                Key.D4 or Key.NumPad4 => MyraCommand.ShowTransfers,
+                Key.N => MyraCommand.AddSource,
+                Key.L => MyraCommand.OpenTorrentLink,
+                Key.O => MyraCommand.ImportTorrentFile,
+                Key.R => MyraCommand.RefreshLibrary,
+                Key.F => MyraCommand.Find,
+                Key.OemComma => MyraCommand.ShowSettings,
+                _ => null,
+            };
+        if (modifiers == (KeyModifiers.Control | KeyModifiers.Shift) && key == Key.K) return MyraCommand.ClearCompletedDownloads;
+        return null;
+    }
+
+    public static string Title(MyraCommand command) => command switch
+    {
+        MyraCommand.ShowHome => "Home",
+        MyraCommand.ShowSources => "Sources",
+        MyraCommand.ShowDownloads => "Downloaded",
+        MyraCommand.ShowTransfers => "Transfers",
+        MyraCommand.AddSource => "Add Source…",
+        MyraCommand.OpenTorrentLink => "Open Torrent Link…",
+        MyraCommand.ImportTorrentFile => "Import .torrent File…",
+        MyraCommand.RefreshLibrary => "Refresh Library",
+        MyraCommand.Find => "Find",
+        MyraCommand.PauseAllDownloads => "Pause All",
+        MyraCommand.ResumeAllDownloads => "Resume All",
+        MyraCommand.ClearCompletedDownloads => "Clear Completed",
+        MyraCommand.PickSomething => "Pick Something",
+        MyraCommand.AskMyra => "Ask Myra…",
+        _ => "Settings…",
+    };
+
+}
+
+/// Sidebar badge counts. The sidebar hides a badge whose count is zero (macOS ShellBadges).
+public static class ShellBadges
+{
+    /// Downloads that are waiting or running. Paused and finished batches are not counted.
+    public static int Downloads(IEnumerable<Myra.Core.DownloadBatch> batches) =>
+        batches.Count(b => b.Status is Myra.Core.TransferStatus.Active or Myra.Core.TransferStatus.Queued or Myra.Core.TransferStatus.Preparing);
+}

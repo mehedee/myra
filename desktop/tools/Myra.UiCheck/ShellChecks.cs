@@ -64,6 +64,8 @@ internal static class ShellChecks
         }
 
         T? Owned<T>() where T : Window => window.OwnedWindows.OfType<T>().FirstOrDefault(w => w.IsVisible);
+        static T? Named<T>(Window root, string name) where T : Control =>
+            Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(root).OfType<T>().FirstOrDefault(c => c.Name == name);
 
         var dialogs = new RecordingDialogs();
         vm.Dialogs = dialogs;
@@ -87,7 +89,7 @@ internal static class ShellChecks
         await pump(() => !vm.Home.IsPreparing && vm.Home.TitleCount > 0, 8000);
         var names = vm.Home.Shelves.Select(s => s.Name).ToList();
         check(vm.IsHome && vm.SelectedNav.Section == ShellSection.Home, "Home section selected");
-        check(names.Take(6).SequenceEqual(["Continue Watching", "Top Rated Movies", "Series to Watch", "Latest Releases", "Recently Added", "Watchlist"]),
+        check(names.Take(6).SequenceEqual(["Up Next", "Top Rated Movies", "Series to Watch", "Latest Releases", "Recently Added", "Watchlist"]),
             "Home shelves in macOS order: " + string.Join(", ", names));
         var recent = vm.Home.Shelves.First(s => s.Name == "Recently Added");
         var arrival = recent.Cards.FirstOrDefault(c => c.DisplayName.Contains("Arrival"));
@@ -246,7 +248,7 @@ internal static class ShellChecks
         check(vm.Home.Shelves.First(s => s.Name == "Watchlist").Count == 1, "Watchlist toggle adds the title to the Watchlist shelf");
         services.Entertainment.CreateCollection("Weekend");
         await pump(() => !vm.Home.IsPreparing && vm.Home.PersonalShelves.Any(s => s.Name == "Weekend"), 5000);
-        vm.SelectedNav = vm.NavItems.First(n => n.Section == ShellSection.Personal);
+        vm.Section = ShellSection.Personal;
         check(vm.IsPersonal && vm.Home.PersonalShelves.Select(s => s.Name).SequenceEqual(["Watchlist", "Weekend"]), "Personal section shows Watchlist and collections");
         Save(window, "11-personal.png");
         var collections = new HomeCollectionsWindow(new HomeCollectionsViewModel(services.Entertainment));
@@ -267,10 +269,10 @@ internal static class ShellChecks
         else File.WriteAllBytes(present, new byte[1024]);
         services.Store.Items.Add(new DownloadItem { DestinationPath = present, RelativePath = "Movies/Dune Messiah (2026) 1080p.mp4", Status = TransferStatus.Completed, CompletedBytes = 1024 });
         services.Store.Items.Add(new DownloadItem { DestinationPath = Path.Combine(folder, "Gone Film (2019) 720p.mkv"), RelativePath = "Movies/Gone Film (2019) 720p.mkv", Status = TransferStatus.Completed, CompletedBytes = 1 });
-        vm.SelectedNav = vm.NavItems.First(n => n.Section == ShellSection.OfflineLibrary);
+        vm.SelectedNav = vm.NavItems.First(n => n.Section == ShellSection.Downloads);
         await pump(() => vm.Offline.HasLoaded && !vm.Offline.IsLoading && vm.Offline.Rows.Count == 2, 5000);
         var rows = vm.Offline.Rows.ToList();
-        check(vm.IsOffline && rows.Count == 2, "Offline Library lists downloaded titles: " + rows.Count);
+        check(vm.IsDownloads && rows.Count == 2, "Offline Library lists downloaded titles: " + rows.Count);
         check(rows.Any(r => r.IsUnavailable && r.Summary.Contains("0 available")) && rows.Any(r => r.IsAvailable),
             "missing files stay visible with guidance: " + string.Join(" | ", rows.Select(r => r.Summary)));
         Save(window, "16-offline.png");
@@ -279,17 +281,17 @@ internal static class ShellChecks
         vm.Offline.HideMissing = false;
 
         // ---------- Library browser, inspector and the version chooser ----------
-        vm.SelectedNav = vm.NavItems.First(n => n.Section == ShellSection.Library);
+        vm.SelectedNav = vm.NavItems.First(n => n.Section == ShellSection.Sources);
         services.Store.Items.Clear();
         foreach (var item in previousDownloads) services.Store.Items.Add(item);
         vm.IsGlobalScope = false;
         await vm.NavigateAsync(new Uri(new Uri(root), "Movies/2025/"));
         await pump(() => vm.Entries.Count == 2, 5000);
-        check(vm.IsLibrary && vm.ShowThumbnails, "a folder with videos shows thumbnails");
-        var libraryWidth = window.FindControl<Panel>("LibraryArea")!.Bounds.Width;
+        check(vm.IsSources && vm.ShowThumbnails, "a folder with videos shows thumbnails");
+        var libraryWidth = Named<Panel>(window, "LibraryArea")!.Bounds.Width;
         await vm.OpenEntryCommand.ExecuteAsync(vm.Entries[0]);
         await pump(() => vm.Inspector.MetadataError is not null && !vm.Inspector.IsProbing, 15000);
-        var panel = window.FindControl<Border>("InspectorPanel")!;
+        var panel = Named<Border>(window, "InspectorPanel")!;
         check(vm.ShowInspector && vm.Inspector.Selected?.Entry.Name == vm.Entries[0].Name, "clicking a video opens the inspector");
         check(vm.Inspector.MetadataError?.Contains("OMDb API key") == true, "without an OMDb key the inspector explains it: " + vm.Inspector.MetadataError);
         check(vm.Inspector.LocalFields.Any(f => f.Name == "File name") && vm.Inspector.LocalFields.Any(f => f.Name == "Category"), "local information is listed");
@@ -299,7 +301,7 @@ internal static class ShellChecks
                   && vm.Inspector.TechnicalDetails.ContainsKey("Video codec"),
                 "native VLC inspection reports duration, resolution and codec without disposing media inside its callback");
         Save(window, "17-inspector.png");
-        check(Math.Abs(panel.Bounds.Width - Math.Min(460, libraryWidth)) < 1 && Math.Abs(window.FindControl<Panel>("LibraryArea")!.Bounds.Width - libraryWidth) < 1,
+        check(Math.Abs(panel.Bounds.Width - Math.Min(460, libraryWidth)) < 1 && Math.Abs(Named<Panel>(window, "LibraryArea")!.Bounds.Width - libraryWidth) < 1,
             $"inspector is {panel.Bounds.Width} px over the browser, which keeps {libraryWidth} px");
 
         // Clearing Global search restores the previous inspector.
@@ -316,7 +318,7 @@ internal static class ShellChecks
         vm.SearchText = "";
 
         // Fuzzy Global search tolerates typos; the toggle switches to exact matching and back.
-        var fuzzyToggle = window.FindControl<Avalonia.Controls.Primitives.ToggleButton>("FuzzyToggle");
+        var fuzzyToggle = Named<Avalonia.Controls.Primitives.ToggleButton>(window, "FuzzyToggle");
         check(fuzzyToggle is { IsVisible: true, IsChecked: true } && vm.FuzzyGlobalSearch, "Fuzzy toggle sits beside Current/Global and is on by default");
         vm.SearchText = "arrivel";
         await pump(() => vm.GlobalResults.Count == 2, 5000);

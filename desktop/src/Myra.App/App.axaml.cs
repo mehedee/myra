@@ -5,6 +5,7 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Myra.App.Services;
+using Myra.App.Styles;
 using Myra.App.ViewModels;
 using Myra.App.Views;
 using Myra.Core;
@@ -26,6 +27,7 @@ public partial class App : Application
         {
             var services = new AppServices();
             ApplyTheme(services.Store.Settings.Theme);
+            MyraAccentPalette.Apply(services.Store.Settings.AccentColor);
             MyraAppearance.Apply(services.Store.Settings);
             SettingsHooks.CreateAiSettings = s => new AiSettingsView(s);
             var main = new MainViewModel(services, CreateDialogs(services));

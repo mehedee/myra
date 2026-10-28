@@ -1,0 +1,13 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Myra.App.ViewModels"
+             xmlns:views="using:Myra.App.Views"
+             x:Class="Myra.App.Pages.DownloadsPage"
+             x:DataType="vm:MainViewModel">
+  <!--
+    Downloaded page (sidebar: Library > Downloaded). Placeholder that hosts the existing Offline Library
+    view; the Downloads worker redesigns it and adds the transfer queue. DataContext is the MainViewModel.
+    The aria2 queue still lives in the window's bottom download footer until that worker moves it here.
+  -->
+  <views:OfflineView DataContext="{Binding Offline}" x:Name="OfflinePage" />
+</UserControl>

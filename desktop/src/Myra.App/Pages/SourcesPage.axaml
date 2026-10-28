@@ -1,0 +1,260 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Myra.App.ViewModels"
+             xmlns:views="using:Myra.App.Views"
+             x:Class="Myra.App.Pages.SourcesPage"
+             x:Name="Page"
+             x:DataType="vm:MainViewModel">
+  <!--
+    Sources page. Placeholder shell around the existing source browser (folders, thumbnails, Global search
+    results, inspector) so the Sources worker can redesign it. DataContext is the MainViewModel.
+    Hook points: LibraryArea (browser + inspector overlay), InspectorPanel, EntryList, FuzzyToggle.
+  -->
+        <Panel x:Name="LibraryArea">
+          <DockPanel>
+            <!-- Browser header: Up, breadcrumbs or the Global search status, then Fuzzy and the Current/Global scope. -->
+            <Border DockPanel.Dock="Top" Classes="toolbar" Padding="12,6">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                <Button Classes="iconbtn" ToolTip.Tip="Up one folder" Command="{Binding NavigateUpCommand}" IsVisible="{Binding ShowingBrowser}">
+                  <PathIcon Data="{StaticResource IconBack}" />
+                </Button>
+                <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" IsVisible="{Binding ShowingBrowser}">
+                  <ItemsControl ItemsSource="{Binding Breadcrumbs}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:Breadcrumb">
+                        <StackPanel Orientation="Horizontal">
+                          <Button Classes="toolbar" Content="{Binding Name}" Padding="6,3" MinHeight="0"
+                                  Command="{ReflectionBinding #Page.DataContext.OpenBreadcrumbCommand}" CommandParameter="{Binding}" />
+                          <PathIcon Data="{StaticResource IconChevronRight}" Width="10" Height="10" Opacity="0.5" Margin="1,0" />
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" IsVisible="{Binding ShowingGlobalResults}" VerticalAlignment="Center">
+                  <PathIcon Data="{StaticResource IconSearch}" Width="14" Height="14" Foreground="{DynamicResource MyraAccentBrush}" />
+                  <TextBlock Text="All directories • Local index" Opacity="0.7" VerticalAlignment="Center" IsVisible="{Binding !IsGlobalSearching}" />
+                  <TextBlock Text="Searching index…" Opacity="0.7" VerticalAlignment="Center" IsVisible="{Binding IsGlobalSearching}" />
+                  <Button Content="Cancel" Command="{Binding CancelGlobalSearchCommand}" IsVisible="{Binding IsGlobalSearching}" Padding="8,2" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="0" VerticalAlignment="Center">
+                  <ToggleButton x:Name="FuzzyToggle" Content="Fuzzy" IsChecked="{Binding FuzzyGlobalSearch}" IsVisible="{Binding IsGlobalScope}"
+                                Padding="10,3" Margin="0,0,10,0" ToolTip.Tip="{Binding SearchModeHint}"
+                                AutomationProperties.Name="Fuzzy global search" />
+                  <RadioButton GroupName="Scope" Content="Current" IsChecked="{Binding !IsGlobalScope}" Margin="0,0,6,0" />
+                  <RadioButton GroupName="Scope" Content="Global" IsChecked="{Binding IsGlobalScope}" />
+                </StackPanel>
+              </Grid>
+            </Border>
+            <!-- Selection bar -->
+            <Border DockPanel.Dock="Bottom" IsVisible="{Binding HasSelection}" Margin="10,6"
+                    Background="{DynamicResource SystemControlBackgroundBaseLowBrush}" CornerRadius="6" Padding="10,6">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <TextBlock VerticalAlignment="Center">
+                  <Run Text="{Binding SelectedCount}" /><Run Text=" selected" />
+                </TextBlock>
+                <Button Content="Download Selected" Classes="accent" Command="{Binding DownloadSelectedCommand}" />
+                <Button Content="Select all" Command="{Binding SelectAllCommand}" />
+                <Button Content="Clear" Command="{Binding ClearSelectionCommand}" />
+              </StackPanel>
+            </Border>
+            <!-- Item count -->
+            <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="0,1,0,0"
+                    Height="28" Padding="12,0">
+              <TextBlock Text="{Binding BrowserCountText}" Classes="caption" VerticalAlignment="Center" />
+            </Border>
+
+            <Panel>
+              <!-- Welcome: no sources -->
+              <Border IsVisible="{Binding HasNoSources}" Classes="card" Padding="42" MaxWidth="620"
+                      HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="18">
+                <StackPanel Spacing="18">
+                  <Image Source="/Assets/Myra.png" Width="88" Height="88" />
+                  <TextBlock Text="Your media library starts here" FontSize="25" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                  <TextBlock Text="Connect an h5ai, Apache or nginx directory, explore its folders, and send any selection to aria2."
+                             Opacity="0.7" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="470" />
+                  <Button Content="Add your first source" Classes="accent" HorizontalAlignment="Center" Command="{Binding AddSourceCommand}" />
+                </StackPanel>
+              </Border>
+
+              <!-- Folder browser -->
+              <Panel IsVisible="{Binding ShowingBrowser}">
+                <!-- List (no videos in this folder) -->
+                <DockPanel IsVisible="{Binding ShowList}">
+                  <Grid DockPanel.Dock="Top" ColumnDefinitions="40,*,170,90,190" Margin="14,4,24,2" IsVisible="{Binding HasSources}">
+                    <Button Grid.Column="1" Content="{Binding SortNameLabel}" Background="Transparent" Padding="2" FontWeight="SemiBold"
+                            Command="{Binding SortByCommand}" CommandParameter="Name" />
+                    <Button Grid.Column="2" Content="{Binding SortDateLabel}" Background="Transparent" Padding="2" FontWeight="SemiBold"
+                            Command="{Binding SortByCommand}" CommandParameter="Date" />
+                    <TextBlock Grid.Column="3" Text="Size" Classes="muted" FontWeight="SemiBold" VerticalAlignment="Center" />
+                  </Grid>
+                  <ListBox x:Name="EntryList" ItemsSource="{Binding Entries}" Background="Transparent" Margin="4,0">
+                    <ListBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:EntryViewModel">
+                        <Grid ColumnDefinitions="40,*,170,90,190" Background="Transparent">
+                          <CheckBox IsChecked="{Binding IsSelected}" />
+                          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <Panel Width="16" Height="16">
+                              <PathIcon Data="{StaticResource IconFolder}" Width="16" Height="16" IsVisible="{Binding IsFolder}" Foreground="#3B82F6" />
+                              <PathIcon Data="{StaticResource IconMovie}" Width="15" Height="15" IsVisible="{Binding IsFile}" Opacity="0.6" />
+                            </Panel>
+                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                          </StackPanel>
+                          <TextBlock Grid.Column="2" Text="{Binding DateText}" Classes="muted" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="3" Text="{Binding SizeText}" Classes="muted" VerticalAlignment="Center" />
+                          <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right">
+                            <Button Classes="icon" ToolTip.Tip="Copy the file URL" IsVisible="{Binding IsFile}"
+                                    Command="{ReflectionBinding #Page.DataContext.CopyEntryUrlCommand}" CommandParameter="{Binding}">
+                              <PathIcon Data="{StaticResource IconCopy}" />
+                            </Button>
+                            <Button Classes="icon" ToolTip.Tip="Download"
+                                    Command="{ReflectionBinding #Page.DataContext.DownloadEntryCommand}" CommandParameter="{Binding}">
+                              <PathIcon Data="{StaticResource IconDownload}" />
+                            </Button>
+                            <PathIcon Data="{StaticResource IconChevronRight}" Width="12" Height="12" Opacity="0.4" IsVisible="{Binding IsFolder}" Margin="6,0" />
+                          </StackPanel>
+                        </Grid>
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
+                </DockPanel>
+
+                <!-- Thumbnail grid (folders with videos) -->
+                <ScrollViewer IsVisible="{Binding ShowThumbnails}" HorizontalScrollBarVisibility="Disabled">
+                  <ItemsControl ItemsSource="{Binding Entries}" Margin="18">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel ItemSpacing="16" LineSpacing="18" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:EntryViewModel">
+                        <Border Classes="card" Width="236" Padding="10" CornerRadius="14" ToolTip.Tip="{Binding Name}">
+                          <StackPanel Spacing="9">
+                            <Panel>
+                              <Button Classes="plain" Command="{ReflectionBinding #Page.DataContext.OpenEntryCommand}" CommandParameter="{Binding}" Cursor="Hand">
+                                <Border Height="135" Width="214" CornerRadius="11" ClipToBounds="True" Background="{DynamicResource SystemControlBackgroundBaseLowBrush}">
+                                  <Panel>
+                                    <PathIcon Data="{StaticResource IconFolder}" Width="46" Height="46" Foreground="#3B82F6" IsVisible="{Binding IsFolder}" />
+                                    <PathIcon Data="{StaticResource IconMovie}" Width="40" Height="40" Opacity="0.45" IsVisible="{Binding IsFile}" />
+                                    <Image views:ShellImage.Url="{Binding ArtworkUrl}" Stretch="UniformToFill" />
+                                  </Panel>
+                                </Border>
+                              </Button>
+                              <CheckBox IsChecked="{Binding IsSelected}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,0,0" ToolTip.Tip="Select" />
+                            </Panel>
+                            <Button Classes="plain" Command="{ReflectionBinding #Page.DataContext.OpenEntryCommand}" CommandParameter="{Binding}"
+                                    HorizontalContentAlignment="Left" HorizontalAlignment="Stretch" Cursor="Hand">
+                              <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            </Button>
+                            <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsFile}">
+                              <Button Classes="icon" ToolTip.Tip="Copy the file URL"
+                                      Command="{ReflectionBinding #Page.DataContext.CopyEntryUrlCommand}" CommandParameter="{Binding}">
+                                <PathIcon Data="{StaticResource IconCopy}" />
+                              </Button>
+                              <Button Classes="icon" ToolTip.Tip="Play in Myra"
+                                      Command="{ReflectionBinding #Page.DataContext.PlayEntryCommand}" CommandParameter="{Binding}">
+                                <PathIcon Data="{StaticResource IconPlay}" />
+                              </Button>
+                              <Button Classes="icon" ToolTip.Tip="Stream this file in VLC"
+                                      Command="{ReflectionBinding #Page.DataContext.OpenEntryInVlcCommand}" CommandParameter="{Binding}">
+                                <Image Source="/Assets/VLC.png" Width="16" Height="16" />
+                              </Button>
+                              <Button Classes="icon" ToolTip.Tip="Download"
+                                      Command="{ReflectionBinding #Page.DataContext.DownloadEntryCommand}" CommandParameter="{Binding}">
+                                <PathIcon Data="{StaticResource IconDownload}" />
+                              </Button>
+                              <TextBlock Text="{Binding SizeText}" Classes="caption" VerticalAlignment="Center" Margin="4,0,0,0" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsFolder}" Opacity="0.6" Height="30">
+                              <PathIcon Data="{StaticResource IconFolder}" Width="13" Height="13" VerticalAlignment="Center" />
+                              <TextBlock Text="Open Folder" VerticalAlignment="Center" />
+                            </StackPanel>
+                          </StackPanel>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+                <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsLoading}" VerticalAlignment="Top" Height="3" MinHeight="3" />
+              </Panel>
+
+              <!-- Global results -->
+              <DockPanel IsVisible="{Binding ShowingGlobalResults}">
+                <TextBlock DockPanel.Dock="Top" Text="{Binding GlobalStatus}" Classes="muted" Margin="18,10,18,0" />
+                <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                  <StackPanel>
+                    <ItemsControl ItemsSource="{Binding GlobalResults}" Margin="18" x:Name="ResultGrid">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <WrapPanel ItemSpacing="16" LineSpacing="18" />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:GlobalResultViewModel">
+                          <Border Classes="card" Width="236" Padding="10" CornerRadius="14" ToolTip.Tip="{Binding Name}">
+                            <StackPanel Spacing="8">
+                              <Panel>
+                                <Button Classes="plain" Command="{ReflectionBinding #Page.DataContext.InspectResultCommand}" CommandParameter="{Binding}" Cursor="Hand">
+                                  <Border Height="135" Width="214" CornerRadius="11" ClipToBounds="True" Background="{DynamicResource SystemControlBackgroundBaseLowBrush}">
+                                    <Panel>
+                                      <PathIcon Data="{StaticResource IconMovie}" Width="40" Height="40" Opacity="0.45" />
+                                      <Image views:ShellImage.Url="{Binding ArtworkUrl}" Stretch="UniformToFill" />
+                                    </Panel>
+                                  </Border>
+                                </Button>
+                                <CheckBox IsChecked="{Binding IsSelected}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,0,0" ToolTip.Tip="Select" />
+                              </Panel>
+                              <Button Classes="plain" Command="{ReflectionBinding #Page.DataContext.InspectResultCommand}" CommandParameter="{Binding}"
+                                      HorizontalContentAlignment="Left" HorizontalAlignment="Stretch" Cursor="Hand">
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                              </Button>
+                              <TextBlock Classes="caption" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Location}">
+                                <Run Text="{Binding SourceLabel}" FontWeight="SemiBold" /><Run Text=" • " /><Run Text="{Binding PathLabel}" />
+                              </TextBlock>
+                              <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Button Classes="icon" ToolTip.Tip="Copy the file URL"
+                                        Command="{ReflectionBinding #Page.DataContext.CopyResultUrlCommand}" CommandParameter="{Binding}">
+                                  <PathIcon Data="{StaticResource IconCopy}" />
+                                </Button>
+                                <Button Classes="icon" ToolTip.Tip="Play in Myra"
+                                        Command="{ReflectionBinding #Page.DataContext.PlayResultItemCommand}" CommandParameter="{Binding}">
+                                  <PathIcon Data="{StaticResource IconPlay}" />
+                                </Button>
+                                <Button Classes="icon" ToolTip.Tip="Stream this file in VLC"
+                                        Command="{ReflectionBinding #Page.DataContext.OpenResultInVlcCommand}" CommandParameter="{Binding}">
+                                  <Image Source="/Assets/VLC.png" Width="16" Height="16" />
+                                </Button>
+                                <Button Classes="icon" ToolTip.Tip="Download"
+                                        Command="{ReflectionBinding #Page.DataContext.DownloadResultCommand}" CommandParameter="{Binding}">
+                                  <PathIcon Data="{StaticResource IconDownload}" />
+                                </Button>
+                                <TextBlock Text="{Binding SizeText}" Classes="caption" VerticalAlignment="Center" Margin="4,0,0,0" />
+                              </StackPanel>
+                            </StackPanel>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Content="Load More Results" HorizontalAlignment="Center" Margin="0,0,0,18"
+                            IsVisible="{Binding CanLoadMoreGlobal}" Command="{Binding LoadMoreGlobalCommand}" />
+                  </StackPanel>
+                </ScrollViewer>
+              </DockPanel>
+            </Panel>
+          </DockPanel>
+
+          <!-- Inspector overlay: 460 px, capped by the width, over the browser without resizing it. -->
+          <Border x:Name="InspectorPanel" IsVisible="{Binding ShowInspector}" Width="460" HorizontalAlignment="Right"
+                  Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
+                  BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="1,0,0,0"
+                  BoxShadow="-5 0 14 0 #38000000">
+            <views:InspectorView DataContext="{Binding Inspector}" />
+          </Border>
+        </Panel>
+</UserControl>
