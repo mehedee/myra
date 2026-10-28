@@ -1,17 +1,200 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Myra.App.ViewModels"
+             xmlns:tv="using:Myra.App.Torrents"
              x:Class="Myra.App.Pages.TransfersPage"
              x:DataType="vm:MainViewModel">
   <!--
-    Transfers page (sidebar: Torrents > Transfers). Placeholder until the torrent core lands. The Transfers
-    worker replaces this content and sets MainViewModel.OpenTorrentLinkHandler, ImportTorrentFileHandler
-    and TransfersActiveCount (the sidebar badge). DataContext is the MainViewModel.
+    Transfers page (macOS TorrentsView): the Transfers and Discover tabs, the add bar, the Now Streaming card and the
+    Active list; the one-time consent sheet and the Play / Download choice open over the page. DataContext is the
+    MainViewModel; the page binds to its Transfers view model. Lists are RowCards that code-behind rebuilds.
   -->
-  <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" MaxWidth="460">
-    <PathIcon Data="{StaticResource IconTransfers}" Width="44" Height="44" Opacity="0.5" />
-    <TextBlock Text="Torrent transfers" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" />
-    <TextBlock Text="Torrent downloads and streaming are not available in this build yet. Transfers will appear here, with Open Link and Import in the toolbar."
-               Classes="muted" TextWrapping="Wrap" TextAlignment="Center" />
-  </StackPanel>
+  <Grid x:Name="Root" DataContext="{Binding Transfers}" x:DataType="tv:TransfersViewModel">
+    <DockPanel>
+      <Border x:Name="NoticeBar" DockPanel.Dock="Bottom" Classes="toolbar" BorderThickness="0,1,0,0" Padding="26,8"
+              IsVisible="{Binding HasNotice}">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+          <PathIcon Data="{StaticResource IconCheckCircle}" Width="14" Height="14" Foreground="{DynamicResource MyraOkBrush}" />
+          <TextBlock x:Name="NoticeText" Grid.Column="1" Text="{Binding Notice}" TextWrapping="Wrap" VerticalAlignment="Center" />
+          <Button Grid.Column="2" Classes="iconbtn" Command="{Binding DismissNoticeCommand}" ToolTip.Tip="Dismiss notice">
+            <PathIcon Data="{StaticResource IconClose}" />
+          </Button>
+        </Grid>
+      </Border>
+
+      <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*,Auto" Margin="26,10,26,12">
+        <ContentControl x:Name="TabHost" />
+        <Button x:Name="ClearCacheButton" Grid.Column="2" Content="Clear Unused Cache" Command="{Binding ClearUnusedCacheCommand}"
+                IsEnabled="{Binding Ready}" ToolTip.Tip="Delete cached torrent files that no listed transfer uses" ToolTip.ShowOnDisabled="True" />
+      </Grid>
+
+      <Panel>
+        <!-- Transfers tab -->
+        <ScrollViewer x:Name="TransfersScroll" IsVisible="{Binding IsTransfersTab}" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="26,0,26,30" Spacing="0">
+            <!-- Add bar -->
+            <Border x:Name="AddBar" Background="{DynamicResource MyraFillBrush}" BorderBrush="{DynamicResource MyraLineStrongBrush}"
+                    BorderThickness="1" CornerRadius="14" Padding="14">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <Border Background="{DynamicResource MyraContentBrush}" BorderBrush="{DynamicResource MyraLineBrush}" BorderThickness="1"
+                        CornerRadius="9" Padding="12,2">
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                    <PathIcon Data="{StaticResource IconLink}" Width="14" Height="14" Opacity="0.55" VerticalAlignment="Center" />
+                    <TextBox x:Name="LinkBox" Grid.Column="1" Text="{Binding LinkText}" Watermark="Paste a magnet link or drop a .torrent file"
+                             BorderThickness="0" Background="Transparent" AutomationProperties.Name="Torrent link">
+                      <TextBox.KeyBindings>
+                        <KeyBinding Gesture="Enter" Command="{Binding AddLinkCommand}" />
+                      </TextBox.KeyBindings>
+                    </TextBox>
+                    <Button x:Name="ImportButton" Grid.Column="2" Classes="iconbtn" Command="{Binding ImportFileCommand}"
+                            ToolTip.Tip="Import a .torrent file" AutomationProperties.Name="Import .torrent file">
+                      <PathIcon Data="{StaticResource IconPlus}" />
+                    </Button>
+                  </Grid>
+                </Border>
+                <Button x:Name="ContinueButton" Grid.Column="1" Content="Continue" Classes="accent" Command="{Binding AddLinkCommand}"
+                        IsEnabled="{Binding CanAddLink}" VerticalAlignment="Stretch" VerticalContentAlignment="Center" Padding="18,0" />
+              </Grid>
+            </Border>
+            <TextBlock x:Name="PrivacyHint" Classes="caption" TextWrapping="Wrap" Margin="2,6,0,0" Foreground="{DynamicResource MyraText3Brush}"
+                       Text="Torrent peers and trackers can see your IP address. This is not anonymous. Only play content you have permission to use. Networking starts only when you add a link." />
+
+            <Border x:Name="ErrorBar" IsVisible="{Binding HasError}" Background="{DynamicResource MyraErrSoftBrush}" CornerRadius="8"
+                    Padding="10,6" Margin="0,12,0,0">
+              <Grid ColumnDefinitions="*,Auto">
+                <SelectableTextBlock x:Name="ErrorText" Text="{Binding Error}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Classes="iconbtn" Command="{Binding DismissErrorCommand}" ToolTip.Tip="Dismiss">
+                  <PathIcon Data="{StaticResource IconClose}" />
+                </Button>
+              </Grid>
+            </Border>
+
+            <ContentControl x:Name="StreamingHost" />
+            <ContentControl x:Name="ActiveHost" />
+
+            <StackPanel x:Name="EmptyState" IsVisible="{Binding ShowEmpty}" HorizontalAlignment="Center" Spacing="8" Margin="0,40,0,0" MaxWidth="460">
+              <PathIcon Data="{StaticResource IconTransfers}" Width="40" Height="40" Opacity="0.5" />
+              <TextBlock Text="No torrents yet" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
+              <TextBlock Text="Paste a magnet link, drop a .torrent file, or discover an open video." Classes="muted" TextWrapping="Wrap" TextAlignment="Center" />
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+
+        <!-- Discover tab -->
+        <DockPanel x:Name="DiscoverPanel" IsVisible="{Binding IsDiscoverTab}">
+          <StackPanel DockPanel.Dock="Top" Margin="26,0,26,12" Spacing="10">
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+              <TextBox x:Name="DiscoverBox" Classes="search" Text="{Binding DiscoveryQuery}" Watermark="Search titles"
+                       AutomationProperties.Name="Search torrent titles">
+                <TextBox.InnerLeftContent>
+                  <PathIcon Data="{StaticResource IconSearch}" Width="13" Height="13" Opacity="0.6" Margin="9,0,0,0" />
+                </TextBox.InnerLeftContent>
+                <TextBox.KeyBindings>
+                  <KeyBinding Gesture="Enter" Command="{Binding SearchCommand}" />
+                </TextBox.KeyBindings>
+              </TextBox>
+              <Button x:Name="SearchButton" Grid.Column="1" Content="Search" Command="{Binding SearchCommand}" />
+              <Button x:Name="CancelSearchButton" Grid.Column="2" Content="Cancel" Command="{Binding CancelSearchCommand}" IsVisible="{Binding DiscoverySearching}" />
+            </Grid>
+            <ContentControl x:Name="ChipsHost" />
+          </StackPanel>
+          <StackPanel DockPanel.Dock="Top" Margin="26,0,26,8" Spacing="4">
+            <ItemsControl x:Name="FailureList" ItemsSource="{Binding DiscoveryFailures}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <TextBlock Text="{Binding}" FontSize="12" Foreground="{DynamicResource MyraWarnBrush}" TextWrapping="Wrap" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock x:Name="DiscoveryErrorText" Text="{Binding DiscoveryError}" IsVisible="{Binding HasDiscoveryError}"
+                       FontSize="12" Foreground="{DynamicResource MyraErrBrush}" TextWrapping="Wrap" />
+            <StackPanel x:Name="ImportingRow" Orientation="Horizontal" Spacing="8" IsVisible="{Binding Importing}">
+              <ProgressBar IsIndeterminate="True" Width="80" Height="4" VerticalAlignment="Center" />
+              <TextBlock Text="Importing torrent metadata…" FontSize="12" VerticalAlignment="Center" />
+              <Button Content="Cancel" Command="{Binding CancelImportCommand}" />
+            </StackPanel>
+          </StackPanel>
+          <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="26,0,26,30">
+              <ContentControl x:Name="ResultsHost" />
+              <TextBlock x:Name="NoResults" IsVisible="{Binding DiscoveryEmpty}" Text="No matching torrents. Try another title or source."
+                         Classes="muted" HorizontalAlignment="Center" Margin="0,40" />
+              <Button x:Name="LoadMoreButton" Content="Load More" Command="{Binding LoadMoreCommand}" IsVisible="{Binding DiscoveryHasMore}"
+                      IsEnabled="{Binding !DiscoverySearching}" HorizontalAlignment="Center" Margin="0,12,0,0" />
+              <TextBlock Text="Archive license declarations are supplied by uploaders. Verify permission at the source. Sources are searched only when requested."
+                         FontSize="12" Foreground="{DynamicResource MyraText3Brush}" TextWrapping="Wrap" Margin="0,12,0,0" />
+            </StackPanel>
+          </ScrollViewer>
+        </DockPanel>
+      </Panel>
+    </DockPanel>
+
+    <!-- One-time privacy consent -->
+    <Border x:Name="ConsentScrim" IsVisible="{Binding ConsentSheetVisible}" Background="#66000000">
+      <Border x:Name="ConsentSheet" Classes="panel" Width="480" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center"
+              BoxShadow="0 8 28 0 #40000000">
+        <StackPanel Spacing="14">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <PathIcon Data="{StaticResource IconTransfers}" Width="20" Height="20" Foreground="{DynamicResource MyraAccentBrush}" />
+            <TextBlock Text="Torrent networking" FontSize="20" FontWeight="SemiBold" />
+          </StackPanel>
+          <TextBlock x:Name="ConsentNotice" Text="{Binding ConsentNotice}" TextWrapping="Wrap" />
+          <TextBlock x:Name="ConsentStatus" Text="{Binding ConsentStatus}" Classes="caption" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="Auto,*,Auto">
+            <Button x:Name="ConsentDecline" Content="Not Now" Command="{Binding DeclineConsentCommand}" IsVisible="{Binding ConsentCanGrant}" />
+            <Button x:Name="ConsentWithdraw" Content="Withdraw Consent" Command="{Binding WithdrawConsentCommand}" IsVisible="{Binding ConsentCanWithdraw}" />
+            <Button x:Name="ConsentAllow" Grid.Column="2" Content="Allow and Continue" Classes="accent" Command="{Binding GrantConsentCommand}"
+                    IsVisible="{Binding ConsentCanGrant}" />
+            <Button x:Name="ConsentDone" Grid.Column="2" Content="Done" Classes="accent" Command="{Binding DoneConsentCommand}"
+                    IsVisible="{Binding ConsentCanWithdraw}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <!-- Play / Download choice -->
+    <Border x:Name="ChoiceScrim" IsVisible="{Binding SheetVisible}" Background="#66000000">
+      <Border x:Name="ChoiceSheet" Classes="panel" Width="620" MaxHeight="580" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center"
+              BoxShadow="0 8 28 0 #40000000">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,12">
+            <TextBlock x:Name="SheetTitle" Text="{Binding SheetTitle}" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" />
+            <TextBlock x:Name="SheetState" Text="{Binding SheetState}" Classes="caption" />
+          </StackPanel>
+          <Grid DockPanel.Dock="Bottom" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8" Margin="0,14,0,0">
+            <Button x:Name="CloseSheetButton" Content="Close" Command="{Binding CloseSheetCommand}" />
+            <Button x:Name="DownloadButton" Grid.Column="2" Content="Download" Command="{Binding DownloadCommand}" IsEnabled="{Binding CanChoose}"
+                    ToolTip.Tip="Save the file to your download folder" ToolTip.ShowOnDisabled="True" />
+            <Button x:Name="PlayNowButton" Grid.Column="3" Content="Play Now" Classes="accent" Command="{Binding PlayNowCommand}" IsEnabled="{Binding CanChoose}"
+                    ToolTip.Tip="Stream the file in Myra" ToolTip.ShowOnDisabled="True" />
+          </Grid>
+          <StackPanel DockPanel.Dock="Bottom" Spacing="4" Margin="0,12,0,0">
+            <CheckBox x:Name="KeepAfterWatching" Content="Keep after watching" IsChecked="{Binding KeepAfterWatching}" />
+            <TextBlock Classes="caption" TextWrapping="Wrap"
+                       Text="Off: the cache for this torrent is deleted when playback closes. Download always keeps the file in the cache until it is saved." />
+            <TextBlock x:Name="SheetError" Text="{Binding Error}" IsVisible="{Binding HasError}" Foreground="{DynamicResource MyraErrBrush}" FontSize="12" TextWrapping="Wrap" />
+          </StackPanel>
+          <StackPanel IsVisible="{Binding SheetResolving}" Spacing="8" Margin="0,8">
+            <ProgressBar IsIndeterminate="True" Height="4" />
+            <TextBlock Classes="caption" TextWrapping="Wrap"
+                       Text="Metadata needs reachable peers or trackers. Close this sheet and cancel the transfer if it does not resolve." />
+          </StackPanel>
+          <ListBox x:Name="SheetFileList" ItemsSource="{Binding SheetFiles}" IsVisible="{Binding SheetHasFiles}" Background="Transparent"
+                   SelectionMode="Single" MaxHeight="300">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="tv:TorrentFileChoice">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                  <StackPanel>
+                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Path}" Classes="caption" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="1" Text="{Binding Size}" Classes="caption" VerticalAlignment="Center" />
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </Border>
+    </Border>
+  </Grid>
 </UserControl>

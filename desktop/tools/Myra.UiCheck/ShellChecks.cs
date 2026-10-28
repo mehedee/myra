@@ -80,7 +80,7 @@ internal static class ShellChecks
         check(vm.IndexCompletionMessage is not null, "manual refresh shows a completion message: " + vm.IndexCompletionMessage);
         check(vm.IndexStatus.StartsWith("Index updated") && !vm.IsIndexing, "index status after refresh: " + vm.IndexStatus);
         vm.DismissIndexCompletionCommand.Execute(null);
-        check(vm.ShowDownloadFooter == services.Downloads.HasRecords, "download footer follows the queue records");
+        check(window.Content is Grid { RowDefinitions.Count: 2 }, "the bottom download footer row is gone from the main window");
 
         // ---------- Home ----------
         await services.Entertainment.ReloadAsync();

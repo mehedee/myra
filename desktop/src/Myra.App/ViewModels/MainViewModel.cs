@@ -4,6 +4,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Myra.App.Services;
+using Myra.App.Torrents;
 using Myra.Core;
 
 namespace Myra.App.ViewModels;
@@ -43,6 +44,7 @@ public sealed partial class MainViewModel : ObservableObject
 {
     private readonly AppServices _services;
     private readonly ShellPlayerHooks _hooks;
+    private readonly TorrentPlayerAdapter _torrentPlayer;
     private List<DirectoryEntry> _allEntries = [];
     private Uri? _artwork;
     private CancellationTokenSource? _navigation;
@@ -62,6 +64,8 @@ public sealed partial class MainViewModel : ObservableObject
         Offline = new OfflineViewModel(this);
         Inspector = new InspectorViewModel(services) { Play = PlayResultAsync };
         Queue = new QueueViewModel(this);
+        Transfers = new TransfersViewModel(this, services.Torrents);
+        _torrentPlayer = new TorrentPlayerAdapter(services.Torrents, PlayTorrentAsync);
         _selectedNav = NavItems[0];
         Downloads.ErrorRaised += message => ErrorMessage = message;
         Downloads.Notice += ShowToast;
@@ -70,8 +74,10 @@ public sealed partial class MainViewModel : ObservableObject
         {
             Downloads.UpdateTotals();
             UpdateShellCounts();
+            RefreshDownloadOverview();
         };
         InitializeShell();
+        InitializeTorrents();
         Store.Items.CollectionChanged += (_, _) =>
         {
             if (Offline.IsActive) _ = Offline.Reload();
@@ -106,6 +112,7 @@ public sealed partial class MainViewModel : ObservableObject
     public OfflineViewModel Offline { get; }
     public InspectorViewModel Inspector { get; }
     public QueueViewModel Queue { get; }
+    public TransfersViewModel Transfers { get; }
     public ObservableCollection<Category> Categories => Store.Categories;
     public ObservableCollection<DownloadBatch> Batches => Store.Batches;
     public ObservableCollection<EntryViewModel> Entries { get; } = [];
@@ -166,9 +173,8 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool _isIndexPaused;
     [ObservableProperty] private string _indexStatus = "";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasIndexCompletion), nameof(ShowIndexCompletion))] private string? _indexCompletionMessage;
-    [ObservableProperty] private bool _showDownloadDetails;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowThumbnails), nameof(ShowList))] private bool _hasVideos;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowChrome), nameof(ShowDownloadFooter), nameof(ShowInspector), nameof(ShowBrowserArea), nameof(ShowIndexCompletion))]
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowChrome), nameof(ShowInspector), nameof(ShowBrowserArea), nameof(ShowIndexCompletion))]
     private bool _isPlayerVisible;
 
     partial void OnIsPlayerVisibleChanged(bool value) => UpdateToolbarAvailability();
@@ -201,10 +207,9 @@ public sealed partial class MainViewModel : ObservableObject
     public bool ShowIndexCompletion => HasIndexCompletion && ShowChrome;
     public bool IsPlayerFullscreen => IsPlayerVisible && Player?.IsFullscreen == true;
 
-    /// Toolbar, sidebar, index status and download footer are hidden during fullscreen playback.
+    /// Toolbar, sidebar and index status are hidden during fullscreen playback.
     public bool ShowChrome => !IsPlayerFullscreen;
     public bool ShowBrowserArea => !IsPlayerVisible;
-    public bool ShowDownloadFooter => (Downloads.HasRecords || Downloads.IsScanning) && ShowChrome;
     public bool ShowInspector => IsSources && !IsPlayerVisible && Inspector.IsOpen;
     public string SearchWatermark => IsGlobalScope ? "Search all video files (3+ characters)" : "Search files and folders";
     public string SortNameLabel => SortField == DirectorySortField.Name ? (SortAscending ? "File / Folder Name ▲" : "File / Folder Name ▼") : "File / Folder Name";
@@ -231,6 +236,8 @@ public sealed partial class MainViewModel : ObservableObject
             if (e.PropertyName == nameof(InspectorViewModel.IsOpen)) OnPropertyChanged(nameof(ShowInspector));
         };
         await Downloads.RecoverAsync();
+        // Opens the torrent storage so saved transfers, the badge and the popover are ready. No peer is contacted.
+        _ = Transfers.EnsureLoadedAsync();
         if (Categories.FirstOrDefault() is { } first)
         {
             _selectingQuietly = true;
@@ -273,6 +280,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         Offline.IsActive = value == ShellSection.Downloads;
         if (Offline.IsActive) _ = Offline.Reload();
+        if (value is ShellSection.Downloads or ShellSection.Transfers) _ = Transfers.EnsureLoadedAsync();
         RefreshToolbarActions();
     }
 
@@ -781,9 +789,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void OnDownloadsChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(DownloadManager.HasRecords) or nameof(DownloadManager.IsScanning))
-            OnPropertyChanged(nameof(ShowDownloadFooter));
         UpdateShellCounts();
+        RefreshDownloadOverview();
     }
 
     [RelayCommand]
@@ -801,7 +808,6 @@ public sealed partial class MainViewModel : ObservableObject
         else if (SelectedCategory?.RootUrl is { } root)
         {
             var selected = Entries.Where(e => e.IsSelected).Select(e => e.Entry).ToList();
-            ShowDownloadDetails = true;
             await Downloads.DownloadSelectionAsync(selected, root);
             ClearSelection();
         }
@@ -860,9 +866,6 @@ public sealed partial class MainViewModel : ObservableObject
 
     [RelayCommand]
     private void OpenDownloadFolder() => Shell.Reveal(Store.Settings.DownloadDirectory);
-
-    [RelayCommand]
-    private void ToggleDownloadDetails() => ShowDownloadDetails = !ShowDownloadDetails;
 
     // ---------- Home titles ----------
 
@@ -1149,8 +1152,16 @@ public sealed partial class MainViewModel : ObservableObject
         player.EpisodeQueue = _hooks;
         player.VersionChooser = _hooks;
         player.Notice += ShowToast;
-        player.PlaybackEnded += media => Entertainment.MarkPlaybackEnded(media);
-        player.PositionSaved += (media, seconds, duration, persist) => Entertainment.RecordPlayback(media, seconds, duration, persist: persist);
+        // A torrent stream has a temporary loopback address, so its history stays with the torrent service.
+        player.PlaybackEnded += media =>
+        {
+            if (!_torrentPlayer.IsTorrentStream(media)) Entertainment.MarkPlaybackEnded(media);
+        };
+        player.PositionSaved += (media, seconds, duration, persist) =>
+        {
+            if (!_torrentPlayer.IsTorrentStream(media)) Entertainment.RecordPlayback(media, seconds, duration, persist: persist);
+        };
+        _torrentPlayer.Attach(player);
         player.OnlineSubtitlesRequested += media => _ = FindSubtitlesAsync(player, media);
         return player;
     }
@@ -1191,7 +1202,6 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(IsPlayerFullscreen));
         OnPropertyChanged(nameof(ShowChrome));
         OnPropertyChanged(nameof(ShowIndexCompletion));
-        OnPropertyChanged(nameof(ShowDownloadFooter));
     }
 
     /// Stop, Back to Library or the last video finishing: the preserved browser, filters and inspector return.

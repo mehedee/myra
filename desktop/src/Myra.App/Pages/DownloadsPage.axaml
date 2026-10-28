@@ -5,9 +5,40 @@
              x:Class="Myra.App.Pages.DownloadsPage"
              x:DataType="vm:MainViewModel">
   <!--
-    Downloaded page (sidebar: Library > Downloaded). Placeholder that hosts the existing Offline Library
-    view; the Downloads worker redesigns it and adds the transfer queue. DataContext is the MainViewModel.
-    The aria2 queue still lives in the window's bottom download footer until that worker moves it here.
+    Downloaded page (sidebar: Library > Downloaded). Two segments as on macOS: In Progress (the aria2 queue, the
+    torrent transfers and what finished today) and Library (the Offline Library). The toolbar search narrows both
+    (it edits Offline.Query), so there is no search box here. The bottom download footer is gone.
   -->
-  <views:OfflineView DataContext="{Binding Offline}" x:Name="OfflinePage" />
+  <Grid RowDefinitions="Auto,*">
+    <Grid ColumnDefinitions="Auto,*" Margin="26,10,26,12">
+      <ContentControl x:Name="SegmentHost" />
+      <TextBlock x:Name="StorageText" Grid.Column="1" Classes="caption" HorizontalAlignment="Right" VerticalAlignment="Center"
+                 TextTrimming="CharacterEllipsis" />
+    </Grid>
+
+    <ScrollViewer x:Name="ProgressScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="26,0,26,30">
+        <Border x:Name="ScanBar" IsVisible="{Binding Downloads.IsScanning}" Classes="panel" Padding="14,10" Margin="0,0,0,12">
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <ProgressBar IsIndeterminate="True" Width="80" Height="4" VerticalAlignment="Center" />
+            <TextBlock VerticalAlignment="Center">
+              <Run Text="Scanning folders… " /><Run Text="{Binding Downloads.ScanProgress.FoldersVisited}" />
+              <Run Text=" folders, " /><Run Text="{Binding Downloads.ScanProgress.FilesFound}" /><Run Text=" files" />
+            </TextBlock>
+            <Button Content="Cancel" Command="{Binding CancelScanCommand}" />
+          </StackPanel>
+        </Border>
+        <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" Spacing="8" Margin="0,60,0,0" MaxWidth="460">
+          <PathIcon Data="{StaticResource IconDownload}" Width="40" Height="40" Opacity="0.5" />
+          <TextBlock Text="Nothing is downloading" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
+          <TextBlock Text="Downloads you start from Sources will appear here." Classes="muted" TextWrapping="Wrap" TextAlignment="Center" />
+        </StackPanel>
+        <ContentControl x:Name="ProgressHost" />
+        <ContentControl x:Name="CompletedHost" />
+        <ContentControl x:Name="TorrentsDoneHost" />
+      </StackPanel>
+    </ScrollViewer>
+
+    <views:OfflineView x:Name="OfflinePage" Grid.Row="1" DataContext="{Binding Offline}" IsVisible="False" />
+  </Grid>
 </UserControl>

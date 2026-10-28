@@ -48,11 +48,7 @@ public sealed class AppServices
                 usagePath: Path.Combine(Path.GetTempPath(), "Myra-fallback-" + Environment.ProcessId, "MyraAIUsage.json")));
         // Experimental torrents: nothing is opened or contacted until the Transfers page calls LoadAsync,
         // and networking waits for consent and a link the user adds.
-        Torrents = new TorrentService(new TorrentServiceOptions
-        {
-            Secrets = Secrets,
-            DownloadDirectory = () => Store.Settings.DownloadDirectory,
-        });
+        Torrents = CreateTorrents(this);
         // Leftover staging databases from a crash; locked (running) ones are skipped.
         _ = Task.Run(() => LibraryIndexer.CleanStaleStaging());
     }
@@ -87,6 +83,13 @@ public sealed class AppServices
 
     /// Myra AI (settings, keys through Secrets, requests, reviewed actions). Requests run only when the user asks.
     public AiService Ai { get; }
+
+    /// Builds the torrent service. Checks replace it to use an isolated engine and temporary folders.
+    public static Func<AppServices, TorrentService> CreateTorrents { get; set; } = services => new TorrentService(new TorrentServiceOptions
+    {
+        Secrets = services.Secrets,
+        DownloadDirectory = () => services.Store.Settings.DownloadDirectory,
+    });
 
     /// Builds the AI service. Checks replace it to use fake providers; the default uses OpenAI and Claude.
     public static Func<ISecretStore, AiService> CreateAi { get; set; } = secrets => new AiService(secrets);

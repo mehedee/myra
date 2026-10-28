@@ -35,7 +35,8 @@ public sealed partial class MainViewModel
     /// Asks the window to focus the toolbar search field (Find).
     public event Action? FocusSearchRequested;
 
-    /// The Torrents worker sets these. While null, the torrent commands are disabled with a reason.
+    /// Set in <see cref="InitializeTorrents"/>: Open Torrent Link focuses the Transfers link field and Import Torrent File
+    /// opens the file picker. While null, the torrent commands are disabled with a reason.
     public Action? OpenTorrentLinkHandler
     {
         get => _openTorrentLink;
@@ -48,10 +49,10 @@ public sealed partial class MainViewModel
 
     public Action? ImportTorrentFileHandler { get; set; }
 
-    /// Running torrent transfers, shown as the Transfers badge. The Torrents worker sets it.
+    /// Running torrent transfers, shown as the Transfers badge. <see cref="TransfersViewModel"/> sets it.
     [ObservableProperty] private int _transfersActiveCount;
 
-    /// The page's search text while Transfers shows only a placeholder.
+    /// The Transfers page's query. It narrows the Active list.
     [ObservableProperty] private string _transfersSearchText = "";
 
     private Action? _openTorrentLink;
@@ -132,6 +133,7 @@ public sealed partial class MainViewModel
         {
             if (e.PropertyName == nameof(OfflineViewModel.Query)) NotifySearch();
         };
+        Transfers.Updated += RefreshDownloadOverview;
         RefreshToolbarActions();
         UpdateShellCounts();
     }
@@ -139,6 +141,7 @@ public sealed partial class MainViewModel
     private void OnBatchChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(DownloadBatch.Status)) UpdateShellCounts();
+        RefreshDownloadOverview();
     }
 
     private void OnHomeChanged(object? sender, PropertyChangedEventArgs e)
@@ -209,7 +212,11 @@ public sealed partial class MainViewModel
     private ShellNavItem Nav(ShellSection section) => NavItems.First(n => n.Section == section);
 
     partial void OnTransfersActiveCountChanged(int value) => UpdateShellCounts();
-    partial void OnTransfersSearchTextChanged(string value) => NotifySearch();
+    partial void OnTransfersSearchTextChanged(string value)
+    {
+        NotifySearch();
+        Transfers?.Refresh();
+    }
 
     // ---------- Search: one field, one context per page ----------
 

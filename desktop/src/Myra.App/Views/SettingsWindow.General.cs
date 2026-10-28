@@ -44,7 +44,7 @@ public partial class SettingsWindow
         BuildIconRows(appearance);
         page.Children.Add(appearance);
 
-        // Updates (hook for the updater worker)
+        // Updates (SettingsHooks.CreateUpdatesSettings)
         var updates = new SettingsGroup("Updates", _services is null ? null : "Installing an update always asks for your confirmation.");
         Control? hooked = null;
         if (_services is not null)
@@ -58,7 +58,9 @@ public partial class SettingsWindow
                 hooked = SettingsInlineMessage.Create("Updates could not be shown: " + ex.Message, warning: true);
             }
         }
-        if (hooked is not null) updates.Add(hooked);
+        if (hooked is SettingsRowList list)
+            foreach (var row in list.TakeRows()) updates.Add(row);
+        else if (hooked is not null) updates.Add(hooked);
         else
         {
             var check = new Button { Content = "Check Now", IsEnabled = false };

@@ -3,7 +3,7 @@ using Myra.App.Controls;
 
 namespace Myra.App.Views;
 
-// Torrents: a placeholder until the torrent worker supplies SettingsHooks.CreateTorrentSettings.
+// Torrents: the groups from SettingsHooks.CreateTorrentSettings (Privacy, Streaming, Discovery Sources), or a note when no hook is set.
 public partial class SettingsWindow
 {
     private void BuildTorrents()
@@ -21,11 +21,20 @@ public partial class SettingsWindow
                 hooked = SettingsInlineMessage.Create("Torrent settings could not be shown: " + ex.Message, warning: true);
             }
         }
-        var group = new SettingsGroup("Torrents", hooked is null
-            ? "When torrent support arrives, networking will stay off until you turn it on. Peers and trackers can see your IP address."
-            : null);
-        if (hooked is not null) group.Add(hooked);
-        else group.Add(new SettingsRow("Torrent support", "Not available in this build yet", new StatusPill("Not available")));
-        page.Children.Add(group);
+        if (hooked is SettingsRowList groups)
+        {
+            // The hook returns whole groups: each becomes a group of the page.
+            foreach (var group in groups.TakeRows()) page.Children.Add(group);
+            return;
+        }
+        if (hooked is not null)
+        {
+            page.Children.Add(hooked);
+            return;
+        }
+        var placeholder = new SettingsGroup("Torrents",
+            "Torrent networking stays off until you agree to the privacy notice and add a link. Peers and trackers can see your IP address.");
+        placeholder.Add(new SettingsRow("Torrent support", "Not available in this build", new StatusPill("Not available")));
+        page.Children.Add(placeholder);
     }
 }

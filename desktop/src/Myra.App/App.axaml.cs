@@ -6,6 +6,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Myra.App.Services;
 using Myra.App.Styles;
+using Myra.App.Torrents;
 using Myra.App.ViewModels;
 using Myra.App.Views;
 using Myra.Core;
@@ -50,7 +51,12 @@ public partial class App : Application
             }
             _ = main.StartAsync();
             // "Myra.exe <video URL or file>" plays it straight away, e.g. from "Open with".
-            if (desktop.Args?.FirstOrDefault() is { } target) main.PlayTarget(target);
+            // A magnet link or .torrent file opens the Transfers flow instead.
+            if (desktop.Args?.FirstOrDefault() is { } target)
+            {
+                if (TransfersViewModel.IsTorrentLink(target)) main.OpenTorrentTarget(target);
+                else main.PlayTarget(target);
+            }
         }
         base.OnFrameworkInitializationCompleted();
     }
