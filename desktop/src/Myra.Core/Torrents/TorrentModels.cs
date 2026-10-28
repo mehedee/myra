@@ -326,11 +326,13 @@ public sealed record TorrentTransferRow(
     bool IsComplete,
     bool IsPaused,
     bool KeepDownload,
-    double BufferedSeconds)
+    double BufferedSeconds,
+    double StreamPercent = 0)
 {
     public TorrentTransferRow(TorrentJob job, TorrentTransfer transfer, bool isStreaming)
         : this(job.Id, job.Name, transfer.State, transfer.Downloaded, transfer.Total, transfer.DownloadSpeed, transfer.UploadSpeed,
-            transfer.Peers, isStreaming, transfer.Completed, transfer.Paused, job.KeepDownload, transfer.BufferedSeconds)
+            transfer.Peers, isStreaming, transfer.Completed, transfer.Paused, job.KeepDownload, transfer.BufferedSeconds,
+            transfer.StreamPercent)
     {
     }
 }

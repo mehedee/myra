@@ -1,3 +1,4 @@
+using Avalonia.Threading;
 using Myra.App.ViewModels;
 using Myra.Core;
 using Myra.Core.Torrents;
@@ -25,6 +26,22 @@ public sealed class TorrentPlayerAdapter(TorrentService service, Func<TorrentPla
         player.PositionSaved += (media, seconds, duration, _) => OnPositionSaved(media, seconds, duration);
         player.PlaybackEnded += media => _ = OnPlaybackEndedAsync(media, player.Autoplay, () => player.Current is null);
         player.BackToLibraryRequested += OnBackToLibrary;
+        // Changed fires on a worker thread; the card text is updated on the UI thread.
+        service.Changed += (_, _) => Dispatcher.UIThread.Post(() => UpdateBufferingCard(player));
+        player.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(PlayerViewModel.IsBuffering)) UpdateBufferingCard(player);
+        };
+    }
+
+    /// Shows the stream's verified percentage, peers and speed while a torrent stream buffers (macOS buffering card).
+    public void UpdateBufferingCard(PlayerViewModel player)
+    {
+        var (title, detail) = player.Current is { } media && IsTorrentStream(media)
+            ? PlayerBufferingPresentation.Card(service.StreamingRow)
+            : (PlayerViewModel.DefaultBufferingTitle, PlayerViewModel.DefaultBufferingDetail);
+        player.BufferingTitle = title;
+        player.BufferingDetail = detail;
     }
 
     public void OnPositionSaved(GlobalSearchResult media, double seconds, double duration)

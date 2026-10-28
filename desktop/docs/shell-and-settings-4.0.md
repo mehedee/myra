@@ -109,4 +109,4 @@ Choose folders, Full rescan, Index Management). Errors and unavailable folders s
 | Settings "save automatically" | Values apply as you change them; **Save Settings** also stores typed credentials and writes the files; Close does the same |
 | AI tab | Myra AI group in the Discovery tab (the task's six tabs name Discovery) |
 | Sparkle updater group | Placeholder with a disabled Check Now |
-| Downloads popover and toolbar ring | Not built here; the Downloads worker owns it |
+| Downloads popover and toolbar ring | Built; see [Sources, Downloads and Transfers](sources-downloads-transfers-4.0.md) |

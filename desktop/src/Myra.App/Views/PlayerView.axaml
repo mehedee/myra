@@ -197,8 +197,8 @@
                   IsVisible="{Binding ShowBuffering}" IsHitTestVisible="False">
             <StackPanel Spacing="8" HorizontalAlignment="Center">
               <ProgressBar IsIndeterminate="True" Width="120" />
-              <TextBlock Text="Buffering…" FontSize="26" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" />
-              <TextBlock Text="Waiting for playback to continue" FontSize="12" Opacity="0.7" Foreground="White" HorizontalAlignment="Center" />
+              <TextBlock Text="{Binding BufferingTitle}" FontSize="26" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" />
+              <TextBlock Text="{Binding BufferingDetail}" FontSize="12" Opacity="0.7" Foreground="White" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxLines="2" />
             </StackPanel>
           </Border>
 

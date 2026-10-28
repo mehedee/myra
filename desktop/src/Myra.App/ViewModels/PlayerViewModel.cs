@@ -157,6 +157,11 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(TimeText))] private bool _isScrubbing;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(TimeText))] private double _scrubPosition;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(StatusText), nameof(ShowBuffering))] private bool _isBuffering;
+    /// Buffering card text. A torrent stream shows its verified percentage and transfer status instead.
+    [ObservableProperty] private string _bufferingTitle = DefaultBufferingTitle;
+    [ObservableProperty] private string _bufferingDetail = DefaultBufferingDetail;
+    public const string DefaultBufferingTitle = "Buffering…";
+    public const string DefaultBufferingDetail = "Waiting for playback to continue";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(SeekingUnsupported), nameof(ShowResumePrompt), nameof(ShowSkip))] private bool _isSeekable;
     [ObservableProperty] private int _volume;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsAudible))] private bool _isMuted;
