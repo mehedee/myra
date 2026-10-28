@@ -7,7 +7,7 @@
              x:DataType="vm:DetailViewModel">
   <!-- Title Details (macOS EntertainmentDetailView). Pick Something shows it with a pick header. -->
   <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Margin="24" Spacing="18">
+    <StackPanel Margin="28,20,28,28" Spacing="24">
       <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
         <StackPanel Spacing="6">
           <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsPick}">
@@ -15,7 +15,7 @@
             <TextBlock Text="Your pick" FontWeight="SemiBold" Opacity="0.7" />
           </StackPanel>
           <TextBlock Text="{Binding PickText}" Classes="caption" IsVisible="{Binding IsPick}" TextWrapping="Wrap" />
-          <SelectableTextBlock Text="{Binding DisplayName}" FontSize="28" FontWeight="Bold" TextWrapping="Wrap" x:Name="TitleText" />
+          <SelectableTextBlock Text="{Binding DisplayName}" FontSize="26" FontWeight="Bold" TextWrapping="Wrap" x:Name="TitleText" />
         </StackPanel>
         <Button Grid.Column="1" x:Name="AnotherPickButton" IsVisible="{Binding IsPick}" VerticalAlignment="Top">
           <StackPanel Orientation="Horizontal" Spacing="6">
@@ -29,30 +29,39 @@
       <TextBlock Text="{Binding Message}" Foreground="Orange" TextWrapping="Wrap"
                  IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
-      <Grid ColumnDefinitions="170,*" ColumnSpacing="22">
-        <Border Width="170" Height="250" CornerRadius="12" ClipToBounds="True" VerticalAlignment="Top"
-                Background="{DynamicResource SystemControlBackgroundBaseLowBrush}">
+      <Grid ColumnDefinitions="180,*" ColumnSpacing="24">
+        <Border Width="180" Height="270" CornerRadius="10" ClipToBounds="True" VerticalAlignment="Top"
+                Background="{DynamicResource MyraFill2Brush}">
           <Panel>
             <PathIcon Data="{StaticResource IconMovie}" Width="56" Height="56" Opacity="0.5" />
             <Image views:ShellImage.Url="{Binding PosterUrl}" Stretch="UniformToFill" />
           </Panel>
         </Border>
         <StackPanel Grid.Column="1" Spacing="12">
-          <TextBlock Text="{Binding InfoLine}" Opacity="0.7" />
+          <TextBlock Text="{Binding InfoLine}" FontSize="12" Foreground="{DynamicResource MyraText2Brush}" />
           <StackPanel Spacing="12" IsVisible="{Binding HasMetadata}">
             <StackPanel Orientation="Horizontal" Spacing="6">
               <PathIcon Data="{StaticResource IconStar}" Width="14" Height="14" Foreground="#E8B500" />
               <TextBlock Text="{Binding RatingText}" Foreground="#C99A00" />
             </StackPanel>
-            <SelectableTextBlock Text="{Binding Overview}" TextWrapping="Wrap" />
-            <TextBlock Text="{Binding GenresText}" Opacity="0.7" TextWrapping="Wrap" />
+            <SelectableTextBlock Text="{Binding Overview}" TextWrapping="Wrap" FontSize="13" LineHeight="19" />
+            <ItemsControl ItemsSource="{Binding Genres}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <Border Background="{DynamicResource MyraFill2Brush}" CornerRadius="4" Padding="6,1">
+                    <TextBlock Text="{Binding}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MyraText2Brush}" />
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
             <TextBlock Text="{Binding ReleaseText}" IsVisible="{Binding HasRelease}" />
             <TextBlock Text="{Binding LanguageText}" Opacity="0.7" />
             <Button Classes="link" Content="View on TMDB" Command="{Binding OpenTmdbCommand}" />
           </StackPanel>
           <TextBlock IsVisible="{Binding LacksMetadata}" Opacity="0.7" TextWrapping="Wrap"
                      Text="Metadata has not been matched yet. Add a TMDB API key in Settings and update metadata, or correct the filename match." />
-          <WrapPanel ItemSpacing="8" LineSpacing="8">
+          <WrapPanel x:Name="DetailActions" ItemSpacing="8" LineSpacing="8">
             <Button Classes="accent" Command="{Binding PlayCommand}" x:Name="PlayButton">
               <StackPanel Orientation="Horizontal" Spacing="6">
                 <PathIcon Data="{StaticResource IconPlay}" Width="12" Height="12" />
@@ -63,7 +72,6 @@
             <Button Content="{Binding WatchedLabel}" Command="{Binding ToggleWatchedCommand}" />
             <Button Content="{Binding FollowLabel}" Command="{Binding ToggleFollowCommand}" IsVisible="{Binding IsSeries}" />
             <Button Content="Add to / remove from collection" x:Name="CollectionsButton" IsVisible="{Binding HasCollections}" />
-            <Button Content="Correct Match…" Command="{Binding CorrectMatchCommand}" ToolTip.Tip="Correct the title, year or TMDB ID of these files" />
           </WrapPanel>
           <TextBlock Text="{Binding SourcesText}" Classes="caption" />
         </StackPanel>
@@ -88,9 +96,18 @@
           </Button.Flyout>
         </Button>
       </Grid>
-      <Separator />
-      <TextBlock Text="{Binding VersionsHeading}" Classes="title" />
-      <views:DetailEpisodeList DataContext="{Binding Episodes}" />
+      <TextBlock Text="{Binding VersionsHeading}" Classes="sectionTitle" />
+      <ScrollViewer MaxHeight="380" HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding IsSeries}">
+        <views:DetailEpisodeList DataContext="{Binding Episodes}" />
+      </ScrollViewer>
+      <views:DetailEpisodeList DataContext="{Binding Episodes}" IsVisible="{Binding !IsSeries}" />
+      <Expander Header="Correct Match / Grouping" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+        <StackPanel Spacing="10">
+          <TextBlock Text="A shared folder is not proof of identity. Correct the title, year or TMDB ID to fix grouping. Original media files are never renamed."
+                     Classes="groupNote" />
+          <Button Content="Correct Match…" Command="{Binding CorrectMatchCommand}" HorizontalAlignment="Left" />
+        </StackPanel>
+      </Expander>
       <TextBlock Text="Metadata provided by TMDB. Myra is not endorsed or certified by TMDB." Classes="caption" />
     </StackPanel>
   </ScrollViewer>

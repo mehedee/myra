@@ -201,6 +201,7 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
     await AiChecks.RunAsync(window, vm, services, output, Check, Pump);
 
     PlayerLayoutChecks.Run(output, Check);
+    DetailLayoutChecks.Run(vm, output, Check);
 
     // Player rules that need no libVLC.
     var stall = new PlayerStallDetector();

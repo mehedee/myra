@@ -65,6 +65,7 @@ public sealed partial class DetailViewModel : ObservableObject, IDisposable
     public bool LacksMetadata => Metadata is null;
     public string RatingText => Metadata is { } m ? $"TMDB {m.Rating.ToString("0.0", CultureInfo.CurrentCulture)} / 10 • {m.VoteCount} votes" : "";
     public string Overview => Metadata is { Overview.Length: > 0 } m ? m.Overview : "No synopsis available.";
+    public IReadOnlyList<string> Genres => Metadata?.Genres.Select(g => g.ToUpperInvariant()).ToList() ?? [];
     public string GenresText => Metadata is { } m ? string.Join(" · ", m.Genres) : "";
     public bool HasRelease => Metadata?.ReleaseDate is { Length: > 0 };
     public string ReleaseText => $"Released: {Metadata?.ReleaseDate}";
