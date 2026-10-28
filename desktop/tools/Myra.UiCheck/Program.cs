@@ -199,6 +199,7 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
     await ShellRedesignChecks.ComponentsAsync(output, Check, Pump);
     await ShellRedesignChecks.MainWindowShotsAsync(window, vm, output, Pump);
     await AiChecks.RunAsync(window, vm, services, output, Check, Pump);
+    await AiPresentationChecks.RunAsync(vm, output, Check, Pump);
 
     PlayerLayoutChecks.Run(output, Check);
     DetailLayoutChecks.Run(vm, output, Check);

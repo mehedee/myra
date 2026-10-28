@@ -209,7 +209,7 @@ public sealed partial class AiWorkspaceViewModel : ObservableObject, IDisposable
     // ---------- Run and cancel ----------
 
     public bool IsBusy => Ai.IsBusy;
-    public string RunLabel => IsBusy ? "Working…" : "Ask Myra";
+    public string RunLabel => IsBusy ? "Working…" : HasResult ? "Ask Again" : "Ask Myra";
 
     private bool CanRun() => !_running && AiWorkspace.CanAsk(Ai, Feature, Store.Catalogue.Count, _selected.Count, SelectedEpisode?.Version.Id, HasSubtitles);
 
@@ -342,7 +342,8 @@ public sealed partial class AiWorkspaceViewModel : ObservableObject, IDisposable
     public ObservableCollection<AiActionViewModel> Actions { get; } = [];
     public bool HasActions => Actions.Count > 0;
     public string SourceNote => Result?.SourceNote ?? "";
-    public string GeneratedWith => Result is { } r ? $"Generated with {r.Provider}" : "";
+    public string GeneratedWith => Result is { Path: AiResponsePath.FixedRules } ? "Fixed-rule fallback · No model generated these picks"
+        : Result is { } r ? $"Generated with {r.Provider}" : "";
     public bool CanUndo => Ai.CanUndo;
 
     public string? ErrorMessage => Ai.ErrorMessage;

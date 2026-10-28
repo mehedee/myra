@@ -4,33 +4,39 @@
         xmlns:views="using:Myra.App.Views"
         x:Class="Myra.App.Views.AiWorkspaceWindow"
         x:DataType="vm:AiWorkspaceViewModel"
-        Title="Myra AI"
-        Icon="/Assets/Myra.ico"
-        Width="1040" Height="740" MinWidth="840" MinHeight="600"
+        Title="Ask Myra" Icon="/Assets/Myra.ico"
+        Width="680" MinWidth="600" MinHeight="260" MaxHeight="850" SizeToContent="Height"
         WindowStartupLocation="CenterOwner">
-  <!-- macOS MyraAIWorkspaceView: tool, request and titles on the left; results on the right. -->
-  <Grid RowDefinitions="Auto,Auto,*">
-    <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10" Margin="20,16">
-      <PathIcon Data="{StaticResource IconSparkles}" Width="20" Height="20" />
-      <TextBlock Grid.Column="1" Text="Myra Assistant" FontSize="20" FontWeight="Bold" VerticalAlignment="Center" />
-      <Button Grid.Column="2" Content="AI Settings" Command="{Binding OpenSettingsCommand}" x:Name="SettingsButton" />
-      <Button Grid.Column="3" Content="Close" Command="{Binding CloseCommand}" ToolTip.Tip="Close (Esc)" />
-    </Grid>
-    <Separator Grid.Row="1" Margin="0" />
-
-    <Grid Grid.Row="2" ColumnDefinitions="380,*">
-      <!-- ===== Request ===== -->
-      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="20" Spacing="12">
-          <Border Classes="row" Background="#22FFA500" IsVisible="{Binding IsProviderDisabled}" x:Name="DisabledBanner">
-            <StackPanel Spacing="8">
-              <TextBlock Text="Myra AI is off" FontWeight="SemiBold" />
-              <TextBlock TextWrapping="Wrap"
-                         Text="Choose OpenAI or Claude in AI Settings to use these tools. Search, Pick something and playback work without AI." />
-              <Button Content="Open AI Settings" Command="{Binding OpenSettingsCommand}" />
-            </StackPanel>
-          </Border>
-
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" Classes="toolbar" Padding="20,12">
+      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+        <Button Content="AI Settings" Command="{Binding OpenSettingsCommand}" x:Name="SettingsButton" HorizontalAlignment="Left" />
+        <Button Grid.Column="1" Content="Close" Command="{Binding CloseCommand}" ToolTip.Tip="Close (Esc)" />
+        <Button Grid.Column="2" Classes="accent" Content="{Binding RunLabel}" Command="{Binding RunCommand}" x:Name="RunButton" ToolTip.Tip="Ask Myra (Enter)" />
+      </Grid>
+    </Border>
+    <ScrollViewer MaxHeight="730" HorizontalScrollBarVisibility="Disabled" x:Name="ResultsScroller">
+      <StackPanel Margin="20" Spacing="14">
+        <TextBlock Text="Ask Myra" FontSize="18" FontWeight="Bold" />
+        <Border Classes="group" Padding="12,6">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+            <PathIcon Data="{StaticResource IconSparkles}" Width="16" Height="16" Foreground="{DynamicResource MyraAccentBrush}" />
+            <TextBox Grid.Column="1" Text="{Binding Prompt}" Watermark="Ask for something to watch, a summary or a comparison"
+                     MinHeight="32" MaxHeight="100" TextWrapping="Wrap" AcceptsReturn="False" x:Name="PromptBox"
+                     AutomationProperties.Name="Your request or preferences" Background="Transparent" BorderThickness="0" />
+            <TextBlock Grid.Column="2" Text="↩" VerticalAlignment="Center" Opacity="0.5" />
+          </Grid>
+        </Border>
+        <Border Classes="group" Padding="12" IsVisible="{Binding IsProviderDisabled}" x:Name="DisabledBanner">
+          <StackPanel Spacing="8">
+            <TextBlock Text="Myra AI is off" FontWeight="SemiBold" />
+            <TextBlock Text="Choose OpenAI or Claude in AI Settings. Search, Pick something and playback work without AI." TextWrapping="Wrap" />
+            <Button Content="Open AI Settings" Command="{Binding OpenSettingsCommand}" HorizontalAlignment="Left" />
+          </StackPanel>
+        </Border>
+        <Expander Header="Tool and context" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                  IsExpanded="{Binding ShowTitleSelection}">
+          <StackPanel Spacing="10">
           <TextBlock Text="What would you like to do?" Classes="heading" />
           <ComboBox ItemsSource="{Binding Features}" SelectedItem="{Binding SelectedFeature}" HorizontalAlignment="Stretch"
                     IsEnabled="{Binding !IsBusy}" x:Name="FeatureBox" />
@@ -38,12 +44,6 @@
           <TextBlock Text="{Binding ProviderStatus}" Classes="caption" TextWrapping="Wrap" />
           <TextBlock Text="This tool is turned off. Turn it on in AI Settings." Foreground="Orange" TextWrapping="Wrap"
                      IsVisible="{Binding IsFeatureDisabled}" />
-
-          <TextBox Text="{Binding Prompt}" Watermark="Your request or preferences" MinHeight="80" MaxHeight="140"
-                   TextWrapping="Wrap" AcceptsReturn="False" x:Name="PromptBox"
-                   AutomationProperties.Name="Your request or preferences" />
-          <TextBlock Classes="caption" TextWrapping="Wrap"
-                     Text="Describe your mood, limits or question. Press Enter to ask. Do not include passwords or private network details." />
 
           <StackPanel Spacing="6" IsVisible="{Binding IsPlan}">
             <TextBlock Text="Time available (minutes)" Classes="heading" />
@@ -102,39 +102,15 @@
                        Text="Choose subtitles for this episode only. Subtitles can contain spoilers, so a recap can contain spoilers too. Sending subtitle text to a cloud provider needs a separate permission." />
           </StackPanel>
 
-          <StackPanel Orientation="Horizontal" Spacing="10">
-            <Button Classes="accent" Content="{Binding RunLabel}" Command="{Binding RunCommand}" x:Name="RunButton"
-                    ToolTip.Tip="Ask Myra (Enter)" />
-            <ProgressBar IsIndeterminate="True" Width="80" IsVisible="{Binding IsBusy}" VerticalAlignment="Center" />
-            <Button Content="Cancel" Command="{Binding CancelCommand}" IsVisible="{Binding IsBusy}" ToolTip.Tip="Cancel (Esc)"
-                    x:Name="CancelButton" />
-          </StackPanel>
-          <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding TwoStepNote}" IsVisible="{Binding HasTwoStepNote}" />
-          <TextBlock Classes="caption" TextWrapping="Wrap"
-                     Text="AI can make mistakes. Availability and playback always come from your library." />
-          <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsCloud}">
-            <PathIcon Data="{StaticResource IconInfo}" Width="12" Height="12" Opacity="0.7" />
-            <TextBlock Classes="caption" TextWrapping="Wrap" MaxWidth="320" x:Name="CloudNote"
-                       Text="This request uses your selected cloud provider and may incur charges." />
-          </StackPanel>
 
-          <Separator />
-          <TextBlock Text="Usage" Classes="heading" />
-          <TextBlock Text="{Binding UsageText}" Classes="caption" TextWrapping="Wrap" x:Name="UsageLabel" />
-          <TextBlock Text="{Binding LimitText}" Foreground="Orange" TextWrapping="Wrap" IsVisible="{Binding IsLimitReached}" />
-          <TextBlock Text="{Binding UsageNote}" Classes="caption" TextWrapping="Wrap" />
-        </StackPanel>
-      </ScrollViewer>
-
-      <!-- ===== Results ===== -->
-      <Border Grid.Column="1" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="1,0,0,0">
-        <ScrollViewer HorizontalScrollBarVisibility="Disabled" x:Name="ResultsScroller">
-          <StackPanel Margin="20" Spacing="16">
+          <TextBlock Text="{Binding TwoStepNote}" Classes="groupNote" IsVisible="{Binding HasTwoStepNote}" />
+          </StackPanel>
+        </Expander>
             <!-- Information, not a warning: neutral text. Failures use the orange error box below. -->
             <TextBlock Text="{Binding LocalMessage}" Foreground="{DynamicResource SystemControlForegroundBaseMediumHighBrush}" TextWrapping="Wrap" x:Name="LocalMessageText"
                        IsVisible="{Binding LocalMessage, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
-            <Border Classes="row" Background="#22FFA500" IsVisible="{Binding HasError}" x:Name="ErrorBox">
+            <Border Classes="group" Padding="12" Background="#22FFA500" IsVisible="{Binding HasError}" x:Name="ErrorBox">
               <StackPanel Spacing="8">
                 <SelectableTextBlock Text="{Binding ErrorMessage}" Foreground="Orange" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding RecoveryText}" TextWrapping="Wrap" />
@@ -142,12 +118,12 @@
               </StackPanel>
             </Border>
 
-            <StackPanel Spacing="10" IsVisible="{Binding IsBusy}" HorizontalAlignment="Center" Margin="0,60">
+            <StackPanel Spacing="10" IsVisible="{Binding IsBusy}" HorizontalAlignment="Center" Margin="0,20">
               <ProgressBar IsIndeterminate="True" Width="220" />
               <TextBlock Text="Myra is working… Press Esc to cancel." HorizontalAlignment="Center" Opacity="0.7" />
             </StackPanel>
 
-            <StackPanel IsVisible="{Binding ShowEmptyState}" HorizontalAlignment="Center" Spacing="10" Margin="0,80" MaxWidth="440">
+            <StackPanel IsVisible="{Binding ShowEmptyState}" HorizontalAlignment="Center" Spacing="10" Margin="0,16" MaxWidth="440">
               <PathIcon Data="{StaticResource IconSparkles}" Width="44" Height="44" Opacity="0.5" />
               <TextBlock Text="Find your next favourite" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" />
               <TextBlock Opacity="0.7" TextWrapping="Wrap" TextAlignment="Center"
@@ -166,9 +142,9 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:AiResultCardViewModel">
-                    <Border Classes="card" Padding="12">
-                      <Grid ColumnDefinitions="76,*" ColumnSpacing="14">
-                        <Border Width="76" Height="108" CornerRadius="8" ClipToBounds="True" VerticalAlignment="Top"
+                    <Border Classes="group" Padding="10">
+                      <Grid ColumnDefinitions="38,*" ColumnSpacing="14">
+                        <Border Width="38" Height="56" CornerRadius="8" ClipToBounds="True" VerticalAlignment="Top"
                                 Background="{DynamicResource SystemControlBackgroundBaseLowBrush}">
                           <Panel>
                             <PathIcon Data="{StaticResource IconMovie}" Width="28" Height="28" Opacity="0.5" />
@@ -176,11 +152,11 @@
                           </Panel>
                         </Border>
                         <StackPanel Grid.Column="1" Spacing="6">
-                          <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap" />
+                          <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap" />
                           <TextBlock Text="{Binding InfoLine}" Classes="caption" />
                           <TextBlock Text="{Binding EpisodeText}" Classes="caption" IsVisible="{Binding HasEpisode}" />
                           <TextBlock Text="{Binding RuntimeText}" Classes="caption" IsVisible="{Binding HasRuntime}" />
-                          <SelectableTextBlock Text="{Binding Reason}" TextWrapping="Wrap" />
+                          <TextBlock Text="{Binding Reason}" TextWrapping="Wrap" MaxLines="2" FontSize="12" Opacity="0.7" />
                           <WrapPanel ItemSpacing="8" LineSpacing="6">
                             <Button Classes="accent" Command="{Binding PlayCommand}">
                               <StackPanel Orientation="Horizontal" Spacing="6">
@@ -200,7 +176,7 @@
 
               <StackPanel Spacing="10" IsVisible="{Binding HasActions}">
                 <Separator />
-                <TextBlock Text="Review proposed changes" Classes="heading" FontSize="15" />
+                <TextBlock Text="Review proposed changes" Classes="heading" FontSize="13" />
                 <TextBlock Classes="caption" TextWrapping="Wrap"
                            Text="Nothing changes until you choose Apply. Check corrections before you save them." />
                 <ItemsControl ItemsSource="{Binding Actions}" x:Name="ActionList">
@@ -211,7 +187,7 @@
                   </ItemsControl.ItemsPanel>
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:AiActionViewModel">
-                      <Border Classes="row">
+                      <Border Classes="group" Padding="12">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                           <StackPanel Spacing="6">
                             <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextWrapping="Wrap" />
@@ -233,9 +209,20 @@
 
             <Button Content="Undo Last Library Change" Command="{Binding UndoCommand}" IsVisible="{Binding CanUndo}"
                     x:Name="UndoButton" />
+
+        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsBusy}">
+          <Button Content="Cancel" Command="{Binding CancelCommand}" x:Name="CancelButton" />
+        </StackPanel>
+        <TextBlock Text="This request uses your selected cloud provider and may incur charges." Classes="groupNote"
+                   IsVisible="{Binding IsCloud}" x:Name="CloudNote" />
+        <Expander Header="Usage" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+          <StackPanel Spacing="6">
+            <TextBlock Text="{Binding UsageText}" Classes="groupNote" x:Name="UsageLabel" />
+            <TextBlock Text="{Binding LimitText}" Foreground="Orange" TextWrapping="Wrap" IsVisible="{Binding IsLimitReached}" />
+            <TextBlock Text="{Binding UsageNote}" Classes="groupNote" />
           </StackPanel>
-        </ScrollViewer>
-      </Border>
-    </Grid>
-  </Grid>
+        </Expander>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
 </Window>

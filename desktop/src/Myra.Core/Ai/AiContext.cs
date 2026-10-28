@@ -70,14 +70,14 @@ public sealed partial record AiContext(string Prompt, IReadOnlyDictionary<string
         var includeHistory = !input.IsCloud || settings.ShareHistory;
         // Safety net: AiService checks AiConsent.MayUseHistory before any generation is used.
         if (input.IsCloud && !settings.ShareHistory
-            && (intent?.Unwatched == true || intent?.Unfinished == true || intent?.Watchlisted == true || feature == AiFeature.Insights))
+            && (intent?.Watched == true || intent?.Unwatched == true || intent?.Unfinished == true || intent?.Watchlisted == true || feature == AiFeature.Insights))
             throw AiException.MissingPermission(AiPermission.History);
 
         var selected = input.SelectedIds.ToHashSet(StringComparer.Ordinal);
         var reference = input.Titles.FirstOrDefault(t => selected.Contains(t.Id));
         var words = Words((intent?.Query ?? prompt).ToLowerInvariant());
         // The user's budget from the request ("Available time: 120 minutes") wins over the model's.
-        int? budget = feature == AiFeature.Plan && TimeBudget(prompt) is { } userBudget
+        int? budget = feature == AiFeature.Plan && (TimeBudget(prompt) ?? intent?.MaximumMinutes) is { } userBudget
             ? Math.Min(intent?.MaximumMinutes ?? userBudget, userBudget)
             : null;
         var picked = new List<(EntertainmentTitle Title, int Score)>();
@@ -88,6 +88,7 @@ public sealed partial record AiContext(string Prompt, IReadOnlyDictionary<string
             var isSelected = selected.Contains(title.Id);
             if (feature.SelectedOnly() && !isSelected) continue;
             if (includeHistory && feature == AiFeature.SmartPick && personal.Watched.Contains(title.Id)) continue;
+            if (intent?.Watched == true && !personal.Watched.Contains(title.Id)) continue;
             if (intent?.Unwatched == true && personal.Watched.Contains(title.Id)) continue;
             if (intent?.Unfinished == true && title.ResumeVersion is null) continue;
             if (intent?.Watchlisted == true && !personal.Watchlist.Contains(title.Id)) continue;
@@ -98,6 +99,7 @@ public sealed partial record AiContext(string Prompt, IReadOnlyDictionary<string
             if (intent?.MinimumRating is { } rating && (title.Metadata?.Rating ?? -1) < rating) continue;
             if (intent?.Language is { } language && !string.Equals(title.Metadata?.Language, language, StringComparison.OrdinalIgnoreCase)) continue;
             if (intent?.Genre is { } genre && !(title.Metadata?.Genres.Any(g => g.Contains(genre, StringComparison.CurrentCultureIgnoreCase)) ?? false)) continue;
+            if (intent?.MaximumMinutes is > 0 and var limit && (Runtime(title) is not { } runtime || runtime > limit)) continue;
             if (feature == AiFeature.Plan && (budget is not > 0 || Runtime(title) is not { } minutes || minutes > budget)) continue;
             if (feature == AiFeature.Similar && isSelected) continue;
 

@@ -201,7 +201,12 @@ public sealed record AiResponse(
     IReadOnlyList<AiAction> Actions,
     IReadOnlyList<string> Tags,
     string Provider,
-    string SourceNote);
+    string SourceNote)
+{
+    public AiResponsePath Path { get; init; } = AiResponsePath.Provider;
+}
+
+public enum AiResponsePath { Provider, FixedRules }
 
 /// Model-facing title data. Id is a temporary alias ("t1"…), never a source URL or path.
 public sealed record AiCandidate
@@ -232,6 +237,7 @@ public sealed record AiSearchIntent
     public int? MaximumYear { get; init; }
     public double? MinimumRating { get; init; }
     public bool? Unwatched { get; init; }
+    public bool? Watched { get; init; }
     public bool? Unfinished { get; init; }
     public bool? Watchlisted { get; init; }
     public int? MaximumMinutes { get; init; }
@@ -249,7 +255,7 @@ public sealed record AiSearchIntent
             if (double.TryParse(piece, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number)) numbers.Add(number);
 
         var genre = Meaningful(Genre);
-        if (genre is not null && !Mentions(genre)) genre = null;
+        if (genre is not null && !AiIntentParser.MentionsGenre(genre, prompt)) genre = null;
 
         var language = Meaningful(Language)?.ToLowerInvariant();
         if (language is not null)
@@ -265,7 +271,8 @@ public sealed record AiSearchIntent
             _ => null,
         };
 
-        bool ValidYear(int? year) => year is >= 1800 and <= 9999 && numbers.Contains(year.Value);
+        var local = AiIntentParser.Parse(prompt, AiFeature.Plan, []).Intent;
+        bool ValidYear(int? year) => year is >= 1800 and <= 9999 && (numbers.Contains(year.Value) || year == local.MinimumYear || year == local.MaximumYear);
         var rating = MinimumRating is { } r && r is >= 0 and <= 10 && numbers.Contains(r)
             && Mentions("rating", "rated", "score", "star", "/10") ? MinimumRating : null;
 
@@ -279,10 +286,11 @@ public sealed record AiSearchIntent
             MaximumYear = ValidYear(MaximumYear) ? MaximumYear : null,
             MinimumRating = rating,
             Unwatched = Unwatched == true && !AiConsent.Mentions(prompt, AiConsent.UnwatchedWords) ? null : Unwatched,
+            Watched = Watched == true && !AiConsent.Mentions(prompt, AiConsent.WatchedWords) ? null : Watched,
             Unfinished = Unfinished == true && !AiConsent.Mentions(prompt, AiConsent.UnfinishedWords) ? null : Unfinished,
             Watchlisted = Watchlisted == true && !AiConsent.Mentions(prompt, AiConsent.WatchlistWords) ? null : Watchlisted,
             // The user's budget wins. The model may only narrow it, never raise or invent it.
-            MaximumMinutes = MaximumMinutes is > 0 and var model && AiContext.TimeBudget(prompt) is { } budget && model <= budget
+            MaximumMinutes = MaximumMinutes is > 0 and var model && (AiContext.TimeBudget(prompt) ?? local.MaximumMinutes) is { } budget && model <= budget
                 ? model
                 : null,
         };
@@ -361,16 +369,18 @@ public enum AiPermission
 /// the only source: AiSearchIntent.Normalized keeps a history filter only when the request uses them.
 public static class AiConsent
 {
-    public static readonly IReadOnlyList<string> UnwatchedWords = ["unwatched", "not watched", "not seen", "haven't seen"];
-    public static readonly IReadOnlyList<string> UnfinishedWords = ["unfinished", "resume", "continue", "in progress"];
-    public static readonly IReadOnlyList<string> WatchlistWords = ["watchlist", "watch list", "saved to watch"];
+    public static readonly IReadOnlyList<string> UnwatchedWords = ["unwatched", "not watched", "not seen", "haven't seen", "not yet watched", "not yet seen", "haven't watched", "haven't yet seen", "unseen", "never watched", "never seen", "new to me"];
+    public static readonly IReadOnlyList<string> UnfinishedWords = ["unfinished", "resume", "resuming", "continue", "in progress", "half-watched", "half watched", "partly watched", "keep watching"];
+    public static readonly IReadOnlyList<string> WatchlistWords = ["watchlist", "watch list", "saved to watch", "my list", "bookmarked"];
+
+    public static readonly IReadOnlyList<string> WatchedWords = ["rewatch", "already watched", "already seen", "already finished", "seen before", "previously watched", "finished", "I've seen", "I've watched"];
 
     /// True when this feature and request text can need history: Viewing Insights always, and features
     /// that extract search constraints when the request mentions unwatched, unfinished or watchlist titles.
     public static bool MayUseHistory(AiFeature feature, string prompt) =>
         feature == AiFeature.Insights
         || (feature.ExtractsIntent()
-            && (Mentions(prompt, UnwatchedWords) || Mentions(prompt, UnfinishedWords) || Mentions(prompt, WatchlistWords)));
+            && (Mentions(prompt, UnwatchedWords) || Mentions(prompt, UnfinishedWords) || Mentions(prompt, WatchlistWords) || Mentions(prompt, WatchedWords)));
 
     /// Case-insensitive phrase match. Curly apostrophes count as straight ones ("haven’t seen").
     public static bool Mentions(string prompt, IEnumerable<string> words)

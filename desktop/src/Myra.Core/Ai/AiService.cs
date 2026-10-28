@@ -318,6 +318,32 @@ public sealed class AiService : IDisposable
             token.ThrowIfCancellationRequested();
             var wire = AiPrivacy.Decode<AiWireResponse>(answer);
             var result = Validate(wire, context.Aliases, feature, context.MaximumMinutes, provider.Title);
+            // Cloud generation and consent stay unchanged. Empty picks may use local fixed rules.
+            if (result.Recommendations.Count == 0 && feature is AiFeature.SmartPick or AiFeature.Similar or AiFeature.Plan or AiFeature.NaturalSearch)
+            {
+                var local = AiIntentParser.Parse(safePrompt, feature, request.Titles);
+                if (local.IsConfident)
+                {
+                    var fallbackContext = AiContext.Prepare(input with { Intent = local.Intent }, token);
+                    var picks = new List<AiRecommendation>();
+                    var total = 0;
+                    foreach (var title in fallbackContext.Aliases.Values)
+                    {
+                        if (picks.Count == 3) break;
+                        if (feature == AiFeature.Plan)
+                        {
+                            if (AiContext.Runtime(title) is not { } minutes || fallbackContext.MaximumMinutes is not { } budget || total + minutes > budget) continue;
+                            total += minutes;
+                        }
+                        picks.Add(new AiRecommendation(title.Id, "Matches the explicit filters in your saved catalogue.",
+                            feature == AiFeature.Plan ? AiContext.PlannedVersion(title)?.Id : null));
+                    }
+                    if (picks.Count > 0)
+                        result = new AiResponse($"Picked {picks.Count} titles from your saved catalogue using fixed rules.",
+                            picks, [], [], "Fixed rules", "Filtered locally from your saved catalogue. No additional AI request was sent.")
+                            { Path = AiResponsePath.FixedRules };
+                }
+            }
             lock (_lock)
             {
                 if (_requestId != id || token.IsCancellationRequested) throw new OperationCanceledException();
