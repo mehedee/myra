@@ -2,82 +2,19 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Myra.App.ViewModels"
              xmlns:views="using:Myra.App.Views"
-             xmlns:core="using:Myra.Core"
+             xmlns:home="using:Myra.App.HomeUi"
              x:Class="Myra.App.Views.HomeView"
              x:DataType="vm:HomeViewModel">
-  <!-- Home (macOS HomeView): search and actions, a scrollable filter row, then the shelves. -->
+  <UserControl.Styles>
+    <StyleInclude Source="avares://Myra/Home/HomeStyles.axaml" />
+  </UserControl.Styles>
+  <!--
+    Home (macOS HomeView, 4.0): Tonight's pick, the mood row, Up Next, Browse by, the automatic category shelves and the
+    classic shelves. Search, Pick, Myra AI and Filters are in the shell toolbar.
+  -->
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" x:Name="Scroller">
-    <StackPanel Margin="28,20,28,28" Spacing="24">
-      <StackPanel Spacing="10" x:Name="HeaderPanel">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-          <TextBox Text="{Binding Query}" Watermark="Find a movie or series" MinWidth="180" Height="38"
-                   VerticalContentAlignment="Center" CornerRadius="10" x:Name="QueryBox">
-            <TextBox.InnerLeftContent>
-              <PathIcon Data="{StaticResource IconSearch}" Width="14" Height="14" Opacity="0.6" Margin="10,0,0,0" />
-            </TextBox.InnerLeftContent>
-            <TextBox.InnerRightContent>
-              <Button Classes="icon plain" Padding="8,0" IsVisible="{Binding HasQuery}" Command="{Binding ClearQueryCommand}"
-                      ToolTip.Tip="Clear search">
-                <PathIcon Data="{StaticResource IconClose}" Width="11" Height="11" />
-              </Button>
-            </TextBox.InnerRightContent>
-          </TextBox>
-          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" x:Name="Actions">
-            <Button Command="{Binding PickSomethingCommand}" IsEnabled="{Binding CanPick}" ToolTip.Tip="Pick something to watch">
-              <StackPanel Orientation="Horizontal" Spacing="6">
-                <PathIcon Data="{StaticResource IconDice}" Width="14" Height="14" />
-                <TextBlock Text="Pick something" x:Name="PickLabel" />
-              </StackPanel>
-            </Button>
-            <Button ToolTip.Tip="Myra AI: suggestions, questions and plans from your library" x:Name="AiButton">
-              <Button.Flyout>
-                <MenuFlyout>
-                  <MenuItem Header="Help Me Choose" Command="{Binding OpenAiCommand}" CommandParameter="{x:Static core:AiFeature.SmartPick}" />
-                  <MenuItem Header="Library Assistant" Command="{Binding OpenAiCommand}" CommandParameter="{x:Static core:AiFeature.Assistant}" />
-                  <MenuItem Header="Search in Natural Language" Command="{Binding OpenAiCommand}" CommandParameter="{x:Static core:AiFeature.NaturalSearch}" />
-                  <MenuItem Header="Plan Tonight" Command="{Binding OpenAiCommand}" CommandParameter="{x:Static core:AiFeature.Plan}" />
-                  <MenuItem Header="Viewing Insights" Command="{Binding OpenAiCommand}" CommandParameter="{x:Static core:AiFeature.Insights}" />
-                </MenuFlyout>
-              </Button.Flyout>
-              <StackPanel Orientation="Horizontal" Spacing="6">
-                <PathIcon Data="{StaticResource IconSparkles}" Width="14" Height="14" />
-                <TextBlock Text="Myra AI" x:Name="AiLabel" />
-              </StackPanel>
-            </Button>
-            <Button Command="{Binding UpdateMetadataCommand}" IsEnabled="{Binding HasCatalogue}" ToolTip.Tip="Update metadata">
-              <StackPanel Orientation="Horizontal" Spacing="6">
-                <PathIcon Data="{StaticResource IconSparkles}" Width="14" Height="14" />
-                <TextBlock Text="{Binding UpdateMetadataLabel}" x:Name="MetadataLabel" />
-              </StackPanel>
-            </Button>
-            <Button ToolTip.Tip="Personal Library">
-              <Button.Flyout>
-                <MenuFlyout>
-                  <MenuItem Header="Manage collections" Command="{Binding ManageCollectionsCommand}" />
-                  <MenuItem Header="Export / Import" Command="{Binding ExportImportCommand}" />
-                </MenuFlyout>
-              </Button.Flyout>
-              <StackPanel Orientation="Horizontal" Spacing="6">
-                <PathIcon Data="{StaticResource IconPerson}" Width="14" Height="14" />
-                <TextBlock Text="Personal Library" x:Name="PersonalLabel" />
-              </StackPanel>
-            </Button>
-          </StackPanel>
-        </Grid>
-        <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
-          <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,2">
-            <ComboBox ItemsSource="{Binding Genres}" SelectedIndex="{Binding GenreIndex}" Width="140" />
-            <ComboBox ItemsSource="{Binding Languages}" SelectedIndex="{Binding LanguageIndex}" Width="150" />
-            <ComboBox ItemsSource="{Binding Years}" SelectedIndex="{Binding YearIndex}" Width="120" />
-            <ComboBox ItemsSource="{Binding Sources}" SelectedIndex="{Binding SourceIndex}" Width="150" />
-            <ComboBox ItemsSource="{Binding RatingChoices}" SelectedIndex="{Binding RatingIndex}" Width="130" />
-            <CheckBox Content="Hide watched" IsChecked="{Binding HideWatched}" />
-            <Button Content="Reset" Command="{Binding ResetCommand}" />
-          </StackPanel>
-        </ScrollViewer>
-      </StackPanel>
-
-      <Border Background="#22FFA500" CornerRadius="8" Padding="10,6"
+    <StackPanel Margin="26,4,26,30" x:Name="PageContent">
+      <Border Background="#22FFA500" CornerRadius="8" Padding="10,6" Margin="0,22,0,0"
               IsVisible="{Binding ErrorMessage, Converter={x:Static ObjectConverters.IsNotNull}}">
         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
           <PathIcon Data="{StaticResource IconWarning}" Width="14" Height="14" Foreground="Orange" />
@@ -97,10 +34,51 @@
 
       <TextBlock x:Name="HomeNoSearchResults" Text="No titles match your search. Try another title or adjust your filters."
                  IsVisible="{Binding HasNoSearchResults}" HorizontalAlignment="Center" Margin="0,40" TextWrapping="Wrap" />
+
+      <!-- Tonight's pick and "In the mood for": hidden while searching. -->
+      <StackPanel x:Name="TonightSection" IsVisible="{Binding ShowTonight}">
+        <home:TonightBanner x:Name="Banner" DataContext="{Binding Tonight}" Margin="0,22,0,0" />
+        <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,18,0,0" x:Name="MoodRow">
+          <TextBlock Text="In the mood for" FontSize="13" Foreground="{DynamicResource MyraText2Brush}" VerticalAlignment="Center" />
+          <Border x:Name="MoodHost" />
+        </StackPanel>
+        <Panel IsVisible="{Binding HasMoodShelf}">
+          <views:HomeShelfView x:Name="MoodShelfView" DataContext="{Binding MoodShelf}" />
+        </Panel>
+      </StackPanel>
+
+      <home:UpNextRow x:Name="UpNextView" DataContext="{Binding UpNext}" IsVisible="{Binding HasTiles}" />
+
+      <!-- Browse by: jump to an automatic shelf. Customise Home stays reachable without shelves. -->
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Margin="0,26,0,0" IsVisible="{Binding HasCatalogue}" x:Name="BrowseRow">
+        <TextBlock Text="Browse by" FontSize="13" Foreground="{DynamicResource MyraText2Brush}" VerticalAlignment="Center"
+                   IsVisible="{Binding HasBrowseChips}" />
+        <ItemsControl Grid.Column="1" ItemsSource="{Binding BrowseChips}" x:Name="BrowseList">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel ItemSpacing="6" LineSpacing="6" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:BrowseChip">
+              <Button Classes="hchip" Tag="{Binding Id}" Click="OnBrowseClick" ToolTip.Tip="{Binding Name, StringFormat='Jump to {0}'}"
+                      AutomationProperties.Name="{Binding Name, StringFormat='Browse by {0}'}">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <TextBlock Text="{Binding Name}" />
+                  <TextBlock Text="{Binding CountText}" FontSize="11" Foreground="{DynamicResource MyraText3Brush}" />
+                </StackPanel>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button Grid.Column="2" Classes="link" Content="Customise Home…" Command="{Binding CustomiseCommand}" VerticalAlignment="Center"
+                ToolTip.Tip="Show, hide, reorder and pin shelves" x:Name="CustomiseLink" />
+      </Grid>
+
       <ItemsControl ItemsSource="{Binding Shelves}" IsVisible="{Binding HasCatalogue}">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate>
-            <StackPanel Spacing="24" />
+            <StackPanel Spacing="0" />
           </ItemsPanelTemplate>
         </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
@@ -110,7 +88,7 @@
         </ItemsControl.ItemTemplate>
       </ItemsControl>
 
-      <StackPanel Spacing="4" IsVisible="{Binding HasCatalogue}">
+      <StackPanel Spacing="4" Margin="0,30,0,0" IsVisible="{Binding HasCatalogue}">
         <TextBlock Text="{Binding Attribution}" Classes="caption" TextWrapping="Wrap" />
         <Button Classes="link" Content="TMDB attribution and information" FontSize="11.5" x:Name="TmdbLink" />
       </StackPanel>

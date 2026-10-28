@@ -1,23 +1,24 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Myra.App.ViewModels"
-             xmlns:views="using:Myra.App.Views"
+             xmlns:home="using:Myra.App.HomeUi"
              x:Class="Myra.App.Views.HomeShelfView"
              x:DataType="vm:HomeShelfViewModel">
-  <!-- One Home row of poster cards (macOS HomeView.shelf + EntertainmentCard). -->
-  <StackPanel Spacing="8">
-    <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="10">
-      <TextBlock Text="{Binding Name}" Classes="title" />
-      <TextBlock Grid.Column="1" Text="{Binding Count}" Opacity="0.6" FontSize="18" VerticalAlignment="Bottom" Margin="0,0,0,2" />
-      <Button Grid.Column="3" Content="Clear" FontSize="12" IsVisible="{Binding IsContinueWatching}"
-              AutomationProperties.Name="Clear Continue Watching" Command="{Binding Home.ClearContinueWatchingCommand}" />
-      <Button Grid.Column="4" Content="{Binding ShowAllLabel}" FontSize="12" IsVisible="{Binding CanExpand}"
-              Command="{Binding ToggleExpandedCommand}" />
+  <UserControl.Styles>
+    <StyleInclude Source="avares://Myra/Home/HomeStyles.axaml" />
+  </UserControl.Styles>
+  <!-- One Home row of slim poster cards (macOS HomeView.shelf + MediaCard). -->
+  <StackPanel Spacing="0">
+    <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8" Margin="0,26,0,4">
+      <TextBlock Text="{Binding Name}" Classes="sectionTitle" VerticalAlignment="Center" x:Name="ShelfTitle" />
+      <TextBlock Grid.Column="1" Text="{Binding Count}" Foreground="{DynamicResource MyraText3Brush}" VerticalAlignment="Center" />
+      <Button Grid.Column="3" Classes="link" Content="{Binding ShowAllLabel}" IsVisible="{Binding CanExpand}"
+              Command="{Binding ToggleExpandedCommand}" VerticalAlignment="Center" />
     </Grid>
-    <TextBlock Text="{Binding Subtitle}" Classes="caption" />
+    <TextBlock Text="{Binding Subtitle}" Classes="hsubtitle" Margin="0,0,0,12" />
     <TextBlock Text="{Binding EmptyMessage}" Opacity="0.6" Margin="0,12" IsVisible="{Binding IsEmpty}" />
-    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" IsVisible="{Binding HasCards}">
-      <ItemsControl ItemsSource="{Binding Cards}" Margin="0,0,0,10">
+    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Padding="0,0,0,8" IsVisible="{Binding HasCards}">
+      <ItemsControl ItemsSource="{Binding Cards}">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate>
             <VirtualizingStackPanel Orientation="Horizontal" />
@@ -25,62 +26,54 @@
         </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:HomeCardViewModel">
-            <StackPanel Width="170" Spacing="6" Margin="0,0,16,0">
-              <Button Classes="plain" Command="{Binding Home.DetailsCommand}" CommandParameter="{Binding}"
-                      ToolTip.Tip="Details and versions" Cursor="Hand">
-                <Border Width="170" Height="235" CornerRadius="12" ClipToBounds="True"
-                        Background="{DynamicResource SystemControlBackgroundBaseLowBrush}">
-                  <Panel>
-                    <PathIcon Data="{StaticResource IconTv}" Width="40" Height="40" Opacity="0.45" IsVisible="{Binding IsSeries}" />
-                    <PathIcon Data="{StaticResource IconMovie}" Width="40" Height="40" Opacity="0.45" IsVisible="{Binding IsMovie}" />
-                    <Image views:ShellImage.Url="{Binding PosterUrl}" Stretch="UniformToFill" />
-                    <Border VerticalAlignment="Bottom" HorizontalAlignment="Left" Padding="6,4" Margin="0"
-                            Background="{DynamicResource SystemControlBackgroundAltHighBrush}" Opacity="0.92"
-                            IsVisible="{Binding IsWatched}" CornerRadius="0,8,0,0">
-                      <StackPanel Orientation="Horizontal" Spacing="4">
-                        <PathIcon Data="{StaticResource IconCheckCircle}" Width="12" Height="12" />
-                        <TextBlock Text="Watched" FontSize="11" FontWeight="Bold" />
-                      </StackPanel>
-                    </Border>
-                    <Border VerticalAlignment="Top" HorizontalAlignment="Right" Padding="6,3" Margin="6"
-                            Background="{DynamicResource SystemAccentColor}" CornerRadius="8"
-                            IsVisible="{Binding HasNewEpisodes}">
-                      <TextBlock Text="New episodes" FontSize="11" FontWeight="Bold" Foreground="White" />
-                    </Border>
-                  </Panel>
-                </Border>
-              </Button>
-              <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" Height="38"
-                         TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding DisplayName}" />
-              <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Text="{Binding YearOrKind}" Classes="caption" />
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="3" IsVisible="{Binding HasRating}" ToolTip.Tip="{Binding RatingTip}">
-                  <PathIcon Data="{StaticResource IconStar}" Width="11" Height="11" Foreground="#E8B500" />
-                  <TextBlock Text="{Binding RatingText}" FontSize="11.5" Foreground="#C99A00" />
-                </StackPanel>
-              </Grid>
-              <TextBlock Text="{Binding SourcesText}" Classes="caption" FontSize="10.5" TextTrimming="CharacterEllipsis" />
-              <StackPanel Spacing="2" IsVisible="{Binding HasResume}">
-                <ProgressBar Value="{Binding ResumePercent}" Maximum="100" Height="4" MinHeight="4" MinWidth="0" />
-                <TextBlock Text="{Binding ResumeText}" Classes="caption" FontSize="10.5" />
+            <Border Classes="hcard" Width="148" Margin="0,0,16,6" Background="Transparent" ContextRequested="OnCardContextRequested">
+              <StackPanel Spacing="0">
+                <Panel>
+                  <Border Classes="poster" Width="148" Height="222" CornerRadius="10" BorderThickness="2" ClipToBounds="True"
+                          Background="{DynamicResource MyraFillBrush}">
+                    <Button Classes="tile" Command="{Binding Home.DetailsCommand}" CommandParameter="{Binding}"
+                            AutomationProperties.Name="{Binding DetailsName}" ToolTip.Tip="Details and versions">
+                      <Panel>
+                        <home:ArtworkView Title="{Binding DisplayName}" Candidates="{Binding PosterCandidates}" DecodeWidth="296" />
+                        <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6" Spacing="4">
+                          <Border Width="20" Height="20" CornerRadius="10" Background="#34C759" IsVisible="{Binding IsWatched}"
+                                  ToolTip.Tip="Watched" HorizontalAlignment="Left">
+                            <PathIcon Data="{StaticResource IconCheck}" Width="11" Height="11" Foreground="White" />
+                          </Border>
+                          <Border Padding="6,2" Background="{DynamicResource MyraAccentBrush}" CornerRadius="6" IsVisible="{Binding HasNewEpisodes}">
+                            <TextBlock Text="New episodes" FontSize="10.5" FontWeight="Bold" Foreground="White" />
+                          </Border>
+                        </StackPanel>
+                        <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6" Padding="6,2" CornerRadius="6"
+                                Background="#73000000" IsVisible="{Binding HasRating}" ToolTip.Tip="{Binding RatingTip}">
+                          <TextBlock Text="{Binding RatingText}" FontSize="11" Foreground="White" />
+                        </Border>
+                      </Panel>
+                    </Button>
+                  </Border>
+                  <!-- Hover (or keyboard focus): Play and Watchlist. Everything else is in the menu. -->
+                  <Border Classes="hoverbar" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,10" Padding="4"
+                          CornerRadius="9" Background="#99000000">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                      <Button Classes="play" Command="{Binding Home.PlayCommand}" CommandParameter="{Binding}"
+                              ToolTip.Tip="{Binding PlayLabel}" AutomationProperties.Name="{Binding PlayLabel}">
+                        <PathIcon Data="{StaticResource IconPlay}" />
+                      </Button>
+                      <Button Command="{Binding Home.ToggleWatchlistCommand}" CommandParameter="{Binding}"
+                              ToolTip.Tip="{Binding WatchlistTip}" AutomationProperties.Name="{Binding WatchlistTip}">
+                        <PathIcon Data="{Binding InWatchlist, Converter={x:Static vm:ShellConverters.Bookmark}}" />
+                      </Button>
+                      <Button Click="OnMoreClick" Tag="{Binding}" ToolTip.Tip="More" AutomationProperties.Name="More actions">
+                        <PathIcon Data="{StaticResource IconMore}" />
+                      </Button>
+                    </StackPanel>
+                  </Border>
+                </Panel>
+                <TextBlock Text="{Binding DisplayName}" FontSize="13" FontWeight="SemiBold" MaxLines="1" TextTrimming="CharacterEllipsis"
+                           Margin="0,8,0,0" ToolTip.Tip="{Binding DisplayName}" />
+                <TextBlock Text="{Binding Subtitle}" Classes="hmeta" />
               </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="6">
-                <Button Classes="accent" Command="{Binding Home.PlayCommand}" CommandParameter="{Binding}" Padding="10,5">
-                  <StackPanel Orientation="Horizontal" Spacing="5">
-                    <PathIcon Data="{StaticResource IconPlay}" Width="11" Height="11" />
-                    <TextBlock Text="{Binding PlayLabel}" />
-                  </StackPanel>
-                </Button>
-                <Button Classes="icon" ToolTip.Tip="{Binding WatchlistTip}"
-                        Command="{Binding Home.ToggleWatchlistCommand}" CommandParameter="{Binding}">
-                  <PathIcon Data="{Binding InWatchlist, Converter={x:Static vm:ShellConverters.Bookmark}}" />
-                </Button>
-                <!-- Overflow menu: ellipsis only, no chevron. -->
-                <Button Classes="icon plain" Padding="6" ToolTip.Tip="More" Click="OnMoreClick" Tag="{Binding}">
-                  <PathIcon Data="{StaticResource IconMore}" />
-                </Button>
-              </StackPanel>
-            </StackPanel>
+            </Border>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>

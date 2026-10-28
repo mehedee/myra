@@ -4,6 +4,7 @@ using System.Globalization;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Myra.App.HomeUi;
 using Myra.Core;
 
 namespace Myra.App.ViewModels;
@@ -18,9 +19,16 @@ public sealed record RatingChoice(string Label, double Value)
     public override string ToString() => Label;
 }
 
-/// Home (macOS HomeView): filters, shelves and Pick Something. The projection and the card view models
-/// are built off the UI thread, debounced (100 ms for filters, 500 ms for store changes such as
-/// playback progress and enrichment). Only the first 60 cards of a shelf exist until Show all.
+/// A "Browse by" chip: jumps to an automatic shelf.
+public sealed record BrowseChip(string Id, string Name, int Count)
+{
+    public string CountText => Count.ToString("N0", CultureInfo.CurrentCulture);
+}
+
+/// Home (macOS HomeView, 4.0): Tonight's pick and the mood row, Up Next, automatic category shelves and the
+/// classic shelves. Filters and search live in the shell toolbar. The projection, the ranking and the card
+/// view models are built off the UI thread, debounced (100 ms for filters and user actions, 500 ms for store
+/// changes such as playback progress and enrichment). Only the first 60 cards of a shelf exist until Show all.
 /// The UI thread then replaces only the cards whose displayed values changed.
 public sealed partial class HomeViewModel : ObservableObject
 {
@@ -29,7 +37,13 @@ public sealed partial class HomeViewModel : ObservableObject
     private HomeCatalogueProjection _prepared = new();
     private long _appliedRevision = -1;
     private HomeCatalogueFilter? _appliedFilter;
+    private MyraMood? _appliedMood;
     private bool _applying;
+    private TonightSession? _tonight;
+    private HomeShelfViewModel? _moodShelfModel;
+    private EntertainmentPersonalData? _lastPersonal;
+    private IReadOnlySet<string> _lastNewEpisodes = new HashSet<string>();
+    private long _fastUntil;
 
     public HomeViewModel(MainViewModel main)
     {
@@ -39,21 +53,47 @@ public sealed partial class HomeViewModel : ObservableObject
         _year = _years[0];
         _source = _sources[0];
         _rating = RatingChoices[0];
+        Tonight = new TonightViewModel(this);
+        UpNext = new UpNextViewModel(this);
         Store.Changed += (_, _) => Dispatcher.UIThread.Post(() =>
         {
             OnPropertyChanged(nameof(ErrorMessage));
             OnPropertyChanged(nameof(IsEnriching));
             OnPropertyChanged(nameof(UpdateMetadataLabel));
-            ClearContinueWatchingCommand.NotifyCanExecuteChanged();
+            ClearUpNextCommand.NotifyCanExecuteChanged();
+            UpNext.RefreshClear();
             // Progress is recorded every 10 s and enrichment changes one title at a time: coalesce them.
-            Schedule(StoreChangeDelay);
+            // A change the user just made (feedback, watchlist) is projected at once.
+            Schedule(Environment.TickCount64 < _fastUntil ? FilterDelay : StoreChangeDelay);
         });
     }
 
     private EntertainmentStore Store => _main.Entertainment;
 
+    /// Tonight's pick banner and its Another, Why? and feedback actions.
+    public TonightViewModel Tonight { get; }
+
+    /// The Up Next row (wide tiles); replaces Continue Watching.
+    public UpNextViewModel UpNext { get; }
+
+    /// The mood shelf under the mood row; null until a mood is chosen (or when nothing ranks for it).
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasMoodShelf))] private HomeShelfViewModel? _moodShelf;
+    public bool HasMoodShelf => MoodShelf is not null;
+
+    /// The mood chosen in "In the mood for", or null.
+    [ObservableProperty] private MyraMood? _selectedMood;
+
+    public IReadOnlyList<MyraMood> Moods => MyraMoods.All;
+
+    /// Automatic category shelves, then the classic shelves, in Home order. Empty shelves are hidden
+    /// while searching.
     public ObservableCollection<HomeShelfViewModel> Shelves { get; } = [];
     public ObservableCollection<HomeShelfViewModel> PersonalShelves { get; } = [];
+
+    /// "Browse by" chips, one per visible automatic shelf.
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasBrowseChips))] private IReadOnlyList<BrowseChip> _browseChips = [];
+    public bool HasBrowseChips => BrowseChips.Count > 0;
+
     // Choice lists are replaced, never changed in place: a combo box loses its selection when its items reset.
     [ObservableProperty] private IReadOnlyList<FilterChoice> _genres = [AllChoice("genres")];
     [ObservableProperty] private IReadOnlyList<FilterChoice> _languages = [AllChoice("languages")];
@@ -71,7 +111,7 @@ public sealed partial class HomeViewModel : ObservableObject
     [ObservableProperty] private bool _hideWatched;
     [ObservableProperty] private bool _isPreparing;
     [ObservableProperty] private int _titleCount;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsCatalogueEmpty), nameof(HasCatalogue))] private bool _hasTitles;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsCatalogueEmpty), nameof(HasCatalogue), nameof(ShowTonight))] private bool _hasTitles;
     /// The filters the current projection was built for. Pick only uses a projection that matches the filters on screen.
     private HomeCatalogueFilter? _preparedFilter;
 
@@ -112,8 +152,11 @@ public sealed partial class HomeViewModel : ObservableObject
     public string TitleCountText => $"{TitleCount.ToString("N0", CultureInfo.CurrentCulture)} titles";
     public string Attribution => HomeProjection.Attribution;
     public bool HasQuery => Query.Length > 0;
+    /// A search is in progress (blank text does not count). Tonight's pick and the mood row make way for results.
+    public bool IsSearching => Query.Trim().Length > 0;
+    public bool ShowTonight => HasTitles && !IsSearching;
     public bool HasNoSearchResults => HasTitles && _preparedFilter == Filter && Filter.Query.Length > 0 && Filtered.Count == 0;
-    private bool CanClearContinueWatching() => !Store.IsClearingContinueWatching && Store.CanWrite
+    private bool CanClearUpNext() => !Store.IsClearingUpNext && Store.CanWrite
         && Store.Catalogue.Any(t => t.ResumeVersion is not null && !Store.Personal.Watched.Contains(t.Id));
 
     // Combo boxes can briefly clear their selection (null) while their items are replaced; null means "All".
@@ -128,6 +171,8 @@ public sealed partial class HomeViewModel : ObservableObject
     partial void OnQueryChanged(string value)
     {
         OnPropertyChanged(nameof(HasQuery));
+        OnPropertyChanged(nameof(IsSearching));
+        OnPropertyChanged(nameof(ShowTonight));
         OnPropertyChanged(nameof(HasNoSearchResults));
         OnPropertyChanged(nameof(CanPick));
         Schedule();
@@ -158,6 +203,14 @@ public sealed partial class HomeViewModel : ObservableObject
     }
     partial void OnTitleCountChanged(int value) => OnPropertyChanged(nameof(TitleCountText));
 
+    partial void OnSelectedMoodChanged(MyraMood? value)
+    {
+        // Choosing a mood ranks again for it; clearing it removes the shelf at once.
+        if (value is null) MoodShelf = null;
+        Schedule();
+    }
+
+    private static readonly TimeSpan FilterDelay = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan StoreChangeDelay = TimeSpan.FromMilliseconds(500);
 
     /// FollowedEpisodes.EpisodeId by file name. Parsing is costly and a name always gives the same ID.
@@ -170,45 +223,122 @@ public sealed partial class HomeViewModel : ObservableObject
     }
 
     /// Re-projects Home after 100 ms; a newer request cancels an older one.
-    public void Schedule() => Schedule(TimeSpan.FromMilliseconds(100));
+    public void Schedule() => Schedule(FilterDelay);
+
+    /// The next store change comes from something the user just did: project it quickly.
+    private void Expedite() => _fastUntil = Environment.TickCount64 + 1500;
+
+    private sealed record Prepared(
+        HomeCatalogueProjection Projection, List<HomeShelfCards> Shelves, List<UpNextTileViewModel> UpNextTiles,
+        bool Ranked, TonightSession? Session, HomeShelfCards? MoodCards);
 
     private void Schedule(TimeSpan delay)
     {
         _projection?.Cancel();
         var cancellation = _projection = new CancellationTokenSource();
         var filter = Filter;
+        var mood = SelectedMood;
         var catalogue = Store.Catalogue;
         var personal = Store.Personal;
         var newEpisodes = Store.NewEpisodeIds;
         var revision = Store.ProjectionRevision;
         var expanded = Shelves.Where(s => s.IsExpanded).Select(s => s.Key).ToHashSet();
+        // Tonight's pick is ranked again when the filters, the mood or the data changed. While a search is
+        // shown the banner is hidden, so nothing is ranked.
+        var changed = revision != _appliedRevision || filter != _appliedFilter || mood != _appliedMood;
+        var rank = changed && filter.Query.Length == 0;
+        // Only the data changed (enrichment, progress): keep the pick the user is looking at.
+        var keep = filter == _appliedFilter && mood == _appliedMood ? Tonight.Title?.Id : null;
         IsPreparing = true;
         _ = Task.Run(async () =>
         {
             await Task.Delay(delay, cancellation.Token);
             var projection = HomeProjection.Prepare(catalogue, personal, filter, cancellation.Token);
-            var shelves = HomeProjection.Shelves(projection, personal, newEpisodes, EpisodeId);
-            var prepared = new List<HomeShelfCards>(shelves.Count);
-            foreach (var shelf in shelves)
+            var specs = Specs(projection, personal, newEpisodes);
+            var prepared = new List<HomeShelfCards>(specs.Count);
+            foreach (var spec in specs)
             {
                 cancellation.Token.ThrowIfCancellationRequested();
-                var cards = new HomeShelfCards(shelf, title => new HomeCardViewModel(this, title, personal, newEpisodes));
+                var cards = new HomeShelfCards(spec, title => new HomeCardViewModel(this, title, personal, newEpisodes));
                 // Create the cards that are shown now; personal shelves are always shown in full.
-                var personalShelf = shelf.Kind is HomeShelfKind.Watchlist or HomeShelfKind.Collection;
-                cards.Take(personalShelf || expanded.Contains(cards.Key) ? cards.Count : HomeShelf.VisibleLimit);
+                cards.Take(spec.Role == HomeShelfRole.Personal || expanded.Contains(cards.Key) ? cards.Count : HomeShelf.VisibleLimit);
                 prepared.Add(cards);
             }
-            return (projection, prepared);
+            var tiles = UpNextTiles(projection, personal);
+            TonightSession? session = null;
+            HomeShelfCards? moodCards = null;
+            if (rank)
+            {
+                cancellation.Token.ThrowIfCancellationRequested();
+                session = new TonightSession();
+                session.Refresh(projection.Filtered, personal, mood);
+                if (keep is not null)
+                    for (var i = 0; i < session.Recommendations.Count && session.Pick?.Id != keep; i++) session.Another();
+                moodCards = MoodCards(session, personal, newEpisodes);
+            }
+            return new Prepared(projection, prepared, tiles, rank, session, moodCards);
         }, cancellation.Token).ContinueWith(task =>
         {
             if (cancellation.IsCancellationRequested || !task.IsCompletedSuccessfully) return;
             Dispatcher.UIThread.Post(() =>
             {
                 if (cancellation.IsCancellationRequested) return;
-                Apply(task.Result.projection, task.Result.prepared, catalogue.Count, personal, filter, revision);
+                Apply(task.Result, catalogue.Count, personal, newEpisodes, filter, mood, revision);
                 IsPreparing = false;
             });
         }, TaskScheduler.Default);
+    }
+
+    /// The Home rows in order: automatic category shelves, then Top Rated Movies, Recently Added, Series to
+    /// Watch, Latest Releases, Watchlist, New Episodes and the collections (macOS HomeView). Up Next and the
+    /// mood shelf are separate.
+    private static List<ShelfSpec> Specs(HomeCatalogueProjection projection, EntertainmentPersonalData personal, IReadOnlySet<string> newEpisodes)
+    {
+        var specs = new List<ShelfSpec>();
+        foreach (var shelf in projection.AutomaticShelves)
+            specs.Add(new ShelfSpec("automatic|" + shelf.Id, shelf.Name, shelf.Subtitle, "No titles here yet. Try adjusting your filters.",
+                shelf.Titles, HomeShelfRole.Automatic, shelf.Id, shelf.Arranged.Category.Count));
+        static int Rank(HomeShelfKind kind) => kind switch
+        {
+            HomeShelfKind.TopRatedMovies => 0,
+            HomeShelfKind.RecentlyAdded => 1,
+            HomeShelfKind.SeriesToWatch => 2,
+            HomeShelfKind.LatestReleases => 3,
+            HomeShelfKind.Watchlist => 4,
+            HomeShelfKind.NewEpisodes => 5,
+            _ => 6,
+        };
+        foreach (var shelf in HomeProjection.Shelves(projection, personal, newEpisodes).Where(s => s.Kind != HomeShelfKind.ContinueWatching).OrderBy(s => Rank(s.Kind)))
+        {
+            var role = shelf.Kind is HomeShelfKind.Watchlist or HomeShelfKind.Collection ? HomeShelfRole.Personal : HomeShelfRole.Standard;
+            specs.Add(new ShelfSpec(shelf.Kind + "|" + (shelf.CollectionId?.ToString() ?? shelf.Name), shelf.Name, shelf.Subtitle, shelf.EmptyMessage,
+                shelf.Titles, role));
+        }
+        return specs;
+    }
+
+    /// Up Next: unfinished titles that pass the filters, most recently played first, at most 20.
+    private List<UpNextTileViewModel> UpNextTiles(HomeCatalogueProjection projection, EntertainmentPersonalData personal)
+    {
+        var unfinished = projection.Filtered
+            .Select(title => (title, resume: title.ResumeVersion))
+            .Where(item => item.resume is not null && !personal.Watched.Contains(item.title.Id))
+            .OrderByDescending(item => item.resume!.LastPlayed ?? DateTimeOffset.MinValue)
+            .Select(item => item.title);
+        return Myra.Core.UpNext.Tiles(unfinished, personal.Watched).Select(tile => new UpNextTileViewModel(this, tile)).ToList();
+    }
+
+    /// The ranked mood shelf: the suggestions other than the pick on the banner.
+    private HomeShelfCards? MoodCards(TonightSession session, EntertainmentPersonalData personal, IReadOnlySet<string> newEpisodes)
+    {
+        if (session.Mood is not { } mood) return null;
+        var titles = session.MoodShelf.Select(r => r.Title).ToList();
+        if (titles.Count == 0) return null;
+        var spec = new ShelfSpec("mood|" + mood.RawValue(), session.MoodShelfName ?? mood.Title() + " picks", TonightSession.MoodShelfSubtitle,
+            "", titles, HomeShelfRole.Mood);
+        var cards = new HomeShelfCards(spec, title => new HomeCardViewModel(this, title, personal, newEpisodes));
+        cards.Take(cards.Count);
+        return cards;
     }
 
     /// Waits until the latest scheduled projection is on screen (for checks).
@@ -218,9 +348,10 @@ public sealed partial class HomeViewModel : ObservableObject
         while (IsPreparing && Environment.TickCount64 - started < timeoutMs) await Task.Delay(20);
     }
 
-    private void Apply(HomeCatalogueProjection projection, List<HomeShelfCards> shelves, int count, EntertainmentPersonalData personal,
-        HomeCatalogueFilter filter, long revision)
+    private void Apply(Prepared prepared, int count, EntertainmentPersonalData personal, IReadOnlySet<string> newEpisodes,
+        HomeCatalogueFilter filter, MyraMood? mood, long revision)
     {
+        var projection = prepared.Projection;
         _prepared = projection;
         TitleCount = count;
         HasTitles = count > 0;
@@ -239,11 +370,48 @@ public sealed partial class HomeViewModel : ObservableObject
         _applying = false;
         OnPropertyChanged(nameof(CanPick));
         OnPropertyChanged(nameof(HasNoSearchResults));
-        if (revision == _appliedRevision && filter == _appliedFilter) return;
+        if (revision == _appliedRevision && filter == _appliedFilter && mood == _appliedMood) return;
         _appliedRevision = revision;
         _appliedFilter = filter;
-        Sync(Shelves, shelves.Where(s => s.Count > 0 || filter.Query.Length == 0).ToList());
-        Sync(PersonalShelves, shelves.Where(s => s.Shelf.Kind is HomeShelfKind.Watchlist or HomeShelfKind.Collection).ToList(), expanded: true);
+        _appliedMood = mood;
+        _lastPersonal = personal;
+        _lastNewEpisodes = newEpisodes;
+        // Automatic shelves are never shown empty; the others show their message unless a search is on.
+        var visible = prepared.Shelves
+            .Where(s => s.Count > 0 || (filter.Query.Length == 0 && s.Shelf.Role != HomeShelfRole.Automatic)).ToList();
+        Sync(Shelves, visible);
+        Sync(PersonalShelves, prepared.Shelves.Where(s => s.Shelf.Role == HomeShelfRole.Personal).ToList(), expanded: true);
+        BrowseChips = visible.Where(s => s.Shelf.Role == HomeShelfRole.Automatic)
+            .Select(s => new BrowseChip(s.Shelf.AnchorId!, s.Shelf.Name, s.Shelf.CategoryCount)).ToList();
+        UpNext.Update(prepared.UpNextTiles);
+        UpNext.RefreshClear();
+        if (prepared.Ranked)
+        {
+            _tonight = prepared.Session;
+            ShowMoodShelf(prepared.MoodCards);
+        }
+        Tonight.Update(_tonight);
+    }
+
+    private void ShowMoodShelf(HomeShelfCards? cards)
+    {
+        if (cards is null || SelectedMood is null)
+        {
+            MoodShelf = null;
+            return;
+        }
+        _moodShelfModel ??= new HomeShelfViewModel(this, "mood");
+        _moodShelfModel.Update(cards);
+        MoodShelf = _moodShelfModel;
+    }
+
+    /// Another: the next suggestion. The mood shelf lists the others, so it changes with the pick.
+    internal void ShowAnotherPick()
+    {
+        if (_tonight is null) return;
+        _tonight.Another();
+        Tonight.Update(_tonight);
+        if (_lastPersonal is not null && MoodCards(_tonight, _lastPersonal, _lastNewEpisodes) is { } cards) ShowMoodShelf(cards);
     }
 
     private static IReadOnlyList<FilterChoice> Choices(IReadOnlyList<FilterChoice> current, IReadOnlyList<string> values, string plural, string selected, bool force)
@@ -298,13 +466,14 @@ public sealed partial class HomeViewModel : ObservableObject
 
     [RelayCommand] private void ClearQuery() => Query = "";
 
-    [RelayCommand(CanExecute = nameof(CanClearContinueWatching))]
-    private async Task ClearContinueWatchingAsync()
+    /// Up Next menu, Clear Up Next…: asks first, then removes unfinished resume entries from every source.
+    [RelayCommand(CanExecute = nameof(CanClearUpNext))]
+    private async Task ClearUpNextAsync()
     {
         if (_main.Confirm is not { } confirm || !await confirm(
-            "Clear Continue Watching? Remove unfinished resume entries from all sources? "
+            "Clear Up Next? Remove unfinished resume entries from all sources? "
             + "Your files, watched status, watchlist and collections will not be deleted. Current playback will continue.")) return;
-        await Store.ClearContinueWatchingAsync();
+        await Store.ClearUpNextAsync();
     }
 
     [RelayCommand]
@@ -348,30 +517,101 @@ public sealed partial class HomeViewModel : ObservableObject
 
     [RelayCommand] private void ClearError() => Store.ClearError();
 
-    // Card actions.
+    // ---------- Moods and Customise Home ----------
 
-    [RelayCommand] private Task PlayAsync(HomeCardViewModel card) => _main.StartTitleAsync(card.Title);
-    [RelayCommand] private void ToggleWatchlist(HomeCardViewModel card) => Store.ToggleWatchlist(card.Title.Id);
-    [RelayCommand] private void ToggleWatched(HomeCardViewModel card) => Store.ToggleWatched(card.Title.Id);
-    [RelayCommand] private void ToggleFollow(HomeCardViewModel card) => Store.ToggleFollow(card.Title.Id);
-    [RelayCommand] private Task DetailsAsync(HomeCardViewModel card) => _main.ShowDetailsAsync(card.Title);
+    /// "In the mood for": choosing a mood adds a ranked shelf; choosing it again clears it.
+    public void ToggleMood(MyraMood mood) => SelectedMood = SelectedMood == mood ? null : mood;
 
-    public void ToggleCollection(HomeCardViewModel card, Guid collection) => Store.ToggleCollection(card.Title.Id, collection);
+    /// Raised when the Home view should open the Customise Home sheet.
+    public event EventHandler? CustomiseRequested;
+
+    [RelayCommand] private void Customise() => CustomiseRequested?.Invoke(this, EventArgs.Empty);
+
+    public CustomiseHomeViewModel CreateCustomise() => new(Store);
+
+    // ---------- Feedback ----------
+
+    public MyraRecommendationFeedback? Feedback => Store.Personal.RecommendationFeedback;
+    public bool IsLiked(string titleId) => Feedback?.Liked.Contains(titleId) == true;
+    public bool IsDisliked(string titleId) => Feedback?.Disliked.Contains(titleId) == true;
+
+    /// More Like This, Less Like This and Not Tonight. The next projection ranks again without the title.
+    public void React(MyraReaction reaction, string titleId)
+    {
+        if (titleId.Length == 0) return;
+        Expedite();
+        Store.React(reaction, titleId);
+        Tonight.RefreshFeedback();
+    }
+
+    // ---------- Card actions ----------
+
+    public Task PlayTitleAsync(EntertainmentTitle title) => _main.StartTitleAsync(title);
+    public Task ShowDetailsAsync(EntertainmentTitle title) => _main.ShowDetailsAsync(title);
+
+    [RelayCommand] private Task PlayAsync(IHomeTitleItem item) => PlayTitleAsync(item.Title);
+
+    [RelayCommand]
+    private void ToggleWatchlist(IHomeTitleItem item)
+    {
+        Expedite();
+        Store.ToggleWatchlist(item.Title.Id);
+    }
+
+    [RelayCommand]
+    private void ToggleWatched(IHomeTitleItem item)
+    {
+        Expedite();
+        Store.ToggleWatched(item.Title.Id);
+    }
+
+    [RelayCommand]
+    private void ToggleFollow(IHomeTitleItem item)
+    {
+        Expedite();
+        Store.ToggleFollow(item.Title.Id);
+    }
+
+    [RelayCommand] private Task DetailsAsync(IHomeTitleItem item) => ShowDetailsAsync(item.Title);
+
+    public void ToggleCollection(IHomeTitleItem item, Guid collection)
+    {
+        Expedite();
+        Store.ToggleCollection(item.Title.Id, collection);
+    }
 
     public IReadOnlyList<EntertainmentCollection> Collections => Store.Personal.Collections;
     public bool IsWatched(EntertainmentTitle title) => Store.Personal.Watched.Contains(title.Id);
+    public bool InWatchlist(EntertainmentTitle title) => Store.Personal.Watchlist.Contains(title.Id);
     public bool IsFollowed(EntertainmentTitle title) => Store.Personal.Followed.Contains(title.Id);
 }
 
+public enum HomeShelfRole
+{
+    /// Top Rated Movies, Recently Added, Series to Watch, Latest Releases, New Episodes.
+    Standard,
+    /// Watchlist and collections: also shown in full on the Personal page.
+    Personal,
+    /// An automatic category shelf (English Movies, Anime, ...).
+    Automatic,
+    /// The ranked mood shelf.
+    Mood,
+}
+
+/// What one Home row shows. Key is stable, so an expanded row stays expanded across projections.
+public sealed record ShelfSpec(
+    string Key, string Name, string Subtitle, string EmptyMessage, IReadOnlyList<EntertainmentTitle> Titles, HomeShelfRole Role,
+    string? AnchorId = null, int CategoryCount = 0);
+
 /// Card view models for one shelf. Thread-safe: the projection creates the visible cards on a worker
 /// thread; cards past the visible limit are created only when a view asks for them (Show all).
-public sealed class HomeShelfCards(HomeShelf shelf, Func<EntertainmentTitle, HomeCardViewModel> create)
+public sealed class HomeShelfCards(ShelfSpec shelf, Func<EntertainmentTitle, HomeCardViewModel> create)
 {
     private readonly HomeCardViewModel?[] _cards = new HomeCardViewModel?[shelf.Titles.Count];
     private readonly Lock _lock = new();
 
-    public HomeShelf Shelf => shelf;
-    public string Key { get; } = shelf.Kind + "|" + (shelf.CollectionId?.ToString() ?? shelf.Name);
+    public ShelfSpec Shelf => shelf;
+    public string Key => shelf.Key;
     public int Count => _cards.Length;
 
     /// The first count cards, created on first request.
@@ -403,7 +643,9 @@ public sealed partial class HomeShelfViewModel(HomeViewModel home, string key) :
     public bool IsEmpty => Count == 0;
     public bool HasCards => Count > 0;
     public bool CanExpand => Count > HomeShelf.VisibleLimit;
-    public bool IsContinueWatching => _cards?.Shelf.Kind == HomeShelfKind.ContinueWatching;
+    public HomeShelfRole Role => _cards?.Shelf.Role ?? HomeShelfRole.Standard;
+    /// The automatic category id ("english-movies"), or null. Browse by scrolls to the row with this id.
+    public string? AnchorId => _cards?.Shelf.AnchorId;
     public string ShowAllLabel => IsExpanded ? "Show fewer" : "Show all";
 
     public void Update(HomeShelfCards cards)
@@ -417,7 +659,8 @@ public sealed partial class HomeShelfViewModel(HomeViewModel home, string key) :
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(HasCards));
         OnPropertyChanged(nameof(CanExpand));
-        OnPropertyChanged(nameof(IsContinueWatching));
+        OnPropertyChanged(nameof(Role));
+        OnPropertyChanged(nameof(AnchorId));
         Fill();
     }
 
@@ -442,39 +685,36 @@ public sealed partial class HomeShelfViewModel(HomeViewModel home, string key) :
     }
 }
 
-/// Poster card (macOS EntertainmentCard). Every displayed value is computed once, off the UI thread.
-public sealed class HomeCardViewModel
+/// Slim poster card (macOS MediaCard): poster, title, year and genre, rating and watched marks. Play and
+/// Watchlist appear on hover; every other action is in the card menu. Every displayed value is computed
+/// once, off the UI thread.
+public sealed class HomeCardViewModel : IHomeTitleItem
 {
     private readonly Display _display;
 
     private sealed record Display(
-        string Id, string DisplayName, Uri? PosterUrl, bool IsSeries, string YearOrKind, bool HasRating, string RatingText,
-        string RatingTip, string SourcesText, bool IsWatched, bool InWatchlist, bool HasNewEpisodes, bool HasResume,
-        double ResumePercent, string ResumeText, string PlayLabel);
+        string Id, string DisplayName, Uri? PosterUrl, bool IsSeries, string Subtitle, bool HasRating, string RatingText,
+        string RatingTip, bool IsWatched, bool InWatchlist, bool HasNewEpisodes, string PlayLabel);
 
     public HomeCardViewModel(HomeViewModel home, EntertainmentTitle title, EntertainmentPersonalData personal, IReadOnlySet<string> newEpisodes)
     {
         Home = home;
         Title = title;
         var series = title.Kind == EntertainmentKind.Series;
-        var resume = title.ResumeVersion;
+        var rated = title.Metadata is { Rating: > 0 };
         _display = new Display(
             title.Id,
             title.DisplayName,
             title.PosterUrl,
             series,
-            title.Year ?? (series ? "Series" : "Movie"),
-            title.Metadata is not null,
+            string.Join(" · ", new[] { title.Year ?? (series ? "Series" : "Movie"), title.Metadata?.Genres.FirstOrDefault() }.Where(s => !string.IsNullOrEmpty(s))),
+            rated,
             title.Metadata?.Rating.ToString("0.0", CultureInfo.CurrentCulture) ?? "",
             $"TMDB rating from {title.Metadata?.VoteCount ?? 0} votes",
-            string.Join(", ", title.Versions.Select(v => v.Media.CategoryName).Distinct().Order(StringComparer.CurrentCulture)),
             personal.Watched.Contains(title.Id),
             personal.Watchlist.Contains(title.Id),
             newEpisodes.Count > 0 && title.Versions.Any(v => newEpisodes.Contains(home.EpisodeId(v))),
-            resume is { Duration: > 0 },
-            resume is { Duration: > 0 } r ? Math.Min(100, 100 * r.ProgressSeconds / r.Duration) : 0,
-            resume is { } p ? $"Resume at {(int)(p.ProgressSeconds / 60)} min" : "",
-            resume is null ? "Play" : "Resume");
+            title.ResumeVersion is null ? "Play" : "Resume");
     }
 
     public HomeViewModel Home { get; }
@@ -485,21 +725,20 @@ public sealed class HomeCardViewModel
 
     public string DisplayName => _display.DisplayName;
     public Uri? PosterUrl => _display.PosterUrl;
+    /// The poster, else the generated title card (ArtworkView draws the card when nothing loads).
+    public IReadOnlyList<ArtworkCandidate> PosterCandidates => ArtworkResolver.PosterCandidates(Title);
     public bool IsSeries => _display.IsSeries;
     public bool IsMovie => !IsSeries;
-    public string YearOrKind => _display.YearOrKind;
+    public string Subtitle => _display.Subtitle;
     public bool HasRating => _display.HasRating;
-    public string RatingText => _display.RatingText;
+    public string RatingText => "★ " + _display.RatingText;
     public string RatingTip => _display.RatingTip;
-    public string SourcesText => _display.SourcesText;
     public bool IsWatched => _display.IsWatched;
     public bool InWatchlist => _display.InWatchlist;
     public string WatchlistTip => InWatchlist ? "Remove from Watchlist" : "Add to Watchlist";
     public bool HasNewEpisodes => _display.HasNewEpisodes;
-    public bool HasResume => _display.HasResume;
-    public double ResumePercent => _display.ResumePercent;
-    public string ResumeText => _display.ResumeText;
     public string PlayLabel => _display.PlayLabel;
+    public string DetailsName => DisplayName + " details";
 
     /// True when both cards show the same title with the same values.
     public bool ShowsSameAs(HomeCardViewModel other) => _display == other._display;

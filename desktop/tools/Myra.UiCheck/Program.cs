@@ -78,6 +78,14 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
     Check(vm.IndexStatus.StartsWith("Index updated"), "index built: " + vm.IndexStatus);
     Save(window, "02-root.png");
 
+    // MYRA_HOME_ONLY=1 runs only the Home checks (a quick loop while working on Home).
+    if (Environment.GetEnvironmentVariable("MYRA_HOME_ONLY") == "1")
+    {
+        await HomeChecks.RunAsync(window, vm, services, output, Check, Pump);
+        window.Close();
+        return;
+    }
+
     // Browse into a folder.
     await vm.OpenEntryCommand.ExecuteAsync(vm.Entries.First(e => e.Name == "TV Series"));
     await vm.OpenEntryCommand.ExecuteAsync(vm.Entries.First());
@@ -389,6 +397,7 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
     Save(window, "07-dark.png");
     await DialogChecks.RunAsync(root, output, Check, Pump);
     await SubtitleIconChecks.RunAsync(root, output, Check, Pump);
+    await HomeChecks.RunAsync(window, vm, services, output, Check, Pump);
     window.Close();
 });
 
