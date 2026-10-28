@@ -3,7 +3,7 @@
              xmlns:vm="using:Myra.App.ViewModels"
              x:Class="Myra.App.Views.OfflineView"
              x:DataType="vm:OfflineViewModel">
-  <!-- macOS OfflineLibraryView. -->
+  <!-- macOS OfflineLibraryView. The toolbar search edits Offline.Query, so the view has no search box of its own. -->
   <DockPanel Margin="24">
     <StackPanel DockPanel.Dock="Top" Spacing="12" Margin="0,0,0,12">
       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
@@ -12,14 +12,13 @@
         <CheckBox Grid.Column="2" Content="Hide missing" IsChecked="{Binding HideMissing}" />
       </Grid>
       <TextBlock Text="Completed video downloads, grouped by title. Playback works without your remote sources." Opacity="0.7" TextWrapping="Wrap" />
-      <TextBox Text="{Binding Query}" Watermark="Find a downloaded title" />
       <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsLoading}" Height="3" MinHeight="3" />
     </StackPanel>
     <Panel>
       <StackPanel IsVisible="{Binding IsEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" MaxWidth="460">
         <PathIcon Data="{StaticResource IconDownload}" Width="44" Height="44" Opacity="0.5" />
         <TextBlock Text="No downloaded videos" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" />
-        <TextBlock Text="Completed video downloads appear here. Try clearing your filters." Opacity="0.7" TextWrapping="Wrap" TextAlignment="Center" />
+        <TextBlock Text="Completed video downloads appear here. Try clearing your search." Opacity="0.7" TextWrapping="Wrap" TextAlignment="Center" />
       </StackPanel>
       <ListBox ItemsSource="{Binding Rows}" Background="Transparent">
         <ListBox.ItemTemplate>

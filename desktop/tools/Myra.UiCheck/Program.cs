@@ -201,6 +201,7 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
     await ShellRedesignChecks.MainWindowShotsAsync(window, vm, output, Pump);
     await SourcesChecks.RunAsync(window, vm, services, root, output, Check, Pump);
     await TransferChecks.RunAsync(window, vm, services, data, output, Check, Pump);
+    await DownloadsChecks.RunAsync(window, vm, services, data, output, Check, Pump);
     await SettingsTorrentUpdateChecks.RunAsync(services, data, output, Check, Pump);
     await AiChecks.RunAsync(window, vm, services, output, Check, Pump);
 
