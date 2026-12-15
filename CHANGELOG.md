@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.0.1 (build 17) — 2026-12-16
+
+- Show the Close, Minimise and Zoom buttons again. Hiding the window toolbar also hid the title bar that holds them; 4.1.0 had the same fault.
+- Add a test that opens the app's real scene and checks that the buttons are visible and clickable, including after fullscreen playback chrome is restored.
+
 ## 5.0.0 (build 16) — 2026-12-16
 
 - Redesign the app around one next action: a full-width Now plate on Home, the Tonight time line with a draggable finish time, category tiles, and Recommended and Recently Added rows. Customise Home orders, hides and pins sections and categories.

@@ -262,9 +262,8 @@ struct RootView: View {
       handle(command)
     }
     .navigationTitle("Myra")
-    // The shell draws its own 52pt header and the player draws its own top bar, so the window has
-    // no native toolbar.
-    .toolbar(.hidden, for: .windowToolbar)
+    // `.windowStyle(.hiddenTitleBar)` already leaves no toolbar and no title. Do not also hide
+    // `.windowToolbar`: that hides the title bar with the close, minimise and zoom buttons in it.
   }
 
   /// Sidebar, header and the active page, laid out as the approved preview window.
