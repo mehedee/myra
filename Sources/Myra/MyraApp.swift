@@ -133,6 +133,21 @@ enum AppPersistence {
   }
 }
 
+/// Myra has one main window and keeps its own state, so it never needs macOS to restore windows.
+///
+/// macOS names a saved window after the Swift types inside it. An update that changes those types
+/// leaves a saved window nothing can restore, and SwiftUI then opens no window at all. Saved state
+/// is ignored for that reason, and the window has a fixed name that survives updates.
+enum MyraWindowRestoration {
+  static let mainWindowID = "main"
+  static let ignoreStateKey = "ApplePersistenceIgnoreState"
+
+  /// Must run before AppKit finishes launching, which is when it reads the key.
+  static func disable(in defaults: UserDefaults = .standard) {
+    defaults.register(defaults: [ignoreStateKey: true])
+  }
+}
+
 final class MyraAppDelegate: NSObject, NSApplicationDelegate {
   var terminationHandler: (() -> Void)?
 
@@ -158,6 +173,7 @@ struct MyraApp: App {
   @NSApplicationDelegateAdaptor(MyraAppDelegate.self) private var appDelegate
 
   init() {
+    MyraWindowRestoration.disable()
     do {
       let isTesting = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
       container =
@@ -170,7 +186,7 @@ struct MyraApp: App {
   }
 
   var body: some Scene {
-    WindowGroup {
+    WindowGroup(id: MyraWindowRestoration.mainWindowID) {
       RootView(coordinator: coordinator)
         .modelContainer(container)
         .frame(minWidth: 1_000, minHeight: 650)

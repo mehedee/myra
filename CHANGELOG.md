@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.1.1 (build 19) — 2026-12-16
+
+- Open the main window after an update. macOS names a saved window after the Swift types inside it; 5.1.0 changed those types, so macOS could not restore the window saved by an earlier version and Myra started without one. Myra now ignores saved window state and gives its window a fixed name.
+- Add `Scripts/check-upgrade-launch.sh`, which installs one version over another in an isolated profile and checks that exactly one window opens.
+
 ## 5.1.0 (build 18) — 2026-12-16
 
 - Add a sandboxed WidgetKit extension with Continue Watching in three sizes. The app writes a small snapshot without addresses, paths or credentials; a setting turns it off and deletes the snapshot.

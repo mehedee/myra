@@ -1,6 +1,6 @@
 # Myra
 
-**Myra 5.1.0 · build 18** — a personal native macOS entertainment library, player, and downloader. Browse h5ai, Apache, and nginx HTTP directory listings, organise movies and series, and play directly from your sources or completed downloads.
+**Myra 5.1.1 · build 19** — a personal native macOS entertainment library, player, and downloader. Browse h5ai, Apache, and nginx HTTP directory listings, organise movies and series, and play directly from your sources or completed downloads.
 
 Version 5.0 is a new design: Home opens on your next action, the Tonight line fits titles into your evening, **Pick for Me** has **Suggest Another**, trailers play inside Myra, languages and Anime have their own categories, and series with many seasons stay easy to move through. See the [5.0 release notes](docs/release-notes-5.0.0.md). Version 5.0.1 brings back the missing window buttons.
 
@@ -175,6 +175,8 @@ zsh Scripts/verify-update.sh
 ```
 
 Verification formats/lints Swift, tests the package, builds Release, creates `dist/Myra.dmg`, verifies its signature and disk image, and prints a SHA-256 checksum. Builds run in the foreground. `MYRA_NATIVE_WINDOW_TESTS=1` enables real window/fullscreen tests. With ffmpeg, synthetic playback fixtures are generated; serve `.build/verification/workflow` locally and set `MYRA_WORKFLOW_MEDIA_ROOT` to enable streaming workflow checks. Tests use isolated stores and mock AI providers, not paid cloud inference. Optional live metadata/subtitle and large benchmarks are explicitly gated.
+
+Before a release, run `zsh Scripts/check-upgrade-launch.sh <previous Myra.app> <new Myra.app>`. It installs one version over the other in an isolated profile and checks that Myra still opens one window.
 
 `zsh Scripts/build-dmg.sh` builds the DMG independently and preserves `dist/Myra.previous.dmg`. Original icon sources are in `Resources/MyraIcons`; `Scripts/generate-myra-icons.py` regenerates native icon exports.
 

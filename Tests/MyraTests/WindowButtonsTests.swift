@@ -254,6 +254,16 @@ final class WindowButtonsTests: XCTestCase {
     try assertButtonsWork(in: window)
   }
 
+  /// A window saved by another version cannot be restored, and then no window opens at all.
+  /// `Scripts/check-upgrade-launch.sh` checks the launch itself.
+  func testSavedWindowStateIsIgnoredAtLaunch() throws {
+    let name = "MyraWindowRestorationTests"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    MyraWindowRestoration.disable(in: defaults)
+    XCTAssertTrue(defaults.bool(forKey: "ApplePersistenceIgnoreState"))
+  }
+
   @MainActor
   private func assertButtonsWork(in window: NSWindow, line: UInt = #line) throws {
     let frameView = try XCTUnwrap(window.contentView?.superview)
