@@ -14,19 +14,30 @@ struct TitleTraits: Sendable {
   var rating = 0.0
   /// Lowercased, accent-free display name for query matching.
   var searchText = ""
+  /// What the folders say, kept so shelf classification does not read every path again.
+  var folder = FolderFacts()
 }
 
-struct FolderFacts {
+struct FolderFacts: Sendable {
   var genres: [String] = []
+  /// A language code, or `southIndian` / `foreign` when the folder is no more specific than that.
   var language: String?
   var year: String?
+  /// True under a folder whose words say Anime, such as "Anime-TV Series A — F".
+  var isAnime = false
+
+  static let southIndian = "South Indian"
+  static let foreign = "Other foreign"
+  var languageIsGeneric: Bool { language == Self.southIndian || language == Self.foreign }
 }
 
 enum TitleFacetDerivation {
   /// Folder words that carry no meaning of their own.
   private static let noise: Set<String> = [
     "movies", "movie", "films", "film", "series", "shows", "show", "tv", "collection", "hd", "the",
-    "and", "new", "old", "dubbed", "complete", "season", "seasons",
+    "and", "new", "old", "dubbed", "complete", "season", "seasons", "web", "cartoon", "language",
+    "languages", "indian", "kolkata", "2160p", "1080p", "720p", "576p", "480p", "4k", "3d", "uhd",
+    "bluray",
   ]
   private static let genreWords: [String: String] = [
     "action": "Action", "adventure": "Adventure", "animation": "Animation", "animated": "Animation",
@@ -43,7 +54,12 @@ enum TitleFacetDerivation {
     "english": "en", "hollywood": "en", "hindi": "hi", "bollywood": "hi", "korean": "ko",
     "kdrama": "ko", "kdramas": "ko", "korea": "ko", "japanese": "ja", "spanish": "es",
     "french": "fr", "german": "de", "italian": "it", "chinese": "zh", "tamil": "ta",
-    "telugu": "te", "bengali": "bn", "russian": "ru", "turkish": "tr", "thai": "th",
+    "telugu": "te", "bengali": "bn", "bangla": "bn", "kannada": "kn", "marathi": "mr",
+    "persian": "fa", "iranian": "fa", "indonesian": "id", "vietnamese": "vi", "swedish": "sv",
+    "danish": "da", "norwegian": "no", "polish": "pl", "dutch": "nl",
+    "foreign": FolderFacts.foreign,
+    "south": FolderFacts.southIndian,
+    "russian": "ru", "turkish": "tr", "thai": "th",
     "portuguese": "pt", "arabic": "ar", "urdu": "ur", "malayalam": "ml", "punjabi": "pa",
   ]
   /// Languages a file name may announce by itself (distinct enough not to appear in titles).
@@ -82,14 +98,22 @@ enum TitleFacetDerivation {
   /// A path component names genres, languages or a year only when every word in it does, so
   /// "Family Guy" is not a Family folder but "Hindi Action Movies" is Hindi and Action.
   private static func facts(ofComponent component: String, into result: inout FolderFacts) {
-    let kept = words(component).filter { !noise.contains($0) }
+    let all = words(component)
+    // Single letters and digits are shelf marks ("A — F", "0 — 9", "Season 1").
+    let kept = all.filter {
+      !noise.contains($0) && $0.count > 1 && !($0.count < 4 && Int($0) != nil)
+    }
     guard !kept.isEmpty else { return }
-    if kept.count == 1, kept[0].count == 4, Int(kept[0]).map({ (1900...2099).contains($0) }) == true {
+    // "South" names a language group only as "South Indian".
+    if kept.contains("south"), !all.contains("indian") { return }
+    if kept.count == 1, kept[0].count == 4, Int(kept[0]).map({ (1900...2099).contains($0) }) == true
+    {
       result.year = kept[0]
       return
     }
     var genres: [String] = []
     var language: String?
+    var anime = false
     for word in kept {
       if let genre = genreWords[word] {
         genres.append(genre)
@@ -97,13 +121,23 @@ enum TitleFacetDerivation {
         language = language ?? code
       } else if word == "anime" {
         genres.append("Animation")
-        language = language ?? "ja"
+        anime = true
       } else {
         return
       }
     }
     for genre in genres where !result.genres.contains(genre) { result.genres.append(genre) }
-    if result.language == nil { result.language = language }
+    if anime { result.isAnime = true }
+    // The outer folder wins, except that "Foreign Language Movies" yields to "Korean Language".
+    if let language, result.language == nil || result.languageIsGeneric {
+      result.language = language
+    }
+  }
+
+  /// The folder facts of one title, merged over its files.
+  static func folderFacts(for title: EntertainmentTitle) -> FolderFacts {
+    var cache: [String: FolderFacts] = [:]
+    return traits(for: title, cache: &cache).folder
   }
 
   private static func folderFacts(path: String, source: String) -> FolderFacts {
@@ -136,7 +170,8 @@ enum TitleFacetDerivation {
     return text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: posix)
   }
 
-  static func traits(for title: EntertainmentTitle, cache: inout [String: FolderFacts]) -> TitleTraits
+  static func traits(for title: EntertainmentTitle, cache: inout [String: FolderFacts])
+    -> TitleTraits
   {
     var traits = TitleTraits()
     var folder = FolderFacts()
@@ -155,9 +190,13 @@ enum TitleFacetDerivation {
         cache[key] = found
       }
       for genre in found.genres where !folder.genres.contains(genre) { folder.genres.append(genre) }
-      folder.language = folder.language ?? found.language
+      if folder.language == nil || folder.languageIsGeneric {
+        folder.language = found.language ?? folder.language ?? (folder.isAnime ? "ja" : nil)
+      }
+      folder.isAnime = folder.isAnime || found.isAnime
       folder.year = folder.year ?? found.year
-      for quality in Self.qualities(ofFileName: media.entry.name) where !qualities.contains(quality) {
+      for quality in Self.qualities(ofFileName: media.entry.name) where !qualities.contains(quality)
+      {
         qualities.append(quality)
       }
       if !sources.contains(media.categoryName) { sources.append(media.categoryName) }
@@ -179,6 +218,7 @@ enum TitleFacetDerivation {
       }
     }
     traits.language = language
+    traits.folder = folder
     var years: [String] = []
     for candidate in [
       title.year, metadata?.releaseDate.map { String($0.prefix(4)) }, folder.year,
@@ -199,12 +239,14 @@ enum TitleFacetDerivation {
       var cache: [String: FolderFacts] = [:]
       return range.map { traits(for: titles[$0], cache: &cache) }
     }
-    return result.count == titles.count ? result : Array(repeating: TitleTraits(), count: titles.count)
+    return result.count == titles.count
+      ? result : Array(repeating: TitleTraits(), count: titles.count)
   }
 
   /// Display name for a filter value: language codes become names.
   static func languageLabel(_ code: String) -> String {
-    Locale(identifier: "en").localizedString(forLanguageCode: code)?.capitalized ?? code
+    guard code.count <= 3 else { return code }
+    return Locale(identifier: "en").localizedString(forLanguageCode: code)?.capitalized ?? code
   }
 }
 
@@ -240,8 +282,12 @@ final class HomeCatalogueIndex: @unchecked Sendable {
 
   let signature: Signature
   let traits: [TitleTraits]
+  /// Smart-collection facts per title, read once per catalogue; watched state is applied per projection.
+  let smartFacts: [SmartTitleFacts]
   /// Automatic shelves over the whole catalogue, each at least `minimumTitleCount` strong.
   let categories: [HomeCategory]
+  /// Every category with at least one title, for Browse tiles, category pages and chips.
+  let browseCategories: [HomeCategory]
   let options: LibraryFilterOptions
   let indexByID: [String: Int]
   let movieOrder: [Int]
@@ -260,19 +306,27 @@ final class HomeCatalogueIndex: @unchecked Sendable {
     stage = MyraPerformance.begin("homeIndex.traits")
     let traits = TitleFacetDerivation.traits(for: titles)
     self.traits = traits
+    // Reads every file name once, so it is spread over the processor cores like the traits.
+    smartFacts = ParallelChunks.map(count: titles.count) { range in
+      range.map { SmartTitleFacts(title: titles[$0], watched: false) }
+    }
     stage.end()
     stage = MyraPerformance.begin("homeIndex.classify")
     let assignments = ParallelChunks.map(count: titles.count) { range in
-      range.map { HomeCategoryClassifier.classify(titles[$0]) }
+      range.map { HomeCategoryClassifier.classify(titles[$0], folder: traits[$0].folder) }
     }
     stage.end()
     stage = MyraPerformance.begin("homeIndex.categories")
-    categories = HomeCategoryBuilder.categories(for: titles, assignments: assignments)
+    browseCategories = HomeCategoryBuilder.categories(
+      for: titles, assignments: assignments, minimum: HomeCategoryRules.minimumBrowseCount)
+    categories = browseCategories.filter { $0.count >= HomeCategoryRules.minimumTitleCount }
     stage.end()
     stage = MyraPerformance.begin("homeIndex.orders")
     var lookup: [String: Int] = [:]
     lookup.reserveCapacity(titles.count)
-    for (offset, title) in titles.enumerated() where lookup[title.id] == nil { lookup[title.id] = offset }
+    for (offset, title) in titles.enumerated() where lookup[title.id] == nil {
+      lookup[title.id] = offset
+    }
     indexByID = lookup
 
     func score(_ title: EntertainmentTitle) -> Double {
@@ -281,7 +335,9 @@ final class HomeCatalogueIndex: @unchecked Sendable {
       return (votes * metadata.rating + 50 * 6.5) / (votes + 50)
     }
     let scores = titles.map(score)
-    let byScore: (Int, Int) -> Bool = { scores[$0] != scores[$1] ? scores[$0] > scores[$1] : $0 < $1 }
+    let byScore: (Int, Int) -> Bool = {
+      scores[$0] != scores[$1] ? scores[$0] > scores[$1] : $0 < $1
+    }
     movieOrder = titles.indices.filter {
       titles[$0].kind == .movie && (titles[$0].metadata?.voteCount ?? 0) >= 20
     }.sorted(by: byScore)
@@ -311,7 +367,8 @@ final class HomeCatalogueIndex: @unchecked Sendable {
     for (offset, trait) in traits.enumerated() {
       if let include, !include[offset] { continue }
       for value in trait.genres { genres[value, default: 0] += 1 }
-      if let language = trait.language { languages[language, default: 0] += 1 }
+      // The empty value stands for "Language unknown", so those titles stay reachable.
+      languages[trait.language ?? "", default: 0] += 1
       if let year = trait.years.first { years[year, default: 0] += 1 }
       for value in trait.qualities { qualities[value, default: 0] += 1 }
       for value in trait.sources { sources[value, default: 0] += 1 }
@@ -372,7 +429,8 @@ enum HomeFilterEngine {
     index: HomeCatalogueIndex, catalogue: [EntertainmentTitle], personal: EntertainmentPersonalData,
     filter: HomeCatalogueFilter, ignoring skipped: LibraryFacet? = nil
   ) -> [Bool] {
-    let query = TitleFacetDerivation.fold(filter.query.trimmingCharacters(in: .whitespacesAndNewlines))
+    let query = TitleFacetDerivation.fold(
+      filter.query.trimmingCharacters(in: .whitespacesAndNewlines))
     let selection = filter.selection
     let traits = index.traits
     var result = [Bool](repeating: true, count: traits.count)
@@ -456,8 +514,21 @@ enum HomeFilterEngine {
     result.series = index.seriesOrder.compactMap {
       pass[$0] && !personal.watched.contains(catalogue[$0].id) ? catalogue[$0] : nil
     }
+    result.continueWatching = result.filtered.filter {
+      $0.resumeVersion != nil && !personal.watched.contains($0.id)
+    }.sorted {
+      ($0.resumeVersion?.lastPlayed ?? .distantPast)
+        > ($1.resumeVersion?.lastPlayed ?? .distantPast)
+    }
     result.latest = index.latestOrder.compactMap { pass[$0] ? catalogue[$0] : nil }
     result.recent = index.recentOrder.compactMap { pass[$0] ? catalogue[$0] : nil }
+    let pinned = (personal.smartCollections ?? SmartCollectionRules.defaults).filter(\.pinnedToHome)
+    result.smartShelves = SmartCollectionRules.shelves(
+      pinned,
+      candidates: catalogue.indices.compactMap {
+        pass[$0] ? (catalogue[$0], index.smartFacts[$0]) : nil
+      },
+      watched: personal.watched)
     result.watchlist = personal.watchlist.compactMap { index.indexByID[$0] }.sorted().compactMap {
       pass[$0] ? catalogue[$0] : nil
     }
@@ -465,15 +536,26 @@ enum HomeFilterEngine {
     result.options = index.options
     // Shelf membership was classified once for the whole catalogue; a filter only narrows it.
     let preferences = personal.homeCategories ?? HomeCategoryPreferences()
-    for arranged in preferences.arrange(index.categories) where !arranged.isHidden {
+    for arranged in preferences.arrange(index.browseCategories) where !arranged.isHidden {
       var ids: [String] = []
       var titles: [EntertainmentTitle] = []
+      defer {
+        if !ids.isEmpty {
+          result.browse.append(
+            HomeBrowseTile(
+              kind: arranged.category.kind, count: ids.count,
+              lead: titles.first { $0.posterURL != nil } ?? titles.first))
+        }
+      }
       for id in arranged.category.titleIDs {
         guard let offset = index.indexByID[id], pass[offset] else { continue }
         ids.append(id)
         titles.append(catalogue[offset])
       }
-      guard ids.count >= HomeCategoryRules.minimumTitleCount else { continue }
+      // A pinned category keeps its shelf however small it is; the rest need a full row.
+      guard ids.count >= (arranged.isPinned ? 1 : HomeCategoryRules.minimumTitleCount) else {
+        continue
+      }
       result.shelves.append(
         HomeAutomaticShelf(
           arranged: ArrangedHomeCategory(

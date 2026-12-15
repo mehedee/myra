@@ -598,12 +598,14 @@ private struct DirectoryEntryRow: View {
       }
       .frame(width: 110, alignment: .leading)
       Text(
-        entry.size.map { Foundation.ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
+        entry.size.map {
+          Foundation.ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)
+        }
           ?? "—"
       )
-        .lineLimit(1)
-        .foregroundStyle(MyraColor.text2)
-        .frame(width: 96, alignment: .trailing)
+      .lineLimit(1)
+      .foregroundStyle(MyraColor.text2)
+      .frame(width: 96, alignment: .trailing)
       Group {
         if let modifiedAt = entry.modifiedAt {
           Text(modifiedAt, format: .dateTime.day().month(.abbreviated).year())

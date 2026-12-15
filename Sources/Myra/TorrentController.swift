@@ -121,9 +121,15 @@ final class TorrentController: ObservableObject {
   func handleOpenURL(_ url: URL) {
     switch TorrentLinkRouter.route(url) {
     case .magnet(let value):
-      Task { await load(); await addMagnet(value) }
+      Task {
+        await load()
+        await addMagnet(value)
+      }
     case .torrentFile(let file):
-      Task { await load(); await importTorrentFile(file) }
+      Task {
+        await load()
+        await importTorrentFile(file)
+      }
     case .ignored:
       break
     }

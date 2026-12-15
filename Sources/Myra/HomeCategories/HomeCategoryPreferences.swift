@@ -12,6 +12,25 @@ struct HomeCategoryPreferences: Codable, Sendable, Equatable {
   var order: [String]
   var hidden: Set<String>
   var pinned: Set<String>
+  /// Home sections (`HomeSection` raw values) the user switched off, and their chosen order.
+  var hiddenSections: Set<String>? = nil
+  var sectionOrder: [String]? = nil
+
+  /// The sections under the Tonight line in the user's order; new sections keep their default place.
+  func arrangedSections() -> [HomeSection] {
+    let movable = HomeSection.allCases.filter { $0 != .tonight }
+    guard let sectionOrder else { return movable }
+    let chosen = sectionOrder.compactMap(HomeSection.init(rawValue:)).filter { $0 != .tonight }
+    return chosen + movable.filter { !chosen.contains($0) }
+  }
+
+  mutating func moveSection(_ section: HomeSection, by offset: Int) {
+    var sections = arrangedSections()
+    guard let index = sections.firstIndex(of: section), sections.indices.contains(index + offset)
+    else { return }
+    sections.swapAt(index, index + offset)
+    sectionOrder = sections.map(\.rawValue)
+  }
 
   init(
     version: Int = HomeCategoryPreferences.currentVersion,
@@ -23,7 +42,9 @@ struct HomeCategoryPreferences: Codable, Sendable, Equatable {
     self.pinned = pinned
   }
 
-  private enum CodingKeys: String, CodingKey { case version, order, hidden, pinned }
+  private enum CodingKeys: String, CodingKey {
+    case version, order, hidden, pinned, hiddenSections, sectionOrder
+  }
 
   init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -33,6 +54,8 @@ struct HomeCategoryPreferences: Codable, Sendable, Equatable {
     order = (try? container.decodeIfPresent([String].self, forKey: .order)) ?? []
     hidden = (try? container.decodeIfPresent(Set<String>.self, forKey: .hidden)) ?? []
     pinned = (try? container.decodeIfPresent(Set<String>.self, forKey: .pinned)) ?? []
+    hiddenSections = try? container.decodeIfPresent(Set<String>.self, forKey: .hiddenSections)
+    sectionOrder = try? container.decodeIfPresent([String].self, forKey: .sectionOrder)
   }
 
   mutating func setHidden(_ id: String, _ isHidden: Bool) {

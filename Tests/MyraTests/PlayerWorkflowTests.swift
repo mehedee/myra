@@ -437,18 +437,70 @@ final class PlayerWorkflowTests: XCTestCase {
   }
 
   @MainActor
-  func testNativeSubmenusAreStableSnapshotsAndIncludeOnlineSearch() {
+  func testPanelHoldsEveryPlayerOptionAsATab() {
+    XCTAssertEqual(
+      PlayerTab.allCases.map(\.title),
+      ["Episodes", "Subtitles", "Audio", "Picture", "Chapters", "Markers", "Playback"])
+    XCTAssertEqual(PlayerPictureChoice.ratios, ["16:9", "4:3", "16:10", "1:1", "2.35:1"])
+  }
+
+  @MainActor
+  func testEscapeClosesThePanelBeforeThePlayer() throws {
+    _ = NSApplication.shared
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 320, height: 200),
+      styleMask: [.titled], backing: .buffered, defer: false)
     let player = EmbeddedPlayerModel()
-    let builder = PlayerOptionsMenus.Coordinator(player: player)
-    let video = builder.makeMenu(kind: 3)
-    let aspect = video.items[0].submenu!
-    XCTAssertEqual(aspect.items.map(\.title), ["Default", "16:9", "4:3", "16:10", "1:1", "2.35:1"])
-    player.setVolume(60)
-    player.noteInteraction()
-    XCTAssertTrue(video.items[0].submenu === aspect)
-    let subtitles = builder.makeMenu(kind: 1)
-    XCTAssertTrue(subtitles.items.contains(where: { $0.title == "Find Online Subtitles…" }))
-    XCTAssertNotNil(subtitles.items.last?.submenu)
+    player.setWindow(window)
+    player.start(media(), library: try library())
+    defer {
+      player.close()
+      player.setWindow(nil)
+    }
+    let escape = try XCTUnwrap(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
+        charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+    var panelOpen = true
+    player.escapeHandler = {
+      defer { panelOpen = false }
+      return panelOpen
+    }
+    XCTAssertTrue(player.handleKeyEvent(escape))
+    XCTAssertNotNil(player.media, "The first Escape only closes the panel")
+    XCTAssertTrue(player.handleKeyEvent(escape))
+    XCTAssertNil(player.media, "The second Escape closes the player")
+  }
+
+  func testScrubBarIsCutAtChapters() {
+    let chapters = [0.0, 60, 300].enumerated().map {
+      PlayerChapter(id: Int32($0.offset), name: "\($0.offset)", startSeconds: $0.element)
+    }
+    let breaks = PlayerScrubLayout.breaks(chapters, duration: 600)
+    XCTAssertEqual(breaks, [0.1, 0.5])
+    let pieces = PlayerSeekSliderCell.pieces(
+      of: NSRect(x: 0, y: 0, width: 1000, height: 6), breaks: breaks)
+    XCTAssertEqual(pieces.count, 3)
+    XCTAssertEqual(pieces.first?.minX, 0)
+    XCTAssertEqual(pieces.last?.maxX, 1000)
+    XCTAssertEqual(pieces[1].minX - pieces[0].maxX, 3, accuracy: 0.001)
+    XCTAssertTrue(PlayerScrubLayout.breaks([], duration: 600).isEmpty)
+    XCTAssertTrue(PlayerScrubLayout.breaks(chapters, duration: 0).isEmpty)
+  }
+
+  func testEndTimeFollowsThePlaybackSpeed() {
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+    let clock = { (minutes: Double) in
+      now.addingTimeInterval(minutes * 60).formatted(date: .omitted, time: .shortened)
+    }
+    XCTAssertEqual(
+      PlayerScrubLayout.ending(elapsed: 600, duration: 1800, speed: 1, now: now),
+      "−20:00 · ends \(clock(20))")
+    XCTAssertEqual(
+      PlayerScrubLayout.ending(elapsed: 600, duration: 1800, speed: 2, now: now),
+      "−20:00 · ends \(clock(10))")
+    XCTAssertEqual(PlayerScrubLayout.ending(elapsed: 0, duration: 0, speed: 1, now: now), "")
   }
 
   func testSubtitleSearchUsesIdentityAndParsesSelectableFiles() async throws {

@@ -64,7 +64,7 @@ enum LibraryFixtureBuilder {
   private struct Generator {
     var state: UInt64
     mutating func next() -> UInt64 {
-      state = state &* 6364136223846793005 &+ 1442695040888963407
+      state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
       return state >> 33
     }
     mutating func below(_ bound: Int) -> Int { Int(next() % UInt64(bound)) }
@@ -73,11 +73,15 @@ enum LibraryFixtureBuilder {
   /// A unique, parseable title: four words that encode the number (digits would read as a year).
   private static func title(_ number: Int) -> String {
     let base = words.count
-    let parts = [number % base, (number / base) % base, (number / (base * base)) % base, number / (base * base * base)]
+    let parts = [
+      number % base, (number / base) % base, (number / (base * base)) % base,
+      number / (base * base * base),
+    ]
     return parts.map { words[$0 % base] }.joined(separator: ".")
   }
 
-  static func makeVideos(spec: LibraryFixtureSpec, roots: [GlobalSearchRoot]) -> [GlobalSearchResult]
+  static func makeVideos(spec: LibraryFixtureSpec, roots: [GlobalSearchRoot])
+    -> [GlobalSearchResult]
   {
     var generator = Generator(state: spec.seed)
     var videos: [GlobalSearchResult] = []
@@ -89,7 +93,8 @@ enum LibraryFixtureBuilder {
         GlobalSearchResult(
           categoryID: root.id, categoryName: root.name, categoryRoot: root.url,
           entry: DirectoryEntry(
-            name: name, url: url, kind: .file, size: Int64(700_000_000 + generator.below(5_000_000_000)),
+            name: name, url: url, kind: .file,
+            size: Int64(700_000_000 + generator.below(5_000_000_000)),
             modifiedAt: Date(timeIntervalSince1970: 1_600_000_000 + Double(videos.count))),
           relativePath: path, artworkURL: nil))
     }
@@ -133,7 +138,8 @@ enum LibraryFixtureBuilder {
     let index = try LibraryIndex(url: directory.appending(path: "LibraryIndex.sqlite"))
     let generation = UUID()
     for start in stride(from: 0, to: videos.count, by: 500) {
-      try await index.upsert(Array(videos[start..<min(start + 500, videos.count)]), generation: generation)
+      try await index.upsert(
+        Array(videos[start..<min(start + 500, videos.count)]), generation: generation)
     }
     for root in roots { try await index.completeSource(root, generation: generation) }
     let fixture = LibraryFixture(
@@ -166,18 +172,21 @@ enum LibraryFixtureBuilder {
       "Action", "Comedy", "Drama", "Horror", "Thriller", "Animation", "Documentary", "Romance",
       "Science Fiction", "Family",
     ]
-    let overview = String(repeating: "A long, detailed synopsis of the story and its characters. ", count: 8)
+    let overview = String(
+      repeating: "A long, detailed synopsis of the story and its characters. ", count: 8)
     let encoder = JSONEncoder()
     for title in titles {
       guard Double(generator.below(1000)) / 1000 < fixture.spec.metadataShare else { continue }
       var metadata = EntertainmentMetadata(
         providerID: generator.below(900_000) + 1, title: title.name, overview: overview,
-        posterURL: URL(string: "https://image.example/t/p/w342/\(title.id.hashValue.magnitude).jpg"),
+        posterURL: URL(
+          string: "https://image.example/t/p/w342/\(title.id.hashValue.magnitude).jpg"),
         rating: 4 + Double(generator.below(55)) / 10, voteCount: generator.below(20_000),
         releaseDate: "\(title.year ?? "2010")-0\(1 + generator.below(9))-1\(generator.below(9))",
         genres: [genres[generator.below(genres.count)], genres[generator.below(genres.count)]],
         language: ["en", "hi", "ko", "ja"][generator.below(4)])
-      metadata.backdropURL = URL(string: "https://image.example/t/p/w780/\(title.id.hashValue.magnitude).jpg")
+      metadata.backdropURL = URL(
+        string: "https://image.example/t/p/w780/\(title.id.hashValue.magnitude).jpg")
       if title.kind == .series {
         var dates: [String: String] = [:]
         for version in title.versions {

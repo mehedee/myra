@@ -24,13 +24,15 @@ enum MyraGenreVocabulary {
     var found = Set<String>()
     for genre in catalogueGenres where mentions(genre, in: request) { found.insert(genre) }
     for entry in synonyms where matches(entry.pattern, in: request) {
-      entry.genres.forEach { found.insert($0) }
+      found.formUnion(entry.genres)
     }
     return found.sorted()
   }
 
   static func matches(_ pattern: String, in text: String) -> Bool {
-    guard let regex = try? NSRegularExpression(pattern: "\\b(?:\(pattern))\\b", options: [.caseInsensitive])
+    guard
+      let regex = try? NSRegularExpression(
+        pattern: "\\b(?:\(pattern))\\b", options: [.caseInsensitive])
     else { return false }
     return regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
   }
@@ -142,13 +144,16 @@ enum MyraIntentParser {
       languages.compactMap { entry -> String? in
         matches(entry.word, in: text) ? entry.code : nil
       })
-    if languageCodes.count == 1 { intent.language = languageCodes.first } else if languageCodes.count > 1 {
+    if languageCodes.count == 1 {
+      intent.language = languageCodes.first
+    } else if languageCodes.count > 1 {
       uncertain = true
     }
 
     // Years. A range first, then one-sided bounds, then an exact year.
-    for group in take("\\b(?:from |between |in |during )?(19\\d{2}|20\\d{2}) ?(?:-|\u{2013}|to|and|through|till|until) ?(19\\d{2}|20\\d{2})\\b")
-    {
+    for group in take(
+      "\\b(?:from |between |in |during )?(19\\d{2}|20\\d{2}) ?(?:-|\u{2013}|to|and|through|till|until) ?(19\\d{2}|20\\d{2})\\b"
+    ) {
       let first = Int(group[1]) ?? 0
       let second = Int(group[2]) ?? 0
       intent.minimumYear = min(first, second)
@@ -213,9 +218,10 @@ enum MyraIntentParser {
     }
 
     // Anything left that looks like a constraint is not explained by the rules above.
-    if !take("\\bnot\\b|\\bno\\b|\\bwithout\\b|\\bexcept\\b|\\bbut\\b|\\bnever\\b|\\bavoid\\b|\\bexcluding\\b|\\bexclude\\b|\\bnothing\\b|\\bdon'?t\\b|\\bdoesn'?t\\b|\\bisn'?t\\b")
-      .isEmpty
-    {
+    if !take(
+      "\\bnot\\b|\\bno\\b|\\bwithout\\b|\\bexcept\\b|\\bbut\\b|\\bnever\\b|\\bavoid\\b|\\bexcluding\\b|\\bexclude\\b|\\bnothing\\b|\\bdon'?t\\b|\\bdoesn'?t\\b|\\bisn'?t\\b"
+    )
+    .isEmpty {
       uncertain = true
     }
     if !take("\\b(?:\(unexplainedWords))\\b").isEmpty { uncertain = true }

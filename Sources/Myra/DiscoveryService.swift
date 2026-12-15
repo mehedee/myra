@@ -87,13 +87,36 @@ actor DiscoveryService {
     var episodeNumber: Int
     var seasonNumber: Int
     var airDate: String?
+    var name: String?
+    var runtime: Int?
+    var stillPath: String?
     enum CodingKeys: String, CodingKey {
+      case name, runtime
+      case stillPath = "still_path"
       case episodeNumber = "episode_number"
       case seasonNumber = "season_number"
       case airDate = "air_date"
     }
   }
   private struct Genre: Decodable { var name: String }
+  private struct Videos: Decodable { var results: [TrailerCandidate]? }
+  private struct Credits: Decodable {
+    struct Person: Decodable {
+      var name: String?
+      var character: String?
+      var job: String?
+    }
+    var cast: [Person]?
+    var crew: [Person]?
+  }
+  private struct SeasonSummary: Decodable {
+    var seasonNumber: Int?
+    var episodeCount: Int?
+    enum CodingKeys: String, CodingKey {
+      case seasonNumber = "season_number"
+      case episodeCount = "episode_count"
+    }
+  }
   private struct Item: Decodable {
     var id: Int
     var title: String?
@@ -109,8 +132,11 @@ actor DiscoveryService {
     var runtime: Int?
     var episodeRunTime: [Int]?
     var backdropPath: String?
+    var videos: Videos?
+    var credits: Credits?
+    var seasons: [SeasonSummary]?
     enum CodingKeys: String, CodingKey {
-      case id, title, name, overview, genres, runtime
+      case id, title, name, overview, genres, runtime, videos, credits, seasons
       case backdropPath = "backdrop_path"
       case episodeRunTime = "episode_run_time"
       case posterPath = "poster_path"
@@ -140,12 +166,34 @@ actor DiscoveryService {
     else { throw DiscoveryError.invalidResponse }
     return try JSONDecoder().decode(type, from: data)
   }
+
+  /// The official trailer for a title that is already matched: one small request.
+  func trailer(providerID: Int, kind: EntertainmentKind, token: String) async throws -> URL? {
+    guard !token.isEmpty else { throw DiscoveryError.missingToken }
+    let category = kind == .movie ? "movie" : "tv"
+    let videos = try await request(
+      "\(category)/\(providerID)/videos", token: token, type: Videos.self)
+    return TrailerCandidate.best(in: videos.results ?? [])
+  }
+
+  /// Names compare without case, accents or punctuation: "Spider-Man: Homecoming" is
+  /// "Spider Man Homecoming".
+  static func comparable(_ name: String) -> String {
+    name.folding(
+      options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX")
+    )
+    .replacingOccurrences(of: "&", with: " and ")
+    .split { !($0.isLetter || $0.isNumber) }.joined(separator: " ")
+  }
+
+  /// Matches one title and stores the result. `refresh` ignores a saved answer, for titles saved
+  /// before Myra kept season lengths and trailers.
   func lookup(
     title: EntertainmentTitle, correction: EntertainmentMatchCorrection?, token: String,
-    index: LibraryIndex
+    index: LibraryIndex, refresh: Bool = false
   ) async throws -> EntertainmentMetadata {
     let cacheKey = title.metadataCacheKey(providerID: correction?.providerID)
-    if let cached = try await index.cachedMetadata(key: cacheKey),
+    if !refresh, let cached = try await index.cachedMetadata(key: cacheKey),
       let data = cached.data(using: .utf8),
       let result = try? JSONDecoder().decode(EntertainmentMetadata.self, from: data)
     {
@@ -156,6 +204,8 @@ actor DiscoveryService {
     let id: Int
     if let corrected = correction?.providerID {
       id = corrected
+    } else if refresh, let matched = title.metadata?.providerID {
+      id = matched
     } else {
       var query = [
         URLQueryItem(name: "query", value: title.name),
@@ -170,15 +220,17 @@ actor DiscoveryService {
       let search = try await request(
         "search/\(category)", query: query, token: token, type: Search.self)
       let exact = search.results.filter {
-        ($0.title ?? $0.name ?? "").compare(
-          title.name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+        Self.comparable($0.title ?? $0.name ?? "") == Self.comparable(title.name)
           && (title.year == nil
             || ($0.releaseDate ?? $0.firstAirDate ?? "").hasPrefix(title.year!))
       }
       guard exact.count == 1, let match = exact.first else { throw DiscoveryError.ambiguous }
       id = match.id
     }
-    let item = try await request("\(category)/\(id)", token: token, type: Item.self)
+    let item = try await request(
+      "\(category)/\(id)",
+      query: [URLQueryItem(name: "append_to_response", value: "videos,credits")], token: token,
+      type: Item.self)
     var result = EntertainmentMetadata(
       providerID: item.id, title: item.title ?? item.name ?? title.name,
       overview: item.overview ?? "",
@@ -189,12 +241,21 @@ actor DiscoveryService {
       runtimeMinutes: item.runtime ?? item.episodeRunTime?.first,
       backdropURL: item.backdropPath.flatMap {
         URL(string: "https://image.tmdb.org/t/p/w780\($0)")
-      })
+      },
+      credits: Self.people(item.credits),
+      trailerURL: TrailerCandidate.best(in: item.videos?.results ?? []))
     if title.kind == .series {
       var dates: [String: String] = [:]
+      var details: [String: EntertainmentEpisodeInfo] = [:]
+      var counts: [String: Int] = [:]
+      for season in item.seasons ?? [] {
+        if let number = season.seasonNumber, let count = season.episodeCount, count > 0 {
+          counts["\(number)"] = count
+        }
+      }
       let seasons = Set(title.versions.compactMap(\.season)).sorted()
       for season in seasons.prefix(50) {
-        let seasonKey = "tmdb-season|\(id)|\(season)"
+        let seasonKey = "tmdb-season2|\(id)|\(season)"
         let payload: Season
         if let cached = try await index.cachedMetadata(key: seasonKey),
           let data = cached.data(using: .utf8),
@@ -202,25 +263,63 @@ actor DiscoveryService {
         {
           payload = decoded
         } else {
-          payload = try await request("tv/\(id)/season/\(season)", token: token, type: Season.self)
+          do {
+            payload = try await request(
+              "tv/\(id)/season/\(season)", token: token, type: Season.self)
+          } catch DiscoveryError.invalidResponse {
+            // A season in the library that TMDB does not list keeps its file names.
+            continue
+          }
           if let cache = String(data: try JSONEncoder().encode(payload), encoding: .utf8) {
             try await index.saveMetadata(key: seasonKey, payload: cache)
           }
         }
         let available = Set(title.versions.filter { $0.season == season }.compactMap(\.episode))
-        for episode in payload.episodes where available.contains(episode.episodeNumber) {
+        for episode in payload.episodes {
+          details["\(season)|\(episode.episodeNumber)"] = EntertainmentEpisodeInfo(
+            name: episode.name, minutes: episode.runtime, still: episode.stillPath,
+            airDate: episode.airDate)
+          guard available.contains(episode.episodeNumber) else { continue }
           if let date = episode.airDate, !date.isEmpty {
             dates["\(season)|\(episode.episodeNumber)"] = date
           }
         }
       }
       result.episodeReleaseDates = dates
+      result.episodes = details.isEmpty ? nil : details
+      result.seasonCounts = counts
     }
-    let data = try JSONEncoder().encode(result)
-    if let payload = String(data: data, encoding: .utf8) {
-      try await index.saveMetadata(key: cacheKey, payload: payload)
-      try await index.saveMetadata(
-        key: "tmdb-base|\(title.id)|\(correction?.providerID ?? 0)", payload: payload)
+    try await save(result, title: title, correction: correction, index: index)
+    return result
+  }
+
+  /// Stores metadata under the title's own keys, so a rebuilt catalogue finds it again.
+  func save(
+    _ metadata: EntertainmentMetadata, title: EntertainmentTitle,
+    correction: EntertainmentMatchCorrection?, index: LibraryIndex
+  ) async throws {
+    guard let payload = String(data: try JSONEncoder().encode(metadata), encoding: .utf8) else {
+      return
+    }
+    try await index.saveMetadata(
+      key: title.metadataCacheKey(providerID: correction?.providerID), payload: payload)
+    try await index.saveMetadata(
+      key: "tmdb-base|\(title.id)|\(correction?.providerID ?? 0)", payload: payload)
+  }
+
+  /// Directors and creators first, then the leading cast, at most eight people.
+  private static func people(_ credits: Credits?) -> [EntertainmentCredit]? {
+    guard let credits else { return nil }
+    var result: [EntertainmentCredit] = []
+    for person in (credits.crew ?? []) where person.job == "Director" {
+      if let name = person.name, result.count < 2 {
+        result.append(.init(name: name, role: "Director"))
+      }
+    }
+    for person in credits.cast ?? [] where result.count < 8 {
+      if let name = person.name {
+        result.append(.init(name: name, role: person.character ?? "Cast"))
+      }
     }
     return result
   }

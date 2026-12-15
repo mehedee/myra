@@ -178,7 +178,8 @@ enum AutomaticDownloadPolicy {
     -> [AutomaticDownloadItem]
   {
     let open = items.filter { $0.status == .pending || $0.status == .running }
-    let history = items
+    let history =
+      items
       .filter { $0.status != .pending && $0.status != .running }
       .sorted { $0.foundAt > $1.foundAt }
       .prefix(max(0, historyLimit))

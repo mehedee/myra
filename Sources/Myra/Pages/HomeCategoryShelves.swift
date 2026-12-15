@@ -69,39 +69,3 @@ struct HomeChip: View {
     .fixedSize()
   }
 }
-
-/// "Browse by" chips that scroll Home to an automatic shelf, with "Customise Home…" at the end of the row.
-/// The row stays visible without shelves so Customise remains reachable.
-struct HomeBrowseByRow: View {
-  let shelves: [HomeAutomaticShelf]
-  let scrollTo: (String) -> Void
-  let customise: () -> Void
-
-  @Environment(\.myraAccent) private var accent
-
-  var body: some View {
-    HStack(alignment: .center, spacing: 6) {
-      Text("Browse by")
-        .font(.system(size: 13)).foregroundStyle(MyraColor.text2)
-        .padding(.trailing, 4)
-      FlowLayout(spacing: 6) {
-        ForEach(shelves) { shelf in
-          Button {
-            scrollTo(shelf.id)
-          } label: {
-            HomeChip(title: shelf.name, count: "\(shelf.arranged.category.count)")
-          }
-          .buttonStyle(.plain)
-          .help("Jump to \(shelf.name)")
-          .accessibilityLabel("Browse by \(shelf.name)")
-        }
-      }
-      Spacer(minLength: 8)
-      Button("Customise Home…", action: customise)
-        .buttonStyle(.plain)
-        .font(.system(size: 13))
-        .foregroundStyle(accent.color)
-        .help("Show, hide, reorder and pin shelves")
-    }
-  }
-}

@@ -97,7 +97,8 @@ final class LibraryPageLayoutTests: XCTestCase {
     let host = NSHostingView(
       rootView: SourcesOverview(
         summaries: summaries, isIndexing: true, indexingFraction: 0.62, lastIndexed: .now,
-        open: { _ in }, edit: { _ in }, delete: { _ in }, addSource: {})
+        open: { _ in }, edit: { _ in }, delete: { _ in }, addSource: {}
+      )
       .frame(width: 900, height: 600))
     host.frame = NSRect(x: 0, y: 0, width: 900, height: 600)
     let window = NSWindow(

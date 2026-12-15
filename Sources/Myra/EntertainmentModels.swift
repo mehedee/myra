@@ -18,8 +18,12 @@ struct EntertainmentMetadata: Codable, Sendable, Equatable {
   var backdropURL: URL? = nil
   /// Cast and crew when the stored metadata includes them. Nil or empty shows a placeholder.
   var credits: [EntertainmentCredit]? = nil
-  /// A trailer link when the stored metadata includes one. The app never looks one up itself.
+  /// The trailer link from TMDB. Filled when a title is matched, or on the first Trailer click.
   var trailerURL: URL? = nil
+  /// Episodes in each season by TMDB, keyed by season number. Nil until details are refreshed.
+  var seasonCounts: [String: Int]? = nil
+  /// Name, runtime, still and air date per episode, keyed "season|episode".
+  var episodes: [String: EntertainmentEpisodeInfo]? = nil
 
   /// The trailer to open: only an HTTP(S) link that the metadata already carries.
   var openableTrailerURL: URL? {
@@ -27,6 +31,17 @@ struct EntertainmentMetadata: Codable, Sendable, Equatable {
     else { return nil }
     return trailerURL
   }
+}
+
+/// What TMDB knows about one episode, whether or not its file is in the library.
+struct EntertainmentEpisodeInfo: Codable, Sendable, Equatable {
+  var name: String?
+  var minutes: Int?
+  /// TMDB image path of the episode still, for example "/abc.jpg".
+  var still: String?
+  var airDate: String?
+
+  var stillURL: URL? { still.flatMap { URL(string: "https://image.tmdb.org/t/p/w300\($0)") } }
 }
 
 /// One person in the cast or crew list, as the stored metadata describes them.
@@ -48,8 +63,11 @@ struct EntertainmentVersion: Identifiable, Sendable, Hashable, Codable {
     "2160p", "1080p", "720p", "480p", "4K", "BluRay", "WEB-DL", "WEBRip", "HDR", "x265", "x264",
   ]
   /// Release tokens present in a file name, in a fixed order.
+  /// Plain lowercase matching: the tokens are ASCII, and the locale-aware search this replaces was
+  /// the main cost when every title's versions were read for a filter or smart collection.
   static func qualityTokens(in name: String) -> [String] {
-    qualityTokenList.filter { name.localizedCaseInsensitiveContains($0) }
+    let lowercased = name.lowercased()
+    return qualityTokenList.filter { lowercased.contains($0.lowercased()) }
   }
   var quality: String {
     Self.qualityTokens(in: media.entry.name).joined(separator: " · ")
@@ -139,6 +157,15 @@ struct EntertainmentPersonalData: Codable, Sendable {
   var smartCollections: [SmartCollection]? = nil
   /// "Always use for this title": title id to the resolution to play. Nil when none is set.
   var titleQualities: [String: String]? = nil
+  /// The grouping rules the title ids above were saved under. Nil before 5.0.
+  var identityVersion: Int? = nil
+
+  /// Cheap check that nothing the user can change differs.
+  func matches(_ other: EntertainmentPersonalData) -> Bool {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys]
+    return (try? encoder.encode(self)) == (try? encoder.encode(other))
+  }
 }
 
 struct MyraRecommendationFeedback: Codable, Sendable, Equatable {
@@ -170,16 +197,45 @@ enum EntertainmentGrouping {
   static func placement(
     fileName: String, url: URL, correction: EntertainmentMatchCorrection?
   ) -> EntertainmentPlacement {
+    guard let folder = SeriesFolder.read(url) else {
+      return filePlacement(fileName: fileName, url: url, correction: correction)
+    }
+    // The folders name the series; the file only says which episode it is.
+    let identity = MediaIdentity.parse(filename: fileName)
+    var season = identity.season.flatMap(Int.init)
+    var episode = identity.episode.flatMap(Int.init)
+    if episode == nil, let found = EpisodeNumber.read(fileName) {
+      season = found.season
+      episode = found.episode
+    }
+    let name = correction?.title ?? folder.name
+    let year = correction != nil ? correction?.year : folder.year
+    let kind = correction?.kind ?? .series
+    return EntertainmentPlacement(
+      key: "\(kind.rawValue)|\(normalized(name))|\(year ?? "")", name: name, year: year, kind: kind,
+      // A file with no episode number keeps no season, so it lists under Other Files.
+      season: episode == nil ? nil : season ?? folder.season ?? 1, episode: episode)
+  }
+
+  static func normalized(_ name: String) -> String {
+    name.folding(
+      options: [.caseInsensitive, .diacriticInsensitive],
+      locale: Locale(identifier: "en_US_POSIX")
+    ).trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  /// Placement from the file name alone: the rule for movies, and the rule for every file before
+  /// 5.0. Personal data saved under an old identity is carried over by comparing the two.
+  static func filePlacement(
+    fileName: String, url: URL, correction: EntertainmentMatchCorrection?
+  ) -> EntertainmentPlacement {
     let identity = MediaIdentity.parse(filename: fileName)
     let season = identity.season.flatMap(Int.init)
     let episode = identity.episode.flatMap(Int.init)
     let name = correction?.title ?? identity.title
     let year = correction?.year ?? identity.year
     let kind = correction?.kind ?? (episode == nil ? .movie : .series)
-    let normalized = name.folding(
-      options: [.caseInsensitive, .diacriticInsensitive],
-      locale: Locale(identifier: "en_US_POSIX")
-    ).trimmingCharacters(in: .whitespacesAndNewlines)
+    let normalized = normalized(name)
     // A year, episode token, or explicit correction is required to merge across files.
     let confident = year != nil || episode != nil || correction != nil
     let key: String
@@ -211,7 +267,9 @@ enum EntertainmentGrouping {
       }
       result.append(character)
     }
-    if !digits.isEmpty { result += String(repeating: "0", count: max(0, 12 - digits.count)) + digits }
+    if !digits.isEmpty {
+      result += String(repeating: "0", count: max(0, 12 - digits.count)) + digits
+    }
     return result
   }
 

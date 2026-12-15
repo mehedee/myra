@@ -1,5 +1,23 @@
 # Changelog
 
+## 5.0.0 (build 16) — 2026-12-16
+
+- Redesign the app around one next action: a full-width Now plate on Home, the Tonight time line with a draggable finish time, category tiles, and Recommended and Recently Added rows. Customise Home orders, hides and pins sections and categories.
+- Add Suggest Another (⌘D) to Pick for Me. It ranks locally, respects the page's filters, and does not repeat a title until every match was shown.
+- Play trailers inside Myra in a private web view (YouTube's embedded player). Missing tokens, missing trailers, embedding limits and network failures each have their own message. Trailers never touch playback history.
+- Show a category from its first title, and add Other Languages. Movies and TV Series get their own pages with category chips.
+- Replace title sheets with pages, and add window-wide Back and Forward that keep scroll position and filters.
+- Rebuild the series page for long shows: a fixed summary, a season menu with progress, an episode strip, missing-episode gaps and season folders such as "S05" or "Season 5".
+- Choose releases by resolution, then by the smallest known size, then by name. Saved choices and exact-file Resume are unchanged.
+- Rebuild the player chrome with a chapter-cut seek bar, the finish time and one floating or docked panel with seven tabs. Escape closes the panel, then full screen, then the player.
+- Add Open Quickly (⌘K), a grouped sidebar and a library status popover. Ask Myra moves to ⇧⌘K.
+- Prepare smart-collection facts in parallel. On a generated library of 78,000 titles and 200,000 files the first shelf is ready in about 2.5 seconds.
+- `Scripts/verify-update.sh` reads the expected version from the Xcode project.
+
+## 4.1.0 (build 15) and 4.0.0
+
+See [the 4.1 release notes](docs/release-notes-4.1.0.md): Watchlist, safety backups, automatic downloads, system integration, Insights, the compact catalogue database and torrent search.
+
 ## 3.0.4 (build 12) — 2026-10-26
 
 - Redesign Home in the style of Apple's media apps: search ("Search or ask Myra") and Pick Something, Myra AI, Filters and More move into the window toolbar; filters open in a popover with an active-filter summary and Clear Filters; the sidebar is grouped into Watch Now, Library (Sources, Downloaded), Torrents (Transfers) and Myra (Settings).

@@ -27,7 +27,9 @@ enum LibraryCleanup {
   private static func size(of url: URL) -> Int64 {
     var total: Int64 = 0
     var isDirectory: ObjCBool = false
-    guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else { return 0 }
+    guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
+      return 0
+    }
     if isDirectory.boolValue {
       let enumerator = FileManager.default.enumerator(
         at: url, includingPropertiesForKeys: [.fileSizeKey])
@@ -35,7 +37,8 @@ enum LibraryCleanup {
         total += Int64((try? item.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
       }
     } else {
-      total = Int64((try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0)
+      total = Int64(
+        (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0)
     }
     return total
   }
@@ -48,7 +51,8 @@ enum LibraryCleanup {
   /// Everything that would be removed, without removing it. `catalogueVerified` must be true
   /// before the JSON cache counts as regenerable.
   static func plan(
-    libraryIndexURL: URL, catalogueVerified: Bool, temporaryDirectory: URL = FileManager.default.temporaryDirectory
+    libraryIndexURL: URL, catalogueVerified: Bool,
+    temporaryDirectory: URL = FileManager.default.temporaryDirectory
   ) -> [Candidate] {
     var result: [Candidate] = []
     let manager = FileManager.default

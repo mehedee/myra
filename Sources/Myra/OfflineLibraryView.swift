@@ -92,7 +92,8 @@ struct OfflineLibraryView: View {
               title: "Scheduled · \(coordinator.automaticQueue.pendingCount)"),
             SegmentOption(value: DownloadsSegment.library, title: "Library · \(titles.count)"),
           ],
-          selection: $segment)
+          selection: $segment
+        )
         .accessibilityLabel("Downloads section")
         Spacer(minLength: 12)
         if let folder = coordinator.settings?.downloadDirectory {
@@ -124,7 +125,8 @@ struct OfflineLibraryView: View {
       if visible.isEmpty {
         ContentUnavailableView(
           "No downloaded videos", systemImage: "arrow.down.circle",
-          description: Text("Completed video downloads appear here. Try clearing your filters."))
+          description: Text("Completed video downloads appear here. Try clearing your filters.")
+        )
         .frame(maxWidth: .infinity, minHeight: 240)
       } else {
         ScrollView {

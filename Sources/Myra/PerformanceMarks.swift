@@ -72,7 +72,8 @@ enum MyraPerformance {
     @discardableResult
     func end(_ detail: String = "") -> Double {
       let elapsed = started.duration(to: .now)
-      let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+      let seconds =
+        Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
       MyraPerformance.signposter.endInterval("mark", state, "\(detail, privacy: .public)")
       MyraPerformance.logger.info(
         "\(name, privacy: .public): \(seconds, format: .fixed(precision: 3)) s \(detail, privacy: .public)"
@@ -89,7 +90,8 @@ enum MyraPerformance {
   }
 
   /// Times a synchronous block.
-  static func measure<T>(_ name: String, detail: String = "", _ body: () throws -> T) rethrows -> T {
+  static func measure<T>(_ name: String, detail: String = "", _ body: () throws -> T) rethrows -> T
+  {
     let interval = begin(name)
     defer { interval.end(detail) }
     return try body()
@@ -102,7 +104,8 @@ enum MyraPerformance {
     var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
     guard sysctl(&mib, UInt32(mib.count), &info, &size, nil, 0) == 0 else { return .now }
     let start = info.kp_proc.p_un.__p_starttime
-    return Date(timeIntervalSince1970: TimeInterval(start.tv_sec) + TimeInterval(start.tv_usec) / 1e6)
+    return Date(
+      timeIntervalSince1970: TimeInterval(start.tv_sec) + TimeInterval(start.tv_usec) / 1e6)
   }()
 
   private static let firstShelfLock = NSLock()
@@ -115,7 +118,9 @@ enum MyraPerformance {
     guard !firstShelfNoted else { return }
     firstShelfNoted = true
     let seconds = Date.now.timeIntervalSince(processStart)
-    logger.info("\(PerfMark.launchToFirstShelf, privacy: .public): \(seconds, format: .fixed(precision: 3)) s")
+    logger.info(
+      "\(PerfMark.launchToFirstShelf, privacy: .public): \(seconds, format: .fixed(precision: 3)) s"
+    )
     recorder.record(PerfMark.launchToFirstShelf, seconds: seconds)
   }
 

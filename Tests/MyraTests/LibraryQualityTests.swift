@@ -31,7 +31,8 @@ final class LibraryQualityTests: XCTestCase {
   }
 
   func testCollectionValidityNeedsNameAndCompleteRules() {
-    var collection = SmartCollection(name: "Four K", rules: [SmartRule(field: .quality, value: "2160p")])
+    var collection = SmartCollection(
+      name: "Four K", rules: [SmartRule(field: .quality, value: "2160p")])
     XCTAssertTrue(SmartCollectionRules.isValid(collection))
     collection.name = "   "
     XCTAssertFalse(SmartCollectionRules.isValid(collection))
@@ -42,10 +43,39 @@ final class LibraryQualityTests: XCTestCase {
 
   func testQualityAndWatchedRulesCombineWithAnd() {
     let titles = sampleTitles()
-    let rules = [SmartRule(field: .quality, value: "2160p"), SmartRule(field: .watched, value: "no")]
-    XCTAssertEqual(SmartCollectionRules.titles(matching: rules, in: titles, watched: []).map(\.name), ["Sintel"])
+    let rules = [
+      SmartRule(field: .quality, value: "2160p"), SmartRule(field: .watched, value: "no"),
+    ]
+    XCTAssertEqual(
+      SmartCollectionRules.titles(matching: rules, in: titles, watched: []).map(\.name), ["Sintel"])
     XCTAssertTrue(
       SmartCollectionRules.titles(matching: rules, in: titles, watched: [titles[0].id]).isEmpty)
+  }
+
+  func testSinglePassShelvesMatchPerCollectionMatching() {
+    let titles = sampleTitles()
+    let collections = [
+      SmartCollection(
+        name: "Unwatched 4K",
+        rules: [
+          SmartRule(field: .quality, value: "2160p"), SmartRule(field: .watched, value: "no"),
+        ], pinnedToHome: true),
+      SmartCollection(
+        name: "Under 30 minutes", rules: [SmartRule(field: .runtime, op: .under, value: "30")],
+        pinnedToHome: true),
+      SmartCollection(name: "Empty", rules: [], pinnedToHome: true),
+    ]
+    let watched: Set<String> = [titles[1].id]
+    let shelves = SmartCollectionRules.shelves(collections, in: titles, watched: watched, now: now)
+    XCTAssertEqual(shelves.map(\.collection.id), collections.map(\.id))
+    for (shelf, collection) in zip(shelves, collections) {
+      XCTAssertEqual(
+        shelf.titles.map(\.id),
+        SmartCollectionRules.titles(
+          matching: collection.rules, in: titles, watched: watched, now: now
+        ).map(\.id))
+    }
+    XCTAssertTrue(shelves[2].titles.isEmpty, "A collection without rules matches nothing")
   }
 
   func testFourKIsTreatedAsTwoThousandSixtyPixels() {
@@ -57,15 +87,18 @@ final class LibraryQualityTests: XCTestCase {
   func testRuntimeUnderAndAtLeast() {
     let titles = sampleTitles()
     let short = [SmartRule(field: .runtime, op: .under, value: "30")]
-    XCTAssertEqual(SmartCollectionRules.titles(matching: short, in: titles, watched: []).map(\.name), ["Sintel"])
+    XCTAssertEqual(
+      SmartCollectionRules.titles(matching: short, in: titles, watched: []).map(\.name), ["Sintel"])
     let long = [SmartRule(field: .runtime, op: .atLeast, value: "100")]
-    XCTAssertEqual(SmartCollectionRules.titles(matching: long, in: titles, watched: []).map(\.name), ["Heist"])
+    XCTAssertEqual(
+      SmartCollectionRules.titles(matching: long, in: titles, watched: []).map(\.name), ["Heist"])
   }
 
   func testLanguageAndGenreAreCaseInsensitive() {
     let titles = sampleTitles()
     let korean = [SmartRule(field: .language, value: "KO")]
-    XCTAssertEqual(SmartCollectionRules.titles(matching: korean, in: titles, watched: []).map(\.name), ["Show"])
+    XCTAssertEqual(
+      SmartCollectionRules.titles(matching: korean, in: titles, watched: []).map(\.name), ["Show"])
     let notAnimation = [SmartRule(field: .genre, op: .isNot, value: "animation")]
     XCTAssertEqual(
       SmartCollectionRules.titles(matching: notAnimation, in: titles, watched: []).map(\.name),
@@ -74,15 +107,25 @@ final class LibraryQualityTests: XCTestCase {
 
   func testRatingAndAddedWithinDays() {
     let recent = QualityFixture.title(
-      "New", versions: [QualityFixture.version("New.mkv", discovered: now.addingTimeInterval(-3 * 86_400))],
+      "New",
+      versions: [
+        QualityFixture.version("New.mkv", discovered: now.addingTimeInterval(-3 * 86_400))
+      ],
       metadata: QualityFixture.metadata(rating: 6.0))
     let old = QualityFixture.title(
-      "Old", versions: [QualityFixture.version("Old.mkv", discovered: now.addingTimeInterval(-90 * 86_400))],
+      "Old",
+      versions: [
+        QualityFixture.version("Old.mkv", discovered: now.addingTimeInterval(-90 * 86_400))
+      ],
       metadata: QualityFixture.metadata(rating: 9.0))
     let added = [SmartRule(field: .added, value: "7")]
-    XCTAssertEqual(SmartCollectionRules.titles(matching: added, in: [recent, old], watched: [], now: now).map(\.name), ["New"])
+    XCTAssertEqual(
+      SmartCollectionRules.titles(matching: added, in: [recent, old], watched: [], now: now).map(
+        \.name), ["New"])
     let rated = [SmartRule(field: .rating, op: .atLeast, value: "8")]
-    XCTAssertEqual(SmartCollectionRules.titles(matching: rated, in: [recent, old], watched: [], now: now).map(\.name), ["Old"])
+    XCTAssertEqual(
+      SmartCollectionRules.titles(matching: rated, in: [recent, old], watched: [], now: now).map(
+        \.name), ["Old"])
   }
 
   func testEmptyRuleSetMatchesNothing() {
@@ -91,14 +134,19 @@ final class LibraryQualityTests: XCTestCase {
 
   func testDefaultsArePinnedAndValid() {
     let defaults = SmartCollectionRules.defaults
-    XCTAssertEqual(defaults.filter(\.pinnedToHome).map(\.name), ["Unwatched 4K", "Under 30 minutes"])
+    XCTAssertEqual(
+      defaults.filter(\.pinnedToHome).map(\.name), ["Unwatched 4K", "Under 30 minutes"])
     XCTAssertTrue(defaults.allSatisfy(SmartCollectionRules.isValid))
     XCTAssertEqual(Set(defaults.map(\.id)).count, defaults.count)
   }
 
   func testSmartCollectionRoundTripsThroughJSON() throws {
     let collection = SmartCollection(
-      name: "Family", rules: [SmartRule(field: .genre, value: "Family"), SmartRule(field: .runtime, op: .under, value: "120")],
+      name: "Family",
+      rules: [
+        SmartRule(field: .genre, value: "Family"),
+        SmartRule(field: .runtime, op: .under, value: "120"),
+      ],
       pinnedToHome: true)
     let decoded = try JSONDecoder().decode(
       SmartCollection.self, from: JSONEncoder().encode(collection))
@@ -113,7 +161,8 @@ final class LibraryQualityTests: XCTestCase {
 
   func testHighestQualityWhenNothingIsPreferred() throws {
     let list = versions(["Film.720p.mkv", "Film.2160p.mkv", "Film.1080p.mkv"])
-    let choice = try XCTUnwrap(BestVersionPicker.choose(versions: list, titleQuality: nil, preferredQuality: nil))
+    let choice = try XCTUnwrap(
+      BestVersionPicker.choose(versions: list, titleQuality: nil, preferredQuality: nil))
     XCTAssertEqual(choice.version.media.entry.name, "Film.2160p.mkv")
     XCTAssertTrue(choice.reason.contains("Highest quality available, 2160p"), choice.reason)
     XCTAssertFalse(choice.followsTitlePreference)
@@ -121,14 +170,16 @@ final class LibraryQualityTests: XCTestCase {
 
   func testGlobalPreferenceIsExplained() throws {
     let list = versions(["Film.2160p.mkv", "Film.1080p.mkv"])
-    let choice = try XCTUnwrap(BestVersionPicker.choose(versions: list, titleQuality: nil, preferredQuality: "1080p"))
+    let choice = try XCTUnwrap(
+      BestVersionPicker.choose(versions: list, titleQuality: nil, preferredQuality: "1080p"))
     XCTAssertEqual(choice.version.media.entry.name, "Film.1080p.mkv")
     XCTAssertEqual(choice.reason, "Matches your preferred 1080p")
   }
 
   func testTitlePreferenceWinsOverGlobalAndIsMarked() throws {
     let list = versions(["Film.2160p.mkv", "Film.1080p.mkv"])
-    let choice = try XCTUnwrap(BestVersionPicker.choose(versions: list, titleQuality: "2160p", preferredQuality: "1080p"))
+    let choice = try XCTUnwrap(
+      BestVersionPicker.choose(versions: list, titleQuality: "2160p", preferredQuality: "1080p"))
     XCTAssertEqual(choice.version.media.entry.name, "Film.2160p.mkv")
     XCTAssertTrue(choice.followsTitlePreference)
     XCTAssertEqual(choice.reason, "Always use 2160p for this title")
@@ -145,19 +196,22 @@ final class LibraryQualityTests: XCTestCase {
 
     let above = try XCTUnwrap(
       BestVersionPicker.choose(
-        versions: versions(["Film.2160p.mkv", "Film.4K.Remux.mkv"]), titleQuality: "720p", preferredQuality: nil))
+        versions: versions(["Film.2160p.mkv", "Film.4K.Remux.mkv"]), titleQuality: "720p",
+        preferredQuality: nil))
     XCTAssertEqual(above.version.media.entry.name, "Film.2160p.mkv")
   }
 
   func testUntaggedFilesAreExplainedAndUseFirstFile() throws {
     let list = versions(["zeta.mkv", "alpha.mkv"])
-    let choice = try XCTUnwrap(BestVersionPicker.choose(versions: list, titleQuality: nil, preferredQuality: nil))
+    let choice = try XCTUnwrap(
+      BestVersionPicker.choose(versions: list, titleQuality: nil, preferredQuality: nil))
     XCTAssertEqual(choice.version.media.entry.name, "zeta.mkv")
     XCTAssertTrue(choice.reason.contains("not tagged"), choice.reason)
   }
 
   func testNoVersionsGivesNoChoice() {
-    XCTAssertNil(BestVersionPicker.choose(versions: [], titleQuality: "1080p", preferredQuality: nil))
+    XCTAssertNil(
+      BestVersionPicker.choose(versions: [], titleQuality: "1080p", preferredQuality: nil))
   }
 
   // MARK: - Needs Attention
@@ -199,7 +253,8 @@ final class LibraryQualityTests: XCTestCase {
 
   func testTwoFilesForOneMovieAreDuplicates() {
     let title = QualityFixture.title(
-      "Sintel", versions: [
+      "Sintel",
+      versions: [
         QualityFixture.version("Sintel.2160p.mkv"), QualityFixture.version("Sintel.1080p.mkv"),
       ], metadata: QualityFixture.metadata(year: "2010"), year: "2010")
     let items = AttentionAnalysis.items(for: [title])
@@ -209,7 +264,8 @@ final class LibraryQualityTests: XCTestCase {
 
   func testDifferentEpisodesAreNotDuplicates() {
     let episodes = QualityFixture.title(
-      "Show", kind: .series, versions: [
+      "Show", kind: .series,
+      versions: [
         QualityFixture.version("Show.S01E01.mkv", season: 1, episode: 1),
         QualityFixture.version("Show.S01E02.mkv", season: 1, episode: 2),
       ], metadata: QualityFixture.metadata(), year: nil)

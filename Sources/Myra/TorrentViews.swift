@@ -53,7 +53,7 @@ struct TorrentsView: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     .dropDestination(for: URL.self) { urls, _ in
       let links = urls.filter { TorrentLinkRouter.route($0) != .ignored }
-      links.forEach { controller.handleOpenURL($0) }
+      for link in links { controller.handleOpenURL(link) }
       return !links.isEmpty
     }
     .task { await controller.load() }
@@ -152,8 +152,10 @@ struct TorrentsView: View {
         if controller.transferRows.isEmpty {
           ContentUnavailableView(
             "No torrents yet", systemImage: "network",
-            description: Text("Paste a magnet link, drop a .torrent file, or discover an open video."))
-            .frame(maxWidth: .infinity, minHeight: 220)
+            description: Text(
+              "Paste a magnet link, drop a .torrent file, or discover an open video.")
+          )
+          .frame(maxWidth: .infinity, minHeight: 220)
         } else {
           let query = searchText.trimmingCharacters(in: .whitespaces)
           let active = controller.transferRows.filter {

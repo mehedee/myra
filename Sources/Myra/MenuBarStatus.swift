@@ -37,7 +37,8 @@ enum MenuBarText {
   static func downloads(_ snapshot: MenuBarSnapshot) -> String {
     guard snapshot.activeDownloads > 0 else { return "No active downloads" }
     let noun = snapshot.activeDownloads == 1 ? "download" : "downloads"
-    let speed = snapshot.downloadBytesPerSecond > 0
+    let speed =
+      snapshot.downloadBytesPerSecond > 0
       ? " · \(DownloadFormat.bytes(snapshot.downloadBytesPerSecond))/s" : ""
     return "\(snapshot.activeDownloads) \(noun)" + speed
   }

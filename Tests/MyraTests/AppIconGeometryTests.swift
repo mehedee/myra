@@ -79,7 +79,8 @@ final class AppIconGeometryTests: XCTestCase {
     XCTAssertEqual(files.count, 10)
     for file in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
       // Up to 32 px the soft edge and pixel rounding move the fraction by several percent.
-      let pixels = Int(file.lastPathComponent.split(separator: "_")[1].split(separator: "x")[0])!
+      let pixels =
+        Int(file.lastPathComponent.split(separator: "_")[1].split(separator: "x")[0])!
         * (file.lastPathComponent.contains("@2x") ? 2 : 1)
       if pixels < 64 { continue }
       try assertBody(file)

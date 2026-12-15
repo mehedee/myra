@@ -120,7 +120,7 @@ struct TorrentFile: Codable, Hashable, Identifiable, Sendable {
   static func playbackOrder(_ files: [Self]) -> [Self] {
     files.filter(\.isPlayable).sorted { lhs, rhs in
       switch (lhs.episode, rhs.episode) {
-      case let (left?, right?) where left != right: return left < right
+      case (let left?, let right?) where left != right: return left < right
       case (.some, .none): return true
       case (.none, .some): return false
       default:
@@ -149,7 +149,8 @@ struct TorrentEpisode: Comparable, Sendable {
   }
   /// Recognises S01E02, S1 E2 and 1x02 markers. Numbers are bounded to avoid overflow.
   init?(fileName: String) {
-    let pattern = #"(?i)(?:^|[^a-z0-9])s(\d{1,3})[ ._-]?e(\d{1,4})(?!\d)|(?:^|[^0-9])(\d{1,2})x(\d{1,3})(?!\d)"#
+    let pattern =
+      #"(?i)(?:^|[^a-z0-9])s(\d{1,3})[ ._-]?e(\d{1,4})(?!\d)|(?:^|[^0-9])(\d{1,2})x(\d{1,3})(?!\d)"#
     guard let expression = try? NSRegularExpression(pattern: pattern),
       let match = expression.firstMatch(
         in: fileName, range: NSRange(fileName.startIndex..., in: fileName))

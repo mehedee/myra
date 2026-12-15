@@ -118,7 +118,8 @@ final class MyraAppearance {
 
   static func image(family: MyraIconFamily, appearance: MyraIconAppearance, dark: Bool) -> NSImage?
   {
-    guard let url = resourceURL(named: resourceName(family: family, appearance: appearance, dark: dark))
+    guard
+      let url = resourceURL(named: resourceName(family: family, appearance: appearance, dark: dark))
     else { return nil }
     return NSImage(contentsOf: url)
   }
@@ -174,7 +175,8 @@ struct MyraIconPicker: View {
           )
           .overlay(
             RoundedRectangle(cornerRadius: 12)
-              .stroke(isSelected ? accent.color : .clear, lineWidth: 1.5))
+              .stroke(isSelected ? accent.color : .clear, lineWidth: 1.5)
+          )
           .contentShape(RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)

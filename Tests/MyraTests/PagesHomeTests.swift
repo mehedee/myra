@@ -101,11 +101,21 @@ final class PagesHomeTests: XCTestCase {
     XCTAssertEqual(shelves.first?.subtitle, "Pinned • automatic shelf")
   }
 
-  func testNoShelvesBelowThreshold() {
+  func testASmallCategoryCanBePinnedButHasNoShelfOfItsOwn() {
     let store = EntertainmentStore(library: LibraryController(), storageURL: makeStorage())
-    store.rebuildHomeCategories(from: [helper.makeTitle("Lone", folder: "Hindi")])
+    let titles = [helper.makeTitle("Lone", folder: "Hindi")]
+    store.rebuildHomeCategories(from: titles)
 
-    XCTAssertTrue(store.homeShelves.isEmpty)
-    XCTAssertTrue(store.arrangedHomeCategories().isEmpty)
+    // From its first title a category has a tile and a page, so Customise Home lists it.
+    XCTAssertEqual(store.arrangedHomeCategories().map(\.id), ["hindi-movies"])
+    func shelves() -> [String] {
+      HomeFilterEngine.project(
+        catalogue: titles, index: HomeCatalogueIndex(titles: titles), personal: store.personal,
+        filter: EntertainmentStore.defaultFilter
+      ).shelves.map(\.id)
+    }
+    XCTAssertEqual(shelves(), [])
+    store.setHomeCategoryPinned("hindi-movies", true)
+    XCTAssertEqual(shelves(), ["hindi-movies"])
   }
 }

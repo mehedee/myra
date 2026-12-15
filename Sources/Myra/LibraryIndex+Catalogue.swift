@@ -59,7 +59,8 @@ struct CatalogueVerification: Sendable, Equatable {
 }
 
 extension LibraryIndex {
-  static let catalogueFormat = 3
+  /// 4: series folders decide which show an episode belongs to.
+  static let catalogueFormat = 4
   static let metadataFreshness: TimeInterval = 7 * 86400
 
   static let catalogueSchema = """
@@ -215,11 +216,14 @@ extension LibraryIndex {
         let exact = records[name.key]
         let chosen = exact ?? records[name.base]
         var payload: String?
-        if let chosen, (try? decoder.decode(EntertainmentMetadata.self, from: Data(chosen.payload.utf8))) != nil {
+        if let chosen,
+          (try? decoder.decode(EntertainmentMetadata.self, from: Data(chosen.payload.utf8))) != nil
+        {
           payload = chosen.payload
         }
         entries[title.id] = CatalogueMetadataEntry(
-          payload: payload, fetched: exact?.fetched ?? 0, attempt: records[name.attempt]?.fetched ?? 0)
+          payload: payload, fetched: exact?.fetched ?? 0,
+          attempt: records[name.attempt]?.fetched ?? 0)
       }
     }
     return (entries, queries)
@@ -502,7 +506,9 @@ extension LibraryIndex {
       while true {
         let batch = try prepare("SELECT category,url FROM catalogue_dirty LIMIT 2000")
         var entries: [(String, String)] = []
-        while sqlite3_step(batch) == SQLITE_ROW { entries.append((string(batch, 0), string(batch, 1))) }
+        while sqlite3_step(batch) == SQLITE_ROW {
+          entries.append((string(batch, 0), string(batch, 1)))
+        }
         sqlite3_finalize(batch)
         if entries.isEmpty { break }
         let video = try prepare("SELECT name FROM videos WHERE category=? AND url=?")

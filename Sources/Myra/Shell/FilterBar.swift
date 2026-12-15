@@ -8,6 +8,8 @@ struct LibraryFilterBar<Trailing: View>: View {
   let options: LibraryFilterOptions
   let shown: Int
   let total: Int
+  /// Off on Movies and TV Series, which already are one kind.
+  var showsKind = true
   @ViewBuilder var trailing: Trailing
 
   @State private var openFacet: LibraryFacet?
@@ -15,34 +17,36 @@ struct LibraryFilterBar<Trailing: View>: View {
   var body: some View {
     HStack(alignment: .top, spacing: 8) {
       FlowLayout(spacing: 8) {
-      SegmentedControl(
-        options: LibraryKind.allCases.map { SegmentOption(value: $0, title: $0.title) },
-        selection: $model.selection.kind)
-      ForEach(LibraryFacet.allCases) { facet in
-        facetChip(facet)
-      }
-      Button {
-        model.selection.hideWatched.toggle()
-      } label: {
-        HomeChip(
-          title: model.selection.hideWatched ? "✓ Hide watched" : "Hide watched",
-          isOn: model.selection.hideWatched)
-      }
-      .buttonStyle(.plain)
-      .accessibilityAddTraits(model.selection.hideWatched ? .isSelected : [])
+        if showsKind {
+          SegmentedControl(
+            options: LibraryKind.allCases.map { SegmentOption(value: $0, title: $0.title) },
+            selection: $model.selection.kind)
+        }
+        ForEach(LibraryFacet.allCases) { facet in
+          facetChip(facet)
+        }
+        Button {
+          model.selection.hideWatched.toggle()
+        } label: {
+          HomeChip(
+            title: model.selection.hideWatched ? "✓ Hide watched" : "Hide watched",
+            isOn: model.selection.hideWatched)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(model.selection.hideWatched ? .isSelected : [])
       }
       Spacer(minLength: 8)
       HStack(spacing: 8) {
-      Text("\(shown.formatted()) of \(total.formatted()) titles")
-        .font(.system(size: 13)).foregroundStyle(MyraColor.text2).monospacedDigit()
-        .lineLimit(1)
-      if model.selection.isActive {
-        Button("Clear \(model.selection.activeCount)") { model.clear() }
-          .buttonStyle(.plain)
-          .foregroundStyle(.tint)
-          .accessibilityLabel("Clear \(model.selection.activeCount) filters")
-      }
-      trailing
+        Text("\(shown.formatted()) of \(total.formatted()) titles")
+          .font(.system(size: 13)).foregroundStyle(MyraColor.text2).monospacedDigit()
+          .lineLimit(1)
+        if model.selection.isActive {
+          Button("Clear \(model.selection.activeCount)") { model.clear() }
+            .buttonStyle(.plain)
+            .foregroundStyle(.tint)
+            .accessibilityLabel("Clear \(model.selection.activeCount) filters")
+        }
+        trailing
       }
       .fixedSize()
     }
@@ -122,7 +126,8 @@ struct FacetPopover: View {
     VStack(alignment: .leading, spacing: 8) {
       Text(facet.title).font(.system(size: 13, weight: .bold))
       HStack(spacing: 6) {
-        Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(MyraColor.text3)
+        Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(
+          MyraColor.text3)
         TextField("Search \(facet.title.lowercased())", text: $query)
           .textFieldStyle(.plain)
       }

@@ -7,34 +7,27 @@ struct FallbackArtworkView: View {
   let title: String
   let candidates: [ArtworkCandidate]
   var loader: ArtworkLoader = .shared
+  /// Longest side to decode. Posters and stills use the default; banners ask for more.
+  var pixels = 640
+  /// Whether a generated cover carries the title. Off where the name stands beside it.
+  var showsName = true
 
-  @State private var image: NSImage?
+  @State private var loaded: LoadedArtwork?
 
   var body: some View {
     ZStack {
-      if let image {
-        Image(nsImage: image)
+      if let artwork = loaded ?? ArtworkImages.cached(candidates, pixels: pixels) {
+        Image(nsImage: artwork.image)
           .resizable()
           .scaledToFill()
       } else {
-        TitleCardView(title: title)
+        TitleCardView(title: title, showsName: showsName)
       }
     }
     .clipped()
     .task(id: candidates) {
-      image = nil
-      image = await firstLoadedImage()
+      loaded = nil
+      loaded = await ArtworkImages.load(candidates, pixels: pixels, loader: loader)
     }
-  }
-
-  private func firstLoadedImage() async -> NSImage? {
-    for candidate in candidates {
-      guard case .image(_, let url) = candidate else { return nil }
-      if Task.isCancelled { return nil }
-      if let data = try? await loader.data(for: url), let loaded = NSImage(data: data) {
-        return loaded
-      }
-    }
-    return nil
   }
 }

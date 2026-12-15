@@ -22,23 +22,34 @@ enum TitleCardPalette {
 /// A generated poster for a title that has no artwork.
 struct TitleCardView: View {
   let title: String
+  /// Off where the name is already written beside the picture.
+  var showsName = true
 
   var body: some View {
     let hue = TitleCardPalette.hue(for: title)
-    ZStack {
-      LinearGradient(
-        colors: [
-          Color(hue: hue, saturation: 0.55, brightness: 0.42),
-          Color(hue: (hue + 0.08).truncatingRemainder(dividingBy: 1), saturation: 0.7, brightness: 0.22),
-        ],
-        startPoint: .topLeading, endPoint: .bottomTrailing)
-      Text(title)
-        .font(.headline)
-        .foregroundStyle(.white)
-        .multilineTextAlignment(.center)
-        .lineLimit(4)
-        .minimumScaleFactor(0.7)
-        .padding(12)
+    GeometryReader { geometry in
+      let wide = geometry.size.width > geometry.size.height
+      let side = min(geometry.size.width, geometry.size.height)
+      ZStack(alignment: .bottomLeading) {
+        PlaneColour.fallback(title)
+        DiagonalShape(slant: geometry.size.width * 0.28)
+          .fill(
+            Color(
+              hue: (hue + 0.06).truncatingRemainder(dividingBy: 1), saturation: 0.5,
+              brightness: 0.52)
+          )
+          .padding(.leading, geometry.size.width * (wide ? 0.62 : 0.5))
+        if showsName {
+          Text(title)
+            .font(.display(max(9, min(30, side * (wide ? 0.15 : 0.135)))))
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.35), radius: 4)
+            .multilineTextAlignment(.leading)
+            .lineLimit(wide ? 2 : 5)
+            .minimumScaleFactor(0.6)
+            .padding(max(6, side * 0.08))
+        }
+      }
     }
     .accessibilityElement(children: .combine)
     .accessibilityLabel(title)

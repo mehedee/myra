@@ -5,6 +5,8 @@ import SwiftUI
 /// Sidebar destinations. Settings lives in the Settings window (⌘,), not the sidebar.
 enum AppSection: String, CaseIterable, Identifiable {
   case home
+  case movies
+  case series
   case watchlist
   case insights
   case sources
@@ -18,6 +20,8 @@ enum AppSection: String, CaseIterable, Identifiable {
   var title: String {
     switch self {
     case .home: "Home"
+    case .movies: "Movies"
+    case .series: "TV Series"
     case .watchlist: "Watchlist"
     case .insights: "Insights"
     case .sources: "Sources"
@@ -31,6 +35,8 @@ enum AppSection: String, CaseIterable, Identifiable {
   var icon: String {
     switch self {
     case .home: "house"
+    case .movies: "film"
+    case .series: "tv"
     case .watchlist: "bookmark"
     case .insights: "chart.bar"
     case .sources: "server.rack"
@@ -44,7 +50,9 @@ enum AppSection: String, CaseIterable, Identifiable {
   /// The placeholder for the toolbar search field on this page.
   var searchPrompt: String {
     switch self {
-    case .home: "Search or ask Myra"
+    case .home: "Search your library"
+    case .movies: "Search movies"
+    case .series: "Search series"
     case .watchlist: "Search watchlist"
     case .insights: "Search titles"
     case .sources: "Search sources"
@@ -96,14 +104,20 @@ struct RootView: View {
   @AppStorage(MyraTranslucency.defaultsKey) private var translucencyRaw = MyraTranslucency
     .default.rawValue
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-  @State private var section: AppSection = .home
-  /// A See All grid opened from a Home shelf. It replaces Home until Back is pressed.
-  @State private var seeAll: SeeAllRequest?
+  @ObservedObject private var navigator: ShellNavigator
+  @ObservedObject private var trailers: TrailerController
+  @Environment(\.openSettings) private var openSettings
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var showingPalette = false
+  @State private var ask: AskRequest?
   /// A header action waiting for the page that owns it (new collection, accept confident matches).
   @State private var pageAction: ShellPageAction?
   /// First-run setup, shown only while no library exists.
   @State private var showingSetup = false
+  /// Home and its See All pages share one filter; Movies and TV Series keep their own.
   @StateObject private var filters = LibraryFilterModel()
+  @StateObject private var movieFilters = LibraryFilterModel()
+  @StateObject private var seriesFilters = LibraryFilterModel()
   @FocusState private var searchFocused: Bool
   @ObservedObject private var torrents: TorrentController
 
@@ -111,6 +125,8 @@ struct RootView: View {
     self.coordinator = coordinator
     _player = ObservedObject(wrappedValue: coordinator.player)
     _torrents = ObservedObject(wrappedValue: coordinator.torrents)
+    _navigator = ObservedObject(wrappedValue: coordinator.navigator)
+    _trailers = ObservedObject(wrappedValue: coordinator.trailers)
   }
 
   private var fullscreenPlayback: Bool { player.media != nil && player.isFullscreen }
@@ -122,12 +138,23 @@ struct RootView: View {
   }
 
   private func toggleSidebar() {
-    withAnimation(.easeInOut(duration: 0.22)) { sidebarCollapsed.toggle() }
+    withAnimation(reduceMotion ? nil : MyraMotion.standard) { sidebarCollapsed.toggle() }
   }
 
-  private func show(_ target: AppSection) {
-    seeAll = nil
-    section = target
+  private var section: AppSection { navigator.section }
+  private var request: SeeAllRequest? {
+    if case .seeAll(let request) = navigator.base { request } else { nil }
+  }
+  private var openTitleID: String? {
+    if case .title(let id) = navigator.current { id } else { nil }
+  }
+
+  private func show(_ target: AppSection) { navigator.open(.section(target)) }
+
+  private func openAsk(
+    _ feature: MyraAIFeature = .smartPick, _ title: EntertainmentTitle? = nil, _ prompt: String = ""
+  ) {
+    ask = AskRequest(feature: feature, title: title, prompt: prompt)
   }
 
   private var commandContext: MyraCommandContext {
@@ -149,10 +176,18 @@ struct RootView: View {
       shell
         .opacity(player.showsPlayerInWindow ? 0 : 1)
         .allowsHitTesting(!player.showsPlayerInWindow)
-        .accessibilityHidden(player.showsPlayerInWindow)
+        // Behind the player or a trailer the pages take no keys, focus or VoiceOver.
+        .disabled(player.showsPlayerInWindow || trailers.isOpen)
+        .accessibilityHidden(player.showsPlayerInWindow || trailers.isOpen)
+      if showingPalette, !player.showsPlayerInWindow {
+        CommandPalette(
+          coordinator: coordinator, store: coordinator.entertainment,
+          askMyra: { openAsk(.assistant, nil, $0) }, close: { showingPalette = false })
+      }
       if player.showsPlayerInWindow {
         EmbeddedPlayerView(coordinator: coordinator, player: player)
       }
+      TrailerOverlay(controller: trailers, openSettings: { openSettings() })
     }
     // The header sits in the top row with the window buttons, so the shell runs under the hidden
     // title bar.
@@ -164,6 +199,23 @@ struct RootView: View {
     }
     .sheet(isPresented: $showingSetup) {
       FirstRunSetupView(coordinator: coordinator, isPresented: $showingSetup)
+    }
+    .sheet(
+      isPresented: Binding(
+        get: { coordinator.pick != nil }, set: { if !$0 { coordinator.pick = nil } })
+    ) {
+      PickView(coordinator: coordinator, store: coordinator.entertainment) {
+        navigator.open(.title($0.id))
+      }
+    }
+    .sheet(item: $ask) { request in
+      MyraAIWorkspaceView(
+        store: coordinator.entertainment, initialFeature: request.feature,
+        initialTitle: request.title, initialPrompt: request.prompt
+      ) { title in
+        ask = nil
+        coordinator.start(title)
+      }
     }
     // Torrent sheets live here so a link opened from any section still gets its sheet.
     .sheet(item: $torrents.selectingJob) { identity in
@@ -186,16 +238,24 @@ struct RootView: View {
     }
     .background(PlayerWindowAttachment(player: player))
     .font(.system(size: 13, weight: .regular, design: .default))
+    .foregroundStyle(MyraColor.text)
     .environment(\.defaultMinListRowHeight, 42)
     .environment(\.myraAccent, accent)
     .environment(\.myraTranslucency, translucency)
     .tint(accent.color)
     .preferredColorScheme(preferredColorScheme)
-    .onChange(of: section, initial: true) { _, value in
-      seeAll = nil
-      coordinator.currentSection = value
-      // Each page has its own search context, as each has its own placeholder.
-      coordinator.searchText = ""
+    .environment(\.openTitle) { navigator.open(.title($0.id)) }
+    .environment(\.playTrailer) { coordinator.playTrailer(for: $0) }
+    .onChange(of: navigator.current, initial: true) { _, _ in
+      trailers.close()
+      showingPalette = false
+      coordinator.currentSection = navigator.section
+      coordinator.canGoBack = navigator.canGoBack
+      coordinator.canGoForward = navigator.canGoForward
+    }
+    .onChange(of: coordinator.searchText) { _, text in
+      // Typing in the header searches the page under a title, so that page comes forward.
+      if !text.isEmpty, navigator.current.isTitle { navigator.open(navigator.base) }
     }
     .onReceive(NotificationCenter.default.publisher(for: MyraCommand.notification)) { note in
       guard let command = MyraCommand(notification: note) else { return }
@@ -213,7 +273,6 @@ struct RootView: View {
       ShellSidebar(
         section: Binding(get: { section }, set: { show($0) }),
         collapsed: sidebarCollapsed,
-        toggle: toggleSidebar,
         coordinator: coordinator,
         library: coordinator.library,
         entertainment: coordinator.entertainment,
@@ -228,6 +287,8 @@ struct RootView: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .task {
+      // Each page has its own search, so the words are cleared when the page changes.
+      navigator.onBaseChange = { [weak coordinator] in coordinator?.searchText = "" }
       coordinator.configure(modelContext: modelContext)
       if SetupCheck.needsFirstRun(
         sourceCount: coordinator.categories.count,
@@ -249,68 +310,110 @@ struct RootView: View {
     }
   }
 
-  @ViewBuilder private var pageContent: some View {
-    switch section {
-    case .home:
-      if let seeAll {
-        SeeAllPage(
-          coordinator: coordinator, store: coordinator.entertainment, filters: filters,
-          request: seeAll)
-      } else {
-        HomeView(
-          coordinator: coordinator, store: coordinator.entertainment, filters: filters,
-          openSeeAll: { seeAll = $0 }, openWatchlist: { show(.watchlist) })
+  /// Home stays alive behind other pages, and the page under a title stays as it was, so going
+  /// back returns to the same scroll position without preparing anything again.
+  private var pageContent: some View {
+    let covered = openTitleID != nil || player.showsPlayerInWindow
+    let homeShown = navigator.base == .section(.home)
+    return ZStack(alignment: .top) {
+      HomeView(
+        coordinator: coordinator, store: coordinator.entertainment, filters: filters,
+        openSeeAll: { navigator.open(.seeAll($0)) }, openWatchlist: { show(.watchlist) },
+        openAI: { openAsk($0, $1, $2) }
+      )
+      .modifier(
+        PageVisibility(isShown: homeShown && openTitleID == nil, isActive: homeShown && !covered))
+      if !homeShown {
+        basePage
+          .modifier(PageVisibility(isShown: openTitleID == nil, isActive: !covered))
       }
-    case .watchlist:
-      WatchlistPage(coordinator: coordinator, store: coordinator.entertainment)
-    case .insights:
-      InsightsPage(store: coordinator.entertainment)
-    case .sources:
-      LibraryPlayerContainer(coordinator: coordinator)
-    case .downloads:
-      OfflineLibraryView(coordinator: coordinator)
-    case .collections:
-      CollectionsPage(
-        coordinator: coordinator, store: coordinator.entertainment, pageAction: $pageAction)
-    case .attention:
-      NeedsAttentionPage(store: coordinator.entertainment, pageAction: $pageAction)
-    case .transfers:
-      TorrentsView(controller: coordinator.torrents, searchText: coordinator.searchText)
+      if let openTitleID {
+        TitlePage(
+          coordinator: coordinator, store: coordinator.entertainment, titleID: openTitleID
+        ) { feature, title in openAsk(feature, title) }
+        .id(openTitleID)
+        .environment(\.pageIsActive, !player.showsPlayerInWindow)
+        .transition(.opacity)
+      }
+    }
+    .animation(reduceMotion ? nil : MyraMotion.standard, value: openTitleID)
+  }
+
+  @ViewBuilder private var basePage: some View {
+    if let request {
+      SeeAllPage(
+        coordinator: coordinator, store: coordinator.entertainment, filters: filters,
+        request: request
+      )
+      .id(request)
+    } else {
+      switch section {
+      case .home: EmptyView()
+      case .movies:
+        SeeAllPage(
+          coordinator: coordinator, store: coordinator.entertainment, filters: movieFilters,
+          request: .init(name: "Movies", source: .movies)
+        )
+        .id(AppSection.movies)
+      case .series:
+        SeeAllPage(
+          coordinator: coordinator, store: coordinator.entertainment, filters: seriesFilters,
+          request: .init(name: "TV Series", source: .allSeries)
+        )
+        .id(AppSection.series)
+      case .watchlist:
+        WatchlistPage(coordinator: coordinator, store: coordinator.entertainment)
+      case .insights:
+        InsightsPage(store: coordinator.entertainment)
+      case .sources:
+        LibraryPlayerContainer(coordinator: coordinator)
+      case .downloads:
+        OfflineLibraryView(coordinator: coordinator)
+      case .collections:
+        CollectionsPage(
+          coordinator: coordinator, store: coordinator.entertainment, pageAction: $pageAction)
+      case .attention:
+        NeedsAttentionPage(store: coordinator.entertainment, pageAction: $pageAction)
+      case .transfers:
+        TorrentsView(controller: coordinator.torrents, searchText: coordinator.searchText)
+      }
     }
   }
 
-  /// Back (on See All), the title, the page's action pill, the search field, the indexing
-  /// indicator and the download button: one compact header on every page.
+  /// Sidebar, Back and Forward, the page's name and actions, search, Open Quickly, Ask Myra and
+  /// downloads: one header on every page.
   private var header: some View {
-    HStack(spacing: 10) {
-      if let seeAll {
-        Button {
-          self.seeAll = nil
-        } label: {
-          HStack(spacing: 4) {
-            Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold))
-            Text("Home")
-          }
-          .foregroundStyle(accent.color)
-          .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Back to Home")
-        Text(seeAll.name)
-          .font(.system(size: 15, weight: .bold))
-          .lineLimit(1)
-      } else {
-        Text(section.title)
-          .font(.system(size: 15, weight: .bold))
-          .lineLimit(1)
-          .fixedSize()
-      }
+    HStack(spacing: 8) {
+      IconButton(
+        systemName: "sidebar.left",
+        help: sidebarCollapsed ? "Show sidebar (⌃⌘S)" : "Collapse sidebar (⌃⌘S)",
+        action: toggleSidebar
+      )
+      .accessibilityIdentifier("sidebar.toggle")
+      IconButton(systemName: "chevron.left", help: "Back (⌘[)") { navigator.back() }
+        .disabled(!navigator.canGoBack).opacity(navigator.canGoBack ? 1 : 0.35)
+        .accessibilityIdentifier("header.back")
+      IconButton(systemName: "chevron.right", help: "Forward (⌘])") { navigator.forward() }
+        .disabled(!navigator.canGoForward).opacity(navigator.canGoForward ? 1 : 0.35)
+      Text(request?.name ?? section.title)
+        .font(.system(size: 15, weight: .semibold))
+        .lineLimit(1)
       Spacer(minLength: 12)
-      pageActions
+      if openTitleID == nil { pageActions }
       SearchField(
         text: $coordinator.searchText,
-        prompt: seeAll == nil ? section.searchPrompt : "Search this category",
+        prompt: request == nil ? section.searchPrompt : "Search this list",
         isFocused: $searchFocused)
+      Button {
+        MyraCommand.commandPalette.post()
+      } label: {
+        Text("⌘K").font(.system(size: 12)).foregroundStyle(MyraColor.text2)
+          .padding(.horizontal, 6).frame(height: 28).contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .help("Open Quickly: titles, categories, pages and actions")
+      .accessibilityLabel("Open Quickly")
+      IconButton(systemName: "sparkles", help: "Ask Myra") { openAsk() }
       HeaderIndexing(
         coordinator: coordinator, library: coordinator.library,
         entertainment: coordinator.entertainment)
@@ -320,11 +423,11 @@ struct RootView: View {
         }
       }
     }
-    .padding(.leading, 18)
+    .padding(.leading, 12)
     .padding(.trailing, 14)
     .frame(height: 52)
     .background {
-      Rectangle().fill(MyraColor.windowBase.opacity(min(1, translucency.sidebarAlpha + 0.08)))
+      Rectangle().fill(MyraColor.windowBase.opacity(min(1, translucency.contentAlpha)))
     }
     .overlay(alignment: .bottom) { Rectangle().fill(MyraColor.line).frame(height: 1) }
     .background(WindowDragArea())
@@ -333,18 +436,9 @@ struct RootView: View {
   /// The action pill for the current page. Each button posts the same command as its menu item.
   @ViewBuilder private var pageActions: some View {
     switch section {
-    case .home where seeAll != nil:
-      EmptyView()
-    case .home:
-      ToolbarPill {
-        commandButton("Pick", systemImage: "dice", .pickSomething)
-        commandButton("Ask Myra", systemImage: "sparkles", .askMyra)
-      }
-    case .watchlist:
-      ToolbarPill {
-        commandButton("Pick from Watchlist", systemImage: "dice", .pickSomething)
-      }
-    case .insights:
+    case _ where request != nil, .movies, .series:
+      ToolbarPill { commandButton("Pick for Me", systemImage: "dice", .pickSomething) }
+    case .home, .watchlist, .insights:
       EmptyView()
     case .sources:
       ToolbarPill {
@@ -393,6 +487,13 @@ struct RootView: View {
     case .showSources: show(.sources)
     case .showDownloads: show(.downloads)
     case .showTransfers: show(.transfers)
+    case .showMovies: show(.movies)
+    case .showSeries: show(.series)
+    case .showCollections: show(.collections)
+    case .showAttention: show(.attention)
+    case .goBack: navigator.back()
+    case .goForward: navigator.forward()
+    case .commandPalette: showingPalette.toggle()
     case .toggleSidebar: toggleSidebar()
     case .openTorrentLink: show(.transfers)
     case .importTorrentFile:
@@ -434,7 +535,17 @@ struct RootView: View {
       NSApp.keyWindow?.toggleFullScreen(nil)
     case .find:
       searchFocused = true
-    case .addSource, .pickSomething, .askMyra:
+    case .askMyra:
+      openAsk()
+    case .pickSomething:
+      // Pages that list titles pick from what they show. Elsewhere the whole library is used.
+      let listsTitles =
+        openTitleID == nil
+        && (request != nil || [.home, .movies, .series, .watchlist].contains(section))
+      if !listsTitles || player.showsPlayerInWindow {
+        coordinator.beginPick(from: coordinator.entertainment.catalogue, scope: "your library")
+      }
+    case .addSource:
       // Handled by the visible page, which observes the notification. Menu gating keeps these
       // enabled only where such a page is showing.
       break
@@ -459,243 +570,39 @@ private struct HeaderIndexing: View {
   @ObservedObject var entertainment: EntertainmentStore
 
   var body: some View {
-    IndexingIndicator(
-      snapshot: IndexingSnapshot.make(
-        library: library, catalogueCount: entertainment.catalogue.count,
-        categories: coordinator.categories),
-      actions: .make(library: library) { coordinator.refreshLibraryIndex() },
-      manage: { library.showIndexManagement = true })
+    // The sidebar says when the library is up to date; the header only speaks while work runs.
+    if library.isRefreshing {
+      IndexingIndicator(
+        snapshot: IndexingSnapshot.make(
+          library: library, catalogueCount: entertainment.catalogue.count,
+          categories: coordinator.categories),
+        actions: .make(library: library) { coordinator.refreshLibraryIndex() },
+        manage: { library.showIndexManagement = true })
+    }
   }
 }
 
-/// The sidebar: Home, Watchlist, the Library and Torrents groups with count badges, and the index
-/// footer. Collapsed, it is a 78 pt icon rail with badge dots and tooltips.
-private struct ShellSidebar: View {
-  @Binding var section: AppSection
-  let collapsed: Bool
-  let toggle: () -> Void
-  @ObservedObject var coordinator: AppCoordinator
-  @ObservedObject var library: LibraryController
-  @ObservedObject var entertainment: EntertainmentStore
-  @ObservedObject var torrents: TorrentController
+/// Keeps a page alive but out of sight, focus and VoiceOver while another one covers it.
+private struct PageVisibility: ViewModifier {
+  let isShown: Bool
+  let isActive: Bool
 
-  @Environment(\.myraAccent) private var accent
-
-  private var snapshot: IndexingSnapshot {
-    IndexingSnapshot.make(
-      library: library, catalogueCount: entertainment.catalogue.count,
-      categories: coordinator.categories)
-  }
-
-  var body: some View {
-    VStack(alignment: collapsed ? .center : .leading, spacing: 2) {
-      if collapsed { toggleButton.padding(.bottom, 6) }
-      navItem(.home, badge: 0)
-      navItem(
-        .watchlist,
-        badge: WatchlistStore.badgeCount(
-          in: entertainment.catalogue, saved: entertainment.personal.watchlist))
-      navItem(.insights, badge: 0)
-      groupLabel("Library")
-      navItem(.sources, badge: coordinator.categories.count)
-      navItem(.downloads, badge: ShellBadges.downloads(coordinator.batches))
-      navItem(.collections, badge: 0)
-      navItem(.attention, badge: 0)
-      groupLabel("Torrents")
-      navItem(.transfers, badge: ShellBadges.transfers(torrents.transferRows))
-      Spacer(minLength: 12)
-      footer
-    }
-    .padding(.horizontal, collapsed ? 8 : 10)
-    // The window buttons sit in the sidebar's top row, as the preview's `.lights` row.
-    .padding(.top, 42)
-    .padding(.bottom, 12)
-    .frame(width: SidebarState.width(collapsed: collapsed))
-    .frame(maxHeight: .infinity)
-    .overlay(alignment: .topTrailing) {
-      if !collapsed { toggleButton.padding(.top, 9).padding(.trailing, 8) }
-    }
-    .background {
-      TranslucentSurface(role: .sidebar)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-    }
-    .overlay(RoundedRectangle(cornerRadius: 12).stroke(MyraColor.line, lineWidth: 1))
-    .padding(.leading, 8)
-    .padding(.vertical, 8)
-  }
-
-  private var toggleButton: some View {
-    SidebarToggleButton(collapsed: collapsed, action: toggle)
-  }
-
-  private func navItem(_ item: AppSection, badge: Int) -> some View {
-    let selected = section == item
-    return Button {
-      section = item
-    } label: {
-      Group {
-        if collapsed {
-          Image(systemName: item.icon)
-            .font(.system(size: 16))
-            .foregroundStyle(accent.color)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 9)
-            .overlay(alignment: .topTrailing) {
-              if badge > 0 {
-                Circle().fill(accent.color).frame(width: 8, height: 8)
-                  .padding(.top, 5).padding(.trailing, 13)
-              }
-            }
-        } else {
-          HStack(spacing: 9) {
-            Image(systemName: item.icon)
-              .font(.system(size: 15))
-              .frame(width: 17, height: 17)
-              .foregroundStyle(accent.color)
-            Text(item.title)
-            Spacer(minLength: 0)
-            if badge > 0 {
-              Text(badge.formatted())
-                .font(.system(size: 11))
-                .foregroundStyle(MyraColor.text2)
-                .monospacedDigit()
-            }
-          }
-          .padding(.horizontal, 8)
-          .padding(.vertical, 6)
-        }
-      }
-      .font(.system(size: 13, weight: selected ? .semibold : .regular))
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .background(selected ? MyraColor.fill2 : .clear, in: RoundedRectangle(cornerRadius: 8))
-      .contentShape(RoundedRectangle(cornerRadius: 8))
-    }
-    .buttonStyle(.plain)
-    .help(collapsed ? (badge > 0 ? "\(item.title) · \(badge)" : item.title) : "")
-    .accessibilityLabel(badge > 0 ? "\(item.title), \(badge)" : item.title)
-    .accessibilityAddTraits(selected ? .isSelected : [])
-  }
-
-  @ViewBuilder private func groupLabel(_ title: String) -> some View {
-    if collapsed {
-      Rectangle().fill(MyraColor.line).frame(height: 1)
-        .padding(.horizontal, 6).padding(.vertical, 8)
-    } else {
-      Text(title)
-        .font(.system(size: 11, weight: .semibold))
-        .foregroundStyle(MyraColor.text3)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, 8)
-        .padding(.top, 12)
-        .padding(.bottom, 4)
-    }
-  }
-
-  /// The index footer. Expanded it names the state, the count and the last scan; collapsed it is a
-  /// single status icon. The sheets and the alert hang off it so they work in both states.
-  private var footer: some View {
-    Group {
-      if collapsed { miniFooter } else { fullFooter }
-    }
-    .sheet(isPresented: $library.showIndexManagement) { IndexManagementView(library: library) }
-    .alert(
-      "Library Index Refresh",
-      isPresented: Binding(
-        get: { library.completionMessage != nil },
-        set: { if !$0 { library.completionMessage = nil } })
-    ) {
-      Button("OK") { library.completionMessage = nil }
-    } message: {
-      Text(library.completionMessage ?? "")
-    }
-  }
-
-  private var miniFooter: some View {
-    Image(systemName: snapshot.isRunning ? "arrow.triangle.2.circlepath" : "checkmark")
-      .font(.system(size: 15))
-      .foregroundStyle(snapshot.isRunning ? accent.color : MyraColor.text2)
-      .frame(maxWidth: .infinity, minHeight: 28)
-      .help(snapshot.isRunning ? "Indexing library" : "Library up to date")
-      .accessibilityLabel(snapshot.isRunning ? "Indexing library" : "Library up to date")
-  }
-
-  private var fullFooter: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      Text(
-        snapshot.isRunning
-          ? (snapshot.isPaused ? "Indexing paused" : "Indexing library") : "Library up to date"
-      )
-      .font(.system(size: 12, weight: .bold))
-      HStack(spacing: 8) {
-        Text(
-          snapshot.isRunning
-            ? "\(snapshot.videosFound.formatted()) videos found"
-            : "\(snapshot.libraryTotal.formatted()) titles")
-        Spacer(minLength: 4)
-        Text(
-          snapshot.isRunning
-            ? "\(snapshot.currentSource)/\(max(snapshot.sourceCount, 1)) sources"
-            : ShellFooterText.scanned(snapshot.lastScan))
-      }
-      .font(.system(size: 12))
-      .foregroundStyle(MyraColor.text2)
-      .monospacedDigit()
-      .lineLimit(1)
-      if snapshot.isRunning {
-        ProgressBarView(fraction: snapshot.fraction)
-        Button("Cancel indexing") { library.cancel() }
-          .controlSize(.small)
-      } else {
-        HStack(spacing: 8) {
-          Button("Refresh now") { coordinator.refreshLibraryIndex() }
-            .controlSize(.small)
-          Menu("Manage index") {
-            Button("Choose folders…") { library.showIndexManagement = true }
-            Button("Full rescan…") { library.showIndexManagement = true }
-          }
-          .font(.system(size: 11)).menuIndicator(.hidden).fixedSize()
-        }
-      }
-      if !library.isRefreshing, let error = library.errorMessage {
-        Text(error).font(.system(size: 11)).foregroundStyle(.orange).lineLimit(2)
-      }
-      if !library.isRefreshing, library.errorMessage == nil, !library.failures.isEmpty {
-        Menu("\(library.failures.count) unavailable") {
-          ForEach(library.failures) { failure in
-            Text("\(failure.categoryName): \(failure.summary)")
-          }
-        }
-        .font(.system(size: 11)).foregroundStyle(.orange)
-        .menuIndicator(.hidden).fixedSize()
-      }
-    }
-    .padding(8)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(MyraColor.fill, in: RoundedRectangle(cornerRadius: 10))
+  func body(content: Content) -> some View {
+    content
+      .opacity(isShown ? 1 : 0)
+      .allowsHitTesting(isShown)
+      .disabled(!isShown)
+      .accessibilityHidden(!isShown)
+      .environment(\.pageIsActive, isActive)
   }
 }
 
-/// The sidebar's collapse button (`.sbtoggle`): 26 pt, with the shortcut in its tooltip.
-private struct SidebarToggleButton: View {
-  let collapsed: Bool
-  let action: () -> Void
-  @State private var hovering = false
-
-  var body: some View {
-    Button(action: action) {
-      Image(systemName: "sidebar.left")
-        .font(.system(size: 15))
-        .foregroundStyle(hovering ? MyraColor.text : MyraColor.text2)
-        .frame(width: 26, height: 26)
-        .background(hovering ? MyraColor.fill2 : .clear, in: RoundedRectangle(cornerRadius: 7))
-        .contentShape(RoundedRectangle(cornerRadius: 7))
-    }
-    .buttonStyle(.plain)
-    .onHover { hovering = $0 }
-    .help(collapsed ? "Show sidebar (⌃⌘S)" : "Collapse sidebar (⌃⌘S)")
-    .accessibilityLabel(collapsed ? "Expand sidebar" : "Collapse sidebar")
-    .accessibilityIdentifier("sidebar.toggle")
-  }
+/// What the Ask Myra sheet opens with. Nothing is sent until the user asks.
+private struct AskRequest: Identifiable {
+  let id = UUID()
+  var feature: MyraAIFeature
+  var title: EntertainmentTitle?
+  var prompt: String
 }
 
 /// Lets the header's empty space move and zoom the window, as the hidden title bar would.

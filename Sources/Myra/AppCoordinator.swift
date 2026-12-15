@@ -11,7 +11,9 @@ enum DownloadQueueVisibility {
 
 @MainActor
 final class AppCoordinator: ObservableObject {
-  @Published private(set) var categories: [Category] = []
+  @Published private(set) var categories: [Category] = [] {
+    didSet { ArtworkSourceRoots.shared.set(categories.compactMap(\.rootURL)) }
+  }
   @Published private(set) var batches: [DownloadBatch] = [] {
     didSet { if configured { system.downloadsChanged() } }
   }
@@ -20,6 +22,10 @@ final class AppCoordinator: ObservableObject {
   @Published var currentURL: URL?
   /// The sidebar section RootView is showing. Menu availability depends on it.
   @Published var currentSection: AppSection = .home
+  /// Back and Forward for the window. The two flags mirror it for the menu bar.
+  let navigator = ShellNavigator()
+  @Published var canGoBack = false
+  @Published var canGoForward = false
   /// Text in the shell's toolbar search field. Pages filter their content with it.
   @Published var searchText = ""
   @Published var entries: [DirectoryEntry] = []
@@ -52,6 +58,9 @@ final class AppCoordinator: ObservableObject {
   let player = EmbeddedPlayerModel()
   let torrents = TorrentController()
   let updater = AppUpdater()
+  let trailers = TrailerController()
+  /// The open "Pick for Me" suggestion, shown over any page.
+  @Published var pick: PickSession?
   private let personalStorageURL: URL?
   private let automaticEnrichment: Bool
   lazy var entertainment = EntertainmentStore(
@@ -59,7 +68,8 @@ final class AppCoordinator: ObservableObject {
   /// Backups of the library index and personal data, restore, and the Storage totals.
   lazy var backups = LibraryBackupService(
     library: library, entertainment: entertainment,
-    personalURL: personalStorageURL ?? Self.defaultDataFolder.appending(path: "EntertainmentPersonal.json"),
+    personalURL: personalStorageURL
+      ?? Self.defaultDataFolder.appending(path: "EntertainmentPersonal.json"),
     backupRoot: Self.defaultDataFolder.appending(path: "Backups", directoryHint: .isDirectory))
   /// `<Application Support>/com.mehedee.Myra`, or the isolated profile folder.
   static var defaultDataFolder: URL {
@@ -164,6 +174,10 @@ final class AppCoordinator: ObservableObject {
       player.externalCompletion = { [weak self] media in
         guard let self, self.torrents.isTorrent(media) else { return nil }
         return self.torrents.ended(media)
+      }
+      player.resolveEpisode = { [weak self] media in
+        guard let self, self.torrents.isTorrent(media) != true else { return nil }
+        return self.episodeContext(for: media)
       }
       player.onPlayerClosed = { [weak self] in self?.torrents.playerClosed() }
       torrents.playStream = { [weak self] media, resume in
@@ -444,11 +458,13 @@ final class AppCoordinator: ObservableObject {
           if let title = titles.first(where: {
             $0.versions.contains(where: { $0.id == result.entry.url.absoluteString })
           }) {
-            let identity = MediaIdentity.parse(filename: result.entry.name)
-            versions = title.versions.filter {
-              $0.season == identity.season.flatMap(Int.init)
-                && $0.episode == identity.episode.flatMap(Int.init)
-            }
+            let selected = title.versions.first { $0.id == result.entry.url.absoluteString }
+            versions =
+              title.kind == .series && selected?.episode == nil
+              ? []
+              : title.versions.filter {
+                $0.season == selected?.season && $0.episode == selected?.episode
+              }
           }
         } catch {
           // Let playback report reachability errors; an unavailable directory need not block a known file.
@@ -765,6 +781,24 @@ final class AppCoordinator: ObservableObject {
     scanTask = nil
   }
 
+  /// Queues one prepared manifest as its own batch and reports a failure on the batch.
+  func enqueueDownload(_ manifest: [DownloadManifestItem], title: String, settings: AppSettings)
+    async
+  {
+    let batch = DownloadBatch(title: title)
+    modelContext?.insert(batch)
+    batches.insert(batch, at: 0)
+    showToast("Added to Downloads")
+    do {
+      try await enqueue(manifest: manifest, batch: batch, settings: settings)
+    } catch {
+      batch.status = .failed
+      batch.errorMessage = error.localizedDescription
+      errorMessage = error.localizedDescription
+    }
+    try? modelContext?.save()
+  }
+
   private func enqueue(
     manifest: [DownloadManifestItem], batch: DownloadBatch, settings: AppSettings
   ) async throws {
@@ -906,7 +940,7 @@ final class AppCoordinator: ObservableObject {
     try? modelContext?.save()
   }
 
-  private func showToast(_ message: String) {
+  func showToast(_ message: String) {
     toastTask?.cancel()
     toastMessage = message
     toastTask = Task { [weak self] in
@@ -1028,7 +1062,8 @@ final class AppCoordinator: ObservableObject {
         batch.status = .active
       }
     }
-    for batch in batches where statusesBefore[batch.id] != .completed && batch.status == .completed {
+    for batch in batches where statusesBefore[batch.id] != .completed && batch.status == .completed
+    {
       system.deliver(.downloadFinished(title: batch.title))
     }
     automaticQueue.reconcile(batches: batches)
@@ -1129,12 +1164,12 @@ final class AppCoordinator: ObservableObject {
       }
       play(version.media)
     case .search(let query):
+      navigator.open(.section(.home))
       searchText = query
       startGlobalSearch(query: query, debounce: false)
     case .openTitle(let id):
-      guard let title = entertainment.catalogue.first(where: { $0.id == id }) else { return }
-      searchText = title.displayName
-      startGlobalSearch(query: title.displayName, debounce: false)
+      // The page finds the title itself once the library has loaded.
+      navigator.open(.title(id))
     }
   }
 

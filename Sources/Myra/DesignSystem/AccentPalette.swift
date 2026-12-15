@@ -61,6 +61,26 @@ enum MyraAccent: String, CaseIterable, Identifiable, Sendable {
 
   var color: Color { Color(nsColor: nsColor) }
 
+  /// Text on the accent: white or near-black, whichever reads better on the resolved colour.
+  var ink: Color {
+    let values = hexValues
+    return Color(
+      nsColor: NSColor(name: nil) { appearance in
+        let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return MyraAccent.luminance(dark ? values.dark : values.light) > 0.22
+          ? MyraAccent.srgb(0x0B0B0F) : .white
+      })
+  }
+
+  /// Relative luminance as WCAG defines it.
+  static func luminance(_ hex: UInt32) -> Double {
+    func part(_ shift: UInt32) -> Double {
+      let value = Double((hex >> shift) & 0xFF) / 255
+      return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * part(16) + 0.7152 * part(8) + 0.0722 * part(0)
+  }
+
   static func srgb(_ hex: UInt32) -> NSColor {
     NSColor(
       srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,

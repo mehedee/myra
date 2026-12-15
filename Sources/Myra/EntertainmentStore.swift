@@ -174,6 +174,7 @@ final class EntertainmentStore: ObservableObject {
         let index = try await library.database()
         let prepared = try await catalogueWorker.prepare(index: index, personal: personal)
         if reloadAgain { continue }
+        await carryPersonalReferences(to: prepared.titles)
         var values = prepared.titles
         // Playback may advance while the worker is preparing a catalogue. Merge the latest records.
         for title in values.indices {
@@ -194,7 +195,7 @@ final class EntertainmentStore: ObservableObject {
         let home = await HomeProjectionWorker.shared.index(for: values)
         renderMark.end("\(values.count) titles, \(home.categories.count) shelves")
         if reloadAgain { continue }
-        installHome(shelves: home.categories)
+        installHome(shelves: home.browseCategories)
         preparedProjection = projection
         catalogue = values
         isPreparingCatalogue = false
@@ -217,6 +218,31 @@ final class EntertainmentStore: ObservableObject {
         (try? await Task.detached(priority: .utility) { try readToken().isEmpty }.value) == false
       if hasToken, !Task.isCancelled { await enrich() }
     }
+  }
+
+  /// 5.0 groups episodes by their series folder, so some titles have a new identity. Watchlist,
+  /// ratings, notes, history flags and the rest move with them, once, after a copy of the file.
+  private func carryPersonalReferences(to titles: [EntertainmentTitle]) async {
+    guard canWrite, let url, !titles.isEmpty,
+      personal.identityVersion != PersonalIdentityMigration.version
+    else { return }
+    let before = personal
+    let moved = await Task.detached(priority: .userInitiated) {
+      PersonalIdentityMigration.migrate(before, titles: titles)
+    }.value
+    // A change made meanwhile wins; the move runs again on the next reload.
+    guard personal.matches(before) else { return }
+    if moved.changed, FileManager.default.fileExists(atPath: url.path) {
+      let copy = url.deletingLastPathComponent().appending(
+        path: "EntertainmentPersonal.pre-5.0.json")
+      if !FileManager.default.fileExists(atPath: copy.path) {
+        do { try FileManager.default.copyItem(at: url, to: copy) } catch {
+          errorMessage = "Personal data was not updated: a copy could not be saved first."
+          return
+        }
+      }
+    }
+    mutate { $0 = moved.data }
   }
 
   func enrich() async {
@@ -270,6 +296,61 @@ final class EntertainmentStore: ObservableObject {
     } catch is CancellationError {} catch { errorMessage = error.localizedDescription }
   }
 
+  /// Finds one title's trailer when the user asks for it. A matched title needs one small request;
+  /// an unmatched title is looked up first. The answer is stored, so the next click is instant.
+  func findTrailer(titleID: String) async throws -> URL? {
+    guard let title = catalogue.first(where: { $0.id == titleID }) else { return nil }
+    if let url = title.metadata?.openableTrailerURL { return url }
+    let readToken = readMetadataToken
+    let token = try await Task.detached(priority: .userInitiated) { try readToken() }.value
+    guard !token.isEmpty else { throw DiscoveryError.missingToken }
+    let index = try await library.database()
+    let correction = title.versions.first.flatMap { personal.matchCorrections[$0.id] }
+    var metadata: EntertainmentMetadata
+    if let known = title.metadata {
+      metadata = known
+      metadata.trailerURL = try await service.trailer(
+        providerID: known.providerID, kind: title.kind, token: token)
+      guard metadata.trailerURL != nil else { return nil }
+      try await service.save(metadata, title: title, correction: correction, index: index)
+    } else {
+      metadata = try await service.lookup(
+        title: title, correction: correction, token: token, index: index, refresh: true)
+    }
+    await install(metadata, for: titleID, index: index)
+    return metadata.openableTrailerURL
+  }
+
+  /// Fetches season lengths and episode names for a matched series saved before Myra kept them.
+  /// Runs only where automatic metadata is allowed, for the one series that is open.
+  func refreshSeriesDetailsIfNeeded(titleID: String) async {
+    guard automaticEnrichment, let title = catalogue.first(where: { $0.id == titleID }),
+      title.kind == .series, let known = title.metadata, known.seasonCounts == nil
+    else { return }
+    let readToken = readMetadataToken
+    guard
+      let token = try? await Task.detached(priority: .utility, operation: { try readToken() })
+        .value,
+      !token.isEmpty, let index = try? await library.database()
+    else { return }
+    let correction = title.versions.first.flatMap { personal.matchCorrections[$0.id] }
+    if let metadata = try? await service.lookup(
+      title: title, correction: correction, token: token, index: index, refresh: true)
+    {
+      await install(metadata, for: titleID, index: index)
+    }
+  }
+
+  private func install(
+    _ metadata: EntertainmentMetadata, for titleID: String, index: LibraryIndex
+  ) async {
+    try? await index.updateCatalogueMetadata(titleID: titleID, metadata: metadata)
+    if let offset = catalogue.firstIndex(where: { $0.id == titleID }) {
+      catalogue[offset].metadata = metadata
+      enrichmentIDs.remove(titleID)
+    }
+  }
+
   func hasNewEpisode(_ version: EntertainmentVersion) -> Bool {
     newEpisodeIDs.contains(Self.episodeID(version))
   }
@@ -280,6 +361,8 @@ final class EntertainmentStore: ObservableObject {
         $0.versions.contains(where: { $0.id == media.entry.url.absoluteString })
       }), let selected = title.versions.first(where: { $0.id == media.entry.url.absoluteString })
     else { return [] }
+    // Files without an episode number are separate videos, not releases of one another.
+    if title.kind == .series, selected.episode == nil { return [selected] }
     return title.versions.filter { $0.season == selected.season && $0.episode == selected.episode }
   }
 
@@ -289,7 +372,10 @@ final class EntertainmentStore: ObservableObject {
   /// Rebuilds the automatic shelves after a library refresh and makes sure the preferences record exists.
   func rebuildHomeCategories(from titles: [EntertainmentTitle]) {
     let mark = MyraPerformance.begin(PerfMark.homeRender)
-    installHome(shelves: HomeCategoryBuilder.categories(for: titles))
+    installHome(
+      shelves: HomeCategoryBuilder.categories(
+        for: titles, assignments: titles.map { HomeCategoryClassifier.classify($0) },
+        minimum: HomeCategoryRules.minimumBrowseCount))
     mark.end("shelves \(homeShelves.count) of \(titles.count) titles")
   }
 
@@ -331,6 +417,27 @@ final class EntertainmentStore: ObservableObject {
   /// Every automatic shelf in the user's arrangement, including hidden shelves for the Customise Home sheet.
   func arrangedHomeCategories() -> [ArrangedHomeCategory] {
     (personal.homeCategories ?? HomeCategoryPreferences()).arrange(homeShelves)
+  }
+
+  func setHomeSectionHidden(_ section: HomeSection, _ isHidden: Bool) {
+    mutateHomeCategories { preferences in
+      var hidden = preferences.hiddenSections ?? []
+      if isHidden { hidden.insert(section.rawValue) } else { hidden.remove(section.rawValue) }
+      preferences.hiddenSections = hidden.isEmpty ? nil : hidden
+    }
+  }
+
+  func setHomeSectionOrder(_ sections: [HomeSection]) {
+    mutateHomeCategories { $0.sectionOrder = sections.map(\.rawValue) }
+  }
+
+  func moveHomeSection(_ section: HomeSection, by offset: Int) {
+    mutateHomeCategories { $0.moveSection(section, by: offset) }
+  }
+
+  /// Brings back every title hidden with "Not Tonight".
+  func clearNotTonight() {
+    mutate { $0.recommendationFeedback?.dismissed = [:] }
   }
 
   func setHomeCategoryHidden(_ id: String, _ isHidden: Bool) {
@@ -510,7 +617,9 @@ final class EntertainmentStore: ObservableObject {
   /// Applies personal data from a backup. Playback history and newly found episodes are kept, as
   /// they are never rolled back. Nothing else on disk changes.
   func restorePersonalBackup(_ snapshot: EntertainmentPersonalData) throws {
-    guard canWrite, let url else { throw DiscoveryError.invalidImport("Personal data is read-only.") }
+    guard canWrite, let url else {
+      throw DiscoveryError.invalidImport("Personal data is read-only.")
+    }
     var updated = snapshot
     updated.history = personal.history
     updated.knownEpisodeIDs = personal.knownEpisodeIDs
@@ -561,10 +670,15 @@ final class EntertainmentStore: ObservableObject {
     for item in corrections {
       let name = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
       guard !name.isEmpty, name.count <= 300,
-        item.year == nil || item.year!.range(of: "^(19|20)[0-9]{2}$", options: .regularExpression) != nil
+        item.year == nil
+          || item.year!.range(of: "^(19|20)[0-9]{2}$", options: .regularExpression) != nil
       else { continue }
       accepted.append(
-        (item.versionID, EntertainmentMatchCorrection(title: name, year: item.year, kind: item.kind, providerID: nil)))
+        (
+          item.versionID,
+          EntertainmentMatchCorrection(
+            title: name, year: item.year, kind: item.kind, providerID: nil)
+        ))
       applied += 1
     }
     guard applied > 0 else { return 0 }
@@ -879,7 +993,7 @@ final class EntertainmentStore: ObservableObject {
 
   /// Carries every personal fact stored against one title from its old grouping ID to the new one,
   /// after a match correction moves its files. Where both IDs hold a note, the two are kept together.
-  static func moveTitleReferences(
+  nonisolated static func moveTitleReferences(
     _ data: inout EntertainmentPersonalData, from previousID: String, to nextID: String
   ) {
     if data.watchlist.remove(previousID) != nil { data.watchlist.insert(nextID) }
@@ -889,6 +1003,19 @@ final class EntertainmentStore: ObservableObject {
       if data.collections[offset].titleIDs.remove(previousID) != nil {
         data.collections[offset].titleIDs.insert(nextID)
       }
+    }
+    if var qualities = data.titleQualities, let quality = qualities.removeValue(forKey: previousID)
+    {
+      if qualities[nextID] == nil { qualities[nextID] = quality }
+      data.titleQualities = qualities
+    }
+    if var feedback = data.recommendationFeedback {
+      if feedback.liked.remove(previousID) != nil { feedback.liked.insert(nextID) }
+      if feedback.disliked.remove(previousID) != nil { feedback.disliked.insert(nextID) }
+      if let date = feedback.dismissed.removeValue(forKey: previousID) {
+        feedback.dismissed[nextID] = date
+      }
+      data.recommendationFeedback = feedback
     }
     if var ratings = data.ratings, let stars = ratings.removeValue(forKey: previousID) {
       if ratings[nextID] == nil { ratings[nextID] = stars }
@@ -918,7 +1045,7 @@ final class EntertainmentStore: ObservableObject {
       personal = updated
     } catch { errorMessage = error.localizedDescription }
   }
-  private static func episodeID(_ version: EntertainmentVersion) -> String {
+  nonisolated static func episodeID(_ version: EntertainmentVersion) -> String {
     let identity = MediaIdentity.parse(filename: version.media.entry.name)
     return identity.cacheKey
   }

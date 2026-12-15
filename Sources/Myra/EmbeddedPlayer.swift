@@ -128,6 +128,7 @@ final class EmbeddedPlayerModel: ObservableObject {
   private var completion = PlaybackCompletionState()
   private var completedCurrentMedia = false
   @Published private(set) var sequence: PlaybackSequence?
+  @Published private(set) var episode: EpisodeContext?
   @Published private(set) var sequenceLoading = false
   @Published var versionChoices: [GlobalSearchResult] = []
   private var choosingInitialLocalVersion = false
@@ -202,16 +203,39 @@ final class EmbeddedPlayerModel: ObservableObject {
     ]
   }
 
+  /// Where the playing file sits in its series, from the library catalogue. Set when a file opens,
+  /// so moving between episodes skips gaps and crosses seasons.
+  struct EpisodeContext {
+    var series: String
+    var label: String
+    var previous: GlobalSearchResult?
+    var next: GlobalSearchResult?
+  }
+  /// Lets the player's panel close on Escape. Returns true when it did.
+  var escapeHandler: (() -> Bool)?
+  var resolveEpisode: ((GlobalSearchResult) -> EpisodeContext?)?
+
   var canGoPrevious: Bool {
-    status != "Opening…" && !sequenceLoading && versionChoices.isEmpty
+    if let episode {
+      return status != "Opening…" && versionChoices.isEmpty && episode.previous != nil
+    }
+    return status != "Opening…" && !sequenceLoading && versionChoices.isEmpty
       && media.map { sequence?.previous(before: $0.entry.url) != nil } == true
   }
   var canGoNext: Bool {
-    status != "Opening…" && !sequenceLoading && versionChoices.isEmpty
+    if let episode {
+      return status != "Opening…" && versionChoices.isEmpty && episode.next != nil
+    }
+    return status != "Opening…" && !sequenceLoading && versionChoices.isEmpty
       && media.map { sequence?.next(after: $0.entry.url) != nil } == true
   }
 
   func navigate(offset: Int) {
+    if let episode {
+      guard status != "Opening…", versionChoices.isEmpty else { return }
+      requestPlayback([offset < 0 ? episode.previous : episode.next].compactMap { $0 })
+      return
+    }
     guard status != "Opening…", !sequenceLoading, versionChoices.isEmpty, let media else { return }
     requestPlayback(sequence?.neighbours(of: media.entry.url, offset: offset) ?? [])
   }
@@ -348,6 +372,7 @@ final class EmbeddedPlayerModel: ObservableObject {
     isClosing = false
     returnAfterFullscreen = false
     self.media = media
+    episode = resolveEpisode?(media)
     onPlaybackStarted?(media)
     fullscreenChrome.update(window: window, fullscreen: isFullscreen)
     manualAudioSelection = false
@@ -609,8 +634,14 @@ final class EmbeddedPlayerModel: ObservableObject {
     case 126: setVolume(volume + 5)
     case 125: setVolume(volume - 5)
     case 53:
-      guard isFullscreen || window?.styleMask.contains(.fullScreen) == true else { return false }
-      exitFullscreen()
+      // An open panel closes first, then full screen, so Escape always undoes one thing.
+      if escapeHandler?() == true { break }
+      if isFullscreen || window?.styleMask.contains(.fullScreen) == true {
+        exitFullscreen()
+      } else {
+        close()
+        return true
+      }
     default: return false
     }
     noteInteraction()
@@ -656,6 +687,7 @@ final class EmbeddedPlayerModel: ObservableObject {
     engine?.drawable = nil
     engine = nil
     media = nil
+    episode = nil
     onPlayerClosed?()
     isPlaying = false
     resumePosition = nil
@@ -966,6 +998,10 @@ final class EmbeddedPlayerModel: ObservableObject {
 
   private func advanceAfterCompletion() {
     guard endTask == nil, let finished = media else { return }
+    if let episode {
+      if let next = episode.next { openMedia(next, automatically: true) } else { close() }
+      return
+    }
     let id = loadID
     endTask = Task { [weak self] in
       guard let self else { return }

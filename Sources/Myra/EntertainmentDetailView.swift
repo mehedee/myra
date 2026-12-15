@@ -9,6 +9,8 @@ struct EntertainmentDetailView: View {
   let play: (EntertainmentTitle) -> Void
   var pickFilters: String? = nil
   var anotherPick: (() -> Void)? = nil
+  /// Plays the trailer inside Myra. Without it, a stored link opens in the browser.
+  var trailer: ((EntertainmentTitle) -> Void)? = nil
   var aiAction: ((MyraAIFeature, EntertainmentTitle) -> Void)? = nil
   @Environment(\.dismiss) private var dismiss
   @State private var correctedTitle = ""
@@ -123,8 +125,10 @@ struct EntertainmentDetailView: View {
         guard !Task.isCancelled else { return }
         store.setNote(current.id, text: draft)
       }
-      Text("Only on this Mac. Ratings and notes are kept through metadata refreshes and included in your backup.")
-        .font(.caption).foregroundStyle(MyraColor.text3)
+      Text(
+        "Only on this Mac. Ratings and notes are kept through metadata refreshes and included in your backup."
+      )
+      .font(.caption).foregroundStyle(MyraColor.text3)
     }
   }
 
@@ -161,8 +165,11 @@ struct EntertainmentDetailView: View {
     name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()
   }
 
-  /// Opens the trailer only when the stored metadata carries a link. No lookup happens here.
   private func openTrailer() {
+    if let trailer {
+      trailer(current)
+      return
+    }
     guard let url = current.metadata?.openableTrailerURL else { return }
     NSWorkspace.shared.open(url)
   }
@@ -257,8 +264,10 @@ struct EntertainmentDetailView: View {
       let hasTrailer = current.metadata?.openableTrailerURL != nil
       Button("Trailer") { openTrailer() }
         .buttonStyle(MyraButtonStyle())
-        .disabled(!hasTrailer)
-        .help(hasTrailer ? "Open the trailer" : "No trailer link is in this title's metadata")
+        .disabled(!hasTrailer && trailer == nil)
+        .help(
+          hasTrailer || trailer != nil
+            ? "Play the trailer" : "No trailer link is in this title's metadata")
       // A toggle: filled with the accent while the title is saved.
       let saved = store.personal.watchlist.contains(current.id)
       Button {
@@ -273,12 +282,12 @@ struct EntertainmentDetailView: View {
       Button(
         store.personal.watched.contains(current.id) ? "Mark unwatched" : "Mark watched"
       ) { store.toggleWatched(current.id) }
-        .buttonStyle(MyraButtonStyle())
+      .buttonStyle(MyraButtonStyle())
       if current.kind == .series {
         Button(
           store.personal.followed.contains(current.id) ? "Unfollow series" : "Follow series"
         ) { store.toggleFollow(current.id) }
-          .buttonStyle(MyraButtonStyle())
+        .buttonStyle(MyraButtonStyle())
       }
       if !store.personal.collections.isEmpty {
         Menu("Add to / remove from collection") {
@@ -416,69 +425,6 @@ struct EntertainmentEpisodeGroup: Identifiable {
       if ($0.episode ?? 0) != ($1.episode ?? 0) { return ($0.episode ?? 0) < ($1.episode ?? 0) }
       return $0.label.localizedStandardCompare($1.label) == .orderedAscending
     }
-  }
-}
-
-/// Explicit version selection preserves source identity and groups series by season.
-struct EntertainmentVersionChooser: View {
-  let title: EntertainmentTitle
-  @ObservedObject var store: EntertainmentStore
-  let choose: (EntertainmentVersion) -> Void
-  @Environment(\.dismiss) private var dismiss
-
-  /// Why the best release is picked, and the title's "Always use" choice, shown above the list.
-  @ViewBuilder private var bestVersionNote: some View {
-    if let choice = BestVersionPicker.choose(
-      versions: title.versions, titleQuality: store.personal.titleQualities?[title.id],
-      preferredQuality: store.personal.preferences.preferredQuality)
-    {
-      HStack(spacing: 10) {
-        Label(choice.reason, systemImage: "sparkles")
-          .font(.callout).foregroundStyle(.secondary)
-        Spacer()
-        if store.personal.titleQualities?[title.id] != nil {
-          Button("Use my default") { store.setTitleQuality(titleID: title.id, quality: nil) }
-        }
-        let height = BestVersionPicker.height(of: choice.version)
-        if height > 0, store.personal.titleQualities?[title.id] != "\(height)p" {
-          Button("Always use \(height)p for this title") {
-            store.setTitleQuality(titleID: title.id, quality: "\(height)p")
-          }
-        }
-      }
-    }
-  }
-
-  private var lastPlayed: String? {
-    title.versions.max {
-      (store.personal.history[$0.id]?.updated ?? .distantPast)
-        < (store.personal.history[$1.id]?.updated ?? .distantPast)
-    }.flatMap { store.personal.history[$0.id] == nil ? nil : $0.id }
-  }
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      HStack {
-        VStack(alignment: .leading, spacing: 4) {
-          Text(title.kind == .series ? "Choose an episode" : "Choose a version").font(
-            .title2.bold())
-          Text(title.displayName).foregroundStyle(.secondary)
-        }
-        Spacer()
-        Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-      }
-      Text(
-        "Availability is based on your index. Quality labels come from filenames; unknown properties are shown explicitly."
-      )
-      .font(.caption).foregroundStyle(.secondary)
-      if title.kind == .movie, title.versions.count > 1 {
-        bestVersionNote
-      }
-      SeasonEpisodeList(
-        versions: title.versions, isSeries: title.kind == .series,
-        currentID: nil, lastPlayedID: lastPlayed, choose: choose)
-
-    }.padding(24).frame(minWidth: 640, idealWidth: 750, minHeight: 340, idealHeight: 520)
   }
 }
 
@@ -623,48 +569,5 @@ struct SeasonEpisodeList: View {
         nowPlaying: version.id == currentID
       ) { choose(version) }
     }
-  }
-}
-
-/// Uses the same information and playback actions as Details, without a Home shelf.
-struct EntertainmentPickView: View {
-  let title: EntertainmentTitle?
-  @ObservedObject var store: EntertainmentStore
-  let filters: String
-  let anotherPick: () -> Void
-  var resetFilters: (() -> Void)? = nil
-  let play: (EntertainmentTitle) -> Void
-  @Environment(\.dismiss) private var dismiss
-
-  var body: some View {
-    if let title {
-      EntertainmentDetailView(
-        title: title, store: store, play: play, pickFilters: filters, anotherPick: anotherPick
-      ).id(title.id)
-    } else {
-      VStack(spacing: 20) {
-        ContentUnavailableView(
-          "No unwatched titles match", systemImage: "dice",
-          description: Text("Try broadening your Home filters or refreshing your library."))
-        if let resetFilters {
-          Button("Reset Home filters") {
-            dismiss()
-            resetFilters()
-          }
-        }
-        Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
-      }.padding(24).frame(minWidth: 720, minHeight: 560)
-    }
-  }
-}
-
-/// Retains current filters and only repeats a title when it is the sole eligible choice.
-enum EntertainmentPick {
-  static func select(
-    from titles: [EntertainmentTitle], watched: Set<String>, excluding previousID: String?
-  ) -> EntertainmentTitle? {
-    var eligible = titles.filter { !watched.contains($0.id) }
-    if eligible.count > 1 { eligible.removeAll { $0.id == previousID } }
-    return eligible.randomElement()
   }
 }

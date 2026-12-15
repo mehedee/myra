@@ -30,7 +30,9 @@ private final class MemoryArtworkStorage: ArtworkCacheStorage, @unchecked Sendab
 
   func entries() throws -> [ArtworkCacheEntry] {
     lock.withLock {
-      slots.map { ArtworkCacheEntry(key: $0.key, byteCount: $0.value.data.count, lastAccess: $0.value.date) }
+      slots.map {
+        ArtworkCacheEntry(key: $0.key, byteCount: $0.value.data.count, lastAccess: $0.value.date)
+      }
     }
   }
 
@@ -83,7 +85,8 @@ final class ArtworkDiskCacheTests: XCTestCase {
     // 12 bytes is over the 10-byte limit, so the oldest entry (a) goes.
     try await cache.store(Data(repeating: 3, count: 4), for: url("c"))
 
-    XCTAssertEqual(storage.keys, [ArtworkDiskCache.key(for: url("b")), ArtworkDiskCache.key(for: url("c"))])
+    XCTAssertEqual(
+      storage.keys, [ArtworkDiskCache.key(for: url("b")), ArtworkDiskCache.key(for: url("c"))])
   }
 
   func testReadingRefreshesRecency() async throws {
@@ -99,7 +102,8 @@ final class ArtworkDiskCacheTests: XCTestCase {
     clock.advance(by: 1)
     try await cache.store(Data(repeating: 3, count: 4), for: url("c"))
 
-    XCTAssertEqual(storage.keys, [ArtworkDiskCache.key(for: url("a")), ArtworkDiskCache.key(for: url("c"))])
+    XCTAssertEqual(
+      storage.keys, [ArtworkDiskCache.key(for: url("a")), ArtworkDiskCache.key(for: url("c"))])
   }
 
   func testNothingEvictedWithinLimit() async throws {
@@ -134,7 +138,9 @@ final class ArtworkDiskCacheTests: XCTestCase {
     try await cache.store(Data(repeating: 3, count: 4), for: url("c"))
 
     let remaining = try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted()
-    XCTAssertEqual(remaining, [ArtworkDiskCache.key(for: url("b")), ArtworkDiskCache.key(for: url("c"))].sorted())
+    XCTAssertEqual(
+      remaining,
+      [ArtworkDiskCache.key(for: url("b")), ArtworkDiskCache.key(for: url("c"))].sorted())
     let newest = await cache.data(for: url("c"))
     XCTAssertEqual(newest, Data(repeating: 3, count: 4))
   }

@@ -8,6 +8,9 @@ import SwiftUI
 /// `.help` reason in `MyraCommandContext`-driven availability, so they never fail silently.
 enum MyraCommand: Hashable, Sendable {
   case showHome, showWatchlist, showInsights, showSources, showDownloads, showTransfers
+  case showMovies, showSeries, showCollections, showAttention
+  /// Back and Forward between pages, and the command palette.
+  case goBack, goForward, commandPalette
   /// Collapses the sidebar to its icon rail, or expands it again.
   case toggleSidebar
   case addSource, openTorrentLink, importTorrentFile, refreshLibrary, find
@@ -24,7 +27,8 @@ enum MyraCommand: Hashable, Sendable {
   static let allCommands: [MyraCommand] =
     [
       .showHome, .showWatchlist, .showInsights, .showSources, .showDownloads, .showTransfers,
-      .toggleSidebar,
+      .showMovies, .showSeries, .showCollections, .showAttention, .goBack, .goForward,
+      .commandPalette, .toggleSidebar,
       .addSource, .openTorrentLink, .importTorrentFile, .refreshLibrary, .find,
       .pauseAllDownloads, .resumeAllDownloads, .clearCompletedDownloads,
       .togglePlayback, .skipBack, .skipForward, .previousEpisode, .nextEpisode,
@@ -37,6 +41,13 @@ enum MyraCommand: Hashable, Sendable {
     case .showHome: "showHome"
     case .showWatchlist: "showWatchlist"
     case .showInsights: "showInsights"
+    case .showMovies: "showMovies"
+    case .showSeries: "showSeries"
+    case .showCollections: "showCollections"
+    case .showAttention: "showAttention"
+    case .goBack: "goBack"
+    case .goForward: "goForward"
+    case .commandPalette: "commandPalette"
     case .toggleSidebar: "toggleSidebar"
     case .showSources: "showSources"
     case .showDownloads: "showDownloads"
@@ -92,6 +103,10 @@ struct MyraCommandContext: Equatable, Sendable {
   var isPlayingEpisode = false
   var canGoPreviousEpisode = false
   var canGoNextEpisode = false
+  /// The player covers the window, so ⌘[ and ⌘] belong to episodes instead of pages.
+  var isPlayerShown = false
+  var canGoBack = false
+  var canGoForward = false
 }
 
 extension MyraCommandContext {
@@ -106,7 +121,9 @@ extension MyraCommandContext {
       currentSection: coordinator.currentSection,
       isPlayingEpisode: player.isPlayingEpisode,
       canGoPreviousEpisode: player.isPlayingEpisode && player.canGoPrevious,
-      canGoNextEpisode: player.isPlayingEpisode && player.canGoNext)
+      canGoNextEpisode: player.isPlayingEpisode && player.canGoNext,
+      isPlayerShown: player.showsPlayerInWindow,
+      canGoBack: coordinator.canGoBack, canGoForward: coordinator.canGoForward)
   }
 }
 
@@ -127,15 +144,26 @@ extension MyraCommand {
       context.currentSection == .sources
         ? .enabled : .disabled(reason: "Open Sources to add a source.")
     case .find:
-      [AppSection.home, .watchlist, .sources, .downloads].contains(context.currentSection)
+      [AppSection.home, .movies, .series, .watchlist, .sources, .downloads]
+        .contains(context.currentSection)
         ? .enabled
-        : .disabled(reason: "Find is available on Home, Watchlist, Sources and Downloads.")
+        : .disabled(
+          reason: "Find is available on Home, Movies, TV Series, Watchlist, Sources and Downloads.")
+    case .goBack:
+      context.canGoBack && !context.isPlayerShown
+        ? .enabled : .disabled(reason: "There is no earlier page.")
+    case .goForward:
+      context.canGoForward && !context.isPlayerShown
+        ? .enabled : .disabled(reason: "There is no later page.")
+    case .commandPalette:
+      context.isPlayerShown ? .disabled(reason: "Close the player first.") : .enabled
     case .togglePlayback, .skipBack, .skipForward:
       context.isPlayingMedia ? .enabled : .disabled(reason: "Open a title to control playback.")
     case .previousEpisode:
       !context.isPlayingEpisode
         ? .disabled(reason: "Previous Episode applies to series.")
-        : (context.canGoPreviousEpisode ? .enabled : .disabled(reason: "This is the first episode."))
+        : (context.canGoPreviousEpisode
+          ? .enabled : .disabled(reason: "This is the first episode."))
     case .nextEpisode:
       !context.isPlayingEpisode
         ? .disabled(reason: "Next Episode applies to series.")
@@ -182,6 +210,7 @@ struct MyraCommands: Commands {
 
     CommandGroup(replacing: .textEditing) {
       item(.find, "Find").keyboardShortcut("f", modifiers: .command)
+      item(.commandPalette, "Open Quickly…").keyboardShortcut("k", modifiers: .command)
     }
 
     CommandGroup(before: .sidebar) {
@@ -189,8 +218,20 @@ struct MyraCommands: Commands {
       item(.showSources, "Sources").keyboardShortcut("2", modifiers: .command)
       item(.showDownloads, "Downloads").keyboardShortcut("3", modifiers: .command)
       item(.showTransfers, "Transfers").keyboardShortcut("4", modifiers: .command)
+      item(.showCollections, "Collections").keyboardShortcut("5", modifiers: .command)
+      item(.showAttention, "Needs Attention").keyboardShortcut("6", modifiers: .command)
       item(.showInsights, "Insights").keyboardShortcut("7", modifiers: .command)
       item(.showWatchlist, "Watchlist").keyboardShortcut("8", modifiers: .command)
+      item(.showMovies, "Movies").keyboardShortcut("9", modifiers: .command)
+      item(.showSeries, "TV Series").keyboardShortcut("0", modifiers: .command)
+      Divider()
+      item(.goBack, "Back")
+        .keyboardShortcut(context.isPlayerShown ? nil : KeyboardShortcut("[", modifiers: .command))
+      item(.goForward, "Forward")
+        .keyboardShortcut(context.isPlayerShown ? nil : KeyboardShortcut("]", modifiers: .command))
+      Divider()
+      item(.pickSomething, "Pick for Me").keyboardShortcut("p", modifiers: [.command, .shift])
+      item(.askMyra, "Ask Myra…")
       Divider()
       item(.toggleSidebar, sidebarCollapsed ? "Show Sidebar" : "Hide Sidebar")
         .keyboardShortcut("s", modifiers: [.control, .command])
@@ -202,7 +243,8 @@ struct MyraCommands: Commands {
         }
         .pickerStyle(.inline)
       }
-      item(.toggleFullScreen, "Enter Full Screen").keyboardShortcut("f", modifiers: [.control, .command])
+      item(.toggleFullScreen, "Enter Full Screen").keyboardShortcut(
+        "f", modifiers: [.control, .command])
       Divider()
     }
 
@@ -212,8 +254,10 @@ struct MyraCommands: Commands {
       item(.skipBack, "Skip Back 10 Seconds")
       item(.skipForward, "Skip Forward 10 Seconds")
       Divider()
-      item(.previousEpisode, "Previous Episode").keyboardShortcut("[", modifiers: .command)
-      item(.nextEpisode, "Next Episode").keyboardShortcut("]", modifiers: .command)
+      item(.previousEpisode, "Previous Episode")
+        .keyboardShortcut(context.isPlayerShown ? KeyboardShortcut("[", modifiers: .command) : nil)
+      item(.nextEpisode, "Next Episode")
+        .keyboardShortcut(context.isPlayerShown ? KeyboardShortcut("]", modifiers: .command) : nil)
     }
 
     CommandMenu("Downloads") {

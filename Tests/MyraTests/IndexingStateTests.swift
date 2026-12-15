@@ -39,7 +39,10 @@ final class IndexingStateTests: XCTestCase {
   ) async throws {
     let deadline = Date.now.addingTimeInterval(timeout)
     while !condition() {
-      if Date.now > deadline { XCTFail("Timed out: \(description)"); return }
+      if Date.now > deadline {
+        XCTFail("Timed out: \(description)")
+        return
+      }
       try await Task.sleep(for: .milliseconds(10))
     }
   }
@@ -278,7 +281,8 @@ final class IndexingStateTests: XCTestCase {
   func testPauseHoldsRequestsAndResumeCompletes() async throws {
     let server = FixtureDirectoryServer()
     let movies = source(server, "Movies")
-    server.publish(root: movies.url, files: (0..<30).map { "Folder\($0)/Film.Title.\($0).2020.mkv" })
+    server.publish(
+      root: movies.url, files: (0..<30).map { "Folder\($0)/Film.Title.\($0).2020.mkv" })
     server.setLatency(0.03)
     let library = controller(index: try makeIndex(), server: server)
     library.refresh(roots: [movies], manual: true)
@@ -300,7 +304,8 @@ final class IndexingStateTests: XCTestCase {
   func testCancelKeepsSavedLibraryAndReportsCancelledState() async throws {
     let server = FixtureDirectoryServer()
     let movies = source(server, "Movies")
-    server.publish(root: movies.url, files: (0..<40).map { "Folder\($0)/Film.Title.\($0).2020.mkv" })
+    server.publish(
+      root: movies.url, files: (0..<40).map { "Folder\($0)/Film.Title.\($0).2020.mkv" })
     let index = try makeIndex()
     try await index.upsert([video(movies, "Saved.Movie.2018.mkv")], generation: UUID())
     server.setLatency(0.05)

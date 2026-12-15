@@ -57,8 +57,11 @@ ditto "$PROJECT_ROOT/.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-
   "$TEST_FRAMEWORKS_DIR/Sparkle.framework"
 swift test --skip-build
 zsh Scripts/build-dmg.sh
-[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' .build/dmg/products/Myra.app/Contents/Info.plist)" == "3.0.4" ]]
-[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' .build/dmg/products/Myra.app/Contents/Info.plist)" == "12" ]]
+# The built app must carry the version set in the Xcode project.
+setting() { sed -n "s/.*$1 = \(.*\);/\1/p" Myra.xcodeproj/project.pbxproj | sort -u; }
+INFO_PLIST=.build/dmg/products/Myra.app/Contents/Info.plist
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' $INFO_PLIST)" == "$(setting MARKETING_VERSION)" ]]
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' $INFO_PLIST)" == "$(setting CURRENT_PROJECT_VERSION)" ]]
 codesign --verify --deep --strict --verbose=2 .build/dmg/products/Myra.app
 otool -L .build/dmg/products/Myra.app/Contents/MacOS/Myra
 print "Myra update verification and DMG build completed."

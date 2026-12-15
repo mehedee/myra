@@ -24,7 +24,8 @@ enum QualityFixture {
     language: String = "en", runtime: Int? = nil, rating: Double = 7.5
   ) -> EntertainmentMetadata {
     EntertainmentMetadata(
-      providerID: 1, title: title, overview: "", posterURL: poster ? URL(string: "https://img.example/p.jpg") : nil,
+      providerID: 1, title: title, overview: "",
+      posterURL: poster ? URL(string: "https://img.example/p.jpg") : nil,
       rating: rating, voteCount: 100, releaseDate: year.map { "\($0)-01-01" }, genres: genres,
       language: language, runtimeMinutes: runtime)
   }

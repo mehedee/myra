@@ -63,8 +63,9 @@ final class PersonalRatingNotesTests: XCTestCase {
       metadata(trailer: URL(string: "https://www.youtube.com/watch?v=abc"))
         .openableTrailerURL?.absoluteString,
       "https://www.youtube.com/watch?v=abc")
-    XCTAssertNil(metadata(trailer: URL(string: "file:///Users/someone/clip.mov"))
-      .openableTrailerURL, "Local files are not trailers")
+    XCTAssertNil(
+      metadata(trailer: URL(string: "file:///Users/someone/clip.mov"))
+        .openableTrailerURL, "Local files are not trailers")
     XCTAssertNil(metadata(trailer: URL(string: "javascript:alert(1)")).openableTrailerURL)
     XCTAssertNil(metadata(trailer: nil).openableTrailerURL, "No stored link, no trailer")
   }

@@ -45,7 +45,9 @@ final class SafetyTests: XCTestCase {
 
   func testRetentionNeverRemovesEverythingWhenKeepIsZero() {
     let items = [1, 2, 3]
-    let removed = BackupRetention.removals(items, keep: 0) { Date(timeIntervalSince1970: Double($0)) }
+    let removed = BackupRetention.removals(items, keep: 0) {
+      Date(timeIntervalSince1970: Double($0))
+    }
     XCTAssertEqual(removed.count, 2)
   }
 
@@ -71,7 +73,8 @@ final class SafetyTests: XCTestCase {
     XCTAssertTrue(record.manifest.hasPersonal)
     XCTAssertGreaterThan(record.bytes, 0)
     let folder = store.root.appending(path: record.id, directoryHint: .isDirectory)
-    XCTAssertTrue(fileManager.fileExists(atPath: folder.appending(path: "LibraryIndex.sqlite").path))
+    XCTAssertTrue(
+      fileManager.fileExists(atPath: folder.appending(path: "LibraryIndex.sqlite").path))
     XCTAssertEqual(try store.personalData(in: record).watched, ["movie|a|2020"])
   }
 
@@ -95,10 +98,12 @@ final class SafetyTests: XCTestCase {
       kind: .daily, now: Date(timeIntervalSince1970: 1_000), appVersion: "4.1", personalSource: nil,
       writeDatabase: nil)
     let newer = try await store.create(
-      kind: .manual, now: Date(timeIntervalSince1970: 5_000), appVersion: "4.1", personalSource: nil,
+      kind: .manual, now: Date(timeIntervalSince1970: 5_000), appVersion: "4.1",
+      personalSource: nil,
       writeDatabase: nil)
     try fileManager.createDirectory(
-      at: store.root.appending(path: "stale\(LibraryBackupStore.partialSuffix)", directoryHint: .isDirectory),
+      at: store.root.appending(
+        path: "stale\(LibraryBackupStore.partialSuffix)", directoryHint: .isDirectory),
       withIntermediateDirectories: true)
     XCTAssertEqual(store.records().map(\.id), [newer.id, older.id])
   }

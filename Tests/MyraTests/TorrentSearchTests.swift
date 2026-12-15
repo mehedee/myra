@@ -11,19 +11,33 @@ private final class FakeSecrets: IndexerSecretStore, @unchecked Sendable {
   private var values: [UUID: String] = [:]
   private var mainThreadAccess = false
   func key(for id: UUID) throws -> String {
-    lock.lock(); defer { lock.unlock() }
+    lock.lock()
+    defer { lock.unlock() }
     if Thread.isMainThread { mainThreadAccess = true }
     return values[id] ?? ""
   }
   func setKey(_ value: String, for id: UUID) throws {
-    lock.lock(); defer { lock.unlock() }
+    lock.lock()
+    defer { lock.unlock() }
     if Thread.isMainThread { mainThreadAccess = true }
     values[id] = value.isEmpty ? nil : value
   }
   /// Test setup only; not counted as app access.
-  func preload(_ value: String, for id: UUID) { lock.lock(); values[id] = value; lock.unlock() }
-  var touchedMainThread: Bool { lock.lock(); defer { lock.unlock() }; return mainThreadAccess }
-  var stored: [UUID: String] { lock.lock(); defer { lock.unlock() }; return values }
+  func preload(_ value: String, for id: UUID) {
+    lock.lock()
+    values[id] = value
+    lock.unlock()
+  }
+  var touchedMainThread: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return mainThreadAccess
+  }
+  var stored: [UUID: String] {
+    lock.lock()
+    defer { lock.unlock() }
+    return values
+  }
 }
 
 private enum StubReply {
@@ -33,19 +47,32 @@ private enum StubReply {
 
 /// URLProtocol that answers by host, never touching the network.
 private final class StubProtocol: URLProtocol, @unchecked Sendable {
-  nonisolated(unsafe) private static var handlers: [String: @Sendable (URLRequest) -> StubReply] = [:]
+  nonisolated(unsafe) private static var handlers: [String: @Sendable (URLRequest) -> StubReply] =
+    [:]
   nonisolated(unsafe) private static var log: [URLRequest] = []
   private static let lock = NSLock()
 
-  static func reset() { lock.lock(); handlers = [:]; log = []; lock.unlock() }
+  static func reset() {
+    lock.lock()
+    handlers = [:]
+    log = []
+    lock.unlock()
+  }
   static func set(_ host: String, _ handler: @escaping @Sendable (URLRequest) -> StubReply) {
-    lock.lock(); handlers[host] = handler; lock.unlock()
+    lock.lock()
+    handlers[host] = handler
+    lock.unlock()
   }
   static func requests(host: String) -> [URLRequest] {
-    lock.lock(); defer { lock.unlock() }
+    lock.lock()
+    defer { lock.unlock() }
     return log.filter { $0.url?.host == host }
   }
-  static var requestCount: Int { lock.lock(); defer { lock.unlock() }; return log.count }
+  static var requestCount: Int {
+    lock.lock()
+    defer { lock.unlock() }
+    return log.count
+  }
   static func configuration() -> URLSessionConfiguration {
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [StubProtocol.self]
@@ -88,7 +115,10 @@ private enum Feed {
     size: Int64? = nil, magnet: String? = nil, link: String? = nil
   ) -> String {
     var xml = "<item><title>\(title)</title><pubDate>Mon, 05 Oct 2026 10:00:00 +0000</pubDate>"
-    if let link { xml += "<enclosure url=\"\(link)\" length=\"\(size ?? 0)\" type=\"application/x-bittorrent\"/>" }
+    if let link {
+      xml +=
+        "<enclosure url=\"\(link)\" length=\"\(size ?? 0)\" type=\"application/x-bittorrent\"/>"
+    }
     if let hash { xml += "<torznab:attr name=\"infohash\" value=\"\(hash)\"/>" }
     if let magnet { xml += "<torznab:attr name=\"magneturl\" value=\"\(magnet)\"/>" }
     if let seeders { xml += "<torznab:attr name=\"seeders\" value=\"\(seeders)\"/>" }
@@ -103,9 +133,11 @@ private enum Feed {
   }
 
   static let valid = rss(
-    item("Sintel 2010 1080p BluRay", hash: hashA, seeders: 40, peers: 55, size: 1_500_000_000,
+    item(
+      "Sintel 2010 1080p BluRay", hash: hashA, seeders: 40, peers: 55, size: 1_500_000_000,
       link: "https://idx.example/dl?id=1&amp;passkey=SECRETPASS"),
-    item("Sintel 2010 720p", seeders: 8, peers: 9, size: 700_000_000,
+    item(
+      "Sintel 2010 720p", seeders: 8, peers: 9, size: 700_000_000,
       magnet: "magnet:?xt=urn:btih:\(hashB)&amp;dn=Sintel"))
 
   static let caps =
@@ -188,7 +220,8 @@ final class TorrentSearchTests: XCTestCase {
   }
 
   func testTruncatedFeedKeepsEarlierItemsButEmptyOneFails() throws {
-    let full = Feed.rss(Feed.item("Kept", hash: Feed.hashA, seeders: 2), Feed.item("Cut", hash: Feed.hashB))
+    let full = Feed.rss(
+      Feed.item("Kept", hash: Feed.hashA, seeders: 2), Feed.item("Cut", hash: Feed.hashB))
     let cut = String(full.prefix(full.count - 60))
     let indexer = torznabIndexer("T", host: "idx.example")
     let feed = try TorznabParser.parse(Data(cut.utf8), indexer: indexer)
@@ -201,7 +234,10 @@ final class TorrentSearchTests: XCTestCase {
   func testMalformedAndHostileResponsesMapToClearFailures() {
     let indexer = torznabIndexer("M", host: "idx.example")
     func failure(_ body: String) -> TorrentSearchFailure? {
-      do { _ = try TorznabParser.parse(Data(body.utf8), indexer: indexer); return nil } catch {
+      do {
+        _ = try TorznabParser.parse(Data(body.utf8), indexer: indexer)
+        return nil
+      } catch {
         return error as? TorrentSearchFailure
       }
     }
@@ -278,14 +314,17 @@ final class TorrentSearchTests: XCTestCase {
     // The hung indexer timed out on its own deadline without holding up the others.
     XCTAssertLessThan(Date().timeIntervalSince(started), 3)
     XCTAssertEqual(model.phase, .done)
-    func state(_ name: String) -> IndexerRunState? { model.statuses.first { $0.name == name }?.state }
+    func state(_ name: String) -> IndexerRunState? {
+      model.statuses.first { $0.name == name }?.state
+    }
     XCTAssertEqual(state("Good"), .finished(count: 2))
     XCTAssertEqual(state("BadKey"), .failed(.badKey))
     XCTAssertEqual(state("Slow"), .failed(.timeout))
     XCTAssertEqual(state("Junk"), .failed(.notTorznab))
     // Blender (offline curated) and Internet Archive (stubbed as unreachable) are separate rows.
     XCTAssertEqual(state("Blender Open Movies"), .finished(count: 1))
-    if case .failed(.unreachable) = state("Internet Archive") {} else {
+    if case .failed(.unreachable) = state("Internet Archive") {
+    } else {
       XCTFail("Archive should be reported as unreachable")
     }
     XCTAssertEqual(
@@ -305,11 +344,13 @@ final class TorrentSearchTests: XCTestCase {
     let flaky = torznabIndexer("Flaky", host: "flaky.example")
     let online = Locked(false)
     StubProtocol.set("steady.example") { _ in
-      .response(status: 200, body: Feed.rss(Feed.item("Steady 1080p", hash: Feed.hashA, seeders: 5)))
+      .response(
+        status: 200, body: Feed.rss(Feed.item("Steady 1080p", hash: Feed.hashA, seeders: 5)))
     }
     StubProtocol.set("flaky.example") { _ in
       online.value
-        ? .response(status: 200, body: Feed.rss(Feed.item("Flaky 720p", hash: Feed.hashB, seeders: 9)))
+        ? .response(
+          status: 200, body: Feed.rss(Feed.item("Flaky 720p", hash: Feed.hashB, seeders: 9)))
         : .response(status: 503, body: "")
     }
     let (model, _, _) = makeModel(custom: [steady, flaky])
@@ -353,7 +394,8 @@ final class TorrentSearchTests: XCTestCase {
     model.query = "sintel"
     model.search()
     await model.waitForSearch()
-    XCTAssertEqual(Set(model.collected.map(\.indexerName)), ["Internet Archive", "Blender Open Movies"])
+    XCTAssertEqual(
+      Set(model.collected.map(\.indexerName)), ["Internet Archive", "Blender Open Movies"])
     let archive = model.collected.first { $0.archiveID == "sintel-pd" }
     XCTAssertNotNil(archive)
     XCTAssertNotNil(archive?.license)
@@ -432,13 +474,17 @@ final class TorrentSearchTests: XCTestCase {
       result("Open film 1080p", indexer: "Archive", seeders: nil, size: nil),
     ]
     var filter = TorrentSearchFilter()
-    XCTAssertEqual(filter.apply(all).map(\.title),
-      ["Beta 720p", "Delta", "Alpha 1080p", "Open film 1080p"], "min seeders 1 hides zero; unknown passes")
+    XCTAssertEqual(
+      filter.apply(all).map(\.title),
+      ["Beta 720p", "Delta", "Alpha 1080p", "Open film 1080p"],
+      "min seeders 1 hides zero; unknown passes")
     filter.sort = .size
-    XCTAssertEqual(filter.apply(all).map(\.title),
+    XCTAssertEqual(
+      filter.apply(all).map(\.title),
       ["Alpha 1080p", "Delta", "Beta 720p", "Open film 1080p"])
     filter.sort = .name
-    XCTAssertEqual(filter.apply(all).map(\.title),
+    XCTAssertEqual(
+      filter.apply(all).map(\.title),
       ["Alpha 1080p", "Beta 720p", "Delta", "Open film 1080p"])
     filter.minSeeders = 20
     XCTAssertEqual(filter.apply(all).map(\.title), ["Beta 720p", "Delta", "Open film 1080p"])
@@ -454,8 +500,11 @@ final class TorrentSearchTests: XCTestCase {
   func testFilterChangesApplyToCollectedResultsWithoutANewSearch() async {
     let idx = torznabIndexer("F", host: "f.example")
     StubProtocol.set("f.example") { _ in
-      .response(status: 200, body: Feed.rss(
-        Feed.item("A 1080p", hash: Feed.hashA, seeders: 9), Feed.item("B 720p", hash: Feed.hashB, seeders: 3)))
+      .response(
+        status: 200,
+        body: Feed.rss(
+          Feed.item("A 1080p", hash: Feed.hashA, seeders: 9),
+          Feed.item("B 720p", hash: Feed.hashB, seeders: 3)))
     }
     let (model, _, _) = makeModel(custom: [idx])
     model.query = "movie"
@@ -484,19 +533,26 @@ final class TorrentSearchTests: XCTestCase {
   func testDraftValidation() {
     let existing = TorrentIndexer.builtIns + [torznabIndexer("Mine", host: "mine.example")]
     func problem(_ draft: IndexerDraft) -> IndexerDraft.Problem? {
-      do { _ = try draft.validated(existing: existing); return nil } catch {
+      do {
+        _ = try draft.validated(existing: existing)
+        return nil
+      } catch {
         return error as? IndexerDraft.Problem
       }
     }
     XCTAssertEqual(problem(IndexerDraft(name: " ", url: "https://x.example/api")), .emptyName)
     XCTAssertEqual(problem(IndexerDraft(name: "N", url: "http://public.example/api")), .invalidURL)
-    XCTAssertEqual(problem(IndexerDraft(name: "N", url: "https://x.example/api?apikey=abc")), .invalidURL)
+    XCTAssertEqual(
+      problem(IndexerDraft(name: "N", url: "https://x.example/api?apikey=abc")), .invalidURL)
     XCTAssertEqual(problem(IndexerDraft(name: "N", url: "https://u:p@x.example/api")), .invalidURL)
-    XCTAssertEqual(problem(IndexerDraft(name: "mine", url: "https://other.example/api")), .duplicate)
-    XCTAssertEqual(problem(IndexerDraft(name: "Other", url: "https://mine.example/api")), .duplicate)
+    XCTAssertEqual(
+      problem(IndexerDraft(name: "mine", url: "https://other.example/api")), .duplicate)
+    XCTAssertEqual(
+      problem(IndexerDraft(name: "Other", url: "https://mine.example/api")), .duplicate)
     XCTAssertNil(problem(IndexerDraft(name: "Local", url: "http://localhost:9117/api")))
     XCTAssertNil(problem(IndexerDraft(name: "Remote", url: "https://x.example/api")))
-    let full = TorrentIndexer.builtIns
+    let full =
+      TorrentIndexer.builtIns
       + (0..<IndexerDraft.maxCustom).map { torznabIndexer("N\($0)", host: "h\($0).example") }
     XCTAssertThrowsError(
       try IndexerDraft(name: "One more", url: "https://z.example/api").validated(existing: full))
@@ -514,7 +570,8 @@ final class TorrentSearchTests: XCTestCase {
 
   @MainActor
   func testAddingStoresKeyOnlyInKeychainAndPersistsTheListWithoutIt() async throws {
-    let directory = FileManager.default.temporaryDirectory.appending(path: "Myra-indexers-\(UUID())")
+    let directory = FileManager.default.temporaryDirectory.appending(
+      path: "Myra-indexers-\(UUID())")
     defer { try? FileManager.default.removeItem(at: directory) }
     let secrets = FakeSecrets()
     let store = TorrentIndexerStore(secrets: secrets)
@@ -522,14 +579,17 @@ final class TorrentSearchTests: XCTestCase {
     try store.load()
     XCTAssertEqual(store.indexers.map(\.name), ["Internet Archive", "Blender Open Movies"])
     let added = try await store.add(
-      IndexerDraft(name: "Jackett", url: "http://localhost:9117/api/v2.0/indexers/all/results/torznab/", key: "  TOPSECRET  "))
+      IndexerDraft(
+        name: "Jackett", url: "http://localhost:9117/api/v2.0/indexers/all/results/torznab/",
+        key: "  TOPSECRET  "))
     XCTAssertEqual(secrets.stored[added.id], "TOPSECRET")
     XCTAssertFalse(secrets.touchedMainThread)
     let json = try String(contentsOf: directory.appending(path: "indexers.json"), encoding: .utf8)
     XCTAssertFalse(json.contains("TOPSECRET"))
     XCTAssertTrue(json.contains("Jackett"))
     do {
-      _ = try await store.add(IndexerDraft(name: "jackett", url: "https://other.example/api", key: "k"))
+      _ = try await store.add(
+        IndexerDraft(name: "jackett", url: "https://other.example/api", key: "k"))
       XCTFail("duplicate name must be refused")
     } catch { XCTAssertEqual(error as? IndexerDraft.Problem, .duplicate) }
     store.setEnabled(false, for: TorrentIndexer.internetArchiveID)
@@ -576,14 +636,19 @@ final class TorrentSearchTests: XCTestCase {
     let good = torznabIndexer("Jackett", host: "j.example")
     let down = torznabIndexer("Prowlarr", host: "p.example")
     StubProtocol.set("j.example") { _ in
-      .response(status: 200, body: Feed.rss(
-        Feed.item("Sintel (2010) 1080p", hash: Feed.hashA, seeders: 212, peers: 230, size: 1_100_000_000),
-        Feed.item("Sintel (2010) 4K HDR", hash: Feed.hashB, seeders: 4, peers: 9, size: 11_800_000_000)))
+      .response(
+        status: 200,
+        body: Feed.rss(
+          Feed.item(
+            "Sintel (2010) 1080p", hash: Feed.hashA, seeders: 212, peers: 230, size: 1_100_000_000),
+          Feed.item(
+            "Sintel (2010) 4K HDR", hash: Feed.hashB, seeders: 4, peers: 9, size: 11_800_000_000)))
     }
     StubProtocol.set("p.example") { _ in .response(status: 503, body: "") }
     let (model, store, _) = makeModel(custom: [good, down], builtIns: true)
     let controller = TorrentController(
-      consent: TorrentConsent(defaults: UserDefaults(suiteName: "Myra-snap-\(UUID())") ?? .standard),
+      consent: TorrentConsent(
+        defaults: UserDefaults(suiteName: "Myra-snap-\(UUID())") ?? .standard),
       indexers: store)
     model.query = "Sintel"
     model.search()
@@ -621,7 +686,8 @@ final class TorrentSearchTests: XCTestCase {
   @MainActor
   func testSearchTabCommandSeamSwitchesTabAndRequestsFocus() {
     let controller = TorrentController(
-      consent: TorrentConsent(defaults: UserDefaults(suiteName: "Myra-search-\(UUID())") ?? .standard))
+      consent: TorrentConsent(
+        defaults: UserDefaults(suiteName: "Myra-search-\(UUID())") ?? .standard))
     XCTAssertEqual(controller.selectedTab, .transfers)
     controller.showSearch()
     XCTAssertEqual(controller.selectedTab, .search)
@@ -636,7 +702,15 @@ private final class Locked<Value: Sendable>: @unchecked Sendable {
   private var stored: Value
   init(_ value: Value) { stored = value }
   var value: Value {
-    get { lock.lock(); defer { lock.unlock() }; return stored }
-    set { lock.lock(); stored = newValue; lock.unlock() }
+    get {
+      lock.lock()
+      defer { lock.unlock() }
+      return stored
+    }
+    set {
+      lock.lock()
+      stored = newValue
+      lock.unlock()
+    }
   }
 }

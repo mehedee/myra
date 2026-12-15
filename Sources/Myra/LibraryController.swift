@@ -286,7 +286,8 @@ final class LibraryController: ObservableObject {
       case .queued, .notScanned: break
       }
     }
-    let current = run.firstIndex { $0.state == .indexing }.map { $0 + 1 } ?? min(finished + 1, run.count)
+    let current =
+      run.firstIndex { $0.state == .indexing }.map { $0 + 1 } ?? min(finished + 1, run.count)
     let value = IndexingProgress(
       currentSource: current, sourceCount: run.count,
       videosFound: run.reduce(0) { $0 + $1.videosFound },
@@ -375,7 +376,9 @@ final class LibraryController: ObservableObject {
         expectedFolders = perRoot
         progress = GlobalSearchProgress(sourcesTotal: runSourceIDs.count)
         indexing = IndexingProgress(sourceCount: runSourceIDs.count)
-        for sourceID in runSourceIDs { applySourceUpdate(SourceRunUpdate(sourceID: sourceID, state: .queued)) }
+        for sourceID in runSourceIDs {
+          applySourceUpdate(SourceRunUpdate(sourceID: sourceID, state: .queued))
+        }
         await refreshLibraryTotal()
         let indexer = LibraryIndexer(
           directoryService: directoryService, retryPolicy: retryPolicy, retryDelay: retryDelay)

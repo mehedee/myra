@@ -10,7 +10,8 @@ final class PlayerPlaybackExtrasTests: XCTestCase {
     XCTAssertEqual(PlayerSubtitleSync.clamped(40_000), PlayerSubtitleSync.limitMilliseconds)
     XCTAssertEqual(PlayerSubtitleSync.clamped(-40_000), -PlayerSubtitleSync.limitMilliseconds)
     XCTAssertEqual(PlayerSubtitleSync.adjusted(0, by: -100), -100)
-    XCTAssertEqual(PlayerSubtitleSync.adjusted(29_950, by: 100), PlayerSubtitleSync.limitMilliseconds)
+    XCTAssertEqual(
+      PlayerSubtitleSync.adjusted(29_950, by: 100), PlayerSubtitleSync.limitMilliseconds)
     XCTAssertEqual(PlayerSubtitleSync.microseconds(250), 250_000)
     XCTAssertEqual(PlayerSubtitleSync.label(250), "+250 ms")
     XCTAssertEqual(PlayerSubtitleSync.label(-100), "−100 ms")

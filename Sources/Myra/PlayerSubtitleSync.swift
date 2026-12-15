@@ -1,4 +1,4 @@
-import SwiftUI
+import Foundation
 
 /// Subtitle timing in whole milliseconds. Positive values show subtitles later.
 enum PlayerSubtitleSync {
@@ -42,44 +42,5 @@ enum PlayerSubtitleSync {
 
   static func stored(key: String, in state: PlayerPersonalState) -> Int {
     state.subtitleSync?[key] ?? 0
-  }
-}
-
-/// Subtitle sync row shown in the player's subtitle popover: step buttons, value and reset.
-struct PlayerSubtitleSyncControl: View {
-  @ObservedObject var player: EmbeddedPlayerModel
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      HStack(spacing: 10) {
-        Text("Subtitle sync").font(.callout)
-        Spacer(minLength: 12)
-        Button {
-          player.nudgeSubtitleSync(by: -PlayerSubtitleSync.stepMilliseconds)
-        } label: {
-          Text("−\(PlayerSubtitleSync.stepMilliseconds) ms")
-        }
-        .accessibilityLabel("Subtitles earlier by \(PlayerSubtitleSync.stepMilliseconds) milliseconds")
-        Text(PlayerSubtitleSync.label(player.subtitleSyncMilliseconds))
-          .monospacedDigit()
-          .frame(minWidth: 84)
-          .accessibilityLabel("Subtitle offset")
-          .accessibilityValue(PlayerSubtitleSync.label(player.subtitleSyncMilliseconds))
-        Button {
-          player.nudgeSubtitleSync(by: PlayerSubtitleSync.stepMilliseconds)
-        } label: {
-          Text("+\(PlayerSubtitleSync.stepMilliseconds) ms")
-        }
-        .accessibilityLabel("Subtitles later by \(PlayerSubtitleSync.stepMilliseconds) milliseconds")
-        Button("Reset") { player.setSubtitleSync(0) }
-          .disabled(player.subtitleSyncMilliseconds == 0)
-      }
-      .buttonStyle(.bordered)
-      .controlSize(.small)
-      Text("Remembered for this title.")
-        .font(.caption)
-        .foregroundStyle(.secondary)
-    }
-    .frame(width: 360, alignment: .leading)
   }
 }

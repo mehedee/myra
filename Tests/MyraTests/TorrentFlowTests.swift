@@ -29,10 +29,12 @@ final class TorrentFlowTests: XCTestCase {
 
   func testDisplayNameComesFromDnParameterOnly() {
     XCTAssertEqual(
-      TorrentLinkRouter.displayName(magnet: "magnet:?xt=urn:btih:\(fixtureHash)&dn=Show%20Name+S01"),
+      TorrentLinkRouter.displayName(
+        magnet: "magnet:?xt=urn:btih:\(fixtureHash)&dn=Show%20Name+S01"),
       "Show Name S01")
     XCTAssertNil(TorrentLinkRouter.displayName(magnet: "magnet:?xt=urn:btih:\(fixtureHash)"))
-    XCTAssertNil(TorrentLinkRouter.displayName(magnet: "magnet:?xt=urn:btih:\(fixtureHash)&dn=%20%20"))
+    XCTAssertNil(
+      TorrentLinkRouter.displayName(magnet: "magnet:?xt=urn:btih:\(fixtureHash)&dn=%20%20"))
   }
 
   // MARK: Consent
@@ -82,7 +84,8 @@ final class TorrentFlowTests: XCTestCase {
     while controller.consentRequest == nil && Date.now < deadline {
       try await Task.sleep(for: .milliseconds(20))
     }
-    XCTAssertEqual(controller.consentRequest, .magnet("magnet:?xt=urn:btih:\(fixtureHash)&dn=Opened"))
+    XCTAssertEqual(
+      controller.consentRequest, .magnet("magnet:?xt=urn:btih:\(fixtureHash)&dn=Opened"))
     XCTAssertTrue(controller.jobs.isEmpty)
     controller.shutdown()
   }

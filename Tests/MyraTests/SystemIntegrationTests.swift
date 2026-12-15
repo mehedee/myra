@@ -84,7 +84,8 @@ final class SystemIntegrationTests: XCTestCase {
     XCTAssertTrue(MenuBarText.canToggleIndexing(snapshot(indexing: .paused)))
     XCTAssertFalse(MenuBarText.canToggleIndexing(snapshot(indexing: .completed)))
     XCTAssertEqual(MenuBarText.pauseIndexingTitle(snapshot(indexing: .paused)), "Resume Indexing")
-    XCTAssertEqual(MenuBarText.pauseIndexingTitle(snapshot(indexing: .refreshing)), "Pause Indexing")
+    XCTAssertEqual(
+      MenuBarText.pauseIndexingTitle(snapshot(indexing: .refreshing)), "Pause Indexing")
   }
 
   func testDownloadsLinePluralisesAndShowsSpeed() {
@@ -132,7 +133,8 @@ final class SystemIntegrationTests: XCTestCase {
     XCTAssertEqual(entries[0].contentDescription, "Myra · Movie · 2010")
     XCTAssertEqual(entries[1].contentDescription, "Myra · TV Series")
     for entry in entries {
-      XCTAssertFalse(entry.contentDescription.contains("/"), "No file paths are offered to Spotlight.")
+      XCTAssertFalse(
+        entry.contentDescription.contains("/"), "No file paths are offered to Spotlight.")
     }
   }
 

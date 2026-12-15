@@ -1,8 +1,8 @@
 # Myra
 
-**Myra 3.0.4 · build 12** — a personal native macOS entertainment library, player, and downloader. Browse h5ai, Apache, and nginx HTTP directory listings, organise movies and series, and play directly from your sources or completed downloads.
+**Myra 5.0.0 · build 16** — a personal native macOS entertainment library, player, and downloader. Browse h5ai, Apache, and nginx HTTP directory listings, organise movies and series, and play directly from your sources or completed downloads.
 
-Version 3.0.4 adds a Tonight's pick banner and mood chips on Home, ranked on your Mac from your mood, the time of day and your viewing history, with More Like This, Less Like This and Not Tonight feedback. Version 3.0.3 added tabbed Settings, resilient incremental library indexing, and experimental torrent discovery and playback.
+Version 5.0 is a new design: Home opens on your next action, the Tonight line fits titles into your evening, **Pick for Me** has **Suggest Another**, trailers play inside Myra, languages and Anime have their own categories, and series with many seasons stay easy to move through. See the [release notes](docs/release-notes-5.0.0.md).
 
 ## Requirements and installation
 
@@ -15,84 +15,68 @@ This personal build is ad-hoc signed, not notarized. Finder may require **Open**
 
 ## Screenshots
 
-A tour of Myra's native macOS interface: personal discovery, AI assistance, grouped episodes, offline downloads, and embedded VLC controls.
+These are rendered from Myra's own views with an isolated demo library, not a personal one. Titles, ratings and AI answers are sample data. The coloured covers are what Myra draws for a title that has no artwork yet; with a TMDB token or artwork on your source, real posters and stills appear. The player picture shows the controls without video.
 
-These screenshots are rendered from Myra's actual views using an isolated demo library, not a personal library. Posters are placeholders; titles, ratings, file availability, and AI responses are sample data. The player preview shows its controls without a running video. Real artwork and metadata depend on your configured sources and metadata providers.
+### Home
 
-### Home and Continue Watching
+![Myra Home with the Now plate, the Tonight time line, category tiles and Recently Added](docs/screenshots/home-wide.png)
 
-Resume unfinished titles, browse rating-based shelves, and narrow your library with genre, language, year, source, and watched filters.
+### Movies and categories
 
-![Myra Home with Continue Watching, resume progress, discovery shelves, and library filters](docs/screenshots/home-wide.png)
+![The Movies page with English, Hindi, Anime and Other Languages chips, filters, sort and cover size](docs/screenshots/movies.png)
+
+### A series with many seasons
+
+![A series page with a fixed summary, a season menu showing Season 1 of 22, an episode strip and the episode list](docs/screenshots/series-page.png)
 
 <details>
-<summary>Search — show only matching titles and shelves</summary>
+<summary>Pick for Me — with Suggest Another</summary>
 
-Search keeps relevant shelves visible and hides empty ones, without losing your other filters.
-
-![Myra Home searching for Dune with only matching Continue Watching and Top Rated shelves](docs/screenshots/home-search-matches.png)
+![Pick for Me showing one title with its reasons, Play, Suggest Another, Details, Not Tonight and Close](docs/screenshots/pick-suggestion.png)
 
 </details>
 
 <details>
-<summary>Pick Something — discovery with details and available versions</summary>
+<summary>Player — one panel for episodes, subtitles, audio and picture</summary>
 
-Find an unwatched title, inspect its details, manage your watchlist, and choose an available quality or source version.
-
-![Myra suggestion window with title details, watchlist actions, and grouped 1080p and 2160p versions](docs/screenshots/pick-suggestion.png)
+![The player with its controls and the floating Episodes panel, including an episode that is not in the library](docs/screenshots/player-panel.png)
 
 </details>
 
 <details>
-<summary>TV series — grouped seasons, episodes, and quality versions</summary>
+<summary>Search</summary>
 
-Choose a concrete episode from collapsible seasons; alternate versions stay grouped under the same episode.
-
-![Myra episode chooser showing collapsible seasons and alternate episode versions](docs/screenshots/season-episode-chooser.png)
+![Myra Home searching for Dune](docs/screenshots/home-search-matches.png)
 
 </details>
 
 <details>
-<summary>Myra AI — assistance grounded in your catalogue</summary>
+<summary>Ask Myra — answers grounded in your catalogue</summary>
 
-Ask for summaries, recommendations, comparisons, and more, then play or save a result. This preview uses a deterministic demo response, not a live model request.
-
-![Myra AI workspace with a selected catalogue title, sample short summary, Play, and Add to Watchlist actions](docs/screenshots/myra-ai-workspace-result.png)
+![The Ask Myra workspace with a sample short summary, Play and Add to Watchlist](docs/screenshots/myra-ai-workspace-result.png)
 
 </details>
 
 <details>
-<summary>Offline Library — play completed downloads without remote sources</summary>
+<summary>Downloads — play without the source</summary>
 
-Browse downloaded titles and their versions, with clear warnings when a local file or drive is missing.
-
-![Myra Offline Library with grouped downloaded versions and a missing-file warning](docs/screenshots/offline-library.png)
-
-</details>
-
-<details>
-<summary>Embedded player — VLC playback controls inside Myra</summary>
-
-Access seeking, audio and subtitle controls, playback speed, repeat, and volume directly in the app.
-
-![Myra embedded VLC player interface with seekbar, playback controls, audio and subtitle controls, and volume](docs/screenshots/player-controls.png)
+![Downloaded titles with their versions and a missing-file warning](docs/screenshots/offline-library.png)
 
 </details>
 
 ## Home and personal library
 
-
-- Continue Watching resumes the most recently played movie version or episode.
-- Clear Continue Watching with confirmation; unfinished resume records are removed without deleting media or changing watched state. Current playback continues and may be recorded again on a future play.
-- Home searches hide shelves with no matching titles; clearing the search restores shelves without resetting other filters or expanded-shelf choices.
-- Vote-weighted Top Rated Movies, Series to Watch, Latest Releases, Recently Added, Watchlist, followed-series episode indicators, and personal collections.
-- Search and a single row of genre, language, year, source, rating, and watched filters.
-- Search ("Search or ask Myra"), **Pick Something**, **Myra AI**, **Filters** and **More** live in the window toolbar. Filters open in a popover; an active-filter summary offers Clear Filters. Typing a sentence offers **Ask Myra**, which opens the assistant with that text and sends nothing until you ask.
-- **Up Next** shows unfinished movies and episodes as wide tiles with progress and time left; **Clear Up Next** is in the row's menu. Title cards show Play and Watchlist on hover, with every other action in the ⋯ and right-click menus.
-- **Tonight's pick** suggests one unwatched title for right now, ranked on your Mac from the selected mood, the time of day, an explicit or estimated time budget, your viewing history and feedback. **Another** shows the next suggestion; **Why?** lists the reasons. No AI request is made.
-- **In the mood for** chips (Cosy, Thrilling, Funny, Mind-bending, Feel-good, Something short, Background, Learn something) add a ranked shelf. Card menus offer More Like This, Less Like This, and Not Tonight (hidden for about 18 hours); feedback is saved with personal data and included in export.
-- **Pick something** waits for current Home filters, offers filter reset when no unwatched title matches, and opens a separate suggestion window with artwork, details, Play, and Another Pick. It does not add a Home shelf.
-- Alternate quality/source releases group under one title or episode. Choose a version before playing; season cards collapse in the episode chooser.
+- **Now** shows one next action: resume the last unfinished title, the next episode, or a good pick for this moment, with the time left and the time it ends.
+- **Tonight** draws the evening as a line of time. Blocks are as wide as the time they need; drag **Finish by** to set a limit, choose a mood, shuffle, or switch to a plain list. Titles need a known running time. Ranking happens on your Mac from mood, time of day, history and feedback; no AI request is made.
+- **Pick for Me** (⇧⌘P) suggests one title from the page you are on, with reasons. **Suggest Another** (⌘D) moves to the next without repeating; **Not Tonight** hides a title for about 18 hours. Nothing plays until you press Play.
+- **Categories** such as English Movies, Hindi Movies, Anime, Other Languages, Kids and Family and TV Series appear from the first matching title. They come from TMDB, then your folder names, then file names. **Customise Home** hides, pins and reorders categories and sections.
+- **Movies** and **TV Series** pages offer category chips, genre, language, year, quality and source filters, sorting and cover size.
+- **Title pages** open in the window. Back (⌘[) and Forward (⌘]) keep the scroll position and filters of the page underneath.
+- **Series pages** keep the summary still while only the episodes scroll. A season menu shows progress for each season, the episode strip jumps to any episode, and gaps are marked "Not in your library".
+- **Releases**: Myra plays the highest resolution, then the smallest file at that resolution. Choose another release on the title page, or remember a quality for one title. Resume always continues the exact file.
+- **Trailers** play over the window in YouTube's embedded player, with no cookies kept. Myra looks one up only when you press Trailer, which needs a TMDB token. If the owner does not allow embedding, Myra offers to open the browser.
+- **Open Quickly** (⌘K) finds titles, categories, pages and actions.
+- Continue Watching, New Episodes, Recommended, Recently Added, Watchlist, smart and personal collections, ratings and private notes. Clear Continue Watching asks first and does not delete media or change watched state.
 - Correct Match resolves ambiguous names, years, types, and optional TMDB IDs without renaming files.
 - Optional TMDB Read Access Token provides posters, descriptions, ratings, genres, dates, and runtimes. Metadata updates run in bounded batches of 50. Ambiguous matches need review. Home uses cached metadata offline.
 - Personal JSON export/import includes collections, watchlist, watched/followed status, history, corrections, sources, playback preferences, and markers, with preview, merge/replacement, and pre-import backups. Secrets and security bookmarks are excluded; credential-bearing sources and downloaded paths may require reconnecting.
@@ -111,7 +95,7 @@ the signed appcast to be published. See [update preparation and recovery](docs/u
 
 ## Myra AI
 
-Open **Myra AI** on Home or a title's Details. All generation is explicit and cancellable; startup and indexing never run AI automatically.
+Open **Ask Myra** (⇧⌘K) from the header, Open Quickly or a title's Details. All generation is explicit and cancellable; startup and indexing never run AI automatically.
 
 | Feature | What it does |
 | --- | --- |
@@ -145,10 +129,10 @@ A search/pick/plan may use two model generations (intent extraction and results)
 - SQLite precomputed search grams bound candidate retrieval; broad queries return the highest-ranked candidates from a bounded set.
 - Home opens from the saved index while refreshes scan changes. Valid video records are written to the main index in 500-record chunks while scanning continues. A file or directory failure is reported without stopping other work; prior rows covered by failed paths are retained. Stale-row reconciliation runs only after traversal completes, while cancellation keeps committed chunks and skips reconciliation. Database/storage failures still stop the refresh.
 - Per-source/folder schedules and manual selective refresh, cached listing validators where supported, force rescans, cancellation, progress, and unavailable-source guidance.
-- The footer refresh control opens indexing options. Low Impact indexing reduces concurrency and UI update churn.
+- The library status at the bottom of the sidebar opens indexing options. Low Impact indexing reduces concurrency and UI update churn.
 - Separate personal history survives rebuilding the index. Schema 4 adds search documents and backs up an older database before migration.
 
-Settings are grouped into six visible tabs: General, Library, Downloads, Playback, Discovery, and Torrents. The existing Save Settings action remains available across sections.
+Settings (⌘,) has tabs for General, Library, Downloads, Playback, AI, Torrents, Data and Advanced.
 
 ## Experimental torrent discovery and playback
 
@@ -160,9 +144,9 @@ Settings are grouped into six visible tabs: General, Library, Downloads, Playbac
 ## Playback and subtitles
 
 - Bundled VLC playback with seek/resume, Previous/Next, pause/stop, volume/mute capped at 100%, speed, audio/subtitle tracks, offsets, chapters, aspect/crop, deinterlace, and repeat.
-- Transport controls centred, options left, volume right; compact glass header and controls preserve video space.
-- Episodes / Files and grouped versions; auto-next follows natural episode/file order. The last item returns to Library; repeat retains the current item.
-- Native fullscreen hides chrome and shows controls on interaction. Space toggles playback; arrows seek/adjust volume; Escape exits. Browser position and window chrome restore on return.
+- The seek bar is cut at chapters and shows the time left and the finish time. One panel holds Episodes, Subtitles, Audio, Picture, Chapters, Markers and Playback. It floats over the video, or can be docked beside it.
+- Previous and Next episode (⌘[ and ⌘] in the player); auto-next follows natural episode/file order. The last item returns to Library; repeat retains the current item.
+- Native fullscreen hides chrome and shows controls on interaction. Space toggles playback; arrows seek/adjust volume; Escape closes the panel, then full screen, then the player. Browser position and window chrome restore on return.
 - English track defaults, saved language preferences, manual track overrides, intro/outro markers, optional automatic skipping, and alternate-version recovery.
 - Offline Library checks completed downloads and plays local files, retaining missing records with reconnection guidance.
 - Free-first subtitles: embedded tracks, nearby downloaded sidecars, owned cache, or manual SRT/ASS/SSA/VTT import. Browser search opens OpenSubtitles.org for manual discovery.

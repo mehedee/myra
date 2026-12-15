@@ -88,10 +88,15 @@ final class AccentPaletteTests: XCTestCase {
   }
 
   private func expectedRGB(_ hex: UInt32) -> [CGFloat] {
-    [CGFloat((hex >> 16) & 0xFF) / 255, CGFloat((hex >> 8) & 0xFF) / 255, CGFloat(hex & 0xFF) / 255]
+    [
+      CGFloat((hex >> 16) & 0xFF) / 255, CGFloat((hex >> 8) & 0xFF) / 255,
+      CGFloat(hex & 0xFF) / 255,
+    ]
   }
 }
 
+// Named like the assertion it extends.
+// swift-format-ignore: AlwaysUseLowerCamelCase
 private func XCTAssertEqual(
   _ lhs: [CGFloat], _ rhs: [CGFloat], accuracy: CGFloat, file: StaticString = #filePath,
   line: UInt = #line

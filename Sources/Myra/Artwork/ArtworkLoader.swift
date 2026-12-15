@@ -10,8 +10,9 @@ actor ArtworkLoader {
     case disallowedURL, badResponse, notImage, tooLarge
   }
 
-  static let shared = ArtworkLoader(cache: ArtworkDiskCache(
-    storage: FileArtworkCacheStorage(directory: ArtworkDiskCache.defaultDirectory())))
+  static let shared = ArtworkLoader(
+    cache: ArtworkDiskCache(
+      storage: FileArtworkCacheStorage(directory: ArtworkDiskCache.defaultDirectory())))
 
   private let cache: ArtworkDiskCache
   private let session: URLSession
@@ -37,13 +38,27 @@ actor ArtworkLoader {
     if url.isFileURL {
       return try Data(contentsOf: url)
     }
-    guard ArtworkHostPolicy.allowsRemote(url) else { throw LoadError.disallowedURL }
+    let fromSource = !ArtworkHostPolicy.allowsRemote(url) && ArtworkSourceRoots.shared.allows(url)
+    guard fromSource || ArtworkHostPolicy.allowsRemote(url) else { throw LoadError.disallowedURL }
     if let cached = await cache.data(for: url) { return cached }
 
     var request = URLRequest(url: url)
     request.httpShouldHandleCookies = false
     request.setValue("image/*", forHTTPHeaderField: "Accept")
-    let (data, response) = try await session.data(for: request)
+    if fromSource {
+      guard !ArtworkSourceRoots.shared.isBackingOff(url) else { throw LoadError.badResponse }
+      request.timeoutInterval = 8
+    }
+    let data: Data
+    let response: URLResponse
+    do {
+      (data, response) = try await session.data(for: request)
+    } catch {
+      if fromSource, (error as? URLError)?.code != .cancelled, !Task.isCancelled {
+        ArtworkSourceRoots.shared.noteFailure(url)
+      }
+      throw error
+    }
     guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
       throw LoadError.badResponse
     }
@@ -61,7 +76,10 @@ private final class ArtworkRedirectPolicy: NSObject, URLSessionTaskDelegate, @un
     willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
     completionHandler: @escaping @Sendable (URLRequest?) -> Void
   ) {
-    let allowed = request.url.map(ArtworkHostPolicy.allowsRemote) ?? false
+    let allowed =
+      request.url.map {
+        ArtworkHostPolicy.allowsRemote($0) || ArtworkSourceRoots.shared.allows($0)
+      } ?? false
     completionHandler(allowed ? request : nil)
   }
 }

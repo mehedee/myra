@@ -5,6 +5,7 @@ enum HomeCategoryKind: String, CaseIterable, Codable, Sendable, Identifiable {
   case englishMovies = "english-movies"
   case hindiMovies = "hindi-movies"
   case anime
+  case otherLanguages = "other-languages"
   case tvSeries = "tv-series"
   case koreanSeries = "korean-series"
   case documentaries
@@ -17,6 +18,7 @@ enum HomeCategoryKind: String, CaseIterable, Codable, Sendable, Identifiable {
     case .englishMovies: "English Movies"
     case .hindiMovies: "Hindi Movies"
     case .anime: "Anime"
+    case .otherLanguages: "Other Languages"
     case .tvSeries: "TV Series"
     case .koreanSeries: "Korean Series"
     case .documentaries: "Documentaries"
@@ -33,6 +35,8 @@ enum HomeCategoryKind: String, CaseIterable, Codable, Sendable, Identifiable {
       "Movies whose TMDB or OMDb language is Hindi, or that sit in a Hindi or Bollywood folder, or carry a Hindi tag in the file name."
     case .anime:
       "Japanese animation by TMDB or OMDb, any title inside an Anime folder, or an Anime tag in the file name when nothing else is known."
+    case .otherLanguages:
+      "Movies in a known language other than English or Hindi, by TMDB, OMDb or their folder. Movies with no known language are listed under Language unknown instead."
     case .tvSeries:
       "Series that do not belong to Korean Series or Anime."
     case .koreanSeries:
@@ -57,6 +61,8 @@ enum HomeCategoryKind: String, CaseIterable, Codable, Sendable, Identifiable {
 enum HomeCategoryRules {
   /// A category appears on Home only once it has at least this many titles.
   static let minimumTitleCount = 8
+  /// A category gets a Browse tile and its own page from the first title.
+  static let minimumBrowseCount = 1
 }
 
 /// An automatic shelf with its titles already ordered for display.

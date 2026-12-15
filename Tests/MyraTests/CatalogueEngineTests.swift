@@ -7,7 +7,7 @@ final class CatalogueEngineTests: XCTestCase {
   private var fixtures: [LibraryFixture] = []
 
   override func tearDown() {
-    fixtures.forEach { $0.remove() }
+    for fixture in fixtures { fixture.remove() }
     fixtures = []
     super.tearDown()
   }
@@ -63,7 +63,10 @@ final class CatalogueEngineTests: XCTestCase {
     XCTAssertEqual(ids(incremental.titles), ids(expected))
     XCTAssertEqual(
       incremental.titles.map { $0.versions.count }, expected.map { $0.versions.count })
-    XCTAssertFalse(incremental.titles.flatMap(\.versions).contains { $0.id == removedURL.entry.url.absoluteString })
+    XCTAssertFalse(
+      incremental.titles.flatMap(\.versions).contains {
+        $0.id == removedURL.entry.url.absoluteString
+      })
     let check = try await library.index.verifyCatalogue()
     XCTAssertTrue(check.ok, "\(check)")
   }
@@ -119,7 +122,8 @@ final class CatalogueEngineTests: XCTestCase {
     let after = try await library.index.videoCount()
     XCTAssertEqual(before, after)
     // The backup opens as a database holding the same videos.
-    let backup = try LibraryIndex(url: LegacyHomeCache.backupURL(for: library.index), searchable: false)
+    let backup = try LibraryIndex(
+      url: LegacyHomeCache.backupURL(for: library.index), searchable: false)
     let backedUp = try await backup.videoCount()
     XCTAssertEqual(backedUp, before)
   }
@@ -128,14 +132,19 @@ final class CatalogueEngineTests: XCTestCase {
     let library = try await fixture(titles: 100)
     let revision = try await library.index.revision()
     let legacy = LegacyHomeCache.url(for: library.index)
-    try Data("{\"format\":2,\"revision\":\(revision),\"titles\":[{\"kind\":\"movie\",\"versions\":[{\"relativePath\":\"a\"}]}]}".utf8)
-      .write(to: legacy)
+    try Data(
+      "{\"format\":2,\"revision\":\(revision),\"titles\":[{\"kind\":\"movie\",\"versions\":[{\"relativePath\":\"a\"}]}]}"
+        .utf8
+    )
+    .write(to: legacy)
     _ = try await EntertainmentCatalogueWorker().prepare(index: library.index, personal: .init())
-    XCTAssertTrue(FileManager.default.fileExists(atPath: legacy.path), "Mismatching counts keep the JSON")
+    XCTAssertTrue(
+      FileManager.default.fileExists(atPath: legacy.path), "Mismatching counts keep the JSON")
   }
 
   func testFiltersWorkFromFoldersAndFileNamesWithoutMetadata() async throws {
-    let library = try await LibraryFixtureBuilder.build(spec: .small(titles: 300), withMetadata: false)
+    let library = try await LibraryFixtureBuilder.build(
+      spec: .small(titles: 300), withMetadata: false)
     fixtures.append(library)
     let prepared = try await EntertainmentCatalogueWorker().prepare(
       index: library.index, personal: .init())
@@ -154,9 +163,10 @@ final class CatalogueEngineTests: XCTestCase {
       prepared.titles, personal: .init(),
       filter: HomeCatalogueFilter(query: "", selection: selection, revision: 1))
     XCTAssertFalse(projection.filtered.isEmpty)
-    XCTAssertTrue(projection.filtered.allSatisfy { title in
-      title.versions.contains { $0.media.relativePath.hasPrefix("Bollywood/Action/") }
-    })
+    XCTAssertTrue(
+      projection.filtered.allSatisfy { title in
+        title.versions.contains { $0.media.relativePath.hasPrefix("Bollywood/Action/") }
+      })
     XCTAssertEqual(projection.options, options, "Home and the provider share one list")
   }
 
@@ -208,11 +218,15 @@ final class CatalogueEngineTests: XCTestCase {
     let candidates = LibraryCleanup.plan(
       libraryIndexURL: library.index.url, catalogueVerified: true,
       temporaryDirectory: directory.appending(path: "no-temp"))
-    XCTAssertEqual(Set(candidates.map(\.url.lastPathComponent)),
-      Set([older.lastPathComponent, LegacyHomeCache.url(for: library.index).lastPathComponent,
-           LegacyHomeCache.retiredURL(for: library.index).lastPathComponent].filter {
-        FileManager.default.fileExists(atPath: directory.appending(path: $0).path)
-      }))
+    XCTAssertEqual(
+      Set(candidates.map(\.url.lastPathComponent)),
+      Set(
+        [
+          older.lastPathComponent, LegacyHomeCache.url(for: library.index).lastPathComponent,
+          LegacyHomeCache.retiredURL(for: library.index).lastPathComponent,
+        ].filter {
+          FileManager.default.fileExists(atPath: directory.appending(path: $0).path)
+        }))
     let report = LibraryCleanup.perform(candidates)
     XCTAssertTrue(report.failed.isEmpty)
     XCTAssertTrue(FileManager.default.fileExists(atPath: library.index.url.path))
@@ -246,12 +260,15 @@ final class CatalogueEngineTests: XCTestCase {
       library.refresh(roots: [rooted], manual: true)
     }
     actions.refreshNow()
-    XCTAssertTrue(IndexingSnapshot.make(library: library, catalogueCount: 0, categories: [category]).isRunning)
+    XCTAssertTrue(
+      IndexingSnapshot.make(library: library, catalogueCount: 0, categories: [category]).isRunning)
     actions.pause()
-    XCTAssertTrue(IndexingSnapshot.make(library: library, catalogueCount: 0, categories: [category]).isPaused)
+    XCTAssertTrue(
+      IndexingSnapshot.make(library: library, catalogueCount: 0, categories: [category]).isPaused)
     actions.resume()
     for _ in 0..<500 where library.isRefreshing { try await Task.sleep(for: .milliseconds(10)) }
-    let snapshot = IndexingSnapshot.make(library: library, catalogueCount: 2, categories: [category])
+    let snapshot = IndexingSnapshot.make(
+      library: library, catalogueCount: 2, categories: [category])
     XCTAssertFalse(snapshot.isRunning)
     XCTAssertEqual(snapshot.sources.first?.state, .indexed)
     XCTAssertEqual(snapshot.sources.first?.titles, 2)

@@ -375,7 +375,9 @@ struct SubtitleSettingsSection: View {
       SettingsRow(title: "Account") {
         HStack(spacing: 6) {
           if isSigningIn { ProgressView().controlSize(.small) }
-          Link("Get an API key", destination: URL(string: "https://www.opensubtitles.com/en/consumers")!)
+          Link(
+            "Get an API key",
+            destination: URL(string: "https://www.opensubtitles.com/en/consumers")!)
           Button("Save") {
             do {
               try SubtitleCredentialStore.save(credentials)

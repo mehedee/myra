@@ -60,22 +60,6 @@ final class EntertainmentUISnapshotTests: XCTestCase {
     XCTAssertEqual(coordinator.entertainment.catalogue.count, 3)
     let dune = try XCTUnwrap(coordinator.entertainment.catalogue.first { $0.name == "Dune" })
     XCTAssertEqual(dune.versions.count, 2)
-    let catalogue = coordinator.entertainment.catalogue
-    XCTAssertNil(EntertainmentPick.select(from: [], watched: [], excluding: nil))
-    XCTAssertNil(
-      EntertainmentPick.select(from: catalogue, watched: Set(catalogue.map(\.id)), excluding: nil))
-    XCTAssertEqual(
-      EntertainmentPick.select(from: [dune], watched: [], excluding: dune.id)?.id, dune.id)
-    let alternate = try XCTUnwrap(catalogue.first { $0.id != dune.id })
-    for _ in 0..<100 {
-      XCTAssertEqual(
-        EntertainmentPick.select(from: [dune, alternate], watched: [], excluding: dune.id)?.id,
-        alternate.id)
-      XCTAssertEqual(
-        EntertainmentPick.select(from: [dune, alternate], watched: [alternate.id], excluding: nil)?
-          .id,
-        dune.id)
-    }
     for title in coordinator.entertainment.catalogue {
       let metadata = EntertainmentMetadata(
         providerID: title.kind == .movie ? 438631 : 95396,
@@ -107,16 +91,39 @@ final class EntertainmentUISnapshotTests: XCTestCase {
     try await renderHosted(
       UpdateSettingsSection(updater: coordinator.updater), width: 620, height: 400,
       name: "update-settings.png")
+    coordinator.pick = PickSession(
+      scope: "your library",
+      picks: MyraRecommender.recommend(
+        titles: coordinator.entertainment.catalogue, personal: coordinator.entertainment.personal,
+        context: MyraViewingContext()))
+    XCTAssertEqual(coordinator.pick?.canSuggestAnother, true)
     try await renderHosted(
-      EntertainmentPickView(
-        title: enrichedPick, store: coordinator.entertainment, filters: "all sources",
-        anotherPick: {}, play: { _ in }),
-      width: 900, height: 740, name: "pick-suggestion.png")
+      PickView(coordinator: coordinator, store: coordinator.entertainment, openTitle: { _ in }),
+      width: 720, height: 420, name: "pick-suggestion.png")
+    coordinator.pick = PickSession(scope: "your library", picks: [])
     try await renderHosted(
-      EntertainmentPickView(
-        title: nil, store: coordinator.entertainment, filters: "all sources",
-        anotherPick: {}, play: { _ in }),
-      width: 720, height: 560, name: "pick-empty.png")
+      PickView(coordinator: coordinator, store: coordinator.entertainment, openTitle: { _ in }),
+      width: 720, height: 420, name: "pick-empty.png")
+    coordinator.pick = nil
+    for title in coordinator.entertainment.catalogue {
+      try await renderHosted(
+        TitlePage(
+          coordinator: coordinator, store: coordinator.entertainment, titleID: title.id
+        ) { _, _ in },
+        width: 1000, height: 800, name: "title-\(title.name).png")
+    }
+    try await renderHosted(
+      SeeAllPage(
+        coordinator: coordinator, store: coordinator.entertainment,
+        filters: LibraryFilterModel(), request: .init(name: "Movies", source: .movies)),
+      width: 1100, height: 760, name: "movies-page.png")
+    try await renderHosted(
+      CustomiseHomeSheet(store: coordinator.entertainment), width: 620, height: 620,
+      name: "customise-home.png")
+    try await renderHosted(
+      CommandPalette(
+        coordinator: coordinator, store: coordinator.entertainment, askMyra: { _ in }, close: {}),
+      width: 900, height: 620, name: "open-quickly.png")
     try await renderHosted(
       HomeView(coordinator: coordinator, store: coordinator.entertainment), width: 780,
       height: 1400, name: "home-compact.png")
@@ -132,8 +139,6 @@ final class EntertainmentUISnapshotTests: XCTestCase {
         titles: coordinator.entertainment.catalogue, personal: coordinator.entertainment.personal,
         context: MyraViewingContext(mood: .mindBending)
       ).first)
-    try await renderHosted(
-      TonightWhyView(pick: tonight), width: 300, height: 200, name: "tonight-why.png")
     coordinator.entertainment.react(.like, to: tonight.id)
     try await renderHosted(
       VStack(alignment: .leading, spacing: 10) {
@@ -141,14 +146,6 @@ final class EntertainmentUISnapshotTests: XCTestCase {
       }.buttonStyle(.borderless).padding(),
       width: 260, height: 140, name: "tonight-feedback-items.png")
     coordinator.entertainment.react(.like, to: tonight.id)
-    try await renderHosted(
-      EntertainmentVersionChooser(title: dune, store: coordinator.entertainment, choose: { _ in }),
-      width: 750, height: 520, name: "movie-version-chooser.png")
-    let series = try XCTUnwrap(coordinator.entertainment.catalogue.first { $0.kind == .series })
-    try await renderHosted(
-      EntertainmentVersionChooser(
-        title: series, store: coordinator.entertainment, choose: { _ in }),
-      width: 750, height: 520, name: "season-episode-chooser.png")
     try await renderHosted(
       RootView(coordinator: coordinator).modelContainer(container),
       width: 1100, height: 850, name: "home-native-toolbar.png")

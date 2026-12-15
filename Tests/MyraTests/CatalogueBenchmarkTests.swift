@@ -55,9 +55,18 @@ final class CatalogueBenchmarkTests: XCTestCase {
     guard ProcessInfo.processInfo.environment["MYRA_BENCH"] == "1" else {
       throw XCTSkip("Opt-in benchmark: set MYRA_BENCH=1")
     }
-    let spec = LibraryFixtureSpec()
+    var spec = LibraryFixtureSpec()
+    // `MYRA_BENCH_LARGE=1`: about 78,000 titles in 200,000 files, few of them with metadata.
+    if ProcessInfo.processInfo.environment["MYRA_BENCH_LARGE"] == "1" {
+      spec.movies = 70_000
+      spec.series = 8_000
+      spec.episodesPerSeries = 16
+      spec.metadataShare = 0.01
+    }
     var fixture: LibraryFixture?
-    let buildSeconds = try await seconds { fixture = try await LibraryFixtureBuilder.build(spec: spec) }
+    let buildSeconds = try await seconds {
+      fixture = try await LibraryFixtureBuilder.build(spec: spec)
+    }
     let library = try XCTUnwrap(fixture)
     defer { library.remove() }
     report("fixture.titles", "\(spec.expectedTitles)")
@@ -73,10 +82,13 @@ final class CatalogueBenchmarkTests: XCTestCase {
     report("catalogue.prepare.cold", format(coldSeconds))
     report("catalogue.titles", "\(cold?.titles.count ?? 0)")
     let cacheURL = index.url.appendingPathExtension("home-cache")
-    if let size = (try? FileManager.default.attributesOfItem(atPath: cacheURL.path))?[.size] as? Int {
+    if let size = (try? FileManager.default.attributesOfItem(atPath: cacheURL.path))?[.size] as? Int
+    {
       report("legacy.json.cache.bytes", "\(size)")
     }
-    report("db.bytes", "\((try? FileManager.default.attributesOfItem(atPath: index.url.path))?[.size] ?? 0)")
+    report(
+      "db.bytes",
+      "\((try? FileManager.default.attributesOfItem(atPath: index.url.path))?[.size] ?? 0)")
 
     // Warm: second launch reads the saved catalogue.
     var warm: [Double] = []
@@ -86,6 +98,17 @@ final class CatalogueBenchmarkTests: XCTestCase {
           _ = try await EntertainmentCatalogueWorker().prepare(index: index, personal: .init())
         })
     }
+    // Pinned smart collections are matched in every Home projection (each save and filter change).
+    let pinned = SmartCollectionRules.defaults.filter(\.pinnedToHome)
+    var candidates: [(title: EntertainmentTitle, facts: SmartTitleFacts)] = []
+    let factSeconds = try await seconds {
+      candidates = (cold?.titles ?? []).map { ($0, SmartTitleFacts(title: $0, watched: false)) }
+    }
+    report("home.smartFacts.build.once", format(factSeconds))
+    let smartSeconds = try await seconds {
+      _ = SmartCollectionRules.shelves(pinned, candidates: candidates, watched: [])
+    }
+    report("home.smartShelves.perProjection", format(smartSeconds))
     report("catalogue.prepare.warm.min", format(warm.min() ?? 0))
     report("catalogue.prepare.warm.median", format(warm.sorted()[warm.count / 2]))
 

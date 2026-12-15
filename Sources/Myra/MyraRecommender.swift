@@ -130,6 +130,12 @@ enum MyraRecommender {
     let avoided = Set(
       (context.avoidGenres.union(context.mood?.avoidedGenres ?? [])).map { $0.lowercased() })
     let recentCutoff = context.date.addingTimeInterval(-3 * 86_400)
+    // Read once: looking each liked title up again for every candidate is quadratic on large libraries.
+    let likedGenres = Set(
+      context.liked.isEmpty
+        ? []
+        : titles.filter { context.liked.contains($0.id) }
+          .flatMap { ($0.metadata?.genres ?? []).map { $0.lowercased() } })
     var results: [MyraRecommendation] = []
     for title in titles {
       // Hard constraints are never traded for score.
@@ -187,11 +193,7 @@ enum MyraRecommender {
       {
         score -= 0.2
       }
-      if context.liked.contains(where: { likedID in
-        titles.first { $0.id == likedID }?.metadata?.genres.contains {
-          genres.contains($0.lowercased())
-        } ?? false
-      }) {
+      if !likedGenres.isDisjoint(with: genres) {
         score += 0.05
       }
       if title.resumeVersion != nil { reasons.insert("Continue where you left off", at: 0) }

@@ -26,19 +26,34 @@ enum BestVersionPicker {
     return resolutions.compactMap { Int($0.dropLast()) }.max() ?? 0
   }
 
+  /// Releases in the order they are offered: highest resolution first, then the smallest file.
+  /// Unknown sizes follow known sizes, unknown resolutions come last, and ties keep their order.
+  static func ranked(_ versions: [EntertainmentVersion]) -> [EntertainmentVersion] {
+    guard versions.count > 1 else { return versions }
+    return versions.enumerated().map { offset, version in
+      let size = version.media.entry.size.flatMap { $0 > 0 ? $0 : nil } ?? .max
+      return (offset: offset, version: version, height: height(of: version), size: size)
+    }.sorted {
+      if $0.height != $1.height { return $0.height > $1.height }
+      return $0.size != $1.size ? $0.size < $1.size : $0.offset < $1.offset
+    }.map(\.version)
+  }
+
   /// Chooses one version. `titleQuality` and `preferredQuality` are resolution labels such as
   /// "1080p"; nil or "highest" means the best quality available.
   static func choose(
-    versions: [EntertainmentVersion], titleQuality: String?, preferredQuality: String?
+    versions unranked: [EntertainmentVersion], titleQuality: String?, preferredQuality: String?
   ) -> BestVersionChoice? {
-    guard !versions.isEmpty else { return nil }
+    guard !unranked.isEmpty else { return nil }
+    let versions = ranked(unranked)
     if let titleQuality, let target = targetHeight(titleQuality) {
       if let exact = versions.first(where: { height(of: $0) == target }) {
         return BestVersionChoice(
           version: exact, reason: "Always use \(titleQuality) for this title",
           followsTitlePreference: true)
       }
-      return fallback(versions: versions, target: target, label: titleQuality, reason: "for this title")
+      return fallback(
+        versions: versions, target: target, label: titleQuality, reason: "for this title")
     }
     if let preferredQuality, let target = targetHeight(preferredQuality) {
       if let exact = versions.first(where: { height(of: $0) == target }) {
@@ -46,7 +61,8 @@ enum BestVersionPicker {
           version: exact, reason: "Matches your preferred \(preferredQuality)",
           followsTitlePreference: false)
       }
-      return fallback(versions: versions, target: target, label: preferredQuality, reason: "as preferred")
+      return fallback(
+        versions: versions, target: target, label: preferredQuality, reason: "as preferred")
     }
     return highest(versions: versions)
   }
@@ -63,7 +79,8 @@ enum BestVersionPicker {
     versions: [EntertainmentVersion], target: Int, label: String, reason: String
   ) -> BestVersionChoice {
     let below = versions.filter { height(of: $0) > 0 && height(of: $0) < target }
-    let chosen = below.max { height(of: $0) < height(of: $1) }
+    let chosen =
+      below.max { height(of: $0) < height(of: $1) }
       ?? versions.min { height(of: $0) < height(of: $1) }
     let version = chosen ?? versions[0]
     let untagged = height(of: version) == 0
@@ -75,12 +92,7 @@ enum BestVersionPicker {
   }
 
   private static func highest(versions: [EntertainmentVersion]) -> BestVersionChoice {
-    let ranked = versions.enumerated().sorted {
-      let left = height(of: $0.element)
-      let right = height(of: $1.element)
-      return left != right ? left > right : $0.offset < $1.offset
-    }
-    let version = ranked[0].element
+    let version = versions[0]
     let best = height(of: version)
     let reason: String
     if best == 0 {

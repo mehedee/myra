@@ -68,7 +68,8 @@ final class InsightsTests: XCTestCase {
         versions: [version("opened.mkv", played: date(2026, 10, 5), progress: 0)]),
       title(
         "movie|oldfilm|2024", "Old Film", genres: ["Anime"],
-        versions: [version("oldfilm.mkv", played: date(2025, 6, 1), progress: 6000, duration: 6000)]),
+        versions: [version("oldfilm.mkv", played: date(2025, 6, 1), progress: 6000, duration: 6000)]
+      ),
       title("movie|marked|2024", "Marked Movie", runtime: 100),
     ]
   }
@@ -83,13 +84,16 @@ final class InsightsTests: XCTestCase {
 
   func testSamplesCapProgressAtDurationAndAddUndatedWatchedTitles() {
     let values = samples()
-    let episodeTwo = values.first { $0.titleName == "Harbour Watch" && $0.playedAt == date(2026, 10, 29) }
+    let episodeTwo = values.first {
+      $0.titleName == "Harbour Watch" && $0.playedAt == date(2026, 10, 29)
+    }
     XCTAssertEqual(episodeTwo?.seconds, 2800, "Progress never exceeds the known duration")
 
     let undated = values.filter { $0.playedAt == nil }
     XCTAssertEqual(undated.map(\.titleName), ["Marked Movie"])
     XCTAssertEqual(undated.first?.seconds, 6000, "A marked movie uses its metadata runtime")
-    XCTAssertFalse(values.contains { $0.titleName == "Harbour Watch" && $0.playedAt == nil },
+    XCTAssertFalse(
+      values.contains { $0.titleName == "Harbour Watch" && $0.playedAt == nil },
       "A watched title with playback gets no undated sample")
   }
 
@@ -150,9 +154,10 @@ final class InsightsTests: XCTestCase {
       InsightsSummary.currentStreak(playDays: playDays, now: now, calendar: calendar), 2,
       "Today and yesterday, the 27th breaks the run")
 
-    let yesterdayOnly = Set([date(2026, 10, 29), date(2026, 10, 28)].map {
-      calendar.startOfDay(for: $0)
-    })
+    let yesterdayOnly = Set(
+      [date(2026, 10, 29), date(2026, 10, 28)].map {
+        calendar.startOfDay(for: $0)
+      })
     XCTAssertEqual(
       InsightsSummary.currentStreak(playDays: yesterdayOnly, now: now, calendar: calendar), 2,
       "A streak still counts when today has no playback yet")

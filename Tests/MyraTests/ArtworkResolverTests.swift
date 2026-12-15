@@ -15,7 +15,8 @@ final class ArtworkResolverTests: XCTestCase {
 
   func testFallbackOrderIsSourceThenTMDBThenOMDbThenTitleCard() throws {
     var title = helper.makeTitle(
-      "Film", metadata: metadata(
+      "Film",
+      metadata: metadata(
         poster: "https://image.tmdb.org/t/p/w500/poster.jpg",
         backdrop: "https://image.tmdb.org/t/p/w780/backdrop.jpg"))
     title.versions[0] = withArtwork(title.versions[0], URL(fileURLWithPath: "/library/poster.jpg"))
@@ -39,7 +40,9 @@ final class ArtworkResolverTests: XCTestCase {
 
   func testDisallowedHostsAreSkipped() {
     let title = helper.makeTitle(
-      "Film", metadata: metadata(poster: "https://example.com/p.jpg", backdrop: "http://image.tmdb.org/b.jpg"))
+      "Film",
+      metadata: metadata(
+        poster: "https://example.com/p.jpg", backdrop: "http://image.tmdb.org/b.jpg"))
     XCTAssertEqual(ArtworkResolver.candidates(for: title), [.titleCard])
   }
 

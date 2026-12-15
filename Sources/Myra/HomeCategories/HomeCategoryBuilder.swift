@@ -16,7 +16,8 @@ enum HomeCategoryBuilder {
 
   /// Same shelves from assignments that were already classified, for example in parallel.
   static func categories(
-    for titles: [EntertainmentTitle], assignments: [HomeCategoryAssignment]
+    for titles: [EntertainmentTitle], assignments: [HomeCategoryAssignment],
+    minimum: Int = HomeCategoryRules.minimumTitleCount
   ) -> [HomeCategory] {
     var buckets: [HomeCategoryKind: [Int]] = [:]
     for (index, assignment) in assignments.enumerated() {
@@ -25,7 +26,7 @@ enum HomeCategoryBuilder {
     }
     var result: [HomeCategory] = []
     for kind in HomeCategoryKind.allCases {
-      guard let indices = buckets[kind], indices.count >= HomeCategoryRules.minimumTitleCount
+      guard let indices = buckets[kind], indices.count >= max(1, minimum)
       else { continue }
       let keyed = indices.map { SortKey(title: titles[$0]) }.sorted()
       result.append(HomeCategory(kind: kind, titleIDs: keyed.map(\.id)))

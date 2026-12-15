@@ -143,7 +143,8 @@ final class PlayerAILayoutTests: XCTestCase {
           VStack(alignment: .leading, spacing: 14) {
             MyraAIPromptField(
               text: .constant("Something short and funny for tonight"), label: "Request")
-            MyraAIAnswerText(text: "Three quick, light picks that all fit in under 30 minutes.",
+            MyraAIAnswerText(
+              text: "Three quick, light picks that all fit in under 30 minutes.",
               streaming: true)
           }
           .frame(width: 520, alignment: .leading).padding(20))

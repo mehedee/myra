@@ -33,10 +33,11 @@ final class HomeCategoryBuilderTests: XCTestCase {
     XCTAssertEqual(
       HomeCategoryKind.allCases.map(\.id),
       [
-        "english-movies", "hindi-movies", "anime", "tv-series", "korean-series", "documentaries",
+        "english-movies", "hindi-movies", "anime", "other-languages", "tv-series", "korean-series",
+        "documentaries",
         "kids-and-family",
       ])
-    XCTAssertEqual(HomeCategoryKind.allCases.map(\.displayName).count, 7)
+    XCTAssertEqual(HomeCategoryKind.allCases.map(\.displayName).count, 8)
     XCTAssertTrue(HomeCategoryKind.allCases.allSatisfy { !$0.rule.isEmpty })
   }
 
@@ -53,9 +54,12 @@ final class HomeCategoryBuilderTests: XCTestCase {
 
   func testTitlesSortByRatingThenNameThenID() {
     let titles = [
-      helper.makeTitle("Beta", folder: "Hindi", metadata: helper.metadata("Beta", language: "hi", rating: 6)),
-      helper.makeTitle("alpha", folder: "Hindi", metadata: helper.metadata("alpha", language: "hi", rating: 6)),
-      helper.makeTitle("Gamma", folder: "Hindi", metadata: helper.metadata("Gamma", language: "hi", rating: 9)),
+      helper.makeTitle(
+        "Beta", folder: "Hindi", metadata: helper.metadata("Beta", language: "hi", rating: 6)),
+      helper.makeTitle(
+        "alpha", folder: "Hindi", metadata: helper.metadata("alpha", language: "hi", rating: 6)),
+      helper.makeTitle(
+        "Gamma", folder: "Hindi", metadata: helper.metadata("Gamma", language: "hi", rating: 9)),
       helper.makeTitle("Delta", folder: "Hindi"),
       helper.makeTitle("Echo", folder: "Hindi"),
       helper.makeTitle("Foxtrot", folder: "Hindi"),
@@ -78,7 +82,8 @@ final class HomeCategoryBuilderTests: XCTestCase {
   }
 
   func testArrangedAppliesPreferences() {
-    let titles = (0..<8).map { helper.makeTitle("Film \($0)", folder: "Hindi") }
+    let titles =
+      (0..<8).map { helper.makeTitle("Film \($0)", folder: "Hindi") }
       + (0..<8).map { helper.makeTitle("Show \($0)", kind: .series, folder: "Anime") }
     var preferences = HomeCategoryPreferences()
     preferences.setHidden(HomeCategoryKind.hindiMovies.id, true)
@@ -95,7 +100,8 @@ final class HomeCategoryBuilderTests: XCTestCase {
     let titles: [EntertainmentTitle] = (0..<100_000).map { index in
       let folder = folders[index % folders.count]
       let kind: EntertainmentKind = index % 3 == 0 ? .series : .movie
-      let metadata: EntertainmentMetadata? = index % 2 == 0
+      let metadata: EntertainmentMetadata? =
+        index % 2 == 0
         ? helper.metadata(
           "T\(index)", language: index % 4 == 0 ? "en" : "hi",
           genres: index % 5 == 0 ? ["Documentary"] : ["Drama"], rating: Double(index % 10))
@@ -107,7 +113,8 @@ final class HomeCategoryBuilderTests: XCTestCase {
     let start = ContinuousClock.now
     let categories = HomeCategoryBuilder.categories(for: titles)
     let elapsed = start.duration(to: .now)
-    let seconds = Double(elapsed.components.seconds)
+    let seconds =
+      Double(elapsed.components.seconds)
       + Double(elapsed.components.attoseconds) / 1e18
     print("HomeCategory 100k classify+build: \(String(format: "%.3f", seconds)) s")
     XCTAssertFalse(categories.isEmpty)

@@ -121,10 +121,16 @@ struct SmartTitleFacts: Equatable, Sendable {
 
   init(title: EntertainmentTitle, watched: Bool) {
     kind = title.kind
-    qualities = Set(
-      title.versions.flatMap { version in
-        EntertainmentVersion.qualityTokens(in: version.media.entry.name)
-      }.compactMap { SmartCollectionRules.resolution(of: $0) })
+    // Only resolutions matter here, so the other release words are not searched for.
+    var found = Set<String>()
+    for version in title.versions {
+      let name = version.media.entry.name.lowercased()
+      for (token, label) in SmartCollectionRules.resolutionTokens
+      where !found.contains(label) && name.contains(token) {
+        found.insert(label)
+      }
+    }
+    qualities = found
     self.watched = watched
     language = title.metadata?.language.lowercased()
     genres = Set((title.metadata?.genres ?? []).map { $0.lowercased() })
@@ -132,6 +138,13 @@ struct SmartTitleFacts: Equatable, Sendable {
     rating = title.metadata?.rating
     added = title.firstDiscovered
   }
+}
+
+/// A pinned smart collection with its matching titles, prepared off the main thread.
+struct HomeSmartShelf: Identifiable, Sendable {
+  let collection: SmartCollection
+  let titles: [EntertainmentTitle]
+  var id: UUID { collection.id }
 }
 
 /// Rule evaluation and the built-in collections. Pure: no storage, no UI.
@@ -155,6 +168,11 @@ enum SmartCollectionRules {
       id: UUID(uuidString: "5A1B0000-0000-4000-8000-000000000004")!, name: "Series to start",
       rules: [SmartRule(field: .kind, value: "series"), SmartRule(field: .watched, value: "no")]),
   ]
+
+  /// Resolution words as they appear in a lowercased file name, with their labels.
+  static let resolutionTokens = EntertainmentVersion.qualityTokenList.compactMap { token in
+    resolution(of: token).map { (token.lowercased(), $0) }
+  }
 
   /// Maps a file-name quality token to a resolution label, or nil for tokens that are not one.
   static func resolution(of token: String) -> String? {
@@ -213,6 +231,39 @@ enum SmartCollectionRules {
       let facts = SmartTitleFacts(title: title, watched: watched.contains(title.id))
       return rules.allSatisfy { matches($0, facts: facts, now: now) }
     }
+  }
+
+  /// Evaluates every collection in one pass over the titles, reading each title's facts once.
+  /// Home calls this from the off-main projection, never from a view body.
+  static func shelves(
+    _ collections: [SmartCollection], in titles: [EntertainmentTitle], watched: Set<String>,
+    now: Date = .now
+  ) -> [HomeSmartShelf] {
+    shelves(
+      collections,
+      candidates: titles.map { ($0, SmartTitleFacts(title: $0, watched: false)) },
+      watched: watched, now: now)
+  }
+
+  /// `candidates` carry facts computed once per catalogue, so a projection only applies the
+  /// watched state and the rules.
+  static func shelves(
+    _ collections: [SmartCollection],
+    candidates: [(title: EntertainmentTitle, facts: SmartTitleFacts)],
+    watched: Set<String>, now: Date = .now
+  ) -> [HomeSmartShelf] {
+    var hits = Array(repeating: [EntertainmentTitle](), count: collections.count)
+    for candidate in candidates {
+      var facts = candidate.facts
+      facts.watched = watched.contains(candidate.title.id)
+      for (index, collection) in collections.enumerated()
+      where !collection.rules.isEmpty
+        && collection.rules.allSatisfy({ matches($0, facts: facts, now: now) })
+      {
+        hits[index].append(candidate.title)
+      }
+    }
+    return zip(collections, hits).map { HomeSmartShelf(collection: $0, titles: $1) }
   }
 
   static func count(

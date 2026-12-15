@@ -394,7 +394,8 @@ actor MyraAppleModelRuntime {
     case .unsupportedGuide: return MyraAIError.unsupportedSchema
     case .unsupportedLanguageOrLocale:
       return MyraAIError.unavailable(
-        "The on-device model does not support this language. Choose a supported language in AI Settings.")
+        "The on-device model does not support this language. Choose a supported language in AI Settings."
+      )
     case .decodingFailure: return MyraAIError.decodingFailure
     case .rateLimited, .concurrentRequests: return MyraAIError.busy
     case .refusal: return MyraAIError.refusal

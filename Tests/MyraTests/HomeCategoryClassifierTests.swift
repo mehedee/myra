@@ -92,10 +92,10 @@ final class HomeCategoryClassifierTests: XCTestCase {
   }
 
   func testFolderIsNotConsultedWhenMetadataHasLanguage() {
-    // A Hindi folder with a Japanese live-action movie: TMDB says it is not Hindi, so no language shelf.
+    // A Hindi folder with a Japanese live-action movie: TMDB says it is not Hindi.
     let title = makeTitle(
       "Film", folder: "Hindi", metadata: metadata("Film", language: "ja", genres: ["Drama"]))
-    XCTAssertNil(HomeCategoryClassifier.classify(title).primary)
+    XCTAssertEqual(HomeCategoryClassifier.classify(title).primary, .otherLanguages)
   }
 
   // MARK: - Anime
@@ -146,9 +146,9 @@ final class HomeCategoryClassifierTests: XCTestCase {
     XCTAssertEqual(HomeCategoryClassifier.classify(title).primary, .koreanSeries)
   }
 
-  func testKoreanFilmHasNoLanguageShelf() {
+  func testKoreanFilmIsOtherLanguages() {
     let title = makeTitle("Film", metadata: metadata("Film", language: "ko", genres: ["Drama"]))
-    XCTAssertNil(HomeCategoryClassifier.classify(title).primary)
+    XCTAssertEqual(HomeCategoryClassifier.classify(title).primary, .otherLanguages)
   }
 
   func testKDramaFolderMakesKoreanSeries() {
@@ -187,7 +187,8 @@ final class HomeCategoryClassifierTests: XCTestCase {
   func testTMDBGenreIsFinalForDocumentaries() {
     // A drama in a Documentaries folder stays out of Documentaries: TMDB beats the folder.
     let title = makeTitle(
-      "Film", folder: "Documentaries", metadata: metadata("Film", language: "en", genres: ["Drama"]))
+      "Film", folder: "Documentaries", metadata: metadata("Film", language: "en", genres: ["Drama"])
+    )
     XCTAssertFalse(HomeCategoryClassifier.classify(title).genreShelves.contains(.documentaries))
   }
 

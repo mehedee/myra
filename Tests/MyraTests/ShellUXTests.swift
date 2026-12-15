@@ -122,14 +122,17 @@ final class ShellUXTests: XCTestCase {
     let titles = [
       title("A", file: "A 1080p.mkv", year: "2020", genres: ["Drama"], language: "en"),
       title("B", file: "B 1080p.mkv", year: "2020", genres: ["Drama", "Comedy"], language: "en"),
-      title("C", file: "C 720p.mkv", year: "2019", genres: ["Comedy"], language: "hi",
+      title(
+        "C", file: "C 720p.mkv", year: "2019", genres: ["Comedy"], language: "hi",
         source: "Media Server"),
     ]
     let options = CatalogueFacetProvider().options(for: titles)
-    XCTAssertEqual(options.genres, [.init(value: "Comedy", count: 2), .init(value: "Drama", count: 2)])
+    XCTAssertEqual(
+      options.genres, [.init(value: "Comedy", count: 2), .init(value: "Drama", count: 2)])
     XCTAssertEqual(options.languages.first, .init(value: "en", count: 2))
     XCTAssertEqual(options.years.first, .init(value: "2020", count: 2))
-    XCTAssertEqual(options.qualities, [.init(value: "1080p", count: 2), .init(value: "720p", count: 1)])
+    XCTAssertEqual(
+      options.qualities, [.init(value: "1080p", count: 2), .init(value: "720p", count: 1)])
     XCTAssertEqual(options.sources.first, .init(value: "Home NAS", count: 2))
   }
 
@@ -153,7 +156,8 @@ final class ShellUXTests: XCTestCase {
     let b = title("Alpha")
     let c = title("Mid")
     let saved: Set<String> = [a.id, b.id, "movie|Gone"]
-    XCTAssertEqual(WatchlistStore.titles(in: [a, b, c], saved: saved).map(\.name), ["Alpha", "Zulu"])
+    XCTAssertEqual(
+      WatchlistStore.titles(in: [a, b, c], saved: saved).map(\.name), ["Alpha", "Zulu"])
     XCTAssertEqual(WatchlistStore.badgeCount(in: [a, b, c], saved: saved), 2)
     XCTAssertEqual(WatchlistStore.badgeCount(in: [a, b, c], saved: []), 0)
   }

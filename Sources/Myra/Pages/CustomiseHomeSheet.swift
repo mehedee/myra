@@ -1,31 +1,47 @@
 import SwiftUI
 
-/// Shows, hides, reorders and pins the automatic Home shelves. Each choice is saved as it is made.
+/// Chooses what Home shows: its sections, then the categories, each with its order. Every choice
+/// is saved as it is made, and a hidden category stays available on Movies and TV Series.
 struct CustomiseHomeSheet: View {
   @ObservedObject var store: EntertainmentStore
   @Environment(\.dismiss) private var dismiss
 
   private var rows: [ArrangedHomeCategory] { store.arrangedHomeCategories() }
+  private var preferences: HomeCategoryPreferences {
+    store.personal.homeCategories ?? HomeCategoryPreferences()
+  }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
+    VStack(alignment: .leading, spacing: 0) {
       HStack(alignment: .top) {
         VStack(alignment: .leading, spacing: 4) {
-          Text("Customise Home").font(.title2.bold())
-          Text("Shelves appear on Home in this order. Pinned shelves come first.")
-            .font(.callout).foregroundStyle(.secondary)
+          Text("Customise Home").font(.display(22))
+          Text("Changes show on Home at once.")
+            .font(.system(size: 13)).foregroundStyle(MyraColor.text2)
         }
         Spacer()
         Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
       }
-      if rows.isEmpty {
-        ContentUnavailableView(
-          "No automatic shelves yet", systemImage: "rectangle.stack",
-          description: Text(
-            "A shelf appears once \(HomeCategoryRules.minimumTitleCount) titles match it."))
-        .frame(maxWidth: .infinity, minHeight: 200)
-      } else {
-        List {
+      .padding(22)
+      Rectangle().fill(MyraColor.line).frame(height: 1)
+      List {
+        Section("Sections") {
+          let sections = preferences.arrangedSections()
+          sectionRow(.tonight, index: nil, count: 0)
+          ForEach(Array(sections.enumerated()), id: \.element) { index, section in
+            sectionRow(section, index: index, count: sections.count)
+          }
+          .onMove { source, destination in
+            var order = sections
+            order.move(fromOffsets: source, toOffset: destination)
+            store.setHomeSectionOrder(order)
+          }
+        }
+        Section("Categories") {
+          if rows.isEmpty {
+            Text("Categories appear here once your library has titles.")
+              .foregroundStyle(MyraColor.text2)
+          }
           ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
             CustomiseHomeRow(
               row: row, canMoveUp: index > 0, canMoveDown: index < rows.count - 1,
@@ -41,14 +57,49 @@ struct CustomiseHomeSheet: View {
           }
         }
       }
+      .listStyle(.inset)
+      Rectangle().fill(MyraColor.line).frame(height: 1)
       HStack {
         Button("Restore Defaults") { store.resetHomeCategories() }
-          .help("Show every shelf again, in the default order, with no pins")
+          .help("Show every section and category again, in the default order, with no pins")
         Spacer()
+        Text(
+          "A category without a pin needs \(HomeCategoryRules.minimumTitleCount) titles for its own row."
+        )
+        .font(.system(size: 12)).foregroundStyle(MyraColor.text2)
+      }
+      .padding(16)
+    }
+    .frame(width: 620, height: 620)
+  }
+
+  /// The Tonight line keeps its place under the top of Home, so it has a switch and no arrows.
+  private func sectionRow(_ section: HomeSection, index: Int?, count: Int) -> some View {
+    let hidden = preferences.hiddenSections?.contains(section.rawValue) ?? false
+    return HStack(spacing: 12) {
+      Toggle(
+        "Show \(section.title) on Home",
+        isOn: Binding(get: { !hidden }, set: { store.setHomeSectionHidden(section, !$0) })
+      )
+      .toggleStyle(.switch).controlSize(.small).labelsHidden()
+      VStack(alignment: .leading, spacing: 2) {
+        Text(section.title).fontWeight(.medium)
+        Text(section.detail).font(.system(size: 12)).foregroundStyle(MyraColor.text2).lineLimit(1)
+      }
+      Spacer()
+      if let index {
+        IconButton(systemName: "arrow.up", help: "Move \(section.title) up") {
+          store.moveHomeSection(section, by: -1)
+        }
+        .disabled(index == 0).opacity(index == 0 ? 0.3 : 1)
+        IconButton(systemName: "arrow.down", help: "Move \(section.title) down") {
+          store.moveHomeSection(section, by: 1)
+        }
+        .disabled(index == count - 1).opacity(index == count - 1 ? 0.3 : 1)
       }
     }
-    .padding(24)
-    .frame(minWidth: 560, minHeight: 460)
+    .opacity(hidden ? 0.6 : 1)
+    .moveDisabled(index == nil)
   }
 }
 
@@ -64,7 +115,7 @@ private struct CustomiseHomeRow: View {
   var body: some View {
     HStack(alignment: .center, spacing: 12) {
       Toggle("Show on Home", isOn: Binding(get: { !row.isHidden }, set: { setHidden(!$0) }))
-        .labelsHidden()
+        .toggleStyle(.switch).controlSize(.small).labelsHidden()
         .help("Show \(row.category.displayName) on Home")
       VStack(alignment: .leading, spacing: 3) {
         Text(row.category.displayName).font(.headline)

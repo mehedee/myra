@@ -16,7 +16,8 @@ enum PlayerBarLayout {
 extension EmbeddedPlayerModel {
   /// True while the playing item is a series episode.
   var isPlayingEpisode: Bool {
-    media.map { PlayerBarLayout.showsEpisodeControls(filename: $0.entry.name) } ?? false
+    episode != nil
+      || media.map { PlayerBarLayout.showsEpisodeControls(filename: $0.entry.name) } ?? false
   }
 }
 
@@ -114,6 +115,22 @@ enum PlayerScrubLayout {
     guard duration > 0, duration.isFinite, bufferedSeconds > 0 else { return played }
     return min(1, max(played, played + bufferedSeconds / duration))
   }
+
+  /// Chapter starts as fractions. A film with a great many short chapters keeps a plain bar.
+  static func breaks(_ chapters: [PlayerChapter], duration: Double) -> [Double] {
+    guard duration > 0, duration.isFinite, (2...60).contains(chapters.count) else { return [] }
+    return chapters.compactMap(\.startSeconds).map { $0 / duration }.filter {
+      $0 > 0.002 && $0 < 0.998
+    }
+  }
+
+  /// "−11:00 · ends 20:21". The end time follows the playback speed.
+  static func ending(elapsed: Double, duration: Double, speed: Double, now: Date = .now) -> String {
+    guard duration > 0, duration.isFinite else { return "" }
+    let left = max(0, duration - elapsed)
+    let ends = now.addingTimeInterval(left / max(speed, 0.1))
+    return "−\(PlayerTime.string(left)) · ends \(ends.formatted(date: .omitted, time: .shortened))"
+  }
 }
 
 /// A small white status capsule for torrent streams. It stays white on the always-dark chrome.
@@ -153,12 +170,14 @@ extension View {
   }
 }
 
-/// A 32pt white glyph button with the preview's 15% white hover and press fill.
+/// A 32pt white glyph button with a 15% white fill on hover, on press and while its tab is open.
 struct PlayerGlyphStyle: ButtonStyle {
   var size: CGFloat = 32
+  var isOn = false
 
   func makeBody(configuration: Configuration) -> some View {
-    PlayerGlyphBody(label: configuration.label, isPressed: configuration.isPressed, size: size)
+    PlayerGlyphBody(
+      label: configuration.label, isPressed: configuration.isPressed || isOn, size: size)
   }
 }
 

@@ -165,7 +165,8 @@ actor IndexListingLoader {
     var attempt = 0
     while true {
       do {
-        let value = try await service.conditionalListing(at: url, boundary: boundary, cached: cached)
+        let value = try await service.conditionalListing(
+          at: url, boundary: boundary, cached: cached)
         let elapsed = started.duration(to: clock.now)
         latencySamples[root.id, default: []].append(
           Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18)

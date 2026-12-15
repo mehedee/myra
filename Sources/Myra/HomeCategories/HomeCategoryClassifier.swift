@@ -24,8 +24,11 @@ struct HomeCategoryAssignment: Equatable, Sendable {
 /// - Genre shelves use the same rule. When TMDB or OMDb reports genres, that answer is final.
 ///   Otherwise a folder name, and then a file-name tag, can place the title.
 enum HomeCategoryClassifier {
-  static func classify(_ title: EntertainmentTitle, movie: MovieMetadata? = nil) -> HomeCategoryAssignment {
-    let facts = Facts(title: title, movie: movie)
+  static func classify(
+    _ title: EntertainmentTitle, movie: MovieMetadata? = nil, folder: FolderFacts? = nil
+  ) -> HomeCategoryAssignment {
+    let facts = Facts(
+      title: title, movie: movie, folder: folder ?? TitleFacetDerivation.folderFacts(for: title))
     let primary = primaryShelf(facts)
     var genres = Set<HomeCategoryKind>()
     if isDocumentary(facts) { genres.insert(.documentaries) }
@@ -36,8 +39,12 @@ enum HomeCategoryClassifier {
 
   // MARK: - Primary shelf
 
-  private static func primaryShelf(_ facts: Facts) -> (kind: HomeCategoryKind?, source: HomeCategorySource?) {
-    if !facts.folderTokens.isDisjoint(with: Tags.animeFolder) { return (.anime, .folder) }
+  private static func primaryShelf(_ facts: Facts) -> (
+    kind: HomeCategoryKind?, source: HomeCategorySource?
+  ) {
+    if facts.isAnimeFolder || !facts.folderTokens.isDisjoint(with: Tags.animeFolder) {
+      return (.anime, .folder)
+    }
     if facts.tmdbLanguage == Language.japanese, facts.tmdbIsAnimated { return (.anime, .tmdb) }
     if facts.omdbIsJapan, facts.omdbIsAnimated { return (.anime, .omdb) }
 
@@ -47,16 +54,14 @@ enum HomeCategoryClassifier {
     if facts.kind == .series, !facts.folderTokens.isDisjoint(with: Tags.tvFolder) {
       return (.tvSeries, .folder)
     }
-    if let language = folderLanguage(facts.folderTokens),
-      let kind = shelf(for: language, kind: facts.kind)
-    {
-      return (kind, .folder)
+    if let language = folderLanguage(facts.folderTokens) ?? facts.folderLanguage {
+      return (shelf(for: language, kind: facts.kind), .folder)
     }
 
     let fileTokens = facts.fileTokens
     if !fileTokens.isDisjoint(with: Tags.animeFile) { return (.anime, .fileName) }
-    if let language = fileLanguage(fileTokens), let kind = shelf(for: language, kind: facts.kind) {
-      return (kind, .fileName)
+    if let language = fileLanguage(fileTokens) {
+      return (shelf(for: language, kind: facts.kind), .fileName)
     }
 
     if facts.kind == .series { return (.tvSeries, .type) }
@@ -64,13 +69,13 @@ enum HomeCategoryClassifier {
   }
 
   /// Maps a language code and a title type to a language or type shelf.
-  private static func shelf(for language: String, kind: EntertainmentKind) -> HomeCategoryKind? {
+  private static func shelf(for language: String, kind: EntertainmentKind) -> HomeCategoryKind {
     switch (language, kind) {
     case (Language.korean, .series): .koreanSeries
     case (_, .series): .tvSeries
     case (Language.hindi, .movie): .hindiMovies
     case (Language.english, .movie): .englishMovies
-    default: nil
+    case (_, .movie): .otherLanguages
     }
   }
 
@@ -144,6 +149,9 @@ enum HomeCategoryClassifier {
     let omdbGenres: Set<String>?
     let omdbIsJapan: Bool
     let folderTokens: Set<String>
+    /// Language and anime read from every word of a folder name, so "Hindi Movies (1080p)" counts.
+    let folderLanguage: String?
+    let isAnimeFolder: Bool
     /// File names are tokenised only when a rule reaches the file-name tier.
     let fileNames: [String]
 
@@ -156,15 +164,17 @@ enum HomeCategoryClassifier {
     var tmdbIsAnimated: Bool { tmdbGenres?.contains(Genre.animation) == true }
     var omdbIsAnimated: Bool { omdbGenres?.contains(Genre.animation) == true }
 
-    init(title: EntertainmentTitle, movie: MovieMetadata?) {
+    init(title: EntertainmentTitle, movie: MovieMetadata?, folder: FolderFacts) {
       kind = title.kind
-      tmdbLanguage = Facts.normalized(title.metadata?.language)
+      folderLanguage = folder.language
+      isAnimeFolder = folder.isAnime
+      tmdbLanguage = Facts.known(Facts.normalized(title.metadata?.language))
       tmdbGenres = Facts.genreSet(title.metadata?.genres ?? [])
 
       let languages = Facts.list(MovieMetadata.available(movie?.language))
       let countries = Facts.list(MovieMetadata.available(movie?.country))
       omdbLanguage =
-        languages.first.map(Facts.languageCode(named:))
+        languages.first.flatMap(Facts.known).map(Facts.languageCode(named:))
         ?? countries.first.flatMap(Facts.countryLanguage(named:))
       omdbGenres = Facts.genreSet(Facts.list(MovieMetadata.available(movie?.genre)))
       omdbIsJapan = countries.contains("japan") || languages.contains("japanese")
@@ -184,6 +194,12 @@ enum HomeCategoryClassifier {
       guard let value else { return nil }
       let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
       return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// Drops the codes that stand for "no language" or "not determined".
+    static func known(_ value: String?) -> String? {
+      guard let value, !["xx", "und", "zxx", "none", "unknown"].contains(value) else { return nil }
+      return value
     }
 
     static func list(_ value: String?) -> [String] {

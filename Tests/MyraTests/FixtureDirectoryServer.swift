@@ -75,10 +75,12 @@ final class FixtureDirectoryServer: @unchecked Sendable {
     for (prefix, content) in folders {
       var html = "<html><body><table><tr><td><a href=\"../\">Parent Directory</a></td></tr>"
       for folder in content.folders.sorted() {
-        html += "<tr><td><a href=\"\(folder)/\">\(folder)/</a></td><td>2024-01-01 10:00</td><td>-</td></tr>"
+        html +=
+          "<tr><td><a href=\"\(folder)/\">\(folder)/</a></td><td>2024-01-01 10:00</td><td>-</td></tr>"
       }
       for file in content.files.sorted() {
-        html += "<tr><td><a href=\"\(file)\">\(file)</a></td><td>2024-01-01 10:00</td><td>1.2G</td></tr>"
+        html +=
+          "<tr><td><a href=\"\(file)\">\(file)</a></td><td>2024-01-01 10:00</td><td>1.2G</td></tr>"
       }
       html += "</table></body></html>"
       let key = root.appending(path: prefix).absoluteString
@@ -97,7 +99,9 @@ final class FixtureDirectoryServer: @unchecked Sendable {
     let name = parts.last ?? path
     page.html = page.html.replacingOccurrences(
       of: "</table>",
-      with: "<tr><td><a href=\"\(name)\">\(name)</a></td><td>2024-01-01 10:00</td><td>1.2G</td></tr></table>")
+      with:
+        "<tr><td><a href=\"\(name)\">\(name)</a></td><td>2024-01-01 10:00</td><td>1.2G</td></tr></table>"
+    )
     page.version += 1
     pages[key] = page
   }
@@ -147,13 +151,17 @@ final class FixtureDirectoryServer: @unchecked Sendable {
       case .offline: return (.offline, latency)
       }
     }
-    guard let page = pages[url.absoluteString] else { return (.response(404, [:], Data()), latency) }
+    guard let page = pages[url.absoluteString] else {
+      return (.response(404, [:], Data()), latency)
+    }
     let tag = "\"v\(page.version)\""
     if request.value(forHTTPHeaderField: "If-None-Match") == tag {
       notModifiedCount += 1
       return (.response(304, ["ETag": tag], Data()), latency)
     }
-    return (.response(200, ["ETag": tag, "Content-Type": "text/html"], Data(page.html.utf8)), latency)
+    return (
+      .response(200, ["ETag": tag, "Content-Type": "text/html"], Data(page.html.utf8)), latency
+    )
   }
 }
 

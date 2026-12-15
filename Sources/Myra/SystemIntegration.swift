@@ -21,7 +21,8 @@ enum MyraSystemPreferences {
   }
 
   static func offPeakWindow(_ defaults: UserDefaults = .standard) -> OffPeakWindow {
-    let start = defaults.object(forKey: windowStartKey) as? Int ?? OffPeakWindow.standard.startMinute
+    let start =
+      defaults.object(forKey: windowStartKey) as? Int ?? OffPeakWindow.standard.startMinute
     let end = defaults.object(forKey: windowEndKey) as? Int ?? OffPeakWindow.standard.endMinute
     let window = OffPeakWindow(startMinute: start, endMinute: end)
     return window.isValid ? window : .standard
@@ -204,8 +205,9 @@ final class SystemIntegrationController {
     Task {
       let center = UNUserNotificationCenter.current()
       let settings = await center.notificationSettings()
-      guard settings.authorizationStatus == .authorized
-        || settings.authorizationStatus == .provisional
+      guard
+        settings.authorizationStatus == .authorized
+          || settings.authorizationStatus == .provisional
       else { return }
       let message = UNMutableNotificationContent()
       message.title = content.title

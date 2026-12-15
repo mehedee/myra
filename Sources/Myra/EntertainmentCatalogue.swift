@@ -133,7 +133,8 @@ actor EntertainmentCatalogueWorker {
         guard check.ok else { throw CatalogueError.verificationFailed(check) }
       }
       try await retireLegacyCacheIfVerified(index: index)
-      prepareMark.end("\(route) \(loaded.titles.count) titles in \(Date.now.timeIntervalSince(started))s")
+      prepareMark.end(
+        "\(route) \(loaded.titles.count) titles in \(Date.now.timeIntervalSince(started))s")
       return Prepared(
         titles: loaded.titles, enrichmentIDs: loaded.enrichmentIDs, metadataQueryCount: queries,
         route: route)
@@ -141,7 +142,8 @@ actor EntertainmentCatalogueWorker {
       prepareMark.end("cancelled")
       throw CancellationError()
     } catch {
-      logger.error("Compact catalogue unavailable, grouping in memory: \(error.localizedDescription)")
+      logger.error(
+        "Compact catalogue unavailable, grouping in memory: \(error.localizedDescription)")
       let fallback = try await buildInMemory(index: index, corrections: corrections)
       prepareMark.end("memory fallback")
       return Prepared(
@@ -193,11 +195,13 @@ actor EntertainmentCatalogueWorker {
     let check = try await index.verifyCatalogue()
     guard check.ok else { return }
     if let old = LegacyHomeCache.summary(of: legacy),
-      old.revision == (try await index.revision()), old.versions != check.versions
+      old.revision == (try await index.revision()),
+      old.versions != check.versions
         || old.titles != check.titles
     {
       logger.error(
-        "Legacy home cache has \(old.titles) titles / \(old.versions) files, catalogue has \(check.titles) / \(check.versions); keeping the JSON")
+        "Legacy home cache has \(old.titles) titles / \(old.versions) files, catalogue has \(check.titles) / \(check.versions); keeping the JSON"
+      )
       return
     }
     let retired = LegacyHomeCache.retiredURL(for: index)

@@ -43,42 +43,75 @@ struct LibraryPlayerContainer: View {
 struct EmbeddedPlayerView: View {
   var coordinator: AppCoordinator? = nil
   @ObservedObject var player: EmbeddedPlayerModel
+  /// The open tab of the player's panel; nil while it is closed.
+  @State private var tab: PlayerTab?
+  @State private var picture = PlayerPictureChoice()
+  @AppStorage(PlayerPanelLayout.dockedKey) private var docked = false
   @Environment(\.colorScheme) private var colorScheme
-  @State private var showRemaining = false
-  @State private var showEpisodeBrowser = false
-  @State private var showPreferences = false
-  @State private var showMarkers = false
-  @State private var showSubtitleSync = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  private var chromeVisible: Bool { !player.isFullscreen || player.controlsVisible }
 
   var body: some View {
     streamObserver { stream in
-      ZStack {
-        Color.black
-        videoLayer(stream)
-        if PlayerBufferingPresentation.showsCard(
-          isBuffering: player.isBuffering, isTorrentStream: stream.streamingRow != nil)
-        {
-          PlayerBufferingCard(status: stream)
+      HStack(spacing: 0) {
+        ZStack {
+          Color.black
+          videoLayer(stream)
+          if PlayerBufferingPresentation.showsCard(
+            isBuffering: player.isBuffering, isTorrentStream: stream.streamingRow != nil)
+          {
+            PlayerBufferingCard(status: stream)
+          }
+          chrome(stream)
+            // A floating panel covers the video, never the controls.
+            .padding(
+              .trailing,
+              tab != nil && !docked ? PlayerPanelLayout.width + PlayerPanelLayout.margin : 0)
         }
-        chrome(stream)
+        .overlay(alignment: .trailing) {
+          if tab != nil, !docked {
+            panel
+              .clipShape(RoundedRectangle(cornerRadius: 14))
+              .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.16)) }
+              .padding(PlayerPanelLayout.margin)
+              .opacity(chromeVisible ? 1 : 0)
+              .allowsHitTesting(chromeVisible)
+              .onHover { player.hoverControls($0) }
+              .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+          }
+        }
+        if tab != nil, docked { panel.frame(maxHeight: .infinity) }
       }
+      .background(.black)
+      .animation(reduceMotion ? nil : MyraMotion.standard, value: tab == nil)
     }
     .environment(\.colorScheme, player.isFullscreen ? .dark : colorScheme)
     .ignoresSafeArea(edges: player.isFullscreen ? .all : [])
+    .onAppear {
+      // Escape undoes one thing at a time: the panel, then full screen, then the player.
+      player.escapeHandler = {
+        guard tab != nil else { return false }
+        tab = nil
+        return true
+      }
+    }
+    .onDisappear { player.escapeHandler = nil }
+    .onChange(of: player.media?.id) { _, _ in picture = PlayerPictureChoice() }
     .sheet(
       isPresented: Binding(
         get: { !player.versionChoices.isEmpty }, set: { if !$0 { player.cancelVersionChoice() } })
     ) {
       PlayerVersionChooser(player: player)
     }
-    .sheet(isPresented: $showEpisodeBrowser) {
-      PlayerEpisodeBrowser(player: player, coordinator: coordinator)
-    }
-    .sheet(isPresented: $showPreferences) { PlayerPreferencesView(player: player) }
-    .sheet(isPresented: $showMarkers) { PlayerMarkersView(player: player) }
     .sheet(item: $player.subtitleSearch) { model in
       OnlineSubtitleSearchView(model: model)
     }
+  }
+
+  private var panel: some View {
+    PlayerPanel(
+      coordinator: coordinator, player: player, tab: $tab, docked: $docked, picture: $picture)
   }
 
   /// Observes torrent state only when a torrent controller exists; otherwise uses an empty status.
@@ -93,25 +126,39 @@ struct EmbeddedPlayerView: View {
     }
   }
 
-  /// The top bar, the bottom glass controls and the fullscreen auto-hide, over the video.
+  /// The top bar, the bottom controls and the fullscreen auto-hide, over the video.
   private func chrome(_ stream: PlayerStreamStatus) -> some View {
-    let visible = !player.isFullscreen || player.controlsVisible
-    return VStack(spacing: 0) {
+    VStack(spacing: 0) {
       topBar(stream)
       Spacer(minLength: 0)
       controlsBar(stream)
     }
     .environment(\.colorScheme, .dark)
-    .opacity(visible ? 1 : 0)
-    .allowsHitTesting(visible)
-    .accessibilityHidden(!visible)
-    .animation(.easeInOut(duration: 0.18), value: visible)
+    .opacity(chromeVisible ? 1 : 0)
+    .allowsHitTesting(chromeVisible)
+    .accessibilityHidden(!chromeVisible)
+    .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: chromeVisible)
   }
 
   private var entryName: String { player.media?.entry.name ?? "" }
+  private var heading: String {
+    player.episode?.series
+      ?? player.media.map { MediaIdentity.parse(filename: $0.entry.name).title } ?? "Player"
+  }
+  /// "S14 E9 · The Relay · 1080p", from what is known.
+  private var subheading: String {
+    var parts: [String] = []
+    if let label = player.episode?.label { parts.append(label) }
+    if let resolution = LibraryFilter.resolutionOrder.first(where: {
+      entryName.localizedCaseInsensitiveContains($0)
+    }) {
+      parts.append(resolution)
+    }
+    return parts.joined(separator: " · ")
+  }
 
   private func topBar(_ stream: PlayerStreamStatus) -> some View {
-    HStack(spacing: 10) {
+    HStack(spacing: 8) {
       Button {
         player.close()
       } label: {
@@ -119,25 +166,60 @@ struct EmbeddedPlayerView: View {
       }
       .buttonStyle(PlayerGlyphStyle())
       .playbackHelp("Back to Library", fullscreen: player.isFullscreen)
-      Text(player.media.map { MediaIdentity.parse(filename: $0.entry.name).title } ?? "Player")
-        .font(.system(size: 14, weight: .bold))
-        .foregroundStyle(.white)
-        .lineLimit(1)
-        .help(entryName)
-        .accessibilityLabel(entryName)
+      .accessibilityIdentifier("player.back")
+      VStack(alignment: .leading, spacing: 2) {
+        Text(heading).font(.system(size: 15, weight: .bold)).lineLimit(1)
+        if !subheading.isEmpty {
+          Text(subheading).font(.system(size: 12)).foregroundStyle(.white.opacity(0.75))
+            .monospacedDigit().lineLimit(1)
+        }
+      }
+      .foregroundStyle(.white)
+      .help(entryName)
+      .accessibilityElement(children: .combine)
       if stream.isTorrentStream {
         PlayerStatusPill(text: "Torrent stream")
       }
       Spacer(minLength: 8)
-      Text(player.status)
-        .font(.system(size: 12))
-        .foregroundStyle(.white.opacity(0.75))
-        .lineLimit(1)
+      if player.status != "Playing", player.status != "Paused" {
+        Text(player.status)
+          .font(.system(size: 12)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
+      }
+      // Picture in Picture floats the VLC video in its own panel. AirPlay is intentionally
+      // absent: VLCKit has no AVPlayer output to route (see PlayerPictureInPictureSupport).
+      Button {
+        player.togglePictureInPicture()
+      } label: {
+        Image(systemName: "pip")
+      }
+      .buttonStyle(PlayerGlyphStyle())
+      .disabled(player.isFullscreen || player.media == nil)
+      .help(
+        player.isFullscreen
+          ? "Picture in Picture is unavailable in full screen" : "Picture in Picture"
+      )
+      .accessibilityLabel("Picture in Picture")
+      .accessibilityIdentifier("player.pictureInPicture")
+      Button {
+        if player.isFullscreen { player.exitFullscreen() } else { player.toggleFullscreen() }
+      } label: {
+        Image(
+          systemName: player.isFullscreen
+            ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+      }
+      .buttonStyle(PlayerGlyphStyle())
+      .playbackHelp(
+        player.isFullscreen ? "Exit full screen" : "Enter full screen",
+        fullscreen: player.isFullscreen
+      )
+      .accessibilityIdentifier("player.fullscreen")
     }
-    .padding(.horizontal, 18)
-    .padding(.vertical, 14)
+    // In a window the traffic lights sit at the top left, so the bar starts after them.
+    .padding(.leading, player.isFullscreen ? 14 : 84)
+    .padding(.trailing, 8)
+    .padding(.top, 12).padding(.bottom, 30)
     .background(
-      LinearGradient(colors: [.black.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom)
+      LinearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom)
     )
     .onHover { player.hoverControls($0) }
   }
@@ -192,44 +274,79 @@ struct EmbeddedPlayerView: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
-  /// The bottom glass bar: scrub bar on top, then the transport, time and secondary controls.
+  /// Scrub bar, elapsed and end time, then volume, transport and options in three groups.
   private func controlsBar(_ stream: PlayerStreamStatus) -> some View {
-    VStack(alignment: .leading, spacing: 10) {
+    VStack(alignment: .leading, spacing: 8) {
       VLCSeekBar(
         model: player,
         bufferedFraction: PlayerScrubLayout.bufferedFraction(
           position: player.position, bufferedSeconds: stream.bufferedSeconds,
           duration: player.duration)
       )
-      .frame(height: 14)
+      .frame(height: 16)
       .disabled(!player.isSeekable)
-      crow
-      if !player.isSeekable && player.isPlaying {
-        Text("This source does not support seeking.")
-          .font(.system(size: 11))
-          .foregroundStyle(.white.opacity(0.7))
+      HStack {
+        Text(
+          PlayerTime.string(
+            player.isScrubbing ? player.scrubPosition * player.duration : player.elapsed))
+        if !player.isSeekable && player.isPlaying {
+          Text("This source does not support seeking.").foregroundStyle(.white.opacity(0.7))
+        }
+        Spacer()
+        Text(
+          PlayerScrubLayout.ending(
+            elapsed: player.elapsed, duration: player.duration, speed: Double(player.speed)))
+      }
+      .font(.system(size: 12.5)).monospacedDigit().lineLimit(1)
+      .foregroundStyle(.white)
+      .padding(.horizontal, 9)
+      HStack(spacing: 4) {
+        sound.frame(maxWidth: .infinity, alignment: .leading)
+        transport
+        options.frame(maxWidth: .infinity, alignment: .trailing)
       }
     }
-    // The wide bar from the preview: up to 960 pt, with 36 pt of padding inside.
-    .padding(.horizontal, PlayerBarLayout.innerPadding)
-    .padding(.vertical, 14)
-    .frame(maxWidth: PlayerBarLayout.maxWidth)
-    .playerGlass(radius: 18)
-    .padding(.horizontal, PlayerBarLayout.outerMargin)
-    .padding(.bottom, 22)
-    .frame(maxWidth: .infinity)
+    .padding(.horizontal, 22)
+    .padding(.top, 44)
+    .padding(.bottom, 16)
+    .background(
+      LinearGradient(colors: [.clear, .black.opacity(0.78)], startPoint: .top, endPoint: .bottom)
+    )
     .onHover { player.hoverControls($0) }
   }
 
-  private var crow: some View {
+  private var sound: some View {
     HStack(spacing: 4) {
-      if showsEpisodeControls {
+      Button {
+        player.toggleMute()
+      } label: {
+        Image(systemName: player.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+      }
+      .buttonStyle(PlayerGlyphStyle()).help(player.isMuted ? "Unmute" : "Mute")
+      .accessibilityLabel(player.isMuted ? "Unmute" : "Mute")
+      Slider(
+        value: Binding(get: { player.volume }, set: { player.setVolume($0) }), in: 0...100
+      )
+      .controlSize(.small).frame(width: 78).tint(.white).accessibilityLabel("Volume")
+      .help("Volume \(Int(player.volume))%")
+      Button {
+        player.stop()
+      } label: {
+        Image(systemName: "stop.fill").font(.system(size: 13))
+      }
+      .buttonStyle(PlayerGlyphStyle()).help("Stop").accessibilityLabel("Stop")
+    }
+  }
+
+  private var transport: some View {
+    HStack(spacing: 6) {
+      if player.isPlayingEpisode {
         Button {
           player.navigate(offset: -1)
         } label: {
           Image(systemName: "backward.end.fill")
         }
-        .buttonStyle(PlayerGlyphStyle())
+        .buttonStyle(PlayerGlyphStyle(size: 36))
         .disabled(!player.canGoPrevious).accessibilityIdentifier("player.previous")
         .help("Previous episode (⌘[)")
         .accessibilityLabel("Previous episode")
@@ -239,150 +356,69 @@ struct EmbeddedPlayerView: View {
       } label: {
         Image(systemName: "gobackward.10")
       }
-      .buttonStyle(PlayerGlyphStyle()).disabled(!player.isSeekable).help("Back 10 seconds")
+      .buttonStyle(PlayerGlyphStyle(size: 36)).disabled(!player.isSeekable)
+      .help("Back 10 seconds (←)").accessibilityLabel("Back 10 seconds")
       Button {
         player.togglePlayback()
       } label: {
         Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+          .font(.system(size: 22)).foregroundStyle(.black)
+          .frame(width: 54, height: 54).background(.white, in: Circle())
+          .contentShape(Circle())
       }
-      .buttonStyle(PlayerGlyphStyle(size: 36)).help("Play or pause")
+      .buttonStyle(.plain).help("Play or pause (Space)")
+      .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+      .accessibilityIdentifier("player.play")
+      .padding(.horizontal, 6)
       Button {
         player.jump(seconds: 10)
       } label: {
         Image(systemName: "goforward.10")
       }
-      .buttonStyle(PlayerGlyphStyle()).disabled(!player.isSeekable).help("Forward 10 seconds")
-      if showsEpisodeControls {
+      .buttonStyle(PlayerGlyphStyle(size: 36)).disabled(!player.isSeekable)
+      .help("Forward 10 seconds (→)").accessibilityLabel("Forward 10 seconds")
+      if player.isPlayingEpisode {
         Button {
           player.navigate(offset: 1)
         } label: {
           Image(systemName: "forward.end.fill")
         }
-        .buttonStyle(PlayerGlyphStyle())
+        .buttonStyle(PlayerGlyphStyle(size: 36))
         .disabled(!player.canGoNext).accessibilityIdentifier("player.next")
         .help("Next episode (⌘])")
         .accessibilityLabel("Next episode")
       }
-      Button {
-        player.stop()
-      } label: {
-        Image(systemName: "stop.fill")
-      }
-      .buttonStyle(PlayerGlyphStyle()).help("Stop")
-      Button {
-        showRemaining.toggle()
-      } label: {
-        Text(
-          PlayerTime.string(
-            player.isScrubbing ? player.scrubPosition * player.duration : player.elapsed)
-            + " / " + (showRemaining ? "−" : "")
-            + PlayerTime.string(
-              showRemaining ? max(0, player.duration - player.elapsed) : player.duration)
-        )
-        .font(.system(size: 12))
-        .monospacedDigit()
-        .foregroundStyle(.white.opacity(0.75))
-        .lineLimit(1)
-        .fixedSize()
-        .padding(.horizontal, 6)
-      }
-      .buttonStyle(.plain)
-      .playbackHelp("Toggle duration / remaining time", fullscreen: player.isFullscreen)
-      Spacer(minLength: 4)
-      Button {
-        player.repeatEnabled.toggle()
-      } label: {
-        Image(systemName: "repeat")
-          .foregroundStyle(player.repeatEnabled ? Color.accentColor : Color.white)
-      }
-      .buttonStyle(PlayerGlyphStyle()).help("Repeat this video")
-      if showsEpisodeControls {
-        Button {
-          showEpisodeBrowser = true
-        } label: {
-          Image(systemName: "list.bullet.rectangle")
-        }
-        .buttonStyle(PlayerGlyphStyle()).help("Episodes")
-        .disabled(player.sequenceLoading || player.sequence == nil)
-        .accessibilityLabel("Episodes")
-        .accessibilityIdentifier("player.episodes")
-      }
-      Button {
-        showPreferences = true
-      } label: {
-        Image(systemName: "gearshape")
-      }
-      .buttonStyle(PlayerGlyphStyle()).help("Playback preferences")
-      Button {
-        showMarkers = true
-      } label: {
-        Image(systemName: "scissors")
-      }
-      .buttonStyle(PlayerGlyphStyle())
-      .help("Intro / outro markers").disabled(!player.isSeekable)
-      playbackOptions
-      Button {
-        player.toggleMute()
-      } label: {
-        Image(systemName: player.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-      }
-      .buttonStyle(PlayerGlyphStyle()).accessibilityLabel("Mute")
-      Slider(
-        value: Binding(get: { player.volume }, set: { player.setVolume($0) }), in: 0...100
-      )
-      .frame(width: 64).tint(.white).accessibilityLabel("Volume")
-      Text("\(Int(player.volume))%")
-        .font(.system(size: 11)).monospacedDigit()
-        .foregroundStyle(.white.opacity(0.75)).frame(width: 30)
-      Button {
-        showSubtitleSync.toggle()
-      } label: {
-        Image(systemName: "captions.bubble")
-      }
-      .buttonStyle(PlayerGlyphStyle())
-      .help("Subtitle sync").accessibilityLabel("Subtitle sync")
-      .popover(isPresented: $showSubtitleSync) {
-        PlayerSubtitleSyncControl(player: player)
-          .padding(20)
-          .environment(\.colorScheme, .dark)
-      }
-      // Picture in Picture floats the VLC video in its own panel. AirPlay is intentionally
-      // absent: VLCKit has no AVPlayer output to route (see PlayerPictureInPictureSupport).
-      Button {
-        player.togglePictureInPicture()
-      } label: {
-        Image(systemName: "pip")
-      }
-      .buttonStyle(PlayerGlyphStyle())
-      .disabled(player.isFullscreen || player.media == nil)
-      .help(
-        player.isFullscreen
-          ? "Picture in Picture is unavailable in full screen" : "Picture in Picture"
-      )
-      .accessibilityLabel("Picture in Picture")
-      .accessibilityIdentifier("player.pictureInPicture")
-      Button {
-        if player.isFullscreen { player.exitFullscreen() } else { player.toggleFullscreen() }
-      } label: {
-        Image(
-          systemName: player.isFullscreen
-            ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-      }
-      .buttonStyle(PlayerGlyphStyle())
-      .playbackHelp(
-        player.isFullscreen ? "Exit fullscreen" : "Enter fullscreen",
-        fullscreen: player.isFullscreen
-      )
-      .accessibilityIdentifier("player.fullscreen")
     }
-    .lineLimit(1)
+    .fixedSize()
   }
 
-  /// Previous, Next and the episode list appear only while a series episode is playing.
-  private var showsEpisodeControls: Bool { player.isPlayingEpisode }
+  private var options: some View {
+    HStack(spacing: 4) {
+      if player.isPlayingEpisode {
+        option(.episodes, "Episodes") { Image(systemName: "list.bullet") }
+          .accessibilityIdentifier("player.episodes")
+      }
+      option(.subtitles, "Subtitles") { Image(systemName: "captions.bubble") }
+      option(.audio, "Audio") { Image(systemName: "waveform") }
+      option(.playback, "Speed and playback") {
+        Text(String(format: "%.3g×", player.speed)).font(.system(size: 13, weight: .bold))
+          .monospacedDigit().fixedSize()
+      }
+      option(.picture, "Picture, chapters and markers") { Image(systemName: "gearshape") }
+    }
+  }
 
-  private var playbackOptions: some View {
-    PlayerOptionsMenus(player: player, compact: true).fixedSize()
+  private func option<Label: View>(
+    _ target: PlayerTab, _ name: String, @ViewBuilder label: () -> Label
+  ) -> some View {
+    Button {
+      tab = tab == target ? nil : target
+    } label: {
+      label()
+    }
+    .buttonStyle(PlayerGlyphStyle(isOn: tab == target))
+    .help(name).accessibilityLabel(name)
+    .accessibilityAddTraits(tab == target ? .isSelected : [])
   }
 }
 
@@ -526,8 +562,12 @@ private struct VLCSeekBar: NSViewRepresentable {
     slider.isEnabled = model.isSeekable
     slider.duration = model.duration
     slider.allowsTooltips = !model.isFullscreen
-    if let cell = slider.cell as? PlayerSeekSliderCell, cell.bufferedFraction != bufferedFraction {
+    let breaks = PlayerScrubLayout.breaks(model.chapters, duration: model.duration)
+    if let cell = slider.cell as? PlayerSeekSliderCell,
+      cell.bufferedFraction != bufferedFraction || cell.breaks != breaks
+    {
       cell.bufferedFraction = bufferedFraction
+      cell.breaks = breaks
       slider.needsDisplay = true
     }
     if !model.isScrubbing { slider.doubleValue = model.position }
@@ -547,6 +587,19 @@ enum SeekBarGeometry {
 final class PlayerSeekSliderCell: NSSliderCell {
   /// Buffered-ahead fraction of the bar, drawn as a translucent white part.
   var bufferedFraction: Double = 0
+  /// Where chapters start, as fractions. The bar is cut there, so chapters can be seen and hit.
+  var breaks: [Double] = []
+
+  /// The bar as one rounded piece per chapter with a small gap between them.
+  static func pieces(of bar: NSRect, breaks: [Double], gap: CGFloat = 3) -> [NSRect] {
+    let edges = [0] + breaks.filter { $0 > 0 && $0 < 1 }.sorted() + [1]
+    return zip(edges, edges.dropFirst()).enumerated().compactMap { index, pair in
+      let left = bar.minX + bar.width * pair.0 + (index == 0 ? 0 : gap / 2)
+      let right = bar.minX + bar.width * pair.1 - (index == edges.count - 2 ? 0 : gap / 2)
+      return right - left >= 1
+        ? NSRect(x: left, y: bar.minY, width: right - left, height: bar.height) : nil
+    }
+  }
 
   override func barRect(flipped: Bool) -> NSRect {
     SeekBarGeometry.track(in: controlView?.bounds ?? NSRect(x: 0, y: 0, width: 100, height: 22))
@@ -569,22 +622,23 @@ final class PlayerSeekSliderCell: NSSliderCell {
     let bufferedColor =
       dark ? NSColor.white.withAlphaComponent(0.35) : NSColor.black.withAlphaComponent(0.12)
     let playedColor = dark ? NSColor.white : NSColor.black.withAlphaComponent(0.70)
-    trackColor.setFill()
-    NSBezierPath(roundedRect: bar, xRadius: radius, yRadius: radius).fill()
     let fraction =
       maxValue > minValue ? min(1, max(0, (doubleValue - minValue) / (maxValue - minValue))) : 0
     let buffered = min(1, max(fraction, bufferedFraction))
-    if buffered > 0 {
-      let part = NSRect(x: bar.minX, y: bar.minY, width: bar.width * buffered, height: bar.height)
-      bufferedColor.setFill()
-      NSBezierPath(roundedRect: part, xRadius: radius, yRadius: radius).fill()
+    let shape = NSBezierPath()
+    for piece in Self.pieces(of: bar, breaks: breaks) {
+      shape.append(NSBezierPath(roundedRect: piece, xRadius: radius, yRadius: radius))
     }
-    if fraction > 0 {
-      let played = NSRect(
-        x: bar.minX, y: bar.minY, width: bar.width * fraction, height: bar.height)
-      playedColor.setFill()
-      NSBezierPath(roundedRect: played, xRadius: radius, yRadius: radius).fill()
+    NSGraphicsContext.saveGraphicsState()
+    shape.addClip()
+    trackColor.setFill()
+    bar.fill(using: .sourceOver)
+    for (part, colour) in [(buffered, bufferedColor), (fraction, playedColor)] where part > 0 {
+      colour.setFill()
+      NSRect(x: bar.minX, y: bar.minY, width: bar.width * part, height: bar.height)
+        .fill(using: .sourceOver)
     }
+    NSGraphicsContext.restoreGraphicsState()
   }
   /// The preview has no knob on the scrub bar; the played part shows the position.
   override func drawKnob(_ knobRect: NSRect) {}

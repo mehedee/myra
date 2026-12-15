@@ -41,276 +41,186 @@ enum HomeLayout {
   }
 }
 
-/// Discovery is read from the local catalogue; remote enrichment is a separate, bounded operation.
+/// The sections of Home that can be hidden or moved. The Now plate is always first and the Tonight
+/// line always follows it, so the top of the page never changes place.
+enum HomeSection: String, CaseIterable, Identifiable, Sendable {
+  case tonight, continueWatching, browse
+  case pinned, newEpisodes, recommended, recent, watchlist, topRated, latest, collections,
+    categories
+
+  var id: String { rawValue }
+  var title: String {
+    switch self {
+    case .tonight: "Tonight"
+    case .continueWatching: "Continue Watching"
+    case .browse: "Browse"
+    case .pinned: "Pinned Categories"
+    case .newEpisodes: "New Episodes"
+    case .recommended: "Recommended for You"
+    case .recent: "Recently Added"
+    case .watchlist: "Watchlist"
+    case .topRated: "Top Rated Movies"
+    case .latest: "Latest Releases"
+    case .collections: "Your Collections"
+    case .categories: "Other Categories"
+    }
+  }
+  var detail: String {
+    switch self {
+    case .tonight: "What fits into the evening, laid out by running time."
+    case .continueWatching: "Everything you have started and not finished."
+    case .browse: "One tile for each category in your library."
+    case .pinned: "The categories you pin below, as their own shelves."
+    case .newEpisodes: "New files for series you follow."
+    case .recommended: "Ranked on this Mac from what you watch and like."
+    case .recent: "Found most recently by the library index."
+    case .watchlist: "Titles you saved to watch later."
+    case .topRated: "TMDB ratings weighted by the number of votes."
+    case .latest: "Newest release dates among matched titles."
+    case .collections: "Your own collections and pinned smart collections."
+    case .categories: "Categories with 8 titles or more that are not pinned."
+    }
+  }
+}
+
+/// Home: what to resume, what fits tonight, then the library by category.
 struct HomeView: View {
   @ObservedObject var coordinator: AppCoordinator
   @ObservedObject var store: EntertainmentStore
-  /// Shared with the shell's toolbar search field.
-  private var query: String { coordinator.searchText }
-  /// The pinned filter bar's state, shared with the See All pages.
+  /// The filter bar's state, shared with the See All pages.
   @ObservedObject var filters: LibraryFilterModel
-  /// Opens a shelf as a See All grid, or the Watchlist page. Set by the shell.
   var openSeeAll: (SeeAllRequest) -> Void = { _ in }
   var openWatchlist: () -> Void = {}
-  @State private var details: EntertainmentTitle?
-  @State private var choosing: EntertainmentTitle?
-  @State private var pendingChoice: EntertainmentTitle?
-  @State private var showingCollections = false
-  @State private var confirmingClearContinueWatching = false
-  @State private var showingTransfer = false
-  @State private var pickPresentation: EntertainmentPickPresentation?
-  @State private var showingAI = false
-  @State private var aiFeature: MyraAIFeature = .smartPick
-  @State private var aiTitle: EntertainmentTitle?
-  @State private var pendingAI = false
-  @State private var randomPick: EntertainmentTitle?
-  @State private var randomPickFilters = "your current filters"
-  @State private var mood: MyraMood?
-  @State private var tonight: [MyraRecommendation] = []
-  @State private var tonightIndex = 0
-  @State private var tonightHeadline = ""
-  @State private var showingWhy = false
-  @State private var aiPrompt = ""
-  @State private var showingCustomise = false
-  @FocusState private var searchFocused: Bool
-  @Environment(\.myraAccent) private var accent
+  var openAI: ((MyraAIFeature, EntertainmentTitle?, String) -> Void)?
 
+  @State private var details: EntertainmentTitle?
+  @State private var showsFilters = false
+  @State private var showingCollections = false
+  @State private var showingTransfer = false
+  @State private var showingCustomise = false
+  @State private var confirmingClear = false
+  @State private var mood: MyraMood?
+  @State private var finishBy: Date?
+  @State private var showsList = false
+  @State private var shuffle: UInt64 = 0
+  @State private var now = Date.now
+  @State private var tonight: [MyraRecommendation] = []
+  @State private var recommended: [MyraRecommendation] = []
+  @State private var unknownRuntime = 0
   @State private var prepared: HomeCatalogueProjection
   @State private var preparedFilter: HomeCatalogueFilter?
+  @Environment(\.myraAccent) private var accent
+  @Environment(\.openTitle) private var openTitle
+  @Environment(\.pageIsActive) private var isActive
+
   private static let projectionWorker = HomeProjectionWorker.shared
-  private var filter: HomeCatalogueFilter {
-    .init(query: query, selection: filters.selection, revision: store.projectionRevision)
+  private static let searchLimit = 240
+
+  private var query: String {
+    coordinator.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
   }
-  private var filtered: [EntertainmentTitle] { prepared.filtered }
-  private var ratedMovies: [EntertainmentTitle] { prepared.movies }
-  private var recommendedSeries: [EntertainmentTitle] { prepared.series }
-  private var latest: [EntertainmentTitle] { prepared.latest }
-  private var watchlist: [EntertainmentTitle] { prepared.watchlist }
-  private var automaticShelves: [HomeAutomaticShelf] { prepared.shelves }
+  private var filter: HomeCatalogueFilter {
+    .init(
+      query: coordinator.searchText, selection: filters.selection,
+      revision: store.projectionRevision)
+  }
+  private var preferences: HomeCategoryPreferences {
+    store.personal.homeCategories ?? HomeCategoryPreferences()
+  }
 
   init(
     coordinator: AppCoordinator, store: EntertainmentStore, initialMood: MyraMood? = nil,
     filters: LibraryFilterModel = LibraryFilterModel(),
     openSeeAll: @escaping (SeeAllRequest) -> Void = { _ in },
-    openWatchlist: @escaping () -> Void = {}
+    openWatchlist: @escaping () -> Void = {},
+    openAI: ((MyraAIFeature, EntertainmentTitle?, String) -> Void)? = nil
   ) {
     self.coordinator = coordinator
     self.store = store
     self.filters = filters
     self.openSeeAll = openSeeAll
     self.openWatchlist = openWatchlist
+    self.openAI = openAI
     _mood = State(initialValue: initialMood)
     // Returning to Home draws the kept projection at once instead of an empty page.
     _prepared = State(initialValue: store.preparedProjection)
   }
 
+  /// Unfinished titles, the most recent first.
+  private var unfinished: [EntertainmentTitle] { prepared.continueWatching }
+
+  private var plan: TonightPlan {
+    var plan = TonightPlanner.plan(
+      resume: unfinished.first, ranked: tonight, now: now, finishBy: finishBy)
+    plan.unknownRuntime = unknownRuntime
+    return plan
+  }
+
   var body: some View {
     VStack(spacing: 0) {
-      filterBar
-      pageScroll
-    }
-  }
-
-  /// The pinned filter bar (`.fbar`). Its trailing menu keeps the page's less common actions.
-  private var filterBar: some View {
-    LibraryFilterBar(
-      model: filters, options: prepared.options, shown: filtered.count,
-      total: store.catalogue.count
-    ) {
-      Menu {
-        Button("Ask Myra…") { askMyra() }
-        Divider()
-        Button(store.isEnriching ? "Updating Metadata…" : "Update Metadata") {
-          Task { await store.enrich() }
-        }
-        .disabled(store.isEnriching || store.catalogue.isEmpty)
-        Button("Manage Collections…") { showingCollections = true }
-        Button("Export / Import…") { showingTransfer = true }
-      } label: {
-        Image(systemName: "ellipsis.circle")
-      }
-      .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-      .help("More actions")
-      .accessibilityLabel("More actions")
-    }
-  }
-
-  private var pageScroll: some View {
-    ScrollView {
-      ScrollViewReader { proxy in
-        VStack(alignment: .leading, spacing: 0) {
-          if HomeAskMyra.isQuestion(query) { askMyraRow.padding(.top, 26) }
-          if let message = store.errorMessage {
-            HStack {
-              Image(systemName: "exclamationmark.triangle")
-              Text(message)
-              Spacer()
-            }
-            .font(.callout).foregroundStyle(.orange)
-            .padding(.top, 26)
-          }
-          if store.catalogue.isEmpty {
-            ContentUnavailableView(
-              "Your entertainment home", systemImage: "film.stack",
-              description: Text(
-                "Add your directory sources in Library and refresh the index. Indexed videos will appear here."
-              )
-            )
-            .frame(minHeight: 280)
-          } else {
-            if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && filtered.isEmpty
-              && preparedFilter == filter
-            {
-              ContentUnavailableView.search(text: query)
-            }
-            if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-              tonightSection
-            }
-            upNextRow(
-              filtered.filter { $0.resumeVersion != nil && !store.personal.watched.contains($0.id) }
-                .sorted {
-                  ($0.resumeVersion?.lastPlayed ?? .distantPast)
-                    > ($1.resumeVersion?.lastPlayed ?? .distantPast)
-                })
-            HomeBrowseByRow(
-              shelves: automaticShelves,
-              scrollTo: { id in withAnimation { proxy.scrollTo("shelf-\(id)", anchor: .top) } },
-              customise: { showingCustomise = true }
-            )
-            .padding(.top, 26)
-            shelf(
-              "Watchlist", subtitle: "Saved to watch later", titles: watchlist,
-              seeAll: openWatchlist)
-            ForEach(automaticShelves) { shelf in
-              self.shelf(
-                shelf.name, subtitle: shelf.subtitle, titles: shelf.titles,
-                anchor: "shelf-\(shelf.id)",
-                seeAll: { openSeeAll(.init(name: shelf.name, source: .automatic(shelf.id))) })
-            }
-            shelf(
-              "Top Rated Movies", subtitle: "TMDB ratings weighted by vote count • minimum 20 votes",
-              titles: ratedMovies, seeAll: { openSeeAll(.init(name: "Top Rated Movies", source: .topRated)) })
-            shelf(
-              "Recently Added", subtitle: "First discovered by your local index",
-              titles: prepared.recent,
-              seeAll: { openSeeAll(.init(name: "Recently Added", source: .recent)) })
-            shelf(
-              "Series to Watch", subtitle: "Unwatched shows available in your sources",
-              titles: recommendedSeries,
-              seeAll: { openSeeAll(.init(name: "Series to Watch", source: .series)) })
-            shelf(
-              "Latest Releases", subtitle: "Release dates from matched titles in your index",
-              titles: latest,
-              seeAll: { openSeeAll(.init(name: "Latest Releases", source: .latest)) })
-            if !store.newEpisodeIDs.isEmpty {
-              shelf(
-                "New Episodes", subtitle: "Newly indexed episodes of shows you follow",
-                titles: filtered.filter { $0.versions.contains { store.hasNewEpisode($0) } },
-                seeAll: { openSeeAll(.init(name: "New Episodes", source: .newEpisodes)) })
-            }
-            ForEach(store.personal.collections) { collection in
-              shelf(
-                collection.name, subtitle: "Personal collection",
-                titles: filtered.filter { collection.titleIDs.contains($0.id) },
-                seeAll: { openSeeAll(.init(name: collection.name, source: .collection(collection.id))) })
-            }
-            // Smart collections pinned in Collections. They update with the library.
-            ForEach(store.smartCollections.filter(\.pinnedToHome)) { collection in
-              shelf(
-                collection.name,
-                subtitle: "Smart collection · \(SmartCollectionRules.summary(collection.rules))",
-                titles: SmartCollectionRules.titles(
-                  matching: collection.rules, in: filtered, watched: store.personal.watched))
-            }
-            Text(
-              "Availability reflects the latest index, and a source may be offline. Metadata provided by TMDB. Myra uses the TMDB API but is not endorsed or certified by TMDB."
-            )
-            .font(.caption).foregroundStyle(.secondary)
-            .padding(.top, 30)
-            Link(
-              "TMDB attribution and information",
-              destination: URL(string: "https://www.themoviedb.org")!
-            ).font(.caption)
+      if showsFilters || filters.selection.isActive {
+        LibraryFilterBar(
+          model: filters, options: prepared.options, shown: prepared.filtered.count,
+          total: store.catalogue.count
+        ) {
+          IconButton(systemName: "xmark", help: "Hide filters") {
+            filters.clear()
+            showsFilters = false
           }
         }
-        .padding(.horizontal, HomeLayout.pageInset)
-        .padding(.bottom, 30)
+      }
+      ScrollView {
+        if store.catalogue.isEmpty {
+          emptyLibrary
+        } else if query.isEmpty {
+          page
+        } else {
+          searchResults
+        }
       }
     }
-    .contentMargins(.top, 4, for: .scrollContent)
-    .modifier(SearchFocusIfAvailable(isFocused: $searchFocused))
     .onReceive(NotificationCenter.default.publisher(for: MyraCommand.notification)) { note in
-      // The shell's page actions post these commands; Home runs its own Pick and Ask actions.
-      guard let command = MyraCommand(notification: note) else { return }
-      switch command {
-      case .find: searchFocused = true
-      case .pickSomething: pickSomething()
-      case .askMyra: askMyra()
-      default: break
-      }
+      guard isActive, MyraCommand(notification: note) == .pickSomething else { return }
+      pick()
     }
-    .mediaHeaderScrollEffect()
-    .task(id: filter) {
+    .task(id: ActiveFilter(filter: filter, isActive: isActive)) {
+      guard isActive, preparedFilter != filter else { return }
       let request = filter
       let catalogue = store.catalogue
       let personal = store.personal
       do {
-        try await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(for: .milliseconds(preparedFilter == nil ? 0 : 100))
         let projection = try await Self.projectionWorker.prepare(
           catalogue, personal: personal, filter: request)
         try Task.checkCancellation()
         prepared = projection
         preparedFilter = request
-      } catch is CancellationError {} catch {}
+      } catch {}
     }
     .task(
       id: TonightRequest(
-        mood: mood, filter: preparedFilter, personalRevision: store.personalChangeRevision)
-    ) {
-      guard preparedFilter != nil else { return }
-      let context = tonightContext()
-      let titles = filtered
-      let personal = store.personal
-      let results = await Task.detached(priority: .userInitiated) {
-        MyraRecommender.recommend(titles: titles, personal: personal, context: context, limit: 9)
-      }.value
-      guard !Task.isCancelled else { return }
-      tonight = results
-      tonightIndex = 0
-      tonightHeadline = MyraRecommender.headline(for: context)
+        mood: mood, filter: preparedFilter, shuffle: shuffle,
+        limit: finishBy.map { Int($0.timeIntervalSince(now) / 900) })
+    ) { await rank() }
+    .task(id: isActive) {
+      // The line starts at the present, so it moves on while Home stays open.
+      while !Task.isCancelled, isActive {
+        now = .now
+        if let finishBy, finishBy <= now { self.finishBy = nil }
+        try? await Task.sleep(for: .seconds(30))
+      }
     }
-    .sheet(item: $details, onDismiss: presentPendingChoice) { title in
+    .sheet(item: $details) { title in
       EntertainmentDetailView(
-        title: title, store: store, play: { start($0) },
-        aiAction: { feature, title in
-          aiFeature = feature
-          aiTitle = title
-          pendingAI = true
+        title: title, store: store,
+        play: {
+          coordinator.start($0)
+          details = nil
+        },
+        trailer: {
+          coordinator.playTrailer(for: $0)
           details = nil
         })
-    }
-    .sheet(item: $pickPresentation, onDismiss: presentPendingChoice) { pick in
-      EntertainmentPickView(
-        title: pick.title, store: store, filters: pick.filters,
-        anotherPick: { pickSomething() }, resetFilters: { resetFilters() }, play: { start($0) })
-    }
-    .sheet(item: $choosing) { title in
-      EntertainmentVersionChooser(title: title, store: store) { version in
-        choosing = nil
-        details = nil
-        if version.progressSeconds >= 5 {
-          coordinator.resumeVersion(version)
-        } else {
-          coordinator.playChosenVersion(version.media)
-        }
-      }
-    }
-    .sheet(isPresented: $showingAI, onDismiss: presentPendingChoice) {
-      MyraAIWorkspaceView(
-        store: store, initialFeature: aiFeature, initialTitle: aiTitle, initialPrompt: aiPrompt
-      ) {
-        start($0)
-      }
     }
     .sheet(isPresented: $showingCollections) { EntertainmentCollectionsView(store: store) }
     .sheet(isPresented: $showingCustomise) { CustomiseHomeSheet(store: store) }
@@ -318,10 +228,9 @@ struct HomeView: View {
       EntertainmentTransferView(coordinator: coordinator, store: store)
     }
     .confirmationDialog(
-      "Clear Up Next?", isPresented: $confirmingClearContinueWatching,
-      titleVisibility: .visible
+      "Clear Continue Watching?", isPresented: $confirmingClear, titleVisibility: .visible
     ) {
-      Button("Clear Up Next", role: .destructive) {
+      Button("Clear Continue Watching", role: .destructive) {
         Task { await store.clearContinueWatching() }
       }
       Button("Cancel", role: .cancel) {}
@@ -332,310 +241,357 @@ struct HomeView: View {
     }
   }
 
-  private var askMyraRow: some View {
-    Button {
-      askMyra()
-    } label: {
-      HStack(spacing: 10) {
-        Image(systemName: "sparkles").foregroundStyle(.tint)
-        Text("Ask Myra: “\(query)”").lineLimit(1)
-        Spacer()
-        Text("Opens Myra AI · nothing is sent until you ask").font(.caption)
-          .foregroundStyle(.secondary)
+  // MARK: Page
+
+  private var page: some View {
+    LazyVStack(alignment: .leading, spacing: 0) {
+      if let message = store.errorMessage {
+        Label(message, systemImage: "exclamationmark.triangle")
+          .font(.callout).foregroundStyle(.orange)
+          .padding(.horizontal, HomeLayout.pageInset).padding(.vertical, 12)
       }
-      .padding(.horizontal, 14).padding(.vertical, 10)
-      .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
-      .contentShape(Rectangle())
+      if let title = unfinished.first {
+        NowPlate(coordinator: coordinator, store: store, title: title, reason: nil, now: now) {
+          open(title)
+        }
+      } else if let suggestion = recommended.first {
+        NowPlate(
+          coordinator: coordinator, store: store, title: suggestion.title,
+          reason: suggestion.reasons.prefix(2).joined(separator: " · "), now: now
+        ) { open(suggestion.title) }
+      }
+      VStack(alignment: .leading, spacing: 0) {
+        if isShown(.tonight) {
+          TonightLine(
+            plan: plan, mood: $mood, finishBy: $finishBy, showsList: $showsList,
+            filtersActive: showsFilters || filters.selection.isActive,
+            hasDismissed: !(store.personal.recommendationFeedback?.dismissed.isEmpty ?? true),
+            actions: .init(
+              filters: { showsFilters.toggle() }, pick: pick,
+              shuffle: { shuffle = .random(in: 1 ... .max) }, open: open,
+              play: { coordinator.start($0) },
+              notTonight: { store.react(.notTonight, to: $0.id) },
+              restoreDismissed: { store.clearNotTonight() },
+              customise: { showingCustomise = true },
+              hide: { store.setHomeSectionHidden(.tonight, true) })
+          )
+          .padding(.top, 30)
+        }
+        ForEach(preferences.arrangedSections()) { section in
+          if isShown(section) { sectionView(section) }
+        }
+        footer
+      }
+      .padding(.horizontal, HomeLayout.pageInset)
+      .padding(.bottom, 30)
     }
-    .buttonStyle(.plain)
   }
 
-  /// Up Next: wide 16:9 stills with a 16pt inset at the leading edge.
-  private func upNextRow(_ titles: [EntertainmentTitle]) -> some View {
-    VStack(alignment: .leading, spacing: 0) {
-      if !titles.isEmpty {
-        SectionHeader(title: "Up Next", count: titles.count)
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-          Text("Resume unfinished movies and the next episode of shows you follow")
-            .font(.system(size: 12)).foregroundStyle(MyraColor.text2)
-          Spacer(minLength: 8)
-          Menu {
-            Button("Clear Up Next…", role: .destructive) { confirmingClearContinueWatching = true }
-              .disabled(store.isClearingContinueWatching)
-          } label: {
-            Image(systemName: "ellipsis.circle")
-          }
-          .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-          .accessibilityLabel("Up Next options")
-        }
-        .padding(.bottom, 12)
-        ScrollView(.horizontal) {
-          LazyHStack(alignment: .top, spacing: HomeLayout.shelfSpacing) {
-            ForEach(titles.prefix(20)) { title in
-              HomeStillCard(title: title, store: store, play: { start(title) }) {
-                details = title
-              }
-              .frame(width: HomeLayout.stillWidth)
+  private func isShown(_ section: HomeSection) -> Bool {
+    !(preferences.hiddenSections ?? []).contains(section.rawValue)
+  }
+
+  @ViewBuilder private func sectionView(_ section: HomeSection) -> some View {
+    switch section {
+    case .tonight: EmptyView()
+    case .continueWatching:
+      // The plate already shows the first one.
+      let rest = Array(unfinished.dropFirst())
+      if !rest.isEmpty {
+        stills(
+          "Continue Watching", titles: rest,
+          seeAll: { openSeeAll(.init(name: "Continue Watching", source: .unfinished)) },
+          options: {
+            Menu {
+              Button("Clear Continue Watching…", role: .destructive) { confirmingClear = true }
+                .disabled(store.isClearingContinueWatching)
+            } label: {
+              Image(systemName: "ellipsis")
             }
-          }
-          .padding(.leading, HomeLayout.upNextLeadingInset)
-          .padding(.bottom, 6)
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .accessibilityLabel("Continue Watching options")
+          })
+      }
+    case .browse:
+      if !prepared.browse.isEmpty {
+        BrowseRow(
+          tiles: prepared.browse, customise: { showingCustomise = true },
+          open: { openSeeAll(.init(name: $0.name, source: .automatic($0.id))) })
+      }
+    case .pinned:
+      ForEach(prepared.shelves.filter(\.arranged.isPinned)) { categoryShelf($0) }
+    case .categories:
+      ForEach(prepared.shelves.filter { !$0.arranged.isPinned }) { categoryShelf($0) }
+    case .newEpisodes:
+      let titles =
+        store.newEpisodeIDs.isEmpty
+        ? []
+        : prepared.filtered.filter {
+          store.personal.followed.contains($0.id)
+            && $0.versions.contains { store.hasNewEpisode($0) }
         }
-        .scrollIndicators(.hidden)
+      if !titles.isEmpty {
+        stills(
+          "New Episodes", titles: titles,
+          seeAll: { openSeeAll(.init(name: "New Episodes", source: .newEpisodes)) },
+          options: { EmptyView() })
+      }
+    case .recommended:
+      let titles = recommended.map(\.title).filter { $0.id != unfinished.first?.id }
+      if titles.count >= 3 {
+        RecommendedRow(
+          coordinator: coordinator, store: store, recommendations: recommended, open: open,
+          seeAll: {
+            openSeeAll(.init(name: "Recommended for You", source: .titles(titles.map(\.id))))
+          })
+      }
+    case .recent:
+      if !prepared.recent.isEmpty {
+        RecentRows(titles: Array(prepared.recent.prefix(12)), store: store, open: open) {
+          openSeeAll(.init(name: "Recently Added", source: .recent))
+        }
+      }
+    case .watchlist:
+      shelf("Watchlist", titles: prepared.watchlist, seeAll: openWatchlist)
+    case .topRated:
+      shelf("Top Rated Movies", titles: prepared.movies) {
+        openSeeAll(.init(name: "Top Rated Movies", source: .topRated))
+      }
+    case .latest:
+      shelf("Latest Releases", titles: prepared.latest) {
+        openSeeAll(.init(name: "Latest Releases", source: .latest))
+      }
+    case .collections:
+      ForEach(store.personal.collections) { collection in
+        shelf(
+          collection.name,
+          titles: collection.titleIDs.isEmpty
+            ? [] : prepared.filtered.filter { collection.titleIDs.contains($0.id) }
+        ) { openSeeAll(.init(name: collection.name, source: .collection(collection.id))) }
+      }
+      // Smart collections pinned in Collections. They update with the library.
+      ForEach(prepared.smartShelves) { smart in
+        shelf(smart.collection.name, titles: smart.titles) {
+          openSeeAll(.init(name: smart.collection.name, source: .titles(smart.titles.map(\.id))))
+        }
       }
     }
   }
 
-  /// A titled shelf of posters with its count and a "See All" control. Empty shelves are hidden.
+  private func categoryShelf(_ item: HomeAutomaticShelf) -> some View {
+    shelf(item.name, titles: item.titles) {
+      openSeeAll(.init(name: item.name, source: .automatic(item.id)))
+    }
+  }
+
+  /// A titled shelf of posters. Empty shelves are not shown.
   @ViewBuilder
   private func shelf(
-    _ name: String, subtitle: String, titles: [EntertainmentTitle], anchor: String? = nil,
-    seeAll: @escaping () -> Void = {}
+    _ name: String, titles: [EntertainmentTitle], seeAll: @escaping () -> Void
   ) -> some View {
     if !titles.isEmpty {
       VStack(alignment: .leading, spacing: 0) {
-        // The shelf previews the first cards; See All opens the whole category as a grid.
         SectionHeader(
           title: name, count: titles.count, actionTitle: HomeLayout.seeAllTitle, action: seeAll)
-        Text(subtitle)
-          .font(.system(size: 12)).foregroundStyle(MyraColor.text2)
-          .padding(.bottom, 4)
         // The hover ring sits outside the poster, so the strip is padded by the ring's room and
         // pulled back by the same amount; the ring is never cut at the shelf's edges.
         ScrollView(.horizontal) {
           LazyHStack(alignment: .top, spacing: HomeLayout.shelfSpacing) {
             ForEach(titles.prefix(HomeLayout.visibleCount(total: titles.count))) { title in
               HomePosterCard(
-                title: title, store: store,
-                play: { start(title) }, details: { details = title })
-                .frame(width: HomeLayout.posterWidth, alignment: .topLeading)
+                title: title, store: store, play: { coordinator.start(title) },
+                details: { open(title) }
+              )
+              .frame(width: HomeLayout.posterWidth, alignment: .topLeading)
             }
           }
           .padding(TitleGridLayout.ringInset)
         }
         .scrollIndicators(.hidden)
         .padding(-TitleGridLayout.ringInset)
+        .frame(height: HomeLayout.posterWidth * 1.5 + 52)
       }
-      .id(anchor ?? name)
+      .padding(.top, 6)
     }
   }
 
-  private func start(_ title: EntertainmentTitle, resume: Bool = true) {
-    if resume, let version = title.resumeVersion {
-      details = nil
-      pickPresentation = nil
-      showingAI = false
-      coordinator.resumeVersion(version)
-      return
-    }
-    guard !title.versions.isEmpty else { return }
-    if title.versions.count == 1, let version = title.versions.first {
-      details = nil
-      pickPresentation = nil
-      showingAI = false
-      coordinator.playChosenVersion(version.media)
-    } else if details != nil || pickPresentation != nil || showingAI {
-      pendingChoice = title
-      details = nil
-      pickPresentation = nil
-      showingAI = false
-    } else {
-      choosing = title
-    }
-  }
-
-  private func weightedRating(_ title: EntertainmentTitle) -> Double {
-    guard let metadata = title.metadata else { return 0 }
-    let votes = Double(metadata.voteCount)
-    return (votes * metadata.rating + 50 * 6.5) / (votes + 50)
-  }
-
-  private func openAI(_ feature: MyraAIFeature) {
-    aiFeature = feature
-    aiTitle = nil
-    aiPrompt = ""
-    showingAI = true
-  }
-
-  private func presentPendingChoice() {
-    if pendingAI {
-      pendingAI = false
-      showingAI = true
-      return
-    }
-    if let pending = pendingChoice {
-      pendingChoice = nil
-      choosing = pending
+  private func stills<Options: View>(
+    _ name: String, titles: [EntertainmentTitle], seeAll: @escaping () -> Void,
+    @ViewBuilder options: () -> Options
+  ) -> some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(spacing: 10) {
+        Text(name).font(.system(size: 17, weight: .bold))
+        options()
+        Spacer()
+        Button(HomeLayout.seeAllTitle, action: seeAll).buttonStyle(QuietButtonStyle())
+      }
+      .padding(.top, 32)
+      ScrollView(.horizontal) {
+        LazyHStack(alignment: .top, spacing: HomeLayout.shelfSpacing) {
+          ForEach(titles.prefix(20)) { title in
+            HomeStillCard(
+              title: title, store: store, isNew: name == "New Episodes",
+              play: { coordinator.start(title) }, details: { open(title) }
+            )
+            .frame(width: HomeLayout.stillWidth)
+          }
+        }
+        .padding(.bottom, 4)
+      }
+      .scrollIndicators(.hidden)
+      .frame(height: HomeLayout.stillWidth * 9 / 16 + 48)
     }
   }
 
-  private func askMyra() {
-    aiFeature = .assistant
-    aiTitle = nil
-    aiPrompt = query
-    showingAI = true
+  private var footer: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(spacing: 8) {
+        Button("Customise Home…") { showingCustomise = true }
+        Button("Manage Collections…") { showingCollections = true }
+        Button(store.isEnriching ? "Updating Metadata…" : "Update Metadata") {
+          Task { await store.enrich() }
+        }
+        .disabled(store.isEnriching)
+        Button("Export / Import…") { showingTransfer = true }
+      }
+      .buttonStyle(MyraButtonStyle())
+      Text(
+        "Availability reflects the latest index, and a source may be offline. Metadata provided by TMDB. Myra uses the TMDB API but is not endorsed or certified by TMDB."
+      )
+      .font(.caption).foregroundStyle(MyraColor.text2)
+      Link(
+        "TMDB attribution and information", destination: URL(string: "https://www.themoviedb.org")!
+      )
+      .font(.caption)
+    }
+    .padding(.top, 40)
   }
 
-  private func resetFilters() {
-    coordinator.searchText = ""
-    filters.clear()
+  private var emptyLibrary: some View {
+    Group {
+      if store.isPreparingCatalogue && !coordinator.categories.isEmpty {
+        ProgressView("Opening your library…")
+      } else {
+        ContentUnavailableView {
+          Label("Your library starts with a source", systemImage: "film.stack")
+        } description: {
+          Text("Add the address of a folder or server. Myra lists its videos here.")
+        } actions: {
+          Button("Add a Source") { MyraCommand.showSources.post() }
+            .buttonStyle(PageButtonStyle(prominent: true))
+        }
+      }
+    }
+    .frame(maxWidth: .infinity, minHeight: 420)
   }
 
-  private func tonightContext(now: Date = .now) -> MyraViewingContext {
-    let feedback = store.personal.recommendationFeedback ?? .init()
+  private var searchResults: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(alignment: .firstTextBaseline, spacing: 10) {
+        Text("“\(query)”").font(.display(22)).lineLimit(1)
+        Text(
+          "\(prepared.filtered.count.formatted()) title\(prepared.filtered.count == 1 ? "" : "s")"
+        )
+        .foregroundStyle(MyraColor.text2)
+        Spacer()
+      }
+      .padding(.horizontal, TitleGridLayout.ringInset)
+      if HomeAskMyra.isQuestion(query), let openAI {
+        Button {
+          openAI(.assistant, nil, query)
+        } label: {
+          HStack(spacing: 10) {
+            Image(systemName: "sparkles").foregroundStyle(accent.color)
+            Text("Ask Myra: “\(query)”").lineLimit(1)
+            Spacer()
+            Text("Opens Ask Myra · nothing is sent until you ask").font(.caption)
+              .foregroundStyle(MyraColor.text2)
+          }
+          .padding(12)
+          .background(MyraColor.fill, in: RoundedRectangle(cornerRadius: 10))
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, TitleGridLayout.ringInset)
+      }
+      if prepared.filtered.isEmpty && preparedFilter == filter {
+        ContentUnavailableView.search(text: query).frame(minHeight: 300)
+      } else {
+        TitleGrid(
+          titles: Array(prepared.filtered.prefix(Self.searchLimit)), store: store,
+          cell: TitleGridLayout.defaultCell,
+          actions: .init(open: open, play: { coordinator.start($0) }))
+        if prepared.filtered.count > Self.searchLimit {
+          Text("Showing the first \(Self.searchLimit). Type more of the name, or add a filter.")
+            .font(.system(size: 12)).foregroundStyle(MyraColor.text2)
+            .padding(.horizontal, TitleGridLayout.ringInset)
+        }
+      }
+    }
+    .padding(.horizontal, HomeLayout.pageInset - TitleGridLayout.ringInset)
+    .padding(.vertical, 22)
+  }
+
+  // MARK: Actions
+
+  private func open(_ title: EntertainmentTitle) {
+    if let openTitle { openTitle(title) } else { details = title }
+  }
+
+  private func pick() {
+    guard !store.catalogue.isEmpty else { return }
+    var scope = mood.map { "\($0.title.lowercased()) titles in your library" } ?? "your library"
+    if filters.selection.isActive { scope += ", with your filters" }
+    coordinator.beginPick(from: prepared.filtered, mood: mood, scope: scope)
+  }
+
+  /// Ranks off the main thread: once for what fits the line, once for the Recommended row.
+  private func rank() async {
+    guard preparedFilter != nil || !prepared.filtered.isEmpty else { return }
+    let titles = prepared.filtered
+    let personal = store.personal
+    let feedback = personal.recommendationFeedback ?? .init()
     // Rotating the seed daily keeps picks stable through an evening but fresh tomorrow.
     let day = UInt64(Calendar.current.ordinality(of: .day, in: .era, for: now) ?? 0)
-    return MyraViewingContext(
+    var context = MyraViewingContext(
       date: now, mood: mood, liked: feedback.liked, disliked: feedback.disliked,
-      dismissed: feedback.activeDismissals(at: now), seed: day)
-  }
-
-  private var tonightPick: MyraRecommendation? {
-    tonight.isEmpty ? nil : tonight[tonightIndex % tonight.count]
-  }
-
-  @ViewBuilder private var tonightSection: some View {
-    if let pick = tonightPick { tonightBanner(pick) }
-    moodRow.padding(.top, 18)
-    if let mood {
-      shelf(
-        "\(mood.title) picks", subtitle: "Ranked on this Mac from your mood, time and history",
-        titles: tonight.filter { $0.id != tonightPick?.id }.map(\.title)
-      )
-    }
-  }
-
-  /// The `.hero` banner: blurred artwork under a dark gradient, clipped to its own frame.
-  private func tonightBanner(_ pick: MyraRecommendation) -> some View {
-    let title = pick.title
-    var facts = [title.year ?? title.kind.rawValue.capitalized]
-    facts += (title.metadata?.genres ?? []).prefix(2)
-    if let minutes = MyraAIContext.runtime(title) {
-      facts.append(MyraRecommender.duration(minutes))
-    }
-    if let rating = title.metadata?.rating, rating > 0 {
-      facts.append(String(format: "★ %.1f", rating))
-    }
-    return ZStack(alignment: .bottomLeading) {
-      // The black base and the clip confine the blurred artwork to the banner frame.
-      Color.black
-        .overlay {
-          FallbackArtworkView(
-            title: title.displayName, candidates: HomeLayout.backdropCandidates(title)
-          )
-          .blur(radius: 30)
-          .opacity(0.7)
-        }
-        .clipped()
-      LinearGradient(
-        stops: [
-          .init(color: .black.opacity(0.55), location: 0),
-          .init(color: .black.opacity(0.1), location: 0.65),
-        ],
-        startPoint: .leading, endPoint: .trailing)
-      VStack(alignment: .leading, spacing: 0) {
-        Text("Tonight's pick · \(tonightHeadline)")
-          .font(.system(size: 11, weight: .semibold))
-          .tracking(0.88)
-          .textCase(.uppercase)
-          .foregroundStyle(.white.opacity(0.85))
-        Text(title.displayName)
-          .font(.system(size: 32, weight: .bold))
-          .tracking(-0.64)
-          .lineLimit(2)
-          .padding(.top, 6).padding(.bottom, 4)
-        Text(facts.joined(separator: " · "))
-          .font(.system(size: 12))
-          .foregroundStyle(.white.opacity(0.9))
-          .padding(.bottom, 14)
-        Label(pick.reasons.prefix(2).joined(separator: " · "), systemImage: "sparkles")
-          .font(.system(size: 13))
-          .foregroundStyle(.white.opacity(0.9))
-          .padding(.bottom, 16)
-        HStack(spacing: 8) {
-          Button {
-            start(title)
-          } label: {
-            Label(title.resumeVersion == nil ? "Play" : "Resume", systemImage: "play.fill")
-          }
-          .buttonStyle(HeroButtonStyle(prominent: true))
-          // The preview's buttons. Another and Less Like This are in the banner's context menu.
-          Button {
-            store.react(.like, to: title.id)
-          } label: {
-            Label(
-              "More Like This",
-              systemImage: store.personal.recommendationFeedback?.liked.contains(title.id) == true
-                ? "hand.thumbsup.fill" : "hand.thumbsup")
-          }
-          .buttonStyle(HeroButtonStyle())
-          Button {
-            store.react(.notTonight, to: title.id)
-          } label: {
-            Label("Not Tonight", systemImage: "moon.zzz")
-          }
-          .buttonStyle(HeroButtonStyle())
-          Button("Why?") { showingWhy = true }
-            .buttonStyle(HeroButtonStyle())
-            .popover(isPresented: $showingWhy, arrowEdge: .bottom) { TonightWhyView(pick: pick) }
-        }
+      dismissed: feedback.activeDismissals(at: now), seed: day &+ shuffle)
+    let limit =
+      finishBy.map { max(1, Int($0.timeIntervalSince(now) / 60)) } ?? TonightPlanner.lineMinutes
+    let moodLimit = mood?.maximumMinutes ?? TonightPlanner.lineMinutes
+    let result = await Task.detached(priority: .userInitiated) { [context] in
+      var timed = context
+      timed.availableMinutes = min(limit, moodLimit)
+      var fitting = MyraRecommender.recommend(
+        titles: titles, personal: personal, context: timed, limit: 24)
+      if fitting.isEmpty {
+        // Nothing fits: rank for the whole line, so the line can name what would.
+        timed.availableMinutes = moodLimit
+        fitting = MyraRecommender.recommend(
+          titles: titles, personal: personal, context: timed, limit: 24)
       }
-      .contextMenu {
-        Button("Another Pick") { tonightIndex += 1 }
-          .disabled(tonight.count < 2)
-        Divider()
-        RecommendationFeedbackItems(titleID: title.id, store: store)
+      let unknown = titles.count {
+        !personal.watched.contains($0.id) && TonightPlanner.minutes($0) == nil
       }
-      .foregroundStyle(.white)
-      .padding(.leading, 28).padding(.trailing, 28).padding(.bottom, 26)
-      .frame(maxWidth: .infinity, alignment: .leading)
-    }
-    .frame(maxWidth: .infinity)
-    .frame(height: HomeLayout.heroHeight)
-    .clipShape(RoundedRectangle(cornerRadius: HomeLayout.heroRadius))
-    .environment(\.colorScheme, .dark)
+      return (fitting, unknown)
+    }.value
+    guard !Task.isCancelled else { return }
+    tonight = result.0
+    unknownRuntime = result.1
+    context.mood = nil
+    context.seed = day
+    let general = await Task.detached(priority: .utility) { [context] in
+      MyraRecommender.recommend(titles: titles, personal: personal, context: context, limit: 24)
+    }.value
+    guard !Task.isCancelled else { return }
+    recommended = general
   }
+}
 
-  /// `.moods`: the label, then the mood chips on one wrapping row. The selected chip uses the accent.
-  private var moodRow: some View {
-    HStack(alignment: .center, spacing: 10) {
-      Text("In the mood for")
-        .font(.system(size: 13)).foregroundStyle(MyraColor.text2)
-      FlowLayout(spacing: 6) {
-        ForEach(MyraMood.allCases) { item in
-          let selected = mood == item
-          Button {
-            mood = selected ? nil : item
-          } label: {
-            HomeChip(title: item.title, isOn: selected)
-          }
-          .buttonStyle(.plain)
-          .accessibilityAddTraits(selected ? .isSelected : [])
-        }
-      }
-    }
-  }
-
-  private func pickSomething() {
-    guard preparedFilter == filter, !store.catalogue.isEmpty else { return }
-    randomPick = EntertainmentPick.select(
-      from: filtered, watched: store.personal.watched, excluding: randomPick?.id)
-    randomPickFilters = filterDescription
-    pickPresentation = .init(
-      id: pickPresentation?.id ?? UUID(), title: randomPick, filters: randomPickFilters)
-  }
-
-  private var filterDescription: String {
-    var terms = [String]()
-    if !query.isEmpty { terms.append("search ‘\(query)’") }
-    let selection = filters.selection
-    if selection.kind != .all { terms.append(selection.kind.title.lowercased()) }
-    for facet in LibraryFacet.allCases {
-      terms.append(contentsOf: selection.values(for: facet).sorted())
-    }
-    if selection.hideWatched { terms.append("unwatched only") }
-    return terms.isEmpty ? "your current filters (all sources)" : terms.joined(separator: ", ")
-  }
+private struct ActiveFilter: Hashable {
+  var filter: HomeCatalogueFilter
+  var isActive: Bool
 }
 
 /// A poster card (`.card`): a click opens details, and the context menu holds the title actions.
@@ -672,7 +628,8 @@ struct HomePosterCard: View {
 
   @ViewBuilder private var menuItems: some View {
     Button(title.resumeVersion == nil ? "Play" : "Resume", action: play)
-    Button("Details and Versions", action: details)
+    Button(title.kind == .series ? "Episodes" : "Details and Releases", action: details)
+    TrailerMenuItem(title: title)
     Button(
       store.personal.watchlist.contains(title.id) ? "Remove from Watchlist" : "Add to Watchlist"
     ) { store.toggleWatchlist(title.id) }
@@ -699,9 +656,10 @@ struct HomePosterCard: View {
 }
 
 /// A 16:9 still (`.still`) for Up Next: artwork, a play button on hover, a progress bar at the bottom.
-private struct HomeStillCard: View {
+struct HomeStillCard: View {
   let title: EntertainmentTitle
   @ObservedObject var store: EntertainmentStore
+  var isNew = false
   let play: () -> Void
   let details: () -> Void
   @State private var hovering = false
@@ -712,9 +670,18 @@ private struct HomeStillCard: View {
     return min(1, resume.progressSeconds / resume.duration)
   }
   private var subtitle: String {
+    if isNew {
+      let newest = title.versions.filter { store.hasNewEpisode($0) }.max {
+        ($0.season ?? 0, $0.episode ?? 0) < ($1.season ?? 0, $1.episode ?? 0)
+      }
+      if let newest, let season = newest.season, let episode = newest.episode {
+        return "S\(season) E\(episode) · New"
+      }
+      return "New episode"
+    }
     var parts: [String] = []
     if let season = resume?.season, let episode = resume?.episode {
-      parts.append("S\(season), E\(episode)")
+      parts.append("S\(season) E\(episode)")
     }
     if let resume, resume.duration > 0 {
       let left = max(0, Int((resume.duration - resume.progressSeconds) / 60))
@@ -729,23 +696,13 @@ private struct HomeStillCard: View {
         Color.clear
           .aspectRatio(16.0 / 9.0, contentMode: .fit)
           .overlay {
-            FallbackArtworkView(
-              title: title.displayName, candidates: HomeLayout.posterCandidates(title))
+            FallbackArtworkView(title: title.displayName, candidates: HomeLayout.wideArt(title))
           }
-          .overlay(alignment: .bottomLeading) {
-            VStack(alignment: .leading, spacing: 10) {
-              Text(title.displayName)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
-                .lineLimit(1)
-              if let progress {
-                ProgressBarView(fraction: progress, track: .white.opacity(0.3), tint: .white)
-              }
+          .overlay(alignment: .bottom) {
+            if let progress {
+              ProgressBarView(fraction: progress, track: .black.opacity(0.5), tint: .white)
+                .padding(10)
             }
-            .padding(.horizontal, 10)
-            .padding(.bottom, progress == nil ? 10 : 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
           }
           .overlay {
             Image(systemName: "play.fill")
@@ -761,41 +718,36 @@ private struct HomeStillCard: View {
       }
       .buttonStyle(.plain)
       .onHover { hovering = $0 }
-      .accessibilityLabel("Resume \(title.displayName)")
+      .accessibilityLabel("\(progress == nil ? "Play" : "Resume") \(title.displayName)")
       .contextMenu {
-        Button("Resume", action: play)
-        Button("Details and Versions", action: details)
+        Button(progress == nil ? "Play" : "Resume", action: play)
+        Button(title.kind == .series ? "Episodes" : "Details and Releases", action: details)
+        TrailerMenuItem(title: title)
         Button("Mark Watched") { store.toggleWatched(title.id) }
       }
-      Text(subtitle)
-        .font(.system(size: 12)).foregroundStyle(MyraColor.text2)
-        .lineLimit(1)
+      Button(action: details) {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(title.displayName).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+          Text(subtitle)
+            .font(.system(size: 12)).foregroundStyle(MyraColor.text2)
+            .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel("\(title.displayName) details, \(subtitle)")
     }
   }
 }
 
-/// The hero's buttons (`.btn`, `.btn.primary`, `.btn.glass`): 8pt radius, the accent when prominent.
-private struct HeroButtonStyle: ButtonStyle {
-  var prominent = false
-  @Environment(\.myraAccent) private var accent
+/// "Trailer" in a card's menu. Shown where the shell can play it.
+struct TrailerMenuItem: View {
+  let title: EntertainmentTitle
+  @Environment(\.playTrailer) private var playTrailer
 
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label
-      .font(.system(size: 13))
-      .padding(.horizontal, 12).padding(.vertical, 6)
-      .foregroundStyle(.white)
-      .background(
-        RoundedRectangle(cornerRadius: 8).fill(
-          prominent
-            ? accent.color
-            : Color.white.opacity(configuration.isPressed ? 0.28 : 0.18))
-      )
-      .overlay {
-        if !prominent {
-          RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.25), lineWidth: 1)
-        }
-      }
-      .contentShape(RoundedRectangle(cornerRadius: 8))
+  var body: some View {
+    if let playTrailer { Button("Trailer") { playTrailer(title) } }
   }
 }
 
@@ -807,29 +759,12 @@ enum HomeAskMyra {
   }
 }
 
-struct TonightWhyView: View {
-  let pick: MyraRecommendation
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Text("Why \(pick.title.displayName)?").font(.headline)
-      if pick.reasons.isEmpty {
-        Text("A well-rated unwatched title from your library.")
-      }
-      ForEach(pick.reasons, id: \.self) { Label($0, systemImage: "checkmark") }
-      Text(
-        "Ranked on this Mac from your mood, the time of day and your viewing history. No AI request was made."
-      )
-      .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-    }
-    .padding(16).frame(width: 300)
-  }
-}
-
 private struct TonightRequest: Hashable {
   var mood: MyraMood?
   var filter: HomeCatalogueFilter?
-  var personalRevision: Int
+  var shuffle: UInt64
+  /// The finish time in quarter hours from now, so the minute tick alone never ranks again.
+  var limit: Int?
 }
 
 /// Feedback items shared by the Tonight banner and card menus; saved in personal data.
@@ -887,6 +822,21 @@ struct HomeCatalogueProjection: Sendable {
   var options = LibraryFilterOptions()
   /// Automatic shelves built from the filtered titles, in the user's arrangement, hidden shelves removed.
   var shelves: [HomeAutomaticShelf] = []
+  /// Pinned smart collections, matched against the filtered titles when the projection is built.
+  var smartShelves: [HomeSmartShelf] = []
+  /// One tile per category that has at least one title, hidden categories removed.
+  var browse: [HomeBrowseTile] = []
+  /// Started and unfinished titles, the most recent first.
+  var continueWatching: [EntertainmentTitle] = []
+}
+
+/// A category tile on Home: its name, how many titles it holds and the title whose picture it uses.
+struct HomeBrowseTile: Identifiable, Sendable {
+  let kind: HomeCategoryKind
+  let count: Int
+  let lead: EntertainmentTitle?
+  var id: String { kind.id }
+  var name: String { kind.displayName }
 }
 
 actor HomeProjectionWorker {
@@ -915,11 +865,4 @@ actor HomeProjectionWorker {
     return HomeFilterEngine.project(
       catalogue: catalogue, index: prepared, personal: personal, filter: filter)
   }
-}
-
-/// The sheet receives the chosen title atomically, including on its first presentation.
-struct EntertainmentPickPresentation: Identifiable {
-  let id: UUID
-  let title: EntertainmentTitle?
-  let filters: String
 }

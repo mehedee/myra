@@ -53,6 +53,7 @@ enum LibraryFilter {
 
   /// "en" reads as "English" in the Language popover. Unknown codes are shown as they are.
   static func displayName(language code: String) -> String {
+    if code.isEmpty { return "Language unknown" }
     guard code.count <= 3, let name = Locale.current.localizedString(forLanguageCode: code),
       name != code
     else { return code }
