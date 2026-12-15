@@ -82,6 +82,7 @@ final class AppCoordinator: ObservableObject {
   lazy var automaticQueue = AutomaticDownloadQueue(storageURL: automaticDownloadsURL)
   /// Menu bar, Dock badge, notifications and Spotlight. Each follows its switch in Settings > Advanced.
   private(set) lazy var system = SystemIntegrationController(coordinator: self)
+  private var widgetPlayback: Task<Void, Never>?
   private var integrationCancellables = Set<AnyCancellable>()
 
   var hasDownloadQueue: Bool {
@@ -1094,10 +1095,18 @@ final class AppCoordinator: ObservableObject {
         Task { @MainActor in self?.handleIndexRun(outcome) }
       }
       .store(in: &integrationCancellables)
+    entertainment.$projectionRevision
+      .dropFirst()
+      .sink { [weak self] _ in self?.system.refreshWidget() }
+      .store(in: &integrationCancellables)
     entertainment.$catalogue
       .dropFirst()
-      .sink { [weak self] titles in
-        Task { @MainActor in self?.system.titlesChanged(titles) }
+      .sink { [weak self] _ in
+        // Read after @Published has installed the value. Queued updates must not retain old lists.
+        Task { @MainActor [weak self] in
+          guard let self else { return }
+          self.system.titlesChanged(self.entertainment.catalogue)
+        }
       }
       .store(in: &integrationCancellables)
     automaticQueue.objectWillChange
@@ -1111,6 +1120,7 @@ final class AppCoordinator: ObservableObject {
         Task { @MainActor in self?.system.apply() }
       }
       .store(in: &integrationCancellables)
+    MyraSystemRouter.shared.connect(entertainment)
     MyraSystemRouter.shared.handler = { [weak self] route in self?.handleSystemRoute(route) }
     system.apply()
   }
@@ -1152,17 +1162,42 @@ final class AppCoordinator: ObservableObject {
     }
   }
 
+  /// Siri and the widget can start playback while the window is minimised or behind other apps.
+  private func showPlayerWindow() {
+    guard !SystemIntegrationController.isRunningTests else { return }
+    player.returnToPlayer()
+    let window =
+      player.playbackWindow ?? NSApp.windows.first { $0.canBecomeMain && !($0 is NSPanel) }
+    if window?.isMiniaturized == true { window?.deminiaturize(nil) }
+    window?.makeKeyAndOrderFront(nil)
+  }
+
   /// Resolves an App Intent or Spotlight request against the library.
   private func handleSystemRoute(_ route: MyraSystemRoute) {
     switch route {
-    case .play(let name):
-      guard let title = titleMatching(name),
-        let version = title.resumeVersion ?? title.versions.first
-      else {
-        errorMessage = "No title in your library matches “\(name)”."
-        return
+    case .playTitle(let id):
+      widgetPlayback?.cancel()
+      widgetPlayback = Task { [weak self, entertainment] in
+        guard let title = await WidgetTitleLink.loadedTitle(id, in: entertainment) else { return }
+        self?.start(title)
+        self?.showPlayerWindow()
       }
-      play(version.media)
+    case .play(let name):
+      Task {
+        do {
+          let result = try await MyraSystemRouter.shared.readLibrary {
+            $0.resolve(PlaybackRequest(name))
+          }
+          switch result {
+          case .play(let start, _): handleSystemRoute(.playRequest(start))
+          case .choose: errorMessage = "Several titles match. Please include the year or season."
+          case .message(let message): errorMessage = message
+          }
+        } catch { errorMessage = error.localizedDescription }
+      }
+    case .playRequest(let start):
+      play(start)
+      showPlayerWindow()
     case .search(let query):
       navigator.open(.section(.home))
       searchText = query
@@ -1171,12 +1206,6 @@ final class AppCoordinator: ObservableObject {
       // The page finds the title itself once the library has loaded.
       navigator.open(.title(id))
     }
-  }
-
-  private func titleMatching(_ name: String) -> EntertainmentTitle? {
-    let catalogue = entertainment.catalogue
-    return catalogue.first { $0.displayName.caseInsensitiveCompare(name) == .orderedSame }
-      ?? catalogue.first { $0.displayName.localizedCaseInsensitiveContains(name) }
   }
 
   private func isAlreadyComplete(item: DownloadItem) -> Bool {

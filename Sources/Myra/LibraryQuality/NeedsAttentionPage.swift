@@ -21,6 +21,8 @@ struct NeedsAttentionPage: View {
   private var confident: [AttentionItem] { AttentionAnalysis.confidentItems(items) }
 
   var body: some View {
+    // Read once: every row below compared itself with `visible.last`, which filtered all items.
+    let rows = visible
     ScrollView {
       VStack(alignment: .leading, spacing: 12) {
         HStack {
@@ -40,14 +42,17 @@ struct NeedsAttentionPage: View {
 
         if !analysed {
           ProgressView().frame(maxWidth: .infinity, minHeight: 220)
-        } else if visible.isEmpty {
+        } else if rows.isEmpty {
           ContentUnavailableView(
             "All clear", systemImage: "checkmark.circle",
-            description: Text("Nothing to fix in this tab."))
-            .frame(minHeight: 260)
+            description: Text("Nothing to fix in this tab.")
+          )
+          .frame(minHeight: 260)
         } else {
-          VStack(spacing: 0) {
-            ForEach(visible) { item in
+          // Lazy: a library without metadata can have tens of thousands of rows, and a row that
+          // is off screen must not hold a view, layers and closures.
+          LazyVStack(spacing: 0) {
+            ForEach(rows) { item in
               AttentionRow(
                 item: item,
                 accept: { accept(item) },
@@ -56,7 +61,7 @@ struct NeedsAttentionPage: View {
                 keepQuality: { quality in
                   store.setTitleQuality(titleID: item.titleID, quality: quality)
                 })
-              if item.id != visible.last?.id { Divider() }
+              if item.id != rows.last?.id { Divider() }
             }
           }
           .background(MyraColor.content, in: RoundedRectangle(cornerRadius: 10))
@@ -95,11 +100,15 @@ struct NeedsAttentionPage: View {
   }
 
   /// The corrections for one title: every file of it takes the guessed title, year and type.
-  private func corrections(for item: AttentionItem) -> [(versionID: String, title: String, year: String?, kind: EntertainmentKind)] {
+  private func corrections(for item: AttentionItem) -> [(
+    versionID: String, title: String, year: String?, kind: EntertainmentKind
+  )] {
     guard let guess = item.guess,
       let title = store.catalogue.first(where: { $0.id == item.titleID })
     else { return [] }
-    return title.versions.map { (versionID: $0.id, title: guess.title, year: guess.year, kind: guess.kind) }
+    return title.versions.map {
+      (versionID: $0.id, title: guess.title, year: guess.year, kind: guess.kind)
+    }
   }
 
   private func accept(_ item: AttentionItem) {
@@ -146,7 +155,8 @@ private struct AttentionRow: View {
           Text(item.sourceNames.joined(separator: ", "))
           if let guess = item.guess {
             Text("Best guess: \(guess.title)\(guess.year.map { " (\($0))" } ?? "")")
-            Text("\(guess.confidence)% sure").foregroundStyle(item.isConfident ? MyraColor.text : .orange)
+            Text("\(guess.confidence)% sure").foregroundStyle(
+              item.isConfident ? MyraColor.text : .orange)
           }
         }
         .font(.system(size: 11)).foregroundStyle(MyraColor.text2)
@@ -183,11 +193,14 @@ private struct AttentionRow: View {
   }
 
   private var qualities: [String] {
-    Array(Set(item.fileNames.compactMap { name -> String? in
-      let tokens = EntertainmentVersion.qualityTokens(in: name)
-        .compactMap { SmartCollectionRules.resolution(of: $0) }
-      return tokens.max { (Int($0.dropLast()) ?? 0) < (Int($1.dropLast()) ?? 0) }
-    })).sorted { (Int($0.dropLast()) ?? 0) > (Int($1.dropLast()) ?? 0) }
+    Array(
+      Set(
+        item.fileNames.compactMap { name -> String? in
+          let tokens = EntertainmentVersion.qualityTokens(in: name)
+            .compactMap { SmartCollectionRules.resolution(of: $0) }
+          return tokens.max { (Int($0.dropLast()) ?? 0) < (Int($1.dropLast()) ?? 0) }
+        })
+    ).sorted { (Int($0.dropLast()) ?? 0) > (Int($1.dropLast()) ?? 0) }
   }
 }
 

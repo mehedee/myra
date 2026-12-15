@@ -1,8 +1,10 @@
 # Myra
 
-**Myra 5.0.1 · build 17** — a personal native macOS entertainment library, player, and downloader. Browse h5ai, Apache, and nginx HTTP directory listings, organise movies and series, and play directly from your sources or completed downloads.
+**Myra 5.1.0 · build 18** — a personal native macOS entertainment library, player, and downloader. Browse h5ai, Apache, and nginx HTTP directory listings, organise movies and series, and play directly from your sources or completed downloads.
 
 Version 5.0 is a new design: Home opens on your next action, the Tonight line fits titles into your evening, **Pick for Me** has **Suggest Another**, trailers play inside Myra, languages and Anime have their own categories, and series with many seasons stay easy to move through. See the [5.0 release notes](docs/release-notes-5.0.0.md). Version 5.0.1 brings back the missing window buttons.
+
+Version 5.1 adds a Continue Watching widget, Siri and Shortcuts playback ("Play Dune in Myra", or an exact season and episode), player controls that hide in the window, and much lower memory use with large libraries. See the [5.1 release notes](docs/release-notes-5.1.0.md).
 
 ## Requirements and installation
 

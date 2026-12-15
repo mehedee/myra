@@ -47,8 +47,11 @@ final class LoadedArtwork: @unchecked Sendable {
   let hue: Double
   let saturation: Double
 
-  init(image: NSImage, hue: Double, saturation: Double) {
-    self.image = image
+  let decodedBytes: Int
+
+  init(image: CGImage, hue: Double, saturation: Double) {
+    decodedBytes = image.bytesPerRow * image.height
+    self.image = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
     self.hue = hue
     self.saturation = saturation
   }
@@ -58,9 +61,17 @@ final class LoadedArtwork: @unchecked Sendable {
 
 /// Pictures decoded at the size they are shown, kept in memory so scrolling back is instant.
 enum ArtworkImages {
+  private static let pressure = DispatchSource.makeMemoryPressureSource(
+    eventMask: [.warning, .critical], queue: .global(qos: .utility))
+
   nonisolated(unsafe) private static let cache: NSCache<NSString, LoadedArtwork> = {
     let cache = NSCache<NSString, LoadedArtwork>()
     cache.totalCostLimit = 160 * 1024 * 1024
+    pressure.setEventHandler {
+      ArtworkImages.cache.removeAllObjects()
+      Task { await HomeProjectionWorker.shared.discardIndex() }
+    }
+    pressure.activate()
     return cache
   }()
 
@@ -89,8 +100,7 @@ enum ArtworkImages {
       let decoded = await Task.detached(priority: .utility) { decode(data, pixels: pixels) }.value
       guard let decoded else { continue }
       if shared {
-        let size = decoded.image.size
-        cache.setObject(decoded, forKey: key(url, pixels), cost: Int(size.width * size.height * 4))
+        cache.setObject(decoded, forKey: key(url, pixels), cost: decoded.decodedBytes)
       }
       return decoded
     }
@@ -109,7 +119,7 @@ enum ArtworkImages {
     else { return nil }
     let tone = tone(of: image)
     return LoadedArtwork(
-      image: NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height)),
+      image: image,
       hue: tone.hue, saturation: tone.saturation)
   }
 
@@ -169,14 +179,17 @@ struct PlaneReader<Content: View>: View {
   let candidates: [ArtworkCandidate]
   @ViewBuilder var content: (Color) -> Content
 
-  static var pixels: Int { 640 }
-  @State private var loaded: LoadedArtwork?
+  // Only a colour is needed. Keep neither a second poster-size decode nor the image in state.
+  static var pixels: Int { 64 }
+  @Environment(\.pageIsActive) private var active
+  @State private var colour: Color?
 
   var body: some View {
-    let artwork = loaded ?? ArtworkImages.cached(candidates, pixels: Self.pixels)
-    content(artwork?.plane ?? PlaneColour.fallback(title))
-      .task(id: candidates) {
-        loaded = await ArtworkImages.load(candidates, pixels: Self.pixels)
+    content(colour ?? PlaneColour.fallback(title))
+      .task(id: active ? candidates : []) {
+        guard active else { return }
+        let artwork = await ArtworkImages.load(candidates, pixels: Self.pixels)
+        if !Task.isCancelled { colour = artwork?.plane }
       }
   }
 }
@@ -218,4 +231,26 @@ enum MyraMotion {
   static let quick = Animation.easeOut(duration: 0.09)
   static let standard = Animation.easeOut(duration: 0.18)
   static let page = Animation.easeOut(duration: 0.22)
+
+  static func animation(_ animation: Animation, reduceMotion: Bool) -> Animation? {
+    reduceMotion ? nil : animation
+  }
+
+  static func titleTransition(from anchor: UnitPoint, reduceMotion: Bool) -> AnyTransition {
+    reduceMotion ? .opacity : .scale(scale: 0.95, anchor: anchor).combined(with: .opacity)
+  }
+}
+
+struct PosterTap: Sendable {
+  let id: String
+  let point: CGPoint
+
+  func anchor(in size: CGSize) -> UnitPoint {
+    UnitPoint(x: point.x / max(1, size.width), y: point.y / max(1, size.height))
+  }
+}
+
+extension EnvironmentValues {
+  /// Record the tap once, without measuring every poster while the shelves scroll.
+  @Entry var posterTap: Binding<PosterTap?>? = nil
 }

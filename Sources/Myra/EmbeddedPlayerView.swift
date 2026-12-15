@@ -3,6 +3,7 @@ import SwiftUI
 import VLCKit
 
 struct LibraryPlayerContainer: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @ObservedObject var coordinator: AppCoordinator
   @ObservedObject private var player: EmbeddedPlayerModel
   @ObservedObject private var inspector: MediaInspectorModel
@@ -31,12 +32,14 @@ struct LibraryPlayerContainer: View {
               Rectangle().fill(Color(nsColor: .separatorColor)).frame(width: 1)
             }
             .shadow(color: .black.opacity(0.22), radius: 14, x: -5, y: 0)
-            .transition(.move(edge: .trailing).combined(with: .opacity))
+            .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
         }
       }
     }
-    .animation(.snappy(duration: 0.22), value: inspector.selected?.id)
+    .animation(
+      MyraMotion.animation(.snappy(duration: 0.22), reduceMotion: reduceMotion),
+      value: inspector.selected?.id)
   }
 }
 
@@ -46,45 +49,23 @@ struct EmbeddedPlayerView: View {
   /// The open tab of the player's panel; nil while it is closed.
   @State private var tab: PlayerTab?
   @State private var picture = PlayerPictureChoice()
-  @AppStorage(PlayerPanelLayout.dockedKey) private var docked = false
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-  private var chromeVisible: Bool { !player.isFullscreen || player.controlsVisible }
+  private var chromeVisible: Bool { player.controlsVisible }
 
   var body: some View {
     streamObserver { stream in
-      HStack(spacing: 0) {
-        ZStack {
-          Color.black
-          videoLayer(stream)
-          if PlayerBufferingPresentation.showsCard(
-            isBuffering: player.isBuffering, isTorrentStream: stream.streamingRow != nil)
-          {
-            PlayerBufferingCard(status: stream)
-          }
-          chrome(stream)
-            // A floating panel covers the video, never the controls.
-            .padding(
-              .trailing,
-              tab != nil && !docked ? PlayerPanelLayout.width + PlayerPanelLayout.margin : 0)
+      ZStack {
+        videoLayer(stream)
+        if PlayerBufferingPresentation.showsCard(
+          isBuffering: player.isBuffering, isTorrentStream: stream.streamingRow != nil)
+        {
+          PlayerBufferingCard(status: stream)
         }
-        .overlay(alignment: .trailing) {
-          if tab != nil, !docked {
-            panel
-              .clipShape(RoundedRectangle(cornerRadius: 14))
-              .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.16)) }
-              .padding(PlayerPanelLayout.margin)
-              .opacity(chromeVisible ? 1 : 0)
-              .allowsHitTesting(chromeVisible)
-              .onHover { player.hoverControls($0) }
-              .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
-          }
-        }
-        if tab != nil, docked { panel.frame(maxHeight: .infinity) }
+        chrome(stream)
       }
       .background(.black)
-      .animation(reduceMotion ? nil : MyraMotion.standard, value: tab == nil)
     }
     .environment(\.colorScheme, player.isFullscreen ? .dark : colorScheme)
     .ignoresSafeArea(edges: player.isFullscreen ? .all : [])
@@ -96,7 +77,11 @@ struct EmbeddedPlayerView: View {
         return true
       }
     }
-    .onDisappear { player.escapeHandler = nil }
+    .onChange(of: tab != nil, initial: true) { _, open in player.setPanelOpen(open) }
+    .onDisappear {
+      player.escapeHandler = nil
+      player.setPanelOpen(false)
+    }
     .onChange(of: player.media?.id) { _, _ in picture = PlayerPictureChoice() }
     .sheet(
       isPresented: Binding(
@@ -111,7 +96,7 @@ struct EmbeddedPlayerView: View {
 
   private var panel: some View {
     PlayerPanel(
-      coordinator: coordinator, player: player, tab: $tab, docked: $docked, picture: $picture)
+      coordinator: coordinator, player: player, tab: $tab, picture: $picture)
   }
 
   /// Observes torrent state only when a torrent controller exists; otherwise uses an empty status.
@@ -126,11 +111,33 @@ struct EmbeddedPlayerView: View {
     }
   }
 
-  /// The top bar, the bottom controls and the fullscreen auto-hide, over the video.
+  /// Overlay the gap between the bars so the panel never takes space from either bar or the video.
   private func chrome(_ stream: PlayerStreamStatus) -> some View {
     VStack(spacing: 0) {
       topBar(stream)
       Spacer(minLength: 0)
+        .frame(maxWidth: .infinity)
+        .overlay {
+          if tab != nil {
+            Button {
+              tab = nil
+            } label: {
+              Color.clear.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
+          }
+        }
+        .overlay(alignment: .trailing) {
+          if tab != nil {
+            panel
+              .clipShape(RoundedRectangle(cornerRadius: 14))
+              .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.16)) }
+              .padding(PlayerPanelLayout.margin)
+              .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+          }
+        }
+        .animation(reduceMotion ? nil : MyraMotion.standard, value: tab == nil)
       controlsBar(stream)
     }
     .environment(\.colorScheme, .dark)
@@ -175,14 +182,15 @@ struct EmbeddedPlayerView: View {
         }
       }
       .foregroundStyle(.white)
+      .allowsHitTesting(false)
       .help(entryName)
       .accessibilityElement(children: .combine)
       if stream.isTorrentStream {
-        PlayerStatusPill(text: "Torrent stream")
+        PlayerStatusPill(text: "Torrent stream").allowsHitTesting(false)
       }
       Spacer(minLength: 8)
       if player.status != "Playing", player.status != "Paused" {
-        Text(player.status)
+        Text(player.status).allowsHitTesting(false)
           .font(.system(size: 12)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
       }
       // Picture in Picture floats the VLC video in its own panel. AirPlay is intentionally
@@ -220,7 +228,9 @@ struct EmbeddedPlayerView: View {
     .padding(.top, 12).padding(.bottom, 30)
     .background(
       LinearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom)
+        .allowsHitTesting(false)
     )
+    .background(WindowDragArea())
     .onHover { player.hoverControls($0) }
   }
 
@@ -256,7 +266,7 @@ struct EmbeddedPlayerView: View {
         .padding(.bottom, 130)
       }
       if let resume = player.resumePosition, player.isSeekable,
-        !player.isFullscreen || player.controlsVisible
+        player.controlsVisible
       {
         VStack {
           HStack {

@@ -83,6 +83,14 @@ enum HomeSection: String, CaseIterable, Identifiable, Sendable {
   }
 }
 
+/// SwiftUI retains copies of Home's view value in tasks and row callbacks. Give them all
+/// the same owner so replacing the projection releases the previous lists.
+@MainActor
+private final class HomeProjectionState: ObservableObject {
+  @Published var value: HomeCatalogueProjection
+  init(_ value: HomeCatalogueProjection) { self.value = value }
+}
+
 /// Home: what to resume, what fits tonight, then the library by category.
 struct HomeView: View {
   @ObservedObject var coordinator: AppCoordinator
@@ -107,7 +115,8 @@ struct HomeView: View {
   @State private var tonight: [MyraRecommendation] = []
   @State private var recommended: [MyraRecommendation] = []
   @State private var unknownRuntime = 0
-  @State private var prepared: HomeCatalogueProjection
+  @StateObject private var projectionState: HomeProjectionState
+  private var prepared: HomeCatalogueProjection { projectionState.value }
   @State private var preparedFilter: HomeCatalogueFilter?
   @Environment(\.myraAccent) private var accent
   @Environment(\.openTitle) private var openTitle
@@ -143,7 +152,7 @@ struct HomeView: View {
     self.openAI = openAI
     _mood = State(initialValue: initialMood)
     // Returning to Home draws the kept projection at once instead of an empty page.
-    _prepared = State(initialValue: store.preparedProjection)
+    _projectionState = StateObject(wrappedValue: HomeProjectionState(store.preparedProjection))
   }
 
   /// Unfinished titles, the most recent first.
@@ -193,7 +202,7 @@ struct HomeView: View {
         let projection = try await Self.projectionWorker.prepare(
           catalogue, personal: personal, filter: request)
         try Task.checkCancellation()
-        prepared = projection
+        projectionState.value = projection
         preparedFilter = request
       } catch {}
     }
@@ -379,8 +388,10 @@ struct HomeView: View {
   }
 
   private func categoryShelf(_ item: HomeAutomaticShelf) -> some View {
-    shelf(item.name, titles: item.titles) {
-      openSeeAll(.init(name: item.name, source: .automatic(item.id)))
+    let name = item.name
+    let id = item.id
+    return shelf(name, titles: item.titles) {
+      openSeeAll(.init(name: name, source: .automatic(id)))
     }
   }
 
@@ -397,7 +408,7 @@ struct HomeView: View {
         // pulled back by the same amount; the ring is never cut at the shelf's edges.
         ScrollView(.horizontal) {
           LazyHStack(alignment: .top, spacing: HomeLayout.shelfSpacing) {
-            ForEach(titles.prefix(HomeLayout.visibleCount(total: titles.count))) { title in
+            ForEach(Array(titles.prefix(HomeLayout.visibleCount(total: titles.count)))) { title in
               HomePosterCard(
                 title: title, store: store, play: { coordinator.start(title) },
                 details: { open(title) }
@@ -429,7 +440,7 @@ struct HomeView: View {
       .padding(.top, 32)
       ScrollView(.horizontal) {
         LazyHStack(alignment: .top, spacing: HomeLayout.shelfSpacing) {
-          ForEach(titles.prefix(20)) { title in
+          ForEach(Array(titles.prefix(20))) { title in
             HomeStillCard(
               title: title, store: store, isNew: name == "New Episodes",
               play: { coordinator.start(title) }, details: { open(title) }
@@ -596,6 +607,7 @@ private struct ActiveFilter: Hashable {
 
 /// A poster card (`.card`): a click opens details, and the context menu holds the title actions.
 struct HomePosterCard: View {
+  @Environment(\.posterTap) private var posterTap
   let title: EntertainmentTitle
   @ObservedObject var store: EntertainmentStore
   let play: () -> Void
@@ -618,7 +630,10 @@ struct HomePosterCard: View {
       toggleSaved: { store.toggleWatchlist(title.id) }
     )
     .contentShape(Rectangle())
-    .onTapGesture(perform: details)
+    .onTapGesture(coordinateSpace: .named("MyraPage")) { point in
+      posterTap?.wrappedValue = PosterTap(id: title.id, point: point)
+      details()
+    }
     .accessibilityElement(children: .contain)
     .accessibilityLabel("\(title.displayName) details")
     .accessibilityAddTraits(.isButton)
@@ -844,6 +859,8 @@ actor HomeProjectionWorker {
   static let shared = HomeProjectionWorker()
 
   private var cached: HomeCatalogueIndex?
+
+  func discardIndex() { cached = nil }
 
   /// The prepared index for this catalogue; rebuilt only when titles or their metadata changed.
   func index(for catalogue: [EntertainmentTitle]) -> HomeCatalogueIndex {

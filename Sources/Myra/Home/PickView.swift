@@ -54,7 +54,7 @@ struct PickView: View {
               .help(start.label)
             }
             Button {
-              withAnimation(reduceMotion ? nil : MyraMotion.standard) {
+              withAnimation(MyraMotion.animation(MyraMotion.standard, reduceMotion: reduceMotion)) {
                 coordinator.pick?.suggestAnother()
               }
             } label: {
@@ -76,7 +76,7 @@ struct PickView: View {
             .buttonStyle(PlaneButtonStyle())
             Button("Not Tonight") {
               store.react(.notTonight, to: title.id)
-              withAnimation(reduceMotion ? nil : MyraMotion.standard) {
+              withAnimation(MyraMotion.animation(MyraMotion.standard, reduceMotion: reduceMotion)) {
                 coordinator.pick?.dismissCurrent()
               }
             }

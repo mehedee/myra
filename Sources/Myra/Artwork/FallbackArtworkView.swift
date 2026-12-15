@@ -12,11 +12,12 @@ struct FallbackArtworkView: View {
   /// Whether a generated cover carries the title. Off where the name stands beside it.
   var showsName = true
 
+  @Environment(\.pageIsActive) private var active
   @State private var loaded: LoadedArtwork?
 
   var body: some View {
     ZStack {
-      if let artwork = loaded ?? ArtworkImages.cached(candidates, pixels: pixels) {
+      if let artwork = loaded ?? (active ? ArtworkImages.cached(candidates, pixels: pixels) : nil) {
         Image(nsImage: artwork.image)
           .resizable()
           .scaledToFill()
@@ -25,9 +26,17 @@ struct FallbackArtworkView: View {
       }
     }
     .clipped()
-    .task(id: candidates) {
+    .onDisappear { loaded = nil }
+    .task(id: active ? candidates : []) {
+      guard active else {
+        // A covered page is still fading out. Let go of its picture only once it cannot be seen.
+        try? await Task.sleep(for: .milliseconds(500))
+        if !Task.isCancelled { loaded = nil }
+        return
+      }
       loaded = nil
-      loaded = await ArtworkImages.load(candidates, pixels: pixels, loader: loader)
+      let result = await ArtworkImages.load(candidates, pixels: pixels, loader: loader)
+      if !Task.isCancelled { loaded = result }
     }
   }
 }

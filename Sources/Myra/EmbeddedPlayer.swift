@@ -61,14 +61,21 @@ struct PlaybackBufferingState {
 }
 
 struct PlayerControlsVisibility {
-  var fullscreen = false
+  var panelOpen = false
+  var presentations: Set<ObjectIdentifier> = []
   var hovering = false
   var menuTracking = false
   private(set) var lastInteraction: Double = 0
 
   mutating func interact(now: Double) { lastInteraction = now }
-  func isVisible(now: Double, scrubbing: Bool) -> Bool {
-    !fullscreen || hovering || menuTracking || scrubbing || now - lastInteraction < 2
+  func isVisible(
+    now: Double, state: VLCMediaPlayerState, playing: Bool, buffering: Bool, scrubbing: Bool,
+    sheet: Bool,
+    voiceOver: Bool, fullKeyboardAccess: Bool
+  ) -> Bool {
+    !playing || state == .opening || state == .paused || state == .error || buffering || scrubbing
+      || sheet || hovering || panelOpen || menuTracking
+      || !presentations.isEmpty || voiceOver || fullKeyboardAccess || now - lastInteraction < 2
   }
 }
 
@@ -119,6 +126,8 @@ final class EmbeddedPlayerModel: ObservableObject {
   private var windowObservers: [NSObjectProtocol] = []
   private var eventMonitor: Any?
   private var previousMouseMovedEvents = false
+  private let windowButtons = PlayerWindowButtons()
+  private var cursorHidden = false
   private let fullscreenChrome = PlayerFullscreenChrome()
   private var fullscreenTransition = false
   private var fullscreenExitRequested = false
@@ -517,11 +526,13 @@ final class EmbeddedPlayerModel: ObservableObject {
           }
         })
     }
+    observePlayerWindow(newWindow)
     eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [
-      .mouseMoved, .leftMouseDown, .rightMouseDown, .leftMouseDragged, .keyDown, .scrollWheel,
+      .mouseMoved, .leftMouseDown, .rightMouseDown, .otherMouseDown, .leftMouseDragged,
+      .rightMouseDragged, .otherMouseDragged, .keyDown, .scrollWheel,
     ]) { [weak self] event in
       let handled = MainActor.assumeIsolated {
-        if let self, event.window === self.window, self.media != nil, self.isFullscreen {
+        if let self, event.window === self.window, self.showsPlayerInWindow {
           self.noteInteraction()
           if event.type == .keyDown, self.handleKeyEvent(event) { return true }
         }
@@ -531,7 +542,53 @@ final class EmbeddedPlayerModel: ObservableObject {
     }
   }
 
+  private func observePlayerWindow(_ window: NSWindow) {
+    let center = NotificationCenter.default
+    for name in [
+      NSWindow.didResignKeyNotification, NSWindow.willBeginSheetNotification,
+      NSWindow.didEndSheetNotification, NSWindow.willCloseNotification,
+      NSApplication.didResignActiveNotification,
+    ] {
+      windowObservers.append(
+        center.addObserver(
+          forName: name, object: name == NSApplication.didResignActiveNotification ? nil : window,
+          queue: .main
+        ) { [weak self] _ in
+          MainActor.assumeIsolated {
+            if name == NSWindow.willCloseNotification {
+              self?.setWindow(nil)
+            } else {
+              self?.noteInteraction()
+            }
+          }
+        })
+    }
+    // Native menus and popovers can nest and can use their own windows.
+    for (name, opening) in [
+      (NSMenu.didBeginTrackingNotification, true), (NSMenu.didEndTrackingNotification, false),
+      (NSPopover.willShowNotification, true), (NSPopover.didCloseNotification, false),
+    ] {
+      windowObservers.append(
+        center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+          guard let object = note.object as AnyObject? else { return }
+          let id = ObjectIdentifier(object)
+          MainActor.assumeIsolated {
+            guard let self, self.showsPlayerInWindow else { return }
+            if opening {
+              self.controlsState.presentations.insert(id)
+            } else {
+              self.controlsState.presentations.remove(id)
+            }
+            self.noteInteraction()
+          }
+        })
+    }
+  }
+
   private func removeWindowTracking() {
+    setCursorHidden(false)
+    windowButtons.restore()
+    controlsState = PlayerControlsVisibility(panelOpen: controlsState.panelOpen)
     fullscreenChrome.restore()
     if let eventMonitor { NSEvent.removeMonitor(eventMonitor) }
     eventMonitor = nil
@@ -541,9 +598,9 @@ final class EmbeddedPlayerModel: ObservableObject {
   }
 
   private func updateFullscreen(_ value: Bool) {
+    windowButtons.restore()
     fullscreenChrome.update(window: window, fullscreen: value && media != nil)
     if isFullscreen != value { isFullscreen = value }
-    controlsState.fullscreen = value
     controlsState.hovering = false
     controlsState.menuTracking = false
     noteInteraction()
@@ -551,7 +608,56 @@ final class EmbeddedPlayerModel: ObservableObject {
 
   func noteInteraction() {
     controlsState.interact(now: ProcessInfo.processInfo.systemUptime)
+    showControls()
+  }
+
+  private func showControls() {
+    setCursorHidden(false)
+    windowButtons.restore(animated: true)
     if !controlsVisible { controlsVisible = true }
+  }
+
+  func setPanelOpen(_ open: Bool) {
+    controlsState.panelOpen = open
+    noteInteraction()
+  }
+
+  private func setCursorHidden(_ hidden: Bool) {
+    guard cursorHidden != hidden else { return }
+    cursorHidden = hidden
+    NSCursor.setHiddenUntilMouseMoves(hidden)
+  }
+
+  private var pointerOverVideo: Bool {
+    guard let window, NSApp.isActive, window.isKeyWindow, let videoView,
+      videoView.window === window, !videoView.isHiddenOrHasHiddenAncestor
+    else { return false }
+    let point = NSEvent.mouseLocation
+    return videoView.visibleRect.contains(
+      videoView.convert(window.convertPoint(fromScreen: point), from: nil))
+      && NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0) == window.windowNumber
+  }
+
+  private func updateControls(now: Double, state: VLCMediaPlayerState) {
+    let visible = controlsState.isVisible(
+      now: now, state: state, playing: isPlaying && elapsed > 0 && errorMessage == nil,
+      buffering: isBuffering, scrubbing: isScrubbing,
+      sheet: window?.attachedSheet != nil || !versionChoices.isEmpty || subtitleSearch != nil,
+      voiceOver: NSWorkspace.shared.isVoiceOverEnabled,
+      fullKeyboardAccess: NSApp?.isFullKeyboardAccessEnabled == true)
+    applyControlsVisibility(visible)
+  }
+
+  func applyControlsVisibility(_ visible: Bool) {
+    guard showsPlayerInWindow, let window, !fullscreenTransition, !visible else {
+      showControls()
+      return
+    }
+    if controlsVisible {
+      controlsVisible = false
+      if !isFullscreen { windowButtons.fade(in: window) }
+    }
+    setCursorHidden(pointerOverVideo)
   }
 
   func hoverControls(_ hovering: Bool) {
@@ -620,6 +726,10 @@ final class EmbeddedPlayerModel: ObservableObject {
   func handleKeyEvent(_ event: NSEvent) -> Bool {
     guard media != nil, !isClosing, event.window === window,
       window?.attachedSheet == nil, !controlsState.menuTracking,
+      controlsState.presentations.isEmpty,
+      event.keyCode == 53
+        || !(NSApp.isFullKeyboardAccessEnabled || NSWorkspace.shared.isVoiceOverEnabled)
+        || window?.firstResponder === videoView,
       !(window?.firstResponder is NSTextView), !(window?.firstResponder is NSTextField),
       !event.modifierFlags.contains(.command), !event.modifierFlags.contains(.control)
     else { return false }
@@ -650,6 +760,7 @@ final class EmbeddedPlayerModel: ObservableObject {
 
   func togglePlayback() {
     guard let engine else { return }
+    noteInteraction()
     if engine.isPlaying { engine.pause() } else { engine.play() }
   }
   func stop() {
@@ -658,6 +769,8 @@ final class EmbeddedPlayerModel: ObservableObject {
   func close() {
     guard !isClosing else { return }
     isClosing = true
+    controlsState = PlayerControlsVisibility()
+    showControls()
     activeMenu?.cancelTracking()
     persistPosition()
     removePlaybackObserver()
@@ -880,8 +993,6 @@ final class EmbeddedPlayerModel: ObservableObject {
     let buffering = bufferingState.update(
       state: engine.state, time: elapsed, now: now, scrubbing: isScrubbing)
     if isBuffering != buffering { isBuffering = buffering }
-    let visible = controlsState.isVisible(now: now, scrubbing: isScrubbing)
-    if controlsVisible != visible { controlsVisible = visible }
     duration = max(0, Double(engine.media?.length.intValue ?? 0) / 1000)
     if let saved = automaticResumeSeconds, duration > 0, isSeekable {
       automaticResumeSeconds = nil
@@ -902,6 +1013,7 @@ final class EmbeddedPlayerModel: ObservableObject {
         "VLC could not play this stream. Check the source connection or try the external VLC action."
     default: break
     }
+    updateControls(now: now, state: engine.state)
     if personalState.automaticSkipping, isSeekable, let skip = activeSkip {
       seek(to: skip.1.end / duration)
     }

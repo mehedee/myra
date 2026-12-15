@@ -6,6 +6,13 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		AB170000000000000000000A /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1700000000000000000000 /* WidgetSnapshot.swift */; };
+		AB170000000000000000000B /* WidgetPublishing.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1700000000000000000001 /* WidgetPublishing.swift */; };
+		AB170000000000000000000C /* MyraWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1700000000000000000002 /* MyraWidget.swift */; };
+		AB170000000000000000000D /* WidgetContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1700000000000000000003 /* WidgetContent.swift */; };
+		AB170000000000000000000E /* WidgetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1700000000000000000004 /* WidgetTests.swift */; };
+		AB170000000000000000000F /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1700000000000000000000 /* WidgetSnapshot.swift */; };
+		AB1700000000000000000010 /* MyraWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = AB1700000000000000000005 /* MyraWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		D0D7FB736058B7947458674A /* CatalogueEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0346AEC6787F726AED61D477 /* CatalogueEngineTests.swift */; };
 		F9000000000000000000C004 /* PersonalRatingNotesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9000000000000000000C005 /* PersonalRatingNotesTests.swift */; };
 		F9000000000000000000C002 /* InsightsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9000000000000000000C003 /* InsightsTests.swift */; };
@@ -17,6 +24,7 @@
 		499CC029A9E893ECA531BEB3 /* LibraryIndex+Health.swift in Sources */ = {isa = PBXBuildFile; fileRef = CADD0DFB58DDD7BCEE556EF1 /* LibraryIndex+Health.swift */; };
 		EEF10B71F3EED7817753F167 /* IndexingState.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8CDEC114A2D7D20E4538412 /* IndexingState.swift */; };
 		65C5FBF6E88474D65D6718E5 /* CatalogueBenchmarkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F263B34C9E79213A2FE9C673 /* CatalogueBenchmarkTests.swift */; };
+		BC56BA884510F2024195DE42 /* MemoryHarnessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EC7DD63FF50AD92868AD466 /* MemoryHarnessTests.swift */; };
 		561C56F02FA361F79D204FBD /* FixtureDirectoryServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 876E3FFF9B740675DAE2BEC6 /* FixtureDirectoryServer.swift */; };
 		11AADEC76751E934ABA23083 /* LibraryFixtureBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CF09AADF239E94CA339E1A7 /* LibraryFixtureBuilder.swift */; };
 		BF55BCE23ADC10471182AD0A /* PerformanceMarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB32EF333B08F6AB93C4CBCD /* PerformanceMarks.swift */; };
@@ -71,6 +79,9 @@
 		9E2000000000000000000001 /* SystemIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E1000000000000000000001 /* SystemIntegration.swift */; };
 		9E2000000000000000000002 /* MenuBarStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E1000000000000000000002 /* MenuBarStatus.swift */; };
 		9E2000000000000000000003 /* MyraIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E1000000000000000000003 /* MyraIntents.swift */; };
+		D16A10000000000000000003 /* PlaybackEntities.swift in Sources */ = {isa = PBXBuildFile; fileRef = D16A00000000000000000003 /* PlaybackEntities.swift */; };
+		D16A10000000000000000002 /* PlaybackResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = D16A00000000000000000002 /* PlaybackResolver.swift */; };
+		D16A10000000000000000001 /* PlaybackRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = D16A00000000000000000001 /* PlaybackRequest.swift */; };
 		9E2000000000000000000004 /* ScheduledDownloadsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E1000000000000000000004 /* ScheduledDownloadsView.swift */; };
 		9E2000000000000000000005 /* SystemSettingsSections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E1000000000000000000005 /* SystemSettingsSections.swift */; };
 		A00100000000000000000004 /* Aria2Service.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00100000000000000000004 /* Aria2Service.swift */; };
@@ -83,6 +94,7 @@
 		A00200000000000000000002 /* DownloadAndAria2Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00200000000000000000002 /* DownloadAndAria2Tests.swift */; };
 		7D4000000000000000000000 /* AutomaticDownloadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D3000000000000000000000 /* AutomaticDownloadTests.swift */; };
 		7D4000000000000000000001 /* SystemIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D3000000000000000000001 /* SystemIntegrationTests.swift */; };
+		D16A10000000000000000004 /* PlaybackIntentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D16A00000000000000000004 /* PlaybackIntentTests.swift */; };
 		6B8976A2684B76B4B42AA9CA /* DiscoveryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8304AEE5B15C536B5389BCD8; };
 		17BBBF8FBE262C8492234DA2 /* DiscoverySettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C49C204ADA10F4D326F77F69; };
 		B0B696BCDA2A1CB173C92A96 /* EntertainmentDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FDE9A6EB4BD4830582D1ABC; };
@@ -186,6 +198,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		AB1700000000000000000012 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = C00100000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = AB1700000000000000000013;
+			remoteInfo = MyraWidget;
+		};
 		C90000000000000000000001 = {
 			isa = PBXContainerItemProxy;
 			containerPortal = C00100000000000000000001 /* Project object */;
@@ -196,6 +215,12 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		AB1700000000000000000000 /* WidgetSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSnapshot.swift; sourceTree = "<group>"; };
+		AB1700000000000000000001 /* WidgetPublishing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetPublishing.swift; sourceTree = "<group>"; };
+		AB1700000000000000000002 /* MyraWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyraWidget.swift; sourceTree = "<group>"; };
+		AB1700000000000000000003 /* WidgetContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetContent.swift; sourceTree = "<group>"; };
+		AB1700000000000000000004 /* WidgetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetTests.swift; sourceTree = "<group>"; };
+		AB1700000000000000000005 /* MyraWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MyraWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		0346AEC6787F726AED61D477 /* CatalogueEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogueEngineTests.swift; sourceTree = "<group>"; };
 		F9000000000000000000C005 /* PersonalRatingNotesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalRatingNotesTests.swift; sourceTree = "<group>"; };
 		F9000000000000000000C003 /* InsightsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsightsTests.swift; sourceTree = "<group>"; };
@@ -207,6 +232,7 @@
 		CADD0DFB58DDD7BCEE556EF1 /* LibraryIndex+Health.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LibraryIndex+Health.swift"; sourceTree = "<group>"; };
 		D8CDEC114A2D7D20E4538412 /* IndexingState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndexingState.swift; sourceTree = "<group>"; };
 		F263B34C9E79213A2FE9C673 /* CatalogueBenchmarkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogueBenchmarkTests.swift; sourceTree = "<group>"; };
+		5EC7DD63FF50AD92868AD466 /* MemoryHarnessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryHarnessTests.swift; sourceTree = "<group>"; };
 		876E3FFF9B740675DAE2BEC6 /* FixtureDirectoryServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FixtureDirectoryServer.swift; sourceTree = "<group>"; };
 		2CF09AADF239E94CA339E1A7 /* LibraryFixtureBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryFixtureBuilder.swift; sourceTree = "<group>"; };
 		AB32EF333B08F6AB93C4CBCD /* PerformanceMarks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerformanceMarks.swift; sourceTree = "<group>"; };
@@ -258,6 +284,9 @@
 		9E1000000000000000000001 /* SystemIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemIntegration.swift; sourceTree = "<group>"; };
 		9E1000000000000000000002 /* MenuBarStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarStatus.swift; sourceTree = "<group>"; };
 		9E1000000000000000000003 /* MyraIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyraIntents.swift; sourceTree = "<group>"; };
+		D16A00000000000000000003 /* PlaybackEntities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackEntities.swift; sourceTree = "<group>"; };
+		D16A00000000000000000002 /* PlaybackResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackResolver.swift; sourceTree = "<group>"; };
+		D16A00000000000000000001 /* PlaybackRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackRequest.swift; sourceTree = "<group>"; };
 		9E1000000000000000000004 /* ScheduledDownloadsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pages/ScheduledDownloadsView.swift; sourceTree = "<group>"; };
 		9E1000000000000000000005 /* SystemSettingsSections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pages/SystemSettingsSections.swift; sourceTree = "<group>"; };
 		B00100000000000000000004 /* Aria2Service.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Aria2Service.swift; sourceTree = "<group>"; };
@@ -269,6 +298,7 @@
 		B00200000000000000000002 /* DownloadAndAria2Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadAndAria2Tests.swift; sourceTree = "<group>"; };
 		7D3000000000000000000000 /* AutomaticDownloadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomaticDownloadTests.swift; sourceTree = "<group>"; };
 		7D3000000000000000000001 /* SystemIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemIntegrationTests.swift; sourceTree = "<group>"; };
+		D16A00000000000000000004 /* PlaybackIntentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackIntentTests.swift; sourceTree = "<group>"; };
 		B00300000000000000000001 /* Myra.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Myra.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B00300000000000000000002 /* MyraTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MyraTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B00400000000000000000001 /* Package.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Package.swift; sourceTree = "<group>"; };
@@ -376,6 +406,15 @@
 /* End PBXFileReference section */
 
 /* Begin PBXCopyFilesBuildPhase section */
+		AB1700000000000000000014 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (AB1700000000000000000010 /* MyraWidget.appex in Embed Foundation Extensions */,);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		E00100000000000000000004 = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -403,10 +442,17 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		AB1700000000000000000011 /* MyraWidget */ = {
+			isa = PBXGroup;
+			children = (AB1700000000000000000002 /* MyraWidget.swift */, AB1700000000000000000003 /* WidgetContent.swift */,);
+			path = Sources/MyraWidget;
+			sourceTree = "<group>";
+		};
 		C01000000000000000000001 = {
 			isa = PBXGroup;
 			children = (
 				C01000000000000000000002 /* Myra */,
+				AB1700000000000000000011 /* MyraWidget */,
 				C01000000000000000000003 /* Resources */,
 				C01000000000000000000004 /* MyraTests */,
 				B00400000000000000000001 /* Package.swift */,
@@ -468,6 +514,11 @@
 				9E1000000000000000000001 /* SystemIntegration.swift */,
 				9E1000000000000000000002 /* MenuBarStatus.swift */,
 				9E1000000000000000000003 /* MyraIntents.swift */,
+				AB1700000000000000000000 /* WidgetSnapshot.swift */,
+				AB1700000000000000000001 /* WidgetPublishing.swift */,
+				D16A00000000000000000003 /* PlaybackEntities.swift */,
+				D16A00000000000000000002 /* PlaybackResolver.swift */,
+				D16A00000000000000000001 /* PlaybackRequest.swift */,
 				9E1000000000000000000004 /* ScheduledDownloadsView.swift */,
 				9E1000000000000000000005 /* SystemSettingsSections.swift */,
 				F930CAE7B29D2030E4BCF10D /* HomeCategoryShelves.swift */,
@@ -570,6 +621,7 @@
 			isa = PBXGroup;
 			children = (
 				AE7719509FBA4A5193708363 /* LibraryQualityFixtures.swift */,
+				AB1700000000000000000004 /* WidgetTests.swift */,
 				42B16DF1FD1B43588C6D8124 /* LibraryQualityTests.swift */,
 				2BB290CC4DB24814B140B5C0 /* SafetyTests.swift */,
 				0346AEC6787F726AED61D477 /* CatalogueEngineTests.swift */,
@@ -577,6 +629,7 @@
 				F9000000000000000000C003 /* InsightsTests.swift */,
 				29BBEBDA63040C7B11EF3097 /* IndexingStateTests.swift */,
 				F263B34C9E79213A2FE9C673 /* CatalogueBenchmarkTests.swift */,
+				5EC7DD63FF50AD92868AD466 /* MemoryHarnessTests.swift */,
 				876E3FFF9B740675DAE2BEC6 /* FixtureDirectoryServer.swift */,
 				2CF09AADF239E94CA339E1A7 /* LibraryFixtureBuilder.swift */,
 				FA10000000000000000000004,
@@ -584,6 +637,7 @@
 				B00200000000000000000001,
 				7D3000000000000000000000,
 				7D3000000000000000000001,
+				D16A00000000000000000004,
 				F41000000000000000000012,
 				F41000000000000000000011,
 				F41000000000000000000008,
@@ -605,19 +659,30 @@
 		};
 		C01000000000000000000005 /* Products */ = {
 			isa = PBXGroup;
-			children = (B00300000000000000000001 /* Myra.app */, B00300000000000000000002 /* MyraTests.xctest */,);
+			children = (B00300000000000000000001 /* Myra.app */, AB1700000000000000000005 /* MyraWidget.appex */, B00300000000000000000002 /* MyraTests.xctest */,);
 			name = Products;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		AB1700000000000000000013 /* MyraWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AB1700000000000000000016;
+			buildPhases = (AB1700000000000000000017 /* Sources */,);
+			buildRules = ();
+			dependencies = ();
+			name = MyraWidget;
+			productName = MyraWidget;
+			productReference = AB1700000000000000000005 /* MyraWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		C00200000000000000000001 /* Myra */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = G00100000000000000000001 /* Build configuration list for PBXNativeTarget "Myra" */;
-			buildPhases = (E00100000000000000000001 /* Sources */, E00100000000000000000002 /* Frameworks */, E00100000000000000000003 /* Resources */, E00100000000000000000004, FB30000000000000000000001,);
+			buildPhases = (E00100000000000000000001 /* Sources */, E00100000000000000000002 /* Frameworks */, E00100000000000000000003 /* Resources */, E00100000000000000000004, FB30000000000000000000001, AB1700000000000000000014 /* Embed Foundation Extensions */,);
 			buildRules = ();
-			dependencies = ();
+			dependencies = (AB1700000000000000000015 /* PBXTargetDependency */,);
 			name = Myra;
 			packageProductDependencies = (D00100000000000000000002 /* SwiftSoup */,F53000000000000000000002,);
 			productName = Myra;
@@ -659,7 +724,7 @@
 			productRefGroup = C01000000000000000000005 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (C00200000000000000000001 /* Myra */, C00200000000000000000002 /* MyraTests */,);
+			targets = (C00200000000000000000001 /* Myra */, AB1700000000000000000013 /* MyraWidget */, C00200000000000000000002 /* MyraTests */,);
 		};
 /* End PBXProject section */
 
@@ -688,6 +753,16 @@ F44000000000000000000001, F44000000000000000000002,
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		AB1700000000000000000017 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AB170000000000000000000F /* WidgetSnapshot.swift in Sources */,
+				AB170000000000000000000C /* MyraWidget.swift in Sources */,
+				AB170000000000000000000D /* WidgetContent.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		E00100000000000000000001 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -742,6 +817,11 @@ F44000000000000000000001, F44000000000000000000002,
 				9E2000000000000000000001 /* SystemIntegration.swift in Sources */,
 				9E2000000000000000000002 /* MenuBarStatus.swift in Sources */,
 				9E2000000000000000000003 /* MyraIntents.swift in Sources */,
+				AB170000000000000000000A /* WidgetSnapshot.swift in Sources */,
+				AB170000000000000000000B /* WidgetPublishing.swift in Sources */,
+				D16A10000000000000000003 /* PlaybackEntities.swift in Sources */,
+				D16A10000000000000000002 /* PlaybackResolver.swift in Sources */,
+				D16A10000000000000000001 /* PlaybackRequest.swift in Sources */,
 				9E2000000000000000000004 /* ScheduledDownloadsView.swift in Sources */,
 				9E2000000000000000000005 /* SystemSettingsSections.swift in Sources */,
 				4431F842311D0AB5020A8347 /* HomeCategoryShelves.swift in Sources */,
@@ -837,6 +917,7 @@ F44000000000000000000001, F44000000000000000000002,
 			buildActionMask = 2147483647;
 			files = (
 				A301B41BA6A04A0C9840F732 /* LibraryQualityFixtures.swift in Sources */,
+				AB170000000000000000000E /* WidgetTests.swift in Sources */,
 				73309D49BF3F413E8F2F34CE /* LibraryQualityTests.swift in Sources */,
 				06D31019C4344354A374096F /* SafetyTests.swift in Sources */,
 				D0D7FB736058B7947458674A /* CatalogueEngineTests.swift in Sources */,
@@ -844,6 +925,7 @@ F44000000000000000000001, F44000000000000000000002,
 				F9000000000000000000C002 /* InsightsTests.swift in Sources */,
 				5D82B83981773C65C76DBFCB /* IndexingStateTests.swift in Sources */,
 				65C5FBF6E88474D65D6718E5 /* CatalogueBenchmarkTests.swift in Sources */,
+				BC56BA884510F2024195DE42 /* MemoryHarnessTests.swift in Sources */,
 				561C56F02FA361F79D204FBD /* FixtureDirectoryServer.swift in Sources */,
 				11AADEC76751E934ABA23083 /* LibraryFixtureBuilder.swift in Sources */,
 				FA20000000000000000000004,
@@ -860,6 +942,7 @@ F44000000000000000000001, F44000000000000000000002,
 				A00200000000000000000002,
 				7D4000000000000000000000,
 				7D4000000000000000000001,
+				D16A10000000000000000004,
 				8E77B861CEB69F248A9495D6,
 				A00200000000000000000003,
 				A00200000000000000000004,
@@ -872,17 +955,51 @@ F44000000000000000000001, F44000000000000000000002,
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		AB1700000000000000000015 /* PBXTargetDependency */ = {isa = PBXTargetDependency; target = AB1700000000000000000013 /* MyraWidget */; targetProxy = AB1700000000000000000012; };
 		C90000000000000000000002 /* PBXTargetDependency */ = {isa = PBXTargetDependency; target = C00200000000000000000001 /* Myra */; targetProxy = C90000000000000000000001; };
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
-		F00000000000000000000001 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {ARCHS = arm64; CLANG_ENABLE_MODULES = YES; MACOSX_DEPLOYMENT_TARGET = 14.0; ONLY_ACTIVE_ARCH = YES; SDKROOT = macosx; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)"; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
-		F00000000000000000000002 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {ARCHS = arm64; CLANG_ENABLE_MODULES = YES; MACOSX_DEPLOYMENT_TARGET = 14.0; ONLY_ACTIVE_ARCH = YES; SDKROOT = macosx; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; }; name = Release; };
+		AB1700000000000000000018 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {
+			APPLICATION_EXTENSION_API_ONLY = YES;
+			CODE_SIGN_ENTITLEMENTS = Config/MyraWidget.entitlements;
+			CODE_SIGNING_ALLOWED = NO;
+			ENABLE_APP_SANDBOX = YES;
+			GENERATE_INFOPLIST_FILE = YES;
+			INFOPLIST_FILE = "Config/MyraWidget-Info.plist";
+			INFOPLIST_KEY_CFBundleDisplayName = Myra;
+			LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks";
+			PRODUCT_BUNDLE_IDENTIFIER = com.mehedee.Myra.Widget;
+			PRODUCT_NAME = "$(TARGET_NAME)";
+			SKIP_INSTALL = YES;
+			SWIFT_VERSION = 6.0;
+		}; name = Debug; };
+		AB1700000000000000000019 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {
+			APPLICATION_EXTENSION_API_ONLY = YES;
+			CODE_SIGN_ENTITLEMENTS = Config/MyraWidget.entitlements;
+			CODE_SIGNING_ALLOWED = NO;
+			ENABLE_APP_SANDBOX = YES;
+			GENERATE_INFOPLIST_FILE = YES;
+			INFOPLIST_FILE = "Config/MyraWidget-Info.plist";
+			INFOPLIST_KEY_CFBundleDisplayName = Myra;
+			LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks";
+			PRODUCT_BUNDLE_IDENTIFIER = com.mehedee.Myra.Widget;
+			PRODUCT_NAME = "$(TARGET_NAME)";
+			SKIP_INSTALL = YES;
+			SWIFT_VERSION = 6.0;
+		}; name = Release; };
+		F00000000000000000000001 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {
+			CURRENT_PROJECT_VERSION = 18;
+			MARKETING_VERSION = 5.1.0;
+			ARCHS = arm64; CLANG_ENABLE_MODULES = YES; MACOSX_DEPLOYMENT_TARGET = 14.0; ONLY_ACTIVE_ARCH = YES; SDKROOT = macosx; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)"; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
+		F00000000000000000000002 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {
+			CURRENT_PROJECT_VERSION = 18;
+			MARKETING_VERSION = 5.1.0;
+			ARCHS = arm64; CLANG_ENABLE_MODULES = YES; MACOSX_DEPLOYMENT_TARGET = 14.0; ONLY_ACTIVE_ARCH = YES; SDKROOT = macosx; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; }; name = Release; };
 		F00100000000000000000001 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {
 			ASSETCATALOG_COMPILER_APPICON_NAME = aperture;
 			ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 			CODE_SIGNING_ALLOWED = NO;
-			CURRENT_PROJECT_VERSION = 17;
 			ENABLE_APP_SANDBOX = NO;
 			ENABLE_TESTABILITY = YES;
 			SWIFT_INCLUDE_PATHS = "$(SRCROOT)/Sources/CSQLite";
@@ -892,7 +1009,6 @@ F44000000000000000000001, F44000000000000000000002,
 			INFOPLIST_KEY_CFBundleDisplayName = Myra;
 			INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 			LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
-			MARKETING_VERSION = 5.0.1;
 			PRODUCT_BUNDLE_IDENTIFIER = com.mehedee.Myra;
 			PRODUCT_MODULE_NAME = Myra;
 			PRODUCT_NAME = Myra;
@@ -903,7 +1019,6 @@ F44000000000000000000001, F44000000000000000000002,
 			ASSETCATALOG_COMPILER_APPICON_NAME = aperture;
 			ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 			CODE_SIGNING_ALLOWED = NO;
-			CURRENT_PROJECT_VERSION = 17;
 			ENABLE_APP_SANDBOX = NO;
 			SWIFT_INCLUDE_PATHS = "$(SRCROOT)/Sources/CSQLite";
 			OTHER_LDFLAGS = "$(inherited) -lsqlite3";
@@ -912,7 +1027,6 @@ F44000000000000000000001, F44000000000000000000002,
             INFOPLIST_FILE = "Config/Myra-Info.plist";
 			INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 			LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
-			MARKETING_VERSION = 5.0.1;
 			PRODUCT_BUNDLE_IDENTIFIER = com.mehedee.Myra;
 			PRODUCT_MODULE_NAME = Myra;
 			PRODUCT_NAME = Myra;
@@ -946,6 +1060,7 @@ F44000000000000000000001, F44000000000000000000002,
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		AB1700000000000000000016 /* MyraWidget */ = {isa = XCConfigurationList; buildConfigurations = (AB1700000000000000000018 /* Debug */, AB1700000000000000000019 /* Release */,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		G00000000000000000000001 /* Build configuration list for PBXProject "Myra" */ = {isa = XCConfigurationList; buildConfigurations = (F00000000000000000000001 /* Debug */, F00000000000000000000002 /* Release */,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		G00100000000000000000001 /* Build configuration list for PBXNativeTarget "Myra" */ = {isa = XCConfigurationList; buildConfigurations = (F00100000000000000000001 /* Debug */, F00100000000000000000002 /* Release */,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		G00200000000000000000001 /* Build configuration list for PBXNativeTarget "MyraTests" */ = {isa = XCConfigurationList; buildConfigurations = (F00200000000000000000001 /* Debug */, F00200000000000000000002 /* Release */,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };

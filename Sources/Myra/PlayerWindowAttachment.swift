@@ -1,6 +1,37 @@
 import AppKit
 import SwiftUI
 
+/// Keep the title bar mounted. Full screen must snapshot the unfaded buttons.
+@MainActor
+final class PlayerWindowButtons {
+  private var faded: [NSButton] = []
+
+  func fade(in window: NSWindow) {
+    guard faded.isEmpty else { return }
+    faded = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
+      .compactMap { window.standardWindowButton($0) }
+    for button in faded { setAlpha(0, on: button, animated: true) }
+  }
+
+  func restore(animated: Bool = false) {
+    for button in faded { setAlpha(1, on: button, animated: animated) }
+    faded.removeAll()
+  }
+
+  private func setAlpha(_ alpha: CGFloat, on button: NSButton, animated: Bool) {
+    // Commit the final value immediately so a cancelled fade cannot strand a hidden button.
+    let from = button.layer?.presentation()?.opacity ?? Float(button.alphaValue)
+    button.layer?.removeAnimation(forKey: "playerFade")
+    button.alphaValue = alpha
+    guard animated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+    let fade = CABasicAnimation(keyPath: "opacity")
+    fade.fromValue = from
+    fade.toValue = alpha
+    fade.duration = 0.18
+    button.layer?.add(fade, forKey: "playerFade")
+  }
+}
+
 /// Fullscreen playback owns only the chrome properties it changes, not the window delegate.
 @MainActor
 final class PlayerFullscreenChrome {

@@ -4,6 +4,7 @@ import SwiftUI
 /// `SystemIntegrationController` through the same UserDefaults keys.
 struct AdvancedSettingsSection: View {
   @AppStorage(MyraSystemPreferences.menuBarKey) private var menuBar = true
+  @AppStorage(MyraSystemPreferences.widgetKey) private var widget = true
   @AppStorage(MyraSystemPreferences.spotlightKey) private var spotlight = true
   @AppStorage(MyraSystemPreferences.dockBadgeKey) private var dockBadge = true
   @AppStorage(MyraSystemPreferences.notificationsKey) private var notifications = false
@@ -20,7 +21,8 @@ struct AdvancedSettingsSection: View {
         isOn: $menuBar)
       SettingsToggleRow(
         title: "Spotlight",
-        detail: "Search your title names from Spotlight. File names, paths and contents are not shared.",
+        detail:
+          "Search your title names from Spotlight. File names, paths and contents are not shared.",
         isOn: $spotlight)
       SettingsRow(
         title: "Shortcuts",
@@ -28,12 +30,11 @@ struct AdvancedSettingsSection: View {
       ) {
         StatusPill(text: "Available", style: .ok)
       }
-      SettingsRow(
-        title: "Widgets",
-        detail: "Continue Watching and Tonight’s Pick. Not part of this build."
-      ) {
-        StatusPill(text: "Deferred", style: .neutral)
-      }
+      SettingsToggleRow(
+        title: "Show library in widgets",
+        detail:
+          "Show progress or recent titles on the desktop and in Notification Centre. Turning this off removes the widget data.",
+        isOn: $widget)
       SettingsToggleRow(
         title: "Dock badge",
         detail: "Shows how many downloads are in progress",
@@ -59,7 +60,9 @@ struct AdvancedSettingsSection: View {
       let granted = await SystemIntegrationController.requestNotificationPermission()
       notifications = granted
       notificationMessage =
-        granted ? nil : "Notifications are off for Myra in System Settings. Turn them on there to receive them."
+        granted
+        ? nil
+        : "Notifications are off for Myra in System Settings. Turn them on there to receive them."
     }
   }
 }

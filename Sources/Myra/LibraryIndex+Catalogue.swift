@@ -324,7 +324,7 @@ extension LibraryIndex {
   /// Reads the whole catalogue in display order with one join. This is the fast path of every
   /// launch after the first. Rows are read in one sequential pass; addresses and metadata are then
   /// parsed across the processor cores.
-  func loadCatalogue(now: Date = .now) throws -> CatalogueLoad {
+  func loadCatalogue(now: Date = .now, batchRows: Int = 12_000) throws -> CatalogueLoad {
     // A source's name and root are stored on every file row; read them once per source.
     var sourceIndex: [String: Int] = [:]
     var sources: [(id: UUID, name: String, root: URL)] = []
@@ -354,6 +354,74 @@ extension LibraryIndex {
     defer { sqlite3_finalize(statement) }
     var titles: [RawTitle] = []
     var versions: [RawVersion] = []
+    var result: [EntertainmentTitle] = []
+    var enrichment: Set<String> = []
+    let cutoff = now.timeIntervalSince1970 - Self.metadataFreshness
+    let sourceTable = sources
+
+    /// Turns the rows read so far into titles and lets go of them. Addresses and metadata are
+    /// parsed across the processor cores, a batch at a time: the text of every row of a large
+    /// library (several strings per file) is never alive at once, which kept the peak of each
+    /// reload hundreds of megabytes above the finished catalogue.
+    func flush() {
+      guard !titles.isEmpty else { return }
+      let rawTitles = titles
+      let rawVersions = versions
+      titles = []
+      versions = []
+      let built: [EntertainmentVersion?] = ParallelChunks.map(count: rawVersions.count) { range in
+        var artwork: [String: URL?] = [:]
+        return range.map { offset -> EntertainmentVersion? in
+          let raw = rawVersions[offset]
+          guard let url = URL(string: raw.url) else { return nil }
+          var artworkURL: URL?
+          if let text = raw.artwork {
+            if let cached = artwork[text] {
+              artworkURL = cached
+            } else {
+              artworkURL = URL(string: text)
+              artwork[text] = artworkURL
+            }
+          }
+          let source = sourceTable[raw.source]
+          return EntertainmentVersion(
+            media: GlobalSearchResult(
+              categoryID: source.id, categoryName: source.name, categoryRoot: source.root,
+              entry: DirectoryEntry(
+                name: raw.name, url: url, kind: .file, size: raw.size,
+                modifiedAt: raw.modified.map { Date(timeIntervalSince1970: $0) }),
+              relativePath: raw.relativePath, artworkURL: artworkURL),
+            firstDiscovered: Date(timeIntervalSince1970: raw.discovered),
+            progressSeconds: raw.progress, duration: raw.duration,
+            lastPlayed: raw.lastPlayed.map { Date(timeIntervalSince1970: $0) },
+            season: raw.season, episode: raw.episode)
+        }
+      }
+      let metadata: [EntertainmentMetadata?] = ParallelChunks.map(count: rawTitles.count) { range in
+        let decoder = JSONDecoder()
+        return range.map { offset -> EntertainmentMetadata? in
+          rawTitles[offset].payload.flatMap {
+            try? decoder.decode(EntertainmentMetadata.self, from: Data($0.utf8))
+          }
+        }
+      }
+      var cursor = 0
+      for (offset, raw) in rawTitles.enumerated() {
+        let start = cursor
+        while cursor < rawVersions.count, rawVersions[cursor].title == offset { cursor += 1 }
+        var group: [EntertainmentVersion] = []
+        group.reserveCapacity(cursor - start)
+        for case let version? in built[start..<cursor] { group.append(version) }
+        if raw.fetched < cutoff, raw.attempt < cutoff { enrichment.insert(raw.id) }
+        guard !group.isEmpty else { continue }
+        result.append(
+          EntertainmentTitle(
+            id: raw.id, name: raw.name, year: raw.year,
+            kind: EntertainmentKind(rawValue: raw.kind) ?? .movie, versions: group,
+            metadata: metadata[offset]))
+      }
+    }
+
     var lastTitle = ""
     var lastCategory = ""
     var lastSource = -1
@@ -362,6 +430,8 @@ extension LibraryIndex {
       try Task.checkCancellation()
       let id = string(statement, 0)
       if titles.isEmpty || id != lastTitle {
+        // The join orders by title first. Finish even an oversized title before flushing.
+        if versions.count >= batchRows { flush() }
         titles.append(
           RawTitle(
             id: id, name: string(statement, 1),
@@ -402,67 +472,8 @@ extension LibraryIndex {
     }
     guard status == SQLITE_DONE else { throw databaseError() }
     try Task.checkCancellation()
-
-    let sourceTable = sources
-    let rawVersions = versions
-    let built: [EntertainmentVersion?] = ParallelChunks.map(count: rawVersions.count) { range in
-      var artwork: [String: URL?] = [:]
-      return range.map { offset -> EntertainmentVersion? in
-        let raw = rawVersions[offset]
-        guard let url = URL(string: raw.url) else { return nil }
-        var artworkURL: URL?
-        if let text = raw.artwork {
-          if let cached = artwork[text] {
-            artworkURL = cached
-          } else {
-            artworkURL = URL(string: text)
-            artwork[text] = artworkURL
-          }
-        }
-        let source = sourceTable[raw.source]
-        return EntertainmentVersion(
-          media: GlobalSearchResult(
-            categoryID: source.id, categoryName: source.name, categoryRoot: source.root,
-            entry: DirectoryEntry(
-              name: raw.name, url: url, kind: .file, size: raw.size,
-              modifiedAt: raw.modified.map { Date(timeIntervalSince1970: $0) }),
-            relativePath: raw.relativePath, artworkURL: artworkURL),
-          firstDiscovered: Date(timeIntervalSince1970: raw.discovered),
-          progressSeconds: raw.progress, duration: raw.duration,
-          lastPlayed: raw.lastPlayed.map { Date(timeIntervalSince1970: $0) },
-          season: raw.season, episode: raw.episode)
-      }
-    }
-    let rawTitles = titles
-    let metadata: [EntertainmentMetadata?] = ParallelChunks.map(count: rawTitles.count) { range in
-      let decoder = JSONDecoder()
-      return range.map { offset -> EntertainmentMetadata? in
-        rawTitles[offset].payload.flatMap {
-          try? decoder.decode(EntertainmentMetadata.self, from: Data($0.utf8))
-        }
-      }
-    }
+    flush()
     try Task.checkCancellation()
-
-    var result: [EntertainmentTitle] = []
-    result.reserveCapacity(rawTitles.count)
-    var enrichment: Set<String> = []
-    let cutoff = now.timeIntervalSince1970 - Self.metadataFreshness
-    var cursor = 0
-    for (offset, raw) in rawTitles.enumerated() {
-      var group: [EntertainmentVersion] = []
-      while cursor < rawVersions.count, rawVersions[cursor].title == offset {
-        if let version = built[cursor] { group.append(version) }
-        cursor += 1
-      }
-      if raw.fetched < cutoff, raw.attempt < cutoff { enrichment.insert(raw.id) }
-      guard !group.isEmpty else { continue }
-      result.append(
-        EntertainmentTitle(
-          id: raw.id, name: raw.name, year: raw.year,
-          kind: EntertainmentKind(rawValue: raw.kind) ?? .movie, versions: group,
-          metadata: metadata[offset]))
-    }
     return CatalogueLoad(titles: result, enrichmentIDs: enrichment)
   }
 

@@ -90,6 +90,37 @@ actor EntertainmentCatalogueWorker {
 
   private let logger = Logger(subsystem: "Myra", category: "Catalogue")
 
+  /// Applies the latest saved playback records to a freshly read catalogue and lets every title that
+  /// did not change keep the previous generation's storage. Reads are spread over the processor
+  /// cores; the result shares files and metadata with `previous`, so a reload that changed nothing
+  /// costs the new list of titles and nothing else, and the old generation can be released.
+  static func settle(
+    _ titles: [EntertainmentTitle], history: [String: EntertainmentPlaybackRecord],
+    reusing previous: [EntertainmentTitle]
+  ) -> [EntertainmentTitle] {
+    guard !history.isEmpty || !previous.isEmpty else { return titles }
+    var lookup: [String: Int] = [:]
+    lookup.reserveCapacity(previous.count)
+    for (offset, title) in previous.enumerated() { lookup[title.id] = offset }
+    let before = lookup
+    return ParallelChunks.map(count: titles.count) { range in
+      range.map { offset -> EntertainmentTitle in
+        var title = titles[offset]
+        if !history.isEmpty {
+          for version in title.versions.indices {
+            if let record = history[title.versions[version].id] {
+              title.versions[version].progressSeconds = record.seconds
+              title.versions[version].duration = record.duration
+              title.versions[version].lastPlayed = record.updated
+            }
+          }
+        }
+        if let match = before[title.id] { title.shareStorage(with: previous[match]) }
+        return title
+      }
+    }
+  }
+
   /// Many changed files are cheaper to regroup in bulk than to place one at a time.
   static func shouldRebuild(dirty: Int, saved: Int) -> Bool { dirty > max(3000, saved / 4) }
 

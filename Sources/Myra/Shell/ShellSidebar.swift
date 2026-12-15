@@ -56,11 +56,9 @@ struct ShellSidebar: View {
     .frame(width: SidebarState.width(collapsed: collapsed))
     .frame(maxHeight: .infinity)
     .background {
-      ZStack {
-        TranslucentSurface(role: .sidebar)
-        WindowDragArea()
-      }
+      TranslucentSurface(role: .sidebar)
     }
+    .overlay(alignment: .top) { WindowDragArea().frame(height: 46) }
     .overlay(alignment: .trailing) { Rectangle().fill(MyraColor.line).frame(width: 1) }
     // Counted once per change: the whole catalogue is searched for saved titles.
     .onChange(of: entertainment.projectionRevision, initial: true) { _, _ in

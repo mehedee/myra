@@ -74,13 +74,76 @@ struct EntertainmentVersion: Identifiable, Sendable, Hashable, Codable {
   }
 }
 
+/// One shared, immutable copy of a title's metadata. The metadata struct is about 190 bytes, and
+/// the catalogue is copied into a dozen lists (Home shelves, sort orders, page listings); holding
+/// a reference keeps each copy of a title small and lets every generation share the same value.
+final class EntertainmentMetadataBox: Sendable, Codable {
+  let value: EntertainmentMetadata?
+
+  init(_ value: EntertainmentMetadata) { self.value = value }
+
+  required init(from decoder: Decoder) throws {
+    value = try decoder.singleValueContainer().decode(EntertainmentMetadata.self)
+  }
+
+  func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(value)
+  }
+}
+
 struct EntertainmentTitle: Identifiable, Sendable, Codable {
   var id: String
   var name: String
   var year: String?
   var kind: EntertainmentKind
   var versions: [EntertainmentVersion]
-  var metadata: EntertainmentMetadata?
+  private(set) var storedMetadata: EntertainmentMetadataBox?
+
+  enum CodingKeys: String, CodingKey {
+    case id, name, year, kind, versions
+    case storedMetadata = "metadata"
+  }
+
+  init(
+    id: String, name: String, year: String? = nil, kind: EntertainmentKind,
+    versions: [EntertainmentVersion], metadata: EntertainmentMetadata? = nil
+  ) {
+    self.id = id
+    self.name = name
+    self.year = year
+    self.kind = kind
+    self.versions = versions
+    storedMetadata = metadata.map(EntertainmentMetadataBox.init)
+  }
+
+  var metadata: EntertainmentMetadata? {
+    _read {
+      if let storedMetadata { yield storedMetadata.value } else { yield nil }
+    }
+    set { storedMetadata = newValue.map(EntertainmentMetadataBox.init) }
+  }
+
+  /// Takes the previous generation's storage for everything that did not change, so a reload that
+  /// changed nothing keeps one copy of each title, its files and its metadata instead of one per
+  /// generation. A title that is equal in every part becomes the previous value itself.
+  mutating func shareStorage(with previous: EntertainmentTitle) {
+    var sameMetadata = storedMetadata === previous.storedMetadata
+    if !sameMetadata, let mine = storedMetadata, let theirs = previous.storedMetadata,
+      mine.value == theirs.value
+    {
+      storedMetadata = theirs
+      sameMetadata = true
+    }
+    let sameVersions = versions.count == previous.versions.count && versions == previous.versions
+    if sameVersions { versions = previous.versions }
+    if sameMetadata, sameVersions, id == previous.id, name == previous.name,
+      year == previous.year, kind == previous.kind
+    {
+      self = previous
+    }
+  }
+
   var firstDiscovered: Date { versions.map(\.firstDiscovered).min() ?? .distantPast }
   var latestDiscovered: Date { versions.map(\.firstDiscovered).max() ?? .distantPast }
   func metadataCacheKey(providerID: Int? = nil) -> String {

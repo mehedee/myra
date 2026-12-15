@@ -1,4 +1,6 @@
+import AppIntents
 import AppKit
+import Combine
 @preconcurrency import CoreSpotlight
 import Foundation
 import UniformTypeIdentifiers
@@ -11,6 +13,7 @@ enum MyraSystemPreferences {
   static let windowStartKey = "automaticDownloads.windowStartMinute"
   static let windowEndKey = "automaticDownloads.windowEndMinute"
   static let menuBarKey = "system.menuBar.enabled"
+  static let widgetKey = "system.widget.enabled"
   static let spotlightKey = "system.spotlight.enabled"
   static let dockBadgeKey = "system.dockBadge.enabled"
   static let notificationsKey = "system.notifications.enabled"
@@ -116,6 +119,8 @@ enum SpotlightTitleIndex {
 /// A route requested from outside the window: an App Intent, or a Spotlight result.
 enum MyraSystemRoute: Equatable, Sendable {
   case play(title: String)
+  case playTitle(id: String)
+  case playRequest(TitleStart)
   case search(query: String)
   case openTitle(id: String)
 }
@@ -124,6 +129,50 @@ enum MyraSystemRoute: Equatable, Sendable {
 @MainActor
 final class MyraSystemRouter {
   static let shared = MyraSystemRouter()
+
+  var catalogue: (@MainActor () -> PlaybackLibrary?)?
+  private var refresh: AnyCancellable?
+  private var lastSuggestions: PlaybackSuggestions?
+  private var refreshTask: Task<Void, Never>?
+
+  func connect(_ store: EntertainmentStore) {
+    catalogue = { [weak store] in
+      guard let store, !store.isPreparingCatalogue else { return nil }
+      return PlaybackLibrary(titles: store.catalogue, personal: store.personal)
+    }
+    guard !SystemIntegrationController.isRunningTests, NSClassFromString("XCTestCase") == nil else {
+      return
+    }
+    refresh = store.$projectionRevision
+      .debounce(for: .seconds(2), scheduler: RunLoop.main)
+      .sink { [weak self] _ in
+        guard let self, let snapshot = self.catalogue?() else { return }
+        self.refreshTask?.cancel()
+        self.refreshTask = Task {
+          let suggestions = await Task.detached(priority: .utility) { snapshot.suggestions() }.value
+          guard !Task.isCancelled, suggestions != self.lastSuggestions else { return }
+          self.lastSuggestions = suggestions
+          MyraShortcuts.updateAppShortcutParameters()
+        }
+      }
+  }
+
+  /// Startup can precede both the window and the first catalogue, even for entity queries.
+  func readLibrary<T: Sendable>(
+    timeout: Duration = .seconds(8), _ work: @escaping @Sendable (PlaybackLibrary) -> T
+  ) async throws -> T {
+    let deadline = ContinuousClock.now.advanced(by: timeout)
+    while ContinuousClock.now < deadline {
+      try Task.checkCancellation()
+      if let library = catalogue?() {
+        let result = await Task.detached(priority: .userInitiated) { work(library) }.value
+        try Task.checkCancellation()
+        return result
+      }
+      try await Task.sleep(for: .milliseconds(50))
+    }
+    throw PlaybackLibraryError.loading
+  }
 
   private var pending: [MyraSystemRoute] = []
 
@@ -134,6 +183,12 @@ final class MyraSystemRouter {
       pending.removeAll()
       routes.forEach(handler)
     }
+  }
+
+  /// Never forward a malformed Myra link to another handler.
+  func open(_ url: URL, torrent: (URL) -> Void) {
+    guard url.scheme?.lowercased() == "myra" else { return torrent(url) }
+    if let token = WidgetTitleLink.parse(url) { post(.playTitle(id: token)) }
   }
 
   func post(_ route: MyraSystemRoute) {
@@ -151,6 +206,11 @@ final class MyraSystemRouter {
 final class SystemIntegrationController {
   private weak var coordinator: AppCoordinator?
   private var menuBar: MenuBarController?
+  private let widget = WidgetPublisher.live(
+    isTesting: SystemIntegrationController.isRunningTests,
+    isolated: AppPersistence.isUsingProfileOverride)
+  private var appliedWidget: Bool?
+  private var widgetTask: Task<Void, Never>?
   private var appliedMenuBar = false
   private var appliedSpotlight: Bool?
   /// The entries last sent to Spotlight. Catalogue reloads during indexing are skipped when nothing changed.
@@ -163,6 +223,7 @@ final class SystemIntegrationController {
   /// True inside the XCTest host. Status items, Spotlight and Dock state are left alone there.
   static var isRunningTests: Bool {
     ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+      || NSClassFromString("XCTestCase") != nil
   }
 
   /// Applies every switch once at launch, and again whenever a switch changes.
@@ -171,6 +232,27 @@ final class SystemIntegrationController {
     applyMenuBar()
     applyDockBadge()
     applySpotlightState()
+    let enabled =
+      UserDefaults.standard.object(forKey: MyraSystemPreferences.widgetKey) as? Bool ?? true
+    if enabled != appliedWidget {
+      appliedWidget = enabled
+      refreshWidget()
+    }
+  }
+
+  /// Saved progress, watched state and catalogue edits share a projection revision.
+  func refreshWidget() {
+    guard let widget, let store = coordinator?.entertainment, let enabled = appliedWidget else {
+      return
+    }
+    widgetTask?.cancel()
+    widgetTask = Task(priority: .utility) {
+      if enabled {
+        try? await Task.sleep(for: .milliseconds(650))
+        guard !Task.isCancelled, !store.isPreparingCatalogue else { return }
+      }
+      await widget.publish(titles: store.catalogue, personal: store.personal, enabled: enabled)
+    }
   }
 
   func downloadsChanged() {
@@ -182,11 +264,12 @@ final class SystemIntegrationController {
     let entries = SpotlightTitleIndex.entries(for: titles)
     guard entries != indexedSpotlightEntries else { return }
     indexedSpotlightEntries = entries
-    let items = entries.map { entry -> CSSearchableItem in
+    let items = zip(entries, titles).map { entry, title -> CSSearchableItem in
       let attributes = CSSearchableItemAttributeSet(contentType: UTType.movie)
       attributes.title = entry.title
       attributes.displayName = entry.title
       attributes.contentDescription = entry.contentDescription
+      if #available(macOS 15, *) { attributes.associateAppEntity(LibraryTitleEntity(title)) }
       return CSSearchableItem(
         uniqueIdentifier: entry.identifier,
         domainIdentifier: SpotlightTitleIndex.domainIdentifier, attributeSet: attributes)

@@ -36,7 +36,9 @@ struct SettingsGroup<Content: View>: View {
       VStack(spacing: 0) {
         content
       }
-      .background(MyraColor.content, in: RoundedRectangle(cornerRadius: SettingsMetrics.groupRadius))
+      .background(
+        MyraColor.content, in: RoundedRectangle(cornerRadius: SettingsMetrics.groupRadius)
+      )
       .overlay(
         RoundedRectangle(cornerRadius: SettingsMetrics.groupRadius)
           .stroke(MyraColor.line, lineWidth: 1)
@@ -110,6 +112,7 @@ struct SettingsToggleRow: View {
 
 /// The 34 by 20 switch from the preview: a green track when on, a white knob that slides.
 struct SettingsSwitchStyle: ToggleStyle {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let title: String
 
   @Environment(\.isEnabled) private var isEnabled
@@ -132,7 +135,9 @@ struct SettingsSwitchStyle: ToggleStyle {
           .padding(2)
       }
       .frame(width: SettingsMetrics.switchWidth, height: SettingsMetrics.switchHeight)
-      .animation(.easeInOut(duration: 0.15), value: configuration.isOn)
+      .animation(
+        MyraMotion.animation(.easeInOut(duration: 0.15), reduceMotion: reduceMotion),
+        value: configuration.isOn)
     }
     .buttonStyle(.plain)
     .opacity(isEnabled ? 1 : 0.4)

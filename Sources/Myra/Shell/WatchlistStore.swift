@@ -24,6 +24,7 @@ enum WatchlistStore {
 /// The bookmark on a poster (`.bm`), bottom right: a 28 pt dark disc that appears on hover and
 /// stays filled with the accent once the title is saved.
 struct WatchlistBookmarkButton: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let isSaved: Bool
   let isCardHovered: Bool
   let toggle: () -> Void
@@ -43,7 +44,10 @@ struct WatchlistBookmarkButton: View {
     }
     .buttonStyle(.plain)
     .opacity(isSaved || isCardHovered ? 1 : 0)
-    .animation(.easeOut(duration: 0.15), value: isCardHovered)
+    .animation(
+      MyraMotion.animation(.easeOut(duration: 0.15), reduceMotion: reduceMotion),
+      value: isCardHovered
+    )
     .help(isSaved ? "Remove from Watchlist" : "Add to Watchlist")
     .accessibilityLabel(isSaved ? "Remove from Watchlist" : "Add to Watchlist")
     .accessibilityAddTraits(isSaved ? .isSelected : [])

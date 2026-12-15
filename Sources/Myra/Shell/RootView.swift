@@ -108,6 +108,7 @@ struct RootView: View {
   @ObservedObject private var trailers: TrailerController
   @Environment(\.openSettings) private var openSettings
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var posterOrigin: PosterTap?
   @State private var showingPalette = false
   @State private var ask: AskRequest?
   /// A header action waiting for the page that owns it (new collection, accept confident matches).
@@ -138,7 +139,9 @@ struct RootView: View {
   }
 
   private func toggleSidebar() {
-    withAnimation(reduceMotion ? nil : MyraMotion.standard) { sidebarCollapsed.toggle() }
+    withAnimation(MyraMotion.animation(MyraMotion.standard, reduceMotion: reduceMotion)) {
+      sidebarCollapsed.toggle()
+    }
   }
 
   private var section: AppSection { navigator.section }
@@ -233,7 +236,7 @@ struct RootView: View {
         ToastView(message: message)
           .padding(.top, 12)
           .padding(.trailing, 16)
-          .transition(.move(edge: .top).combined(with: .opacity))
+          .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
       }
     }
     .background(PlayerWindowAttachment(player: player))
@@ -278,9 +281,13 @@ struct RootView: View {
         torrents: torrents)
       VStack(spacing: 0) {
         header
-        pageContent
-          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-          .background(TranslucentSurface(role: .content))
+        GeometryReader { page in
+          pageContent(size: page.size)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .coordinateSpace(name: "MyraPage")
+            .environment(\.posterTap, $posterOrigin)
+        }
+        .background(TranslucentSurface(role: .content))
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -311,7 +318,7 @@ struct RootView: View {
 
   /// Home stays alive behind other pages, and the page under a title stays as it was, so going
   /// back returns to the same scroll position without preparing anything again.
-  private var pageContent: some View {
+  private func pageContent(size: CGSize) -> some View {
     let covered = openTitleID != nil || player.showsPlayerInWindow
     let homeShown = navigator.base == .section(.home)
     return ZStack(alignment: .top) {
@@ -324,6 +331,8 @@ struct RootView: View {
         PageVisibility(isShown: homeShown && openTitleID == nil, isActive: homeShown && !covered))
       if !homeShown {
         basePage
+          .id(navigator.base)
+          .transition(.opacity)
           .modifier(PageVisibility(isShown: openTitleID == nil, isActive: !covered))
       }
       if let openTitleID {
@@ -332,10 +341,21 @@ struct RootView: View {
         ) { feature, title in openAsk(feature, title) }
         .id(openTitleID)
         .environment(\.pageIsActive, !player.showsPlayerInWindow)
-        .transition(.opacity)
+        .transition(
+          MyraMotion.titleTransition(
+            from: posterOrigin?.id == openTitleID
+              ? posterOrigin?.anchor(in: size) ?? .center : .center,
+            reduceMotion: reduceMotion)
+        )
+        .zIndex(1)
       }
     }
-    .animation(reduceMotion ? nil : MyraMotion.standard, value: openTitleID)
+    .animation(
+      MyraMotion.animation(.easeOut(duration: 0.14), reduceMotion: reduceMotion),
+      value: navigator.base
+    )
+    .animation(
+      MyraMotion.animation(MyraMotion.page, reduceMotion: reduceMotion), value: openTitleID)
   }
 
   @ViewBuilder private var basePage: some View {
@@ -397,6 +417,7 @@ struct RootView: View {
       Text(request?.name ?? section.title)
         .font(.system(size: 15, weight: .semibold))
         .lineLimit(1)
+        .allowsHitTesting(false)
       Spacer(minLength: 12)
       if openTitleID == nil { pageActions }
       SearchField(
@@ -427,6 +448,7 @@ struct RootView: View {
     .frame(height: 52)
     .background {
       Rectangle().fill(MyraColor.windowBase.opacity(min(1, translucency.contentAlpha)))
+        .allowsHitTesting(false)
     }
     .overlay(alignment: .bottom) { Rectangle().fill(MyraColor.line).frame(height: 1) }
     .background(WindowDragArea())
@@ -609,15 +631,55 @@ struct WindowDragArea: NSViewRepresentable {
   func makeNSView(context: Context) -> NSView { DragView() }
   func updateNSView(_ nsView: NSView, context: Context) {}
 
-  private final class DragView: NSView {
-    override var mouseDownCanMoveWindow: Bool { true }
+  // All three headers share the same restore frame, even when playback replaces the shell.
+  private static let restoreFrames = NSMapTable<NSWindow, NSValue>.weakToStrongObjects()
 
-    override func mouseDown(with event: NSEvent) {
-      if event.clickCount == 2 {
-        window?.performZoom(nil)
+  static func doubleClick(
+    in window: NSWindow,
+    action: String? = UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick")
+  ) {
+    guard !window.styleMask.contains(.fullScreen) else { return }
+    let animate = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    switch action?.lowercased() {
+    case "none": return
+    case "minimize": window.performMiniaturize(nil)
+    default:
+      guard window.styleMask.contains(.resizable), let target = window.screen?.visibleFrame else {
+        return
+      }
+      // SwiftUI's standard zoom frame can be the same size as the current window.
+      if window.frame == target, let original = restoreFrames.object(forKey: window) {
+        restoreFrames.removeObject(forKey: window)
+        window.setFrame(original.rectValue, display: true, animate: animate)
+      } else if window.frame != target {
+        restoreFrames.setObject(NSValue(rect: window.frame), forKey: window)
+        window.setFrame(target, display: true, animate: animate)
       } else {
-        window?.performDrag(with: event)
+        window.performZoom(nil)
       }
     }
+  }
+
+  final class DragView: NSView {
+    private var mouseDownEvent: NSEvent?
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+      mouseDownEvent = event
+      if event.clickCount == 2, let window {
+        mouseDownEvent = nil
+        WindowDragArea.doubleClick(in: window)
+      }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+      // Hand only a real drag to the window server. It can consume the first mouse-up.
+      guard let mouseDownEvent else { return }
+      self.mouseDownEvent = nil
+      window?.performDrag(with: mouseDownEvent)
+    }
+
+    override func mouseUp(with event: NSEvent) { mouseDownEvent = nil }
   }
 }

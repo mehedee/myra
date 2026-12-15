@@ -35,14 +35,12 @@ struct PlayerPictureChoice: Equatable {
 enum PlayerPanelLayout {
   static let width: CGFloat = 340
   static let margin: CGFloat = 12
-  static let dockedKey = "myraPlayerPanelDocked"
 }
 
 struct PlayerPanel: View {
   let coordinator: AppCoordinator?
   @ObservedObject var player: EmbeddedPlayerModel
   @Binding var tab: PlayerTab?
-  @Binding var docked: Bool
   @Binding var picture: PlayerPictureChoice
   @AccessibilityFocusState private var focused: Bool
 
@@ -55,15 +53,6 @@ struct PlayerPanel: View {
           .accessibilityAddTraits(.isHeader)
           .accessibilityFocused($focused)
         Spacer()
-        Button {
-          docked.toggle()
-        } label: {
-          Image(systemName: docked ? "rectangle.on.rectangle" : "sidebar.right")
-        }
-        .buttonStyle(PlayerGlyphStyle())
-        .help(docked ? "Float over the video" : "Dock beside the video")
-        .accessibilityLabel(docked ? "Float over the video" : "Dock beside the video")
-        .accessibilityIdentifier("player.panel.dock")
         Button {
           tab = nil
         } label: {
@@ -91,6 +80,7 @@ struct PlayerPanel: View {
           .accessibilityIdentifier("player.tab.\(item.rawValue)")
         }
       }
+      .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.horizontal, 10).padding(.vertical, 8)
       line
       content
@@ -98,7 +88,7 @@ struct PlayerPanel: View {
     .font(.system(size: 13))
     .foregroundStyle(.white)
     .frame(width: PlayerPanelLayout.width)
-    .background(Color(red: 0.09, green: 0.095, blue: 0.105).opacity(docked ? 1 : 0.96))
+    .background(Color(red: 0.09, green: 0.095, blue: 0.105).opacity(0.96))
     .environment(\.colorScheme, .dark)
     .onAppear { focused = true }
     .accessibilityElement(children: .contain)

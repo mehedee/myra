@@ -266,6 +266,58 @@ final class PlayerWorkflowTests: XCTestCase {
   }
 
   @MainActor
+  func testIdleButtonsRestoreAcrossWindowChangesFullScreenAndClosure() throws {
+    _ = NSApplication.shared
+    func makeWindow() -> FullscreenFixtureWindow {
+      let window = FullscreenFixtureWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 1000, height: 650),
+        styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered,
+        defer: false)
+      window.isReleasedWhenClosed = false
+      return window
+    }
+    let player = EmbeddedPlayerModel()
+    let first = makeWindow()
+    let second = makeWindow()
+    defer {
+      player.close()
+      player.setWindow(nil)
+    }
+    player.setWindow(first)
+    player.start(media(), library: try library(), startPaused: true)
+    func check(_ window: NSWindow, _ alpha: CGFloat, line: UInt = #line) {
+      for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+        XCTAssertEqual(window.standardWindowButton(kind)?.alphaValue, alpha, line: line)
+      }
+    }
+    func idle(_ window: NSWindow) {
+      player.applyControlsVisibility(false)
+      check(window, 0)
+    }
+    idle(first)
+    player.noteInteraction()
+    check(first, 1)
+    idle(first)
+    player.setWindow(second)
+    check(first, 1)
+    idle(second)
+    player.toggleFullscreen()
+    check(second, 1)
+    player.exitFullscreen()
+    second.finishExit()
+    check(second, 1)
+    XCTAssertFalse(try XCTUnwrap(second.standardWindowButton(.closeButton)).isHidden)
+    idle(second)
+    player.close()
+    check(second, 1)
+    player.start(media(), library: try library(), startPaused: true)
+    idle(second)
+    second.close()
+    check(second, 1)
+    XCTAssertNil(player.playbackWindow)
+  }
+
+  @MainActor
   func testFullscreenChromeIsHiddenAndRestoredOnExit() throws {
     _ = NSApplication.shared
     let window = FullscreenFixtureWindow(

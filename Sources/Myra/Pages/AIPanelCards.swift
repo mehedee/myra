@@ -38,6 +38,7 @@ struct MyraAIPromptField: View {
 /// The streamed answer. While `streaming` is true a block cursor blinks at the end of the text,
 /// as in the preview's `.answer .cursor`.
 struct MyraAIAnswerText: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let text: String
   var streaming = false
 
@@ -45,7 +46,7 @@ struct MyraAIAnswerText: View {
 
   var body: some View {
     Group {
-      if streaming {
+      if streaming && !reduceMotion {
         TimelineView(.periodic(from: .now, by: 0.5)) { context in
           Text(composed(cursorVisible: Self.cursorVisible(at: context.date)))
         }
@@ -77,6 +78,7 @@ struct MyraAIAnswerText: View {
 /// Clicking the card plays it; the context menu also offers the watchlist. The model's reason is
 /// the card's tooltip. Cards fade in one after another, 120 ms apart.
 struct MyraAIRecommendationCard: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let title: EntertainmentTitle
   let statusLine: String
   let reason: String
@@ -114,7 +116,8 @@ struct MyraAIRecommendationCard: View {
       .background(MyraColor.content, in: RoundedRectangle(cornerRadius: 10))
       .overlay(
         RoundedRectangle(cornerRadius: 10)
-          .stroke(hovering ? accent.color : MyraColor.line, lineWidth: 1))
+          .stroke(hovering ? accent.color : MyraColor.line, lineWidth: 1)
+      )
       .contentShape(RoundedRectangle(cornerRadius: 10))
     }
     .buttonStyle(.plain)
@@ -127,11 +130,15 @@ struct MyraAIRecommendationCard: View {
     .accessibilityLabel("\(playLabel) \(title.displayName)")
     .accessibilityHint(reason)
     .accessibilityAction(
-      named: Text(inWatchlist ? "Remove from Watchlist" : "Add to Watchlist"), toggleWatchlist)
+      named: Text(inWatchlist ? "Remove from Watchlist" : "Add to Watchlist"), toggleWatchlist
+    )
     .opacity(shown ? 1 : 0)
     .offset(y: shown ? 0 : 4)
     .onAppear {
-      withAnimation(.easeOut(duration: 0.25).delay(Double(index) * 0.12)) { shown = true }
+      withAnimation(
+        MyraMotion.animation(
+          .easeOut(duration: 0.25).delay(Double(index) * 0.12), reduceMotion: reduceMotion)
+      ) { shown = true }
     }
   }
 

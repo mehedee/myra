@@ -451,7 +451,9 @@ struct SeriesPage: View {
   // MARK: Episodes
 
   private var episodes: some View {
-    VStack(spacing: 0) {
+    // nextUp scans the entire series. Capture it once, outside the lazy row builder.
+    let nextID = outline.nextUp?.id
+    return VStack(spacing: 0) {
       VStack(alignment: .leading, spacing: 10) {
         HStack(spacing: 10) {
           Text(browsing.part == .other ? "Files" : "Episodes").font(
@@ -465,7 +467,7 @@ struct SeriesPage: View {
             EpisodeRangeMenu(season: season, browsing: $browsing)
             SeasonMap(
               entries: SeriesOutline.entries(season, range: browsing.range), watched: watched,
-              current: outline.nextUp?.id
+              current: nextID
             ) { browsing.target = $0.id }
           }
         }
@@ -486,7 +488,7 @@ struct SeriesPage: View {
               ForEach(SeriesOutline.entries(season, range: browsing.range)) { entry in
                 EpisodeRow(
                   title: title, entry: entry, store: store, watched: watched,
-                  isNext: entry.id == outline.nextUp?.id, isTarget: entry.id == browsing.target,
+                  isNext: entry.id == nextID, isTarget: entry.id == browsing.target,
                   isExpanded: expanded == entry.id,
                   toggle: { expanded = expanded == entry.id ? nil : entry.id },
                   play: { coordinator.play($0) },

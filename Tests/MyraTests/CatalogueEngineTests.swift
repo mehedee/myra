@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 
 @testable import Myra
@@ -19,6 +20,132 @@ final class CatalogueEngineTests: XCTestCase {
   }
 
   private func ids(_ titles: [EntertainmentTitle]) -> [String] { titles.map(\.id) }
+
+  func testBatchingPreservesOversizedSeriesOrderSourcesAndEnrichment() async throws {
+    let library = try await fixture(titles: 30)
+    _ = try await EntertainmentCatalogueWorker().prepare(index: library.index, personal: .init())
+    let whole = try await library.index.loadCatalogue()
+    XCTAssertTrue(whole.titles.contains { $0.versions.count > 2 })
+    for limit in [1, 2, 3, 7] {
+      let split = try await library.index.loadCatalogue(batchRows: limit)
+      XCTAssertEqual(ids(split.titles), ids(whole.titles))
+      XCTAssertEqual(split.titles.map(\.versions), whole.titles.map(\.versions))
+      XCTAssertEqual(split.titles.map(\.metadata), whole.titles.map(\.metadata))
+      XCTAssertEqual(split.enrichmentIDs, whole.enrichmentIDs)
+    }
+  }
+
+  func testLegacyMetadataAndCopyIsolation() throws {
+    let partial = #"{"id":"a","name":"Movie","kind":"movie","versions":[]"#
+    let value =
+      #"{"providerID":4,"title":"Film","overview":"Plot","rating":6,"voteCount":2,"genres":["Drama"],"language":"en"}"#
+    for suffix in ["", #","metadata":null"#, #","metadata":"# + value] {
+      let data = Data((partial + suffix + "}").utf8)
+      let original = try JSONDecoder().decode(EntertainmentTitle.self, from: data)
+      let encoded = try JSONEncoder().encode(original)
+      let object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? NSDictionary)
+      if !suffix.contains("providerID") {
+        XCTAssertNil(original.metadata)
+        XCTAssertNil(object["metadata"])
+        continue
+      }
+      XCTAssertEqual(object, try JSONSerialization.jsonObject(with: data) as? NSDictionary)
+      var copy = try JSONDecoder().decode(EntertainmentTitle.self, from: data)
+      copy.shareStorage(with: original)
+      XCTAssertTrue(copy.storedMetadata === original.storedMetadata)
+      copy.metadata?.genres.append("Action")
+      XCTAssertEqual(copy.metadata?.genres, ["Drama", "Action"])
+      XCTAssertEqual(original.metadata?.genres, ["Drama"])
+      copy.metadata = nil
+      XCTAssertEqual(original.metadata?.title, "Film")
+    }
+  }
+
+  @MainActor
+  func testReloadSharesUnchangedFilesAndReleasesReplacedMetadata() async throws {
+    let library = try await LibraryFixtureBuilder.build(spec: .small(titles: 50))
+    defer { library.remove() }
+    let store = EntertainmentStore(
+      library: LibraryController(index: library.index),
+      storageURL: library.directory.appending(path: "Personal.json"), automaticEnrichment: false)
+    await store.reload()
+    let offset = try XCTUnwrap(store.catalogue.firstIndex { $0.metadata != nil })
+    weak var old = store.catalogue[offset].storedMetadata
+    let files = store.catalogue[offset].versions
+    func assertShared() {
+      files.withUnsafeBufferPointer { previous in
+        store.catalogue[offset].versions.withUnsafeBufferPointer {
+          XCTAssertEqual(previous.baseAddress, $0.baseAddress)
+        }
+      }
+    }
+    await store.reload()
+    XCTAssertNotNil(old)
+    XCTAssertTrue(old === store.catalogue[offset].storedMetadata)
+    assertShared()
+    let other = store.catalogue[(offset + 1) % store.catalogue.count].versions[0].media
+    for seconds in 1...20 {
+      store.recordPlayback(media: other, seconds: Double(seconds), duration: 900)
+      assertShared()
+    }
+    var changed = try XCTUnwrap(store.catalogue[offset].metadata)
+    changed.title += " revised"
+    try await library.index.updateCatalogueMetadata(
+      titleID: store.catalogue[offset].id, metadata: changed)
+    await store.reload()
+    XCTAssertEqual(store.catalogue[offset].metadata, changed)
+    XCTAssertNil(old)
+    assertShared()
+  }
+
+  @MainActor
+  func testProgressFollowsURLAcrossRegroupingAndOverlappingSources() async throws {
+    let library = try await LibraryFixtureBuilder.build(spec: .small(titles: 40))
+    defer { library.remove() }
+    let store = EntertainmentStore(
+      library: LibraryController(index: library.index),
+      storageURL: library.directory.appending(path: "Personal.json"), automaticEnrichment: false)
+    await store.reload()
+    let file = try XCTUnwrap(store.catalogue.first?.versions.first?.media)
+    store.recordPlayback(media: file, seconds: 10, duration: 900)
+    let alias = GlobalSearchResult(
+      categoryID: UUID(), categoryName: "Overlap", categoryRoot: file.categoryRoot,
+      entry: DirectoryEntry(name: "Another.Movie.2020.mkv", url: file.entry.url, kind: .file),
+      relativePath: file.relativePath, artworkURL: nil)
+    try await library.index.upsert([alias], generation: UUID())
+    await store.reload()
+    let reload = Task { await store.reload() }
+    for seconds in 11...30 {
+      await Task.yield()
+      store.recordPlayback(media: file, seconds: Double(seconds), duration: 900)
+    }
+    await reload.value
+    func positions() -> [Double] {
+      store.catalogue.flatMap { $0.versions }.filter { $0.id == file.entry.url.absoluteString }.map(
+        \.progressSeconds)
+    }
+    XCTAssertEqual(positions(), [30, 30])
+    store.recordPlayback(media: alias, seconds: 31, duration: 900)
+    XCTAssertEqual(positions(), [31, 31])
+    XCTAssertEqual(
+      store.catalogue.filter { $0.versions.contains { $0.id == file.entry.url.absoluteString } }
+        .count, 2)
+  }
+
+  func testDecodedArtworkCostIncludesRowPadding() throws {
+    let bitmap = try XCTUnwrap(
+      CGContext(
+        data: nil, width: 17, height: 13, bitsPerComponent: 8,
+        bytesPerRow: 128, space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    let image = try XCTUnwrap(bitmap.makeImage())
+    let artwork = LoadedArtwork(image: image, hue: 0, saturation: 0)
+    XCTAssertEqual(artwork.decodedBytes, 128 * 13)
+    let data = try XCTUnwrap(
+      NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+    let small = try XCTUnwrap(ArtworkImages.decode(data, pixels: 8))
+    XCTAssertEqual(max(small.image.size.width, small.image.size.height), 8)
+  }
 
   func testBuiltCatalogueMatchesInMemoryGroupingAndVerifies() async throws {
     let library = try await fixture()

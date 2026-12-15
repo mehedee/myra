@@ -1,5 +1,16 @@
 # Changelog
 
+## 5.1.0 (build 18) — 2026-12-16
+
+- Add a sandboxed WidgetKit extension with Continue Watching in three sizes. The app writes a small snapshot without addresses, paths or credentials; a setting turns it off and deletes the snapshot.
+- Play titles and exact episodes from Siri and Shortcuts, with on-device matching, questions when several titles match and clear answers when something is missing. Existing shortcuts keep working.
+- Stop keeping old generations of the catalogue in memory: unchanged titles share storage between reloads, saved progress makes one change, and rows are read in batches. Needs Attention builds only the rows on screen.
+- Hide the player header, controls and window buttons after two seconds in the window too. The options panel always floats; the docked mode is removed.
+- Zoom and restore the window with a double-click on any header, following the system setting.
+- Fade between sections, open title pages from the clicked poster, and respect Reduce Motion everywhere.
+- Open `myra://` and magnet links in the existing window.
+- Sign the app from the inside out in `Scripts/sign-app.sh`, which refuses a widget without its sandbox.
+
 ## 5.0.1 (build 17) — 2026-12-16
 
 - Show the Close, Minimise and Zoom buttons again. Hiding the window toolbar also hid the title bar that holds them; 4.1.0 had the same fault.

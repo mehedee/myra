@@ -175,29 +175,35 @@ final class EntertainmentStore: ObservableObject {
         let prepared = try await catalogueWorker.prepare(index: index, personal: personal)
         if reloadAgain { continue }
         await carryPersonalReferences(to: prepared.titles)
-        var values = prepared.titles
-        // Playback may advance while the worker is preparing a catalogue. Merge the latest records.
-        for title in values.indices {
-          for version in values[title].versions.indices {
-            if let record = personal.history[values[title].versions[version].id] {
-              values[title].versions[version].progressSeconds = record.seconds
-              values[title].versions[version].duration = record.duration
-              values[title].versions[version].lastPlayed = record.updated
-            }
-          }
+        // Playback may advance while the worker is preparing a catalogue. Merge the latest records,
+        // and keep the previous generation's storage for every title that did not change.
+        while true {
+          let revision = personalChangeRevision
+          let latest = personal.history
+          let previous = catalogue
+          let fresh = prepared.titles
+          let values = await Task.detached(priority: .userInitiated) {
+            EntertainmentCatalogueWorker.settle(fresh, history: latest, reusing: previous)
+          }.value
+          enrichmentIDs = prepared.enrichmentIDs
+          catalogueRoute = prepared.route
+          // Shelves, traits, sort orders and facets are derived off the main actor, once per catalogue.
+          let renderMark = MyraPerformance.begin(PerfMark.homeRender)
+          let projection = try await HomeProjectionWorker.shared.prepare(
+            values, personal: personal, filter: Self.defaultFilter)
+          let home = await HomeProjectionWorker.shared.index(for: values)
+          renderMark.end("\(values.count) titles, \(home.categories.count) shelves")
+          if reloadAgain { break }
+          // A save during either await invalidates the projection as well as the file position.
+          // Retry just the in-memory merge, without rereading the index.
+          guard revision == personalChangeRevision else { continue }
+          installHome(shelves: home.browseCategories)
+          preparedProjection = projection
+          playbackSlot = nil
+          catalogue = values
+          break
         }
-        enrichmentIDs = prepared.enrichmentIDs
-        catalogueRoute = prepared.route
-        // Shelves, traits, sort orders and facets are derived off the main actor, once per catalogue.
-        let renderMark = MyraPerformance.begin(PerfMark.homeRender)
-        let projection = try await HomeProjectionWorker.shared.prepare(
-          values, personal: personal, filter: Self.defaultFilter)
-        let home = await HomeProjectionWorker.shared.index(for: values)
-        renderMark.end("\(values.count) titles, \(home.categories.count) shelves")
         if reloadAgain { continue }
-        installHome(shelves: home.browseCategories)
-        preparedProjection = projection
-        catalogue = values
         isPreparingCatalogue = false
         // Title aliases for search are brought up to date in one set-based pass, and only when the
         // catalogue actually changed.
@@ -695,16 +701,43 @@ final class EntertainmentStore: ObservableObject {
     let record = EntertainmentPlaybackRecord(seconds: seconds, duration: duration, updated: .now)
     mutate { $0.history[media.entry.url.absoluteString] = record }
     if personal.history[media.entry.url.absoluteString]?.updated == record.updated {
-      for titleOffset in catalogue.indices {
-        for versionOffset in catalogue[titleOffset].versions.indices
-        where catalogue[titleOffset].versions[versionOffset].id == media.entry.url.absoluteString {
-          catalogue[titleOffset].versions[versionOffset].progressSeconds = seconds
-          catalogue[titleOffset].versions[versionOffset].duration = duration
-          catalogue[titleOffset].versions[versionOffset].lastPlayed = record.updated
-        }
-      }
+      apply(record, to: media.entry)
     }
   }
+
+  /// Where the file last saved sits in the catalogue. A player saves the same file every few
+  /// seconds, so the next save checks this place first instead of reading every file record.
+  private var playbackSlot: (title: Int, version: Int)?
+
+  /// Copies one saved position onto every catalogue file with this address, with one change of
+  /// the published list per save.
+  private func apply(_ record: EntertainmentPlaybackRecord, to entry: DirectoryEntry) {
+    let address = entry.url.absoluteString
+    var slots: [(title: Int, version: Int)] = []
+    if let slot = playbackSlot, catalogue.indices.contains(slot.title),
+      catalogue[slot.title].versions.indices.contains(slot.version),
+      catalogue[slot.title].versions[slot.version].media.entry.url.absoluteString == address
+    {
+      slots = [slot]
+    } else {
+      for title in catalogue.indices {
+        for version in catalogue[title].versions.indices
+        where catalogue[title].versions[version].id == address {
+          slots.append((title, version))
+        }
+      }
+      playbackSlot = slots.count == 1 ? slots[0] : nil
+    }
+    guard !slots.isEmpty else { return }
+    var changed = catalogue
+    for slot in slots {
+      changed[slot.title].versions[slot.version].progressSeconds = record.seconds
+      changed[slot.title].versions[slot.version].duration = record.duration
+      changed[slot.title].versions[slot.version].lastPlayed = record.updated
+    }
+    catalogue = changed
+  }
+
   func markPlaybackEnded(media: GlobalSearchResult) {
     guard let title = catalogue.first(where: { $0.versions.contains { $0.media.id == media.id } })
     else { return }

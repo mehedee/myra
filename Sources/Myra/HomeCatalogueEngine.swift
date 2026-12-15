@@ -509,7 +509,8 @@ enum HomeFilterEngine {
   ) -> HomeCatalogueProjection {
     var result = HomeCatalogueProjection()
     let pass = passes(index: index, catalogue: catalogue, personal: personal, filter: filter)
-    result.filtered = catalogue.indices.compactMap { pass[$0] ? catalogue[$0] : nil }
+    result.filtered =
+      filter.isEmpty ? catalogue : catalogue.indices.compactMap { pass[$0] ? catalogue[$0] : nil }
     result.movies = index.movieOrder.compactMap { pass[$0] ? catalogue[$0] : nil }
     result.series = index.seriesOrder.compactMap {
       pass[$0] && !personal.watched.contains(catalogue[$0].id) ? catalogue[$0] : nil

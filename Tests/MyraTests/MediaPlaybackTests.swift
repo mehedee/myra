@@ -78,25 +78,45 @@ final class MediaPlaybackTests: XCTestCase {
     XCTAssertFalse(detector.update(state: .playing, time: 0, now: 701, scrubbing: false))
   }
 
-  func testFullscreenControlsHideAndReturnOnInteractionWithoutInterruptingScrubbing() {
+  func testIdleControlsInEitherPlaybackMode() {
     var controls = PlayerControlsVisibility()
-    XCTAssertTrue(controls.isVisible(now: 100, scrubbing: false))
-    controls.fullscreen = true
+    func visible(
+      _ now: Double = 110, state: VLCMediaPlayerState = .playing, playing: Bool = true,
+      buffering: Bool = false,
+      scrubbing: Bool = false, sheet: Bool = false, voiceOver: Bool = false, keyboard: Bool = false
+    ) -> Bool {
+      controls.isVisible(
+        now: now, state: state, playing: playing, buffering: buffering, scrubbing: scrubbing,
+        sheet: sheet, voiceOver: voiceOver, fullKeyboardAccess: keyboard)
+    }
     controls.interact(now: 100)
-    XCTAssertTrue(controls.isVisible(now: 101.9, scrubbing: false))
-    XCTAssertFalse(controls.isVisible(now: 102, scrubbing: false))
+    XCTAssertTrue(visible(101.9))
+    XCTAssertFalse(visible(102))
     controls.interact(now: 103)
-    XCTAssertTrue(controls.isVisible(now: 103.5, scrubbing: false))
-    XCTAssertTrue(controls.isVisible(now: 200, scrubbing: true))
+    XCTAssertTrue(visible(103.5))
+    XCTAssertTrue(visible(playing: false))
+    for state in [VLCMediaPlayerState.opening, .paused, .error] {
+      XCTAssertTrue(visible(state: state))
+    }
+    XCTAssertTrue(visible(buffering: true))
+    XCTAssertTrue(visible(scrubbing: true))
+    XCTAssertTrue(visible(sheet: true))
+    XCTAssertTrue(visible(voiceOver: true))
+    XCTAssertTrue(visible(keyboard: true))
     controls.hovering = true
-    XCTAssertTrue(controls.isVisible(now: 300, scrubbing: false))
+    XCTAssertTrue(visible())
     controls.hovering = false
     controls.menuTracking = true
-    XCTAssertTrue(controls.isVisible(now: 400, scrubbing: false))
+    XCTAssertTrue(visible())
     controls.menuTracking = false
-    XCTAssertFalse(controls.isVisible(now: 401, scrubbing: false))
-    controls.fullscreen = false
-    XCTAssertTrue(controls.isVisible(now: 500, scrubbing: false))
+    controls.panelOpen = true
+    XCTAssertTrue(visible())
+    controls.panelOpen = false
+    let popover = NSObject()
+    controls.presentations.insert(ObjectIdentifier(popover))
+    XCTAssertTrue(visible())
+    controls.presentations.removeAll()
+    XCTAssertFalse(visible())
   }
 
   func testStreamDetailsCombineResolutionAndFrameRate() {
