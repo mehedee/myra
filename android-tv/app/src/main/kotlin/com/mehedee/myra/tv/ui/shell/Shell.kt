@@ -1,0 +1,70 @@
+package com.mehedee.myra.tv.ui.shell
+
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.mehedee.myra.tv.ui.model.LibraryUiSource
+import com.mehedee.myra.tv.ui.model.TitleCard
+import com.mehedee.myra.tv.ui.model.TitleKind
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+/** Playback hooks. The lead wires these to the player module. */
+class PlayActions(
+  val onPlay: (titleId: String, versionId: String?) -> Unit,
+  val onPlayInVlc: (titleId: String, versionId: String?) -> Unit,
+  val onTrailer: (titleId: String) -> Unit,
+)
+
+@Stable
+class MenuItem(val label: String, val icon: ImageVector? = null, val detail: String? = null, val onSelect: () -> Unit)
+
+/** A side panel: context menu, version picker or confirmation. */
+@Stable
+class MenuSpec(val title: String, val subtitle: String? = null, val items: List<MenuItem>)
+
+/** What a page can ask of the shell. */
+@Stable
+class Shell(
+  val source: LibraryUiSource,
+  val play: PlayActions,
+  val openTitle: (id: String, kind: TitleKind, showSimilar: Boolean) -> Unit,
+  val openHome: () -> Unit,
+  val showSettings: () -> Unit,
+  val showCardMenu: (TitleCard) -> Unit,
+  val showMenu: (MenuSpec) -> Unit,
+) {
+  var page: FocusMemory? = null
+  /** Set by a page that uses Back itself. Returns true when it did. */
+  var pageBack: (() -> Boolean)? = null
+  val rail = FocusRequester()
+  var menu by mutableStateOf<MenuSpec?>(null)
+
+  /** Closes the side panel and returns focus to where it was. */
+  fun close(toRail: Boolean, scope: CoroutineScope) {
+    menu = null
+    scope.launch {
+      withFrameNanos { }
+      if (toRail) runCatching { rail.requestFocus() } else page?.restore()
+    }
+  }
+
+  fun open(card: TitleCard) = openTitle(card.id, card.kind, false)
+
+  /** Play or resume from a card. A series without progress opens its page. */
+  fun playCard(card: TitleCard) {
+    val resume = card.resume
+    when {
+      resume != null -> play.onPlay(card.id, resume.versionId)
+      card.kind == TitleKind.Series -> open(card)
+      else -> play.onPlay(card.id, null)
+    }
+  }
+}
+
+val LocalShell = staticCompositionLocalOf<Shell> { error("No shell") }

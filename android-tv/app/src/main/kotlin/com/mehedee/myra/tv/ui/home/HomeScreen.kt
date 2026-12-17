@@ -1,0 +1,356 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
+package com.mehedee.myra.tv.ui.home
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Text
+import com.mehedee.myra.tv.ui.components.Backdrop
+import com.mehedee.myra.tv.ui.components.Chip
+import com.mehedee.myra.tv.ui.components.EmptyState
+import com.mehedee.myra.tv.ui.components.ErrorState
+import com.mehedee.myra.tv.ui.components.LandscapeTile
+import com.mehedee.myra.tv.ui.components.MetadataLine
+import com.mehedee.myra.tv.ui.components.MyraIcons
+import com.mehedee.myra.tv.ui.components.PageSkeleton
+import com.mehedee.myra.tv.ui.components.PillButton
+import com.mehedee.myra.tv.ui.components.PosterCard
+import com.mehedee.myra.tv.ui.components.ProgressBar
+import com.mehedee.myra.tv.ui.model.HeroItem
+import com.mehedee.myra.tv.ui.model.HomeFeed
+import com.mehedee.myra.tv.ui.model.HomeRow
+import com.mehedee.myra.tv.ui.model.RowStyle
+import com.mehedee.myra.tv.ui.model.TitleCard
+import com.mehedee.myra.tv.ui.shell.FocusMemory
+import com.mehedee.myra.tv.ui.shell.LocalShell
+import com.mehedee.myra.tv.ui.shell.Load
+import com.mehedee.myra.tv.ui.shell.PageFocus
+import com.mehedee.myra.tv.ui.shell.Pivot
+import com.mehedee.myra.tv.ui.shell.rememberFocusMemory
+import com.mehedee.myra.tv.ui.shell.rememberLoad
+import com.mehedee.myra.tv.ui.shell.remembersFocus
+import com.mehedee.myra.tv.ui.theme.Layout
+import com.mehedee.myra.tv.ui.theme.LocalReducedMotion
+import com.mehedee.myra.tv.ui.theme.MyraColors
+import com.mehedee.myra.tv.ui.theme.MyraType
+import com.mehedee.myra.tv.ui.theme.Spacing
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+private const val HERO_KEY = "hero:play"
+private val rowTitleHeight = 34.dp
+
+private fun cardKey(row: String, id: String) = "$row:$id"
+
+private fun HomeRow.keys(): List<String> =
+  if (style == RowStyle.Moods) moods.map { cardKey(id, it.id) } else items.map { cardKey(id, it.id) }
+
+@Composable
+fun HomeScreen() {
+  val shell = LocalShell.current
+  val (load, retry) = rememberLoad("home") { shell.source.home() }
+  when (load) {
+    Load.Loading -> PageSkeleton()
+    is Load.Failed -> {
+      val memory = rememberFocusMemory("retry")
+      ErrorState(load.message, retry, buttonModifier = Modifier.remembersFocus(memory, "retry"))
+      PageFocus(memory)
+    }
+    is Load.Ready -> if (load.value.hero == null && load.value.rows.isEmpty()) {
+      val memory = rememberFocusMemory("action")
+      EmptyState(
+        MyraIcons.movie,
+        "Your library is empty",
+        "Add a source in Settings. Myra indexes it and shows your films and series here.",
+        "Open Settings",
+        onAction = { shell.showSettings() },
+        buttonModifier = Modifier.remembersFocus(memory, "action"),
+      )
+      PageFocus(memory)
+    } else {
+      HomeContent(load.value)
+    }
+  }
+}
+
+@Composable
+private fun HomeContent(feed: HomeFeed) {
+  val shell = LocalShell.current
+  val memory = rememberFocusMemory(if (feed.hero != null) HERO_KEY else feed.rows.first().keys().first())
+  val list = rememberLazyListState()
+  val scope = rememberCoroutineScope()
+  val cards = remember(feed) {
+    buildMap {
+      feed.rows.forEach { row -> row.items.forEach { put(cardKey(row.id, it.id), it) } }
+    }
+  }
+  val currentFeed by rememberUpdatedState(feed)
+  val currentCards by rememberUpdatedState(cards)
+
+  // In the rows the hero shrinks and the backdrop and header follow the focused card.
+  val inRows = remember(memory) { derivedStateOf { !memory.key.startsWith("hero") } }
+  val preview = remember(memory) {
+    var last: TitleCard? = null
+    derivedStateOf {
+      (currentCards[memory.key] ?: last?.let { previous -> currentCards.values.firstOrNull { it.id == previous.id } }
+        ?: currentFeed.hero?.card).also { last = it }
+    }
+  }
+
+  // Focus is never lost: when the focused card leaves its row, move to a neighbour.
+  val order = remember(memory) { HashMap<String, List<String>>() }
+  LaunchedEffect(feed) {
+    val key = memory.key
+    val rowId = key.substringBefore(':')
+    val now = feed.rows.firstOrNull { it.id == rowId }?.keys().orEmpty()
+    if (rowId != "hero" && key !in now) {
+      val index = order[rowId]?.indexOf(key) ?: 0
+      memory.key = now.getOrNull(index.coerceIn(0, maxOf(0, now.lastIndex))) ?: HERO_KEY
+      if (shell.menu == null) memory.restore()
+    }
+    feed.rows.forEach { order[it.id] = it.keys() }
+  }
+
+  DisposableEffect(memory) {
+    val back: () -> Boolean = {
+      val wasInRows = inRows.value
+      if (wasInRows) {
+        memory.key = HERO_KEY
+        scope.launch {
+          list.scrollToItem(0)
+          memory.restore()
+        }
+      }
+      wasInRows
+    }
+    shell.pageBack = back
+    onDispose { if (shell.pageBack === back) shell.pageBack = null }
+  }
+
+  val heroFraction = animateFloatAsState(
+    if (inRows.value) 0.4f else 0.6f,
+    if (LocalReducedMotion.current) snap() else tween(200),
+    label = "hero",
+  )
+
+  Box(Modifier.fillMaxSize()) {
+    HomeBackdrop(feed.hero, inRows, preview)
+    Column(Modifier.fillMaxSize()) {
+      Header(feed.hero, memory, inRows, preview, heroFraction)
+      Pivot(rowTitleHeight) {
+        LazyColumn(
+          state = list,
+          modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds().testTag("rows"),
+          contentPadding = PaddingValues(bottom = 200.dp),
+          verticalArrangement = Arrangement.spacedBy(Spacing.s),
+        ) {
+          items(feed.rows, key = { it.id }, contentType = { it.style }) { row -> RowSection(row, memory) }
+        }
+      }
+    }
+  }
+  PageFocus(memory)
+}
+
+@Composable
+private fun HomeBackdrop(hero: HeroItem?, inRows: androidx.compose.runtime.State<Boolean>, preview: androidx.compose.runtime.State<TitleCard?>) {
+  Backdrop((if (inRows.value) preview.value else hero?.card)?.backdrop)
+}
+
+@Composable
+private fun Header(
+  hero: HeroItem?,
+  memory: FocusMemory,
+  inRows: androidx.compose.runtime.State<Boolean>,
+  preview: androidx.compose.runtime.State<TitleCard?>,
+  fraction: androidx.compose.runtime.State<Float>,
+) {
+  Box(
+    Modifier
+      .fillMaxWidth()
+      // The height is read in layout, so the animation does not recompose the header.
+      .layout { measurable, constraints ->
+        val height = (constraints.maxHeight * fraction.value).roundToInt()
+        val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
+        layout(placeable.width, height) { placeable.place(0, 0) }
+      }
+      .padding(start = Layout.contentStart, end = Layout.safeX, bottom = Spacing.m),
+    contentAlignment = Alignment.BottomStart,
+  ) {
+    if (hero != null) {
+      // The hero stays composed while hidden, so Up from the first row can reach its buttons.
+      Column(
+        Modifier
+          .wrapContentHeight(Alignment.Bottom, unbounded = true)
+          .graphicsLayer { alpha = if (inRows.value) 0f else 1f },
+      ) {
+        Summary(hero.card, eyebrow = hero.eyebrow, synopsisLines = 3)
+        hero.card.resume?.let { resume ->
+          Spacer(Modifier.height(Spacing.m))
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            ProgressBar(resume.progress, Modifier.width(240.dp))
+            Text("${resume.remainingMinutes} min left", Modifier.padding(start = Spacing.m), style = MyraType.caption, color = MyraColors.text2)
+          }
+        }
+        Spacer(Modifier.height(Spacing.l))
+        HeroButtons(hero.card, memory)
+      }
+    }
+    if (inRows.value) preview.value?.let { Column { Summary(it, eyebrow = null, synopsisLines = 2) } }
+  }
+}
+
+@Composable
+private fun Summary(card: TitleCard, eyebrow: String?, synopsisLines: Int) {
+  if (eyebrow != null) Text(eyebrow.uppercase(), style = MyraType.caption, color = MyraColors.text2)
+  Text(card.title, Modifier.widthIn(max = 640.dp), style = MyraType.display, maxLines = 1, overflow = TextOverflow.Ellipsis)
+  Spacer(Modifier.height(Spacing.xs))
+  MetadataLine(listOfNotNull(card.year?.toString(), card.lengthLabel, card.rating), quality = card.quality)
+  Spacer(Modifier.height(Spacing.s))
+  Text(
+    card.synopsis,
+    Modifier.widthIn(max = 480.dp),
+    style = MyraType.body,
+    color = MyraColors.text2,
+    maxLines = synopsisLines,
+    overflow = TextOverflow.Ellipsis,
+  )
+}
+
+@Composable
+private fun HeroButtons(card: TitleCard, memory: FocusMemory) {
+  val shell = LocalShell.current
+  val play = remember { FocusRequester() }
+  Row(
+    Modifier
+      .focusProperties {
+        enter = { if (it == FocusDirection.Up) play else FocusRequester.Default }
+        exit = { if (it == FocusDirection.Left) shell.rail else FocusRequester.Default }
+      }
+      .focusGroup(),
+    horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+  ) {
+    PillButton(
+      if (card.resume != null) "Resume" else "Play",
+      onClick = { shell.playCard(card) },
+      icon = MyraIcons.play,
+      modifier = Modifier.focusRequester(play).remembersFocus(memory, HERO_KEY).testTag("hero:play"),
+    )
+    PillButton("Details", { shell.open(card) }, Modifier.remembersFocus(memory, "hero:details"), MyraIcons.info)
+    val scope = rememberCoroutineScope()
+    PillButton(
+      if (card.watchlisted) "In Watchlist" else "Watchlist",
+      onClick = { scope.launch { shell.source.toggleWatchlist(card.id) } },
+      modifier = Modifier.remembersFocus(memory, "hero:watchlist"),
+      icon = if (card.watchlisted) MyraIcons.bookmarkFilled else MyraIcons.bookmark,
+    )
+  }
+}
+
+/** One horizontal row. It returns to its own last focused item when entered from above or below. */
+@Composable
+private fun RowSection(row: HomeRow, page: FocusMemory) {
+  val shell = LocalShell.current
+  val scope = rememberCoroutineScope()
+  val keys = remember(row) { row.keys() }
+  val inRow = rememberFocusMemory(keys.firstOrNull().orEmpty())
+  LaunchedEffect(keys) { if (inRow.key !in keys) inRow.key = keys.firstOrNull().orEmpty() }
+  Column {
+    Text(row.title, Modifier.padding(start = Layout.contentStart), style = MyraType.title, maxLines = 1)
+    Pivot(Layout.contentStart) {
+      LazyRow(
+        modifier = Modifier
+          .fillMaxWidth()
+          .focusProperties {
+            enter = {
+              if ((it == FocusDirection.Up || it == FocusDirection.Down) && inRow.key in keys) inRow.entry
+              else FocusRequester.Default
+            }
+            exit = {
+              when (it) {
+                FocusDirection.Left -> shell.rail
+                FocusDirection.Right -> FocusRequester.Cancel
+                else -> FocusRequester.Default
+              }
+            }
+          }
+          .focusGroup(),
+        contentPadding = PaddingValues(start = Layout.contentStart, end = Layout.safeX, top = 8.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.l),
+      ) {
+        if (row.style == RowStyle.Moods) {
+          items(row.moods, key = { it.id }) { mood ->
+            val key = cardKey(row.id, mood.id)
+            Chip(
+              mood.label,
+              mood.selected,
+              onClick = { scope.launch { shell.source.selectMood(if (mood.selected) null else mood.id) } },
+              modifier = Modifier.remembersFocus(page, key).remembersFocus(inRow, key),
+            )
+          }
+        } else {
+          items(row.items, key = { it.id }) { card ->
+            val key = cardKey(row.id, card.id)
+            val modifier = Modifier.remembersFocus(page, key).remembersFocus(inRow, key).testTag(key)
+            if (row.style == RowStyle.Landscape) {
+              LandscapeTile(
+                card,
+                onClick = { shell.playCard(card) },
+                modifier = modifier,
+                onLongClick = { shell.showCardMenu(card) },
+                onPlayKey = { shell.playCard(card) },
+              )
+            } else {
+              PosterCard(
+                card,
+                onClick = { shell.open(card) },
+                modifier = modifier,
+                onLongClick = { shell.showCardMenu(card) },
+                onPlayKey = { shell.playCard(card) },
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
