@@ -1,0 +1,273 @@
+package com.mehedee.myra.tv.data.tmdb
+
+import com.mehedee.myra.tv.core.Credit
+import com.mehedee.myra.tv.core.EntertainmentGrouping
+import com.mehedee.myra.tv.core.EpisodeInfo
+import com.mehedee.myra.tv.core.Kind
+import com.mehedee.myra.tv.core.MatchCorrection
+import com.mehedee.myra.tv.core.Metadata
+import com.mehedee.myra.tv.core.Title
+import com.mehedee.myra.tv.data.dataJson
+import com.mehedee.myra.tv.data.db.MetadataDao
+import com.mehedee.myra.tv.data.db.MetadataEntity
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+
+/** More than one TMDB title, or none, fits. Correcting the match settles it. */
+class AmbiguousMatchException :
+  Exception("No confident metadata match. Correct the match with the title and year.")
+
+/** TMDB lookup and matching, ported from Swift `DiscoveryService`. Results live in Room. */
+internal class MetadataService(
+  private val client: TmdbClient,
+  private val dao: MetadataDao,
+  private val clock: () -> Long = System::currentTimeMillis,
+) {
+  /**
+   * The cached answer, or a new lookup. Returns null when a recent failure says to wait.
+   * [refresh] asks again even for a cached title.
+   */
+  suspend fun lookup(title: Title, correction: MatchCorrection?, token: String, refresh: Boolean = false): Metadata? {
+    val key = title.metadataCacheKey(correction?.providerID)
+    val row = dao.get(title.id)
+    val now = clock()
+    if (row != null && !refresh) {
+      if (row.cacheKey == key) {
+        if (row.retryAt != null && row.retryAt > now) return row.toMetadata()
+        if (row.retryAt == null) return row.toMetadata()
+      }
+    }
+    if (token.isEmpty()) return row?.toMetadata()
+    return try {
+      val metadata = fetch(title, correction, token, row?.providerId)
+      dao.put(entity(title.id, key, metadata, now))
+      metadata
+    } catch (error: AmbiguousMatchException) {
+      dao.put(failure(row, title.id, key, now, now + AMBIGUOUS_RETRY))
+      throw error
+    } catch (error: TmdbException) {
+      // Token, quota and server problems say nothing about this title.
+      if (error.status == 404) dao.put(failure(row, title.id, key, now, now + FAILURE_RETRY))
+      throw error
+    }
+  }
+
+  private fun failure(row: MetadataEntity?, id: String, key: String, now: Long, retryAt: Long) =
+    row?.copy(cacheKey = key, fetchedAt = now, retryAt = retryAt)
+      ?: MetadataEntity(id, cacheKey = key, fetchedAt = now, retryAt = retryAt)
+
+  private suspend fun fetch(title: Title, correction: MatchCorrection?, token: String, known: Int?): Metadata {
+    val category = if (title.kind == Kind.MOVIE) "movie" else "tv"
+    val id = correction?.providerID ?: known ?: search(title, category, token)
+    val item = client.get(
+      "$category/$id", token, Item.serializer(), mapOf("append_to_response" to "videos,credits"),
+    )
+    var result = Metadata(
+      providerId = item.id,
+      title = item.title ?: item.name ?: title.name,
+      overview = item.overview.orEmpty(),
+      posterUrl = image("w342", item.posterPath),
+      rating = item.voteAverage ?: 0.0,
+      voteCount = item.voteCount ?: 0,
+      releaseDate = item.releaseDate ?: item.firstAirDate,
+      genres = item.genres.orEmpty().map { it.name },
+      language = item.originalLanguage.orEmpty(),
+      runtimeMinutes = item.runtime ?: item.episodeRunTime?.firstOrNull(),
+      backdropUrl = image("w1280", item.backdropPath),
+      credits = people(item.credits),
+      trailerUrl = trailer(item.videos?.results.orEmpty()),
+    )
+    if (title.kind != Kind.SERIES) return result
+    val dates = LinkedHashMap<String, String>()
+    val details = LinkedHashMap<String, EpisodeInfo>()
+    val counts = item.seasons.orEmpty().mapNotNull {
+      val number = it.seasonNumber
+      val count = it.episodeCount
+      if (number != null && count != null && count > 0) "$number" to count else null
+    }.toMap()
+    for (season in title.versions.mapNotNull { it.season }.toSortedSet().take(50)) {
+      val payload = try {
+        client.get("tv/$id/season/$season", token, SeasonResponse.serializer())
+      } catch (error: TmdbException) {
+        // A season in the library that TMDB does not list keeps its file names.
+        if (error.status == 404) continue else throw error
+      }
+      val available = title.versions.filter { it.season == season }.mapNotNull { it.episode }.toSet()
+      for (episode in payload.episodes) {
+        val key = "$season|${episode.episodeNumber}"
+        details[key] = EpisodeInfo(episode.name, episode.runtime, episode.stillPath, episode.airDate)
+        if (episode.episodeNumber in available && !episode.airDate.isNullOrEmpty()) dates[key] = episode.airDate
+      }
+    }
+    result = result.copy(episodeReleaseDates = dates, episodes = details.ifEmpty { null }, seasonCounts = counts)
+    return result
+  }
+
+  private suspend fun search(title: Title, category: String, token: String): Int {
+    val query = LinkedHashMap<String, String>()
+    query["query"] = title.name
+    query["include_adult"] = "false"
+    title.year?.let {
+      query[if (title.kind == Kind.MOVIE) "primary_release_year" else "first_air_date_year"] = it
+    }
+    val wanted = comparable(title.name)
+    val exact = client.get("search/$category", token, SearchResponse.serializer(), query).results.filter {
+      comparable(it.title ?: it.name ?: "") == wanted &&
+        (title.year == null || (it.releaseDate ?: it.firstAirDate ?: "").startsWith(title.year!!))
+    }
+    return exact.singleOrNull()?.id ?: throw AmbiguousMatchException()
+  }
+
+  companion object {
+    private const val AMBIGUOUS_RETRY = 7 * 86_400_000L
+    private const val FAILURE_RETRY = 86_400_000L
+    private val youTubeKey = Regex("[A-Za-z0-9_-]{6,20}")
+    private val imagePath = Regex("/[A-Za-z0-9._-]+")
+
+    /** Names compare without case, accents or punctuation. */
+    fun comparable(name: String): String {
+      val text = EntertainmentGrouping.normalized(name).replace("&", " and ")
+      val words = ArrayList<String>()
+      val word = StringBuilder()
+      var i = 0
+      while (i < text.length) {
+        val c = text.codePointAt(i)
+        i += Character.charCount(c)
+        val type = Character.getType(c).toByte()
+        val mark = type == Character.NON_SPACING_MARK || type == Character.COMBINING_SPACING_MARK
+        if (Character.isLetterOrDigit(c) || type == Character.LETTER_NUMBER || type == Character.OTHER_NUMBER ||
+          (mark && word.isNotEmpty())
+        ) {
+          word.appendCodePoint(c)
+        } else if (word.isNotEmpty()) {
+          words.add(word.toString())
+          word.clear()
+        }
+      }
+      if (word.isNotEmpty()) words.add(word.toString())
+      return words.joinToString(" ")
+    }
+
+    fun image(size: String, path: String?): String? =
+      path?.takeIf(imagePath::matches)?.let { "https://image.tmdb.org/t/p/$size$it" }
+
+    fun imagePathOf(url: String?): String? = url?.let { it.substring(it.lastIndexOf('/')) }
+
+    /** An official Trailer, then any Trailer, then a Teaser. */
+    private fun trailer(videos: List<Video>): String? {
+      val usable = videos.filter { it.site == "YouTube" && it.key != null && youTubeKey.matches(it.key) }
+      val chosen = usable.firstOrNull { it.type == "Trailer" && it.official == true }
+        ?: usable.firstOrNull { it.type == "Trailer" }
+        ?: usable.firstOrNull { it.type == "Teaser" }
+      return chosen?.let { "https://www.youtube.com/watch?v=${it.key}" }
+    }
+
+    /** Directors first, then the leading cast, at most eight people. */
+    private fun people(credits: Credits?): List<Credit>? {
+      if (credits == null) return null
+      val result = credits.crew.orEmpty().filter { it.job == "Director" }
+        .mapNotNull { person -> person.name?.let { Credit(it, "Director") } }.take(2).toMutableList()
+      for (person in credits.cast.orEmpty()) {
+        if (result.size >= 8) break
+        person.name?.let { result.add(Credit(it, person.character ?: "Cast")) }
+      }
+      return result
+    }
+
+    private val strings = ListSerializer(String.serializer())
+    private val counts = MapSerializer(String.serializer(), Int.serializer())
+    private val texts = MapSerializer(String.serializer(), String.serializer())
+
+    private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
+
+    fun entity(titleId: String, key: String, metadata: Metadata, now: Long) = MetadataEntity(
+      titleId = titleId,
+      providerId = metadata.providerId,
+      title = metadata.title,
+      overview = metadata.overview,
+      posterPath = imagePathOf(metadata.posterUrl),
+      backdropPath = imagePathOf(metadata.backdropUrl),
+      rating = metadata.rating,
+      voteCount = metadata.voteCount,
+      releaseDate = metadata.releaseDate,
+      genres = dataJson.encodeToString(strings, metadata.genres),
+      language = metadata.language,
+      runtimeMinutes = metadata.runtimeMinutes,
+      cast = metadata.credits?.let { credits ->
+        buildJsonArray {
+          for (c in credits) add(buildJsonObject { put("name", c.name); put("role", c.role) })
+        }.toString()
+      },
+      trailerUrl = metadata.trailerUrl,
+      seasonCounts = metadata.seasonCounts?.let { dataJson.encodeToString(counts, it) },
+      episodes = metadata.episodes?.let { episodes ->
+        buildJsonObject {
+          for ((number, e) in episodes) {
+            put(number, buildJsonObject {
+              e.name?.let { put("name", it) }
+              e.minutes?.let { put("minutes", it) }
+              e.still?.let { put("still", it) }
+              e.airDate?.let { put("airDate", it) }
+            })
+          }
+        }.toString()
+      },
+      episodeReleaseDates = metadata.episodeReleaseDates?.let { dataJson.encodeToString(texts, it) },
+      cacheKey = key,
+      fetchedAt = now,
+    )
+  }
+}
+
+/** Null for a row that only records a failed lookup. */
+internal fun MetadataEntity.toMetadata(): Metadata? {
+  val id = providerId ?: return null
+  return Metadata(
+    providerId = id,
+    title = title.orEmpty(),
+    overview = overview.orEmpty(),
+    posterUrl = MetadataService.image("w342", posterPath),
+    rating = rating,
+    voteCount = voteCount,
+    releaseDate = releaseDate,
+    genres = genres?.let { dataJson.decodeFromString(ListSerializer(String.serializer()), it) }.orEmpty(),
+    language = language.orEmpty(),
+    runtimeMinutes = runtimeMinutes,
+    episodeReleaseDates = episodeReleaseDates?.let {
+      dataJson.decodeFromString(MapSerializer(String.serializer(), String.serializer()), it)
+    },
+    backdropUrl = MetadataService.image("w1280", backdropPath),
+    credits = cast?.let { text ->
+      (dataJson.parseToJsonElement(text) as JsonArray).map {
+        val o = it.jsonObject
+        Credit(o.getValue("name").jsonPrimitive.content, o.getValue("role").jsonPrimitive.content)
+      }
+    },
+    trailerUrl = trailerUrl,
+    seasonCounts = seasonCounts?.let {
+      dataJson.decodeFromString(MapSerializer(String.serializer(), Int.serializer()), it)
+    },
+    episodes = episodes?.let { text ->
+      dataJson.parseToJsonElement(text).jsonObject.mapValues { (_, value) ->
+        val o = value.jsonObject
+        EpisodeInfo(
+          (o["name"] as? JsonPrimitive)?.contentOrNull,
+          (o["minutes"] as? JsonPrimitive)?.intOrNull,
+          (o["still"] as? JsonPrimitive)?.contentOrNull,
+          (o["airDate"] as? JsonPrimitive)?.contentOrNull,
+        )
+      }
+    },
+  )
+}
