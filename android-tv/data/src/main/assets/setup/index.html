@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Myra TV setup</title>
+<style>
+  body { font: 16px system-ui, sans-serif; margin: 0 auto; max-width: 34rem; padding: 16px; background: #111; color: #eee; }
+  section { border-top: 1px solid #333; padding: 12px 0; }
+  h1 { font-size: 1.4rem; } h2 { font-size: 1.1rem; }
+  input, textarea, button { box-sizing: border-box; font: inherit; width: 100%; padding: 10px; margin: 4px 0; border-radius: 8px; border: 1px solid #444; background: #1c1c1c; color: #eee; }
+  button { background: #2b5fd9; border: 0; }
+  button.secondary { background: #333; }
+  .source { border: 1px solid #333; border-radius: 8px; padding: 8px; margin: 6px 0; overflow-wrap: anywhere; }
+  .source button { width: auto; padding: 6px 10px; }
+  #message { position: sticky; top: 0; background: #222; padding: 8px; border-radius: 8px; }
+  #message:empty { display: none; }
+</style>
+</head>
+<body>
+<h1>Myra TV setup</h1>
+<div id="message" role="status"></div>
+<section>
+  <label for="code">Code shown on the TV</label>
+  <input id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
+  <button id="connect">Connect</button>
+</section>
+<div id="app" hidden>
+  <section>
+    <h2>Sources</h2>
+    <div id="sources"></div>
+    <input id="name" placeholder="Name">
+    <input id="url" type="url" placeholder="http://server/movies/">
+    <button id="add">Test and add source</button>
+    <button id="refresh" class="secondary">Refresh all sources</button>
+  </section>
+  <section>
+    <h2>TMDB read access token <small id="tokenState"></small></h2>
+    <textarea id="token" rows="4" autocomplete="off"></textarea>
+    <button id="saveToken">Save token</button>
+    <button id="clearToken" class="secondary">Remove token</button>
+  </section>
+  <section>
+    <h2>Import from Myra for Mac</h2>
+    <input id="file" type="file" accept="application/json,.json">
+    <div id="preview"></div>
+    <div id="choose" hidden>
+      <button id="merge">Merge with this TV</button>
+      <button id="replace" class="secondary">Replace this TV's personal data</button>
+    </div>
+  </section>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const say = text => { $('message').textContent = text; };
+$('code').value = location.hash.slice(1, 7);
+
+// Hiding the app also stops the polling, until a code is accepted again.
+function askForCode(status) {
+  $('app').hidden = true;
+  if (status === 401) { $('code').value = ''; $('code').focus(); }
+}
+
+async function call(path, form, raw) {
+  const headers = { 'X-Myra-Code': $('code').value.trim() };
+  const options = { headers };
+  if (raw) { options.method = 'POST'; options.body = raw; headers['Content-Type'] = 'application/json'; }
+  else if (form) { options.method = 'POST'; options.body = new URLSearchParams(form); }
+  const response = await fetch(path, options);
+  const value = await response.json();
+  if (response.status === 401 || response.status === 429) askForCode(response.status);
+  if (!value.ok) throw new Error(value.error);
+  return value;
+}
+
+async function load() {
+  const value = await call('/api/state');
+  $('app').hidden = false;
+  $('tokenState').textContent = value.tokenSet ? '(saved)' : '(not set)';
+  $('sources').textContent = '';
+  for (const source of value.sources) {
+    const box = document.createElement('div');
+    box.className = 'source';
+    const text = document.createElement('div');
+    text.textContent = source.name + ' — ' + source.url + ' — ' + source.files + ' videos' +
+      (source.state ? ' — ' + source.state.toLowerCase() + ', ' + source.folders + ' folders' : '') +
+      (source.failedFolders ? ', ' + source.failedFolders + ' failed' : '') +
+      (source.error ? ' — ' + source.error : '');
+    const remove = document.createElement('button');
+    remove.textContent = 'Remove';
+    remove.className = 'secondary';
+    remove.onclick = () => {
+      if (confirm('Remove ' + source.name + '? Watch history and ratings are kept.'))
+        run(() => call('/api/sources/remove', { id: source.id }));
+    };
+    box.append(text, remove);
+    $('sources').append(box);
+  }
+}
+
+async function run(action) {
+  say('Working…');
+  try {
+    const value = await action();
+    await load();
+    say((value && value.message) || '');
+  } catch (error) { say(error.message); }
+}
+
+$('connect').onclick = () => run(async () => {});
+$('add').onclick = () => run(async () => {
+  const value = await call('/api/sources', { name: $('name').value, url: $('url').value });
+  $('name').value = $('url').value = '';
+  return value;
+});
+$('refresh').onclick = () => run(() => call('/api/refresh', {}));
+$('saveToken').onclick = () => run(async () => {
+  if (!$('token').value.trim()) throw new Error('Paste the token first.');
+  const value = await call('/api/token', { token: $('token').value });
+  $('token').value = '';
+  return value;
+});
+$('clearToken').onclick = () => run(() => call('/api/token', { token: '' }));
+$('file').onchange = () => run(async () => {
+  $('choose').hidden = true;
+  $('preview').textContent = '';
+  const file = $('file').files[0];
+  if (!file) return;
+  if (file.size > 20000000) throw new Error('The file is larger than 20 MB.');
+  const uploaded = await call('/api/import/preview', null, file);
+  uploadToken = uploaded.token;
+  const p = uploaded.preview;
+  $('preview').textContent = `Watchlist ${p.watchlist}, watched ${p.watched}, history ${p.history}, ` +
+    `ratings ${p.ratings}, notes ${p.notes}, collections ${p.collections}, sources ${p.sources}`;
+  $('choose').hidden = false;
+});
+let uploadToken = '';
+async function apply(mode) {
+  const value = await call('/api/import/apply', { mode, token: uploadToken });
+  $('choose').hidden = true;
+  return value;
+}
+$('merge').onclick = () => run(() => apply('merge'));
+$('replace').onclick = () => {
+  if (confirm("Replace this TV's watchlist, history and ratings? A backup is saved on the TV first."))
+    run(() => apply('replace'));
+};
+if ($('code').value.length === 6) run(async () => {});
+setInterval(() => { if (!$('app').hidden) load().catch(error => say(error.message)); }, 5000);
+</script>
+</body>
+</html>
