@@ -21,7 +21,6 @@ class ScreenshotTest : TvTest() {
   fun homeRows() {
     launch()
     press(Key.DirectionDown, 3)
-    press(Key.DirectionRight, 2)
     shot("home_row_focus")
   }
 

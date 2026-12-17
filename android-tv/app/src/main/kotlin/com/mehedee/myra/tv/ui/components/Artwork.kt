@@ -1,5 +1,8 @@
 package com.mehedee.myra.tv.ui.components
 
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import com.mehedee.myra.tv.ui.theme.Motion
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.animation.Crossfade
@@ -51,24 +54,19 @@ fun myraImageLoader(context: Context): ImageLoader = ImageLoader.Builder(context
 private const val BACKDROP_MAX_WIDTH = 1280
 private const val BACKDROP_MAX_HEIGHT = 720
 
-/** Gradient drawn when there is no artwork. Brushes are built once per size, not per frame. */
+/** Stable, flat bands for unmatched titles. Only build brushes when the bounds change. */
 private fun Modifier.placeholderArt(art: Art) = drawWithCache {
   val start = Color(art.startColor)
   val end = Color(art.endColor)
-  val base = Brush.linearGradient(listOf(start, end), Offset.Zero, Offset(size.width, size.height))
-  val glow = Brush.radialGradient(
-    listOf(Color.White.copy(alpha = 0.16f), Color.Transparent),
-    center = Offset(size.width * 0.72f, size.height * 0.24f),
-    radius = size.maxDimension * 0.45f,
+  val dx = size.width + .404f * size.height
+  val bands = Brush.linearGradient(
+    .46f to start, .46f to Color(0xFF337479), .62f to Color(0xFF337479),
+    .62f to Color(0xFFDA9163), .74f to Color(0xFFDA9163), .74f to Color(0xFF75383F),
+    end = Offset(dx / 1.163f, dx * .404f / 1.163f),
   )
-  val shade = Brush.radialGradient(
-    listOf(Color.Black.copy(alpha = 0.35f), Color.Transparent),
-    center = Offset(size.width * 0.3f, size.height * 0.95f),
-    radius = size.maxDimension * 0.6f,
-  )
+  val shade = Brush.verticalGradient(.25f to Color.Transparent, .89f to end)
   onDrawBehind {
-    drawRect(base)
-    drawRect(glow)
+    drawRect(bands)
     drawRect(shade)
   }
 }
@@ -76,6 +74,10 @@ private fun Modifier.placeholderArt(art: Art) = drawWithCache {
 /** Card artwork, decoded at the card's pixel size in RGB_565. */
 @Composable
 fun CardArt(art: Art, size: DpSize, modifier: Modifier = Modifier) {
+  if (art.drawable != null) {
+    Image(painterResource(art.drawable), null, modifier, contentScale = ContentScale.Crop)
+    return
+  }
   Box(modifier.placeholderArt(art)) {
     if (art.url != null) {
       val context = LocalContext.current
@@ -85,7 +87,7 @@ fun CardArt(art: Art, size: DpSize, modifier: Modifier = Modifier) {
           ImageRequest.Builder(context)
             .data(art.url)
             .size(size.width.roundToPx(), size.height.roundToPx())
-            .precision(Precision.INEXACT)
+            .precision(Precision.EXACT)
             .allowRgb565(true)
             .bitmapConfig(Bitmap.Config.RGB_565)
             .build()
@@ -101,16 +103,18 @@ fun CardArt(art: Art, size: DpSize, modifier: Modifier = Modifier) {
  * settled for 350 ms, with a 400 ms crossfade.
  */
 @Composable
-fun Backdrop(art: Art?, modifier: Modifier = Modifier) {
+fun Backdrop(art: Art?, modifier: Modifier = Modifier, compact: Boolean = false, series: Boolean = false, pick: Boolean = false) {
   val reduced = LocalReducedMotion.current
   var shown by remember { mutableStateOf(art) }
   LaunchedEffect(art) {
-    if (shown != null) delay(350)
+    if (shown != null && shown != art && !reduced) delay(Motion.settle)
     shown = art
   }
   Box(modifier.fillMaxSize()) {
-    Crossfade(shown, animationSpec = if (reduced) snap() else tween(400), label = "backdrop") { current ->
-      if (current != null) {
+    Crossfade(shown, animationSpec = if (reduced) snap() else tween(Motion.backdrop), label = "backdrop") { current ->
+      if (current?.drawable != null) {
+        Image(painterResource(current.drawable), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+      } else if (current != null) {
         Box(Modifier.fillMaxSize().placeholderArt(current)) {
           if (current.url != null) {
             val context = LocalContext.current
@@ -118,7 +122,7 @@ fun Backdrop(art: Art?, modifier: Modifier = Modifier) {
               ImageRequest.Builder(context)
                 .data(current.url)
                 .size(BACKDROP_MAX_WIDTH, BACKDROP_MAX_HEIGHT)
-                .precision(Precision.INEXACT)
+                .precision(Precision.EXACT)
                 .build()
             }
             AsyncImage(request, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -126,26 +130,29 @@ fun Backdrop(art: Art?, modifier: Modifier = Modifier) {
         }
       }
     }
-    Box(Modifier.fillMaxSize().scrims())
+    Box(Modifier.fillMaxSize().scrims(compact, series, pick))
   }
 }
 
-private fun Modifier.scrims() = drawWithCache {
+private fun Modifier.scrims(compact: Boolean, series: Boolean, pick: Boolean) = drawWithCache {
   val bg = MyraColors.bg
-  val left = Brush.horizontalGradient(
-    0f to bg.copy(alpha = 0.95f),
-    0.45f to bg.copy(alpha = 0.72f),
-    0.85f to Color.Transparent,
-  )
-  val bottom = Brush.verticalGradient(
-    0.25f to Color.Transparent,
-    0.6f to bg.copy(alpha = 0.78f),
-    0.88f to bg,
-  )
-  val top = Brush.verticalGradient(0f to bg.copy(alpha = 0.55f), 0.2f to Color.Transparent)
+  val clear = bg.copy(alpha = 0f)
+  val left = when {
+    pick -> Brush.horizontalGradient(0f to bg, .21f to bg.copy(.91f), .39f to bg.copy(.74f), .65f to clear)
+    series -> Brush.horizontalGradient(0f to bg, .26f to bg.copy(.92f), .4f to bg.copy(.79f), .66f to clear)
+    compact -> Brush.horizontalGradient(.04f to bg, .22f to bg.copy(.94f), .36f to bg.copy(.8f), .6f to clear)
+    else -> Brush.horizontalGradient(.01f to bg, .18f to bg.copy(.93f), .34f to bg.copy(.79f), .64f to clear)
+  }
+  val bottom = when {
+    pick -> Brush.verticalGradient(0f to bg.copy(.94f), .18f to bg.copy(.7f), .38f to clear, .6f to clear, .92f to bg.copy(.9f), 1f to bg)
+    series -> Brush.verticalGradient(.15f to clear, .33f to bg.copy(.6f), .46f to bg)
+    compact -> Brush.verticalGradient(.27f to clear, .43f to bg.copy(.72f), .51f to bg)
+    else -> Brush.verticalGradient(.34f to clear, .61f to bg.copy(.93f), .72f to bg)
+  }
+  val top = Brush.verticalGradient(0f to Color(0xFF080E1A).copy(if (series) .79f else .65f), .22f to Color.Transparent)
   onDrawBehind {
-    drawRect(left)
+    if (!pick) drawRect(top)
     drawRect(bottom)
-    drawRect(top)
+    drawRect(left)
   }
 }

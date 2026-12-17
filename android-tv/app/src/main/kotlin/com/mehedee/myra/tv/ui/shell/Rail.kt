@@ -25,6 +25,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.tv.material3.LocalContentColor
+import com.mehedee.myra.tv.ui.theme.Motion
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -82,23 +88,20 @@ fun Rail(
   var expanded by remember { mutableStateOf(false) }
   val itemWidth by animateDpAsState(
     if (expanded) 180.dp else Layout.railItem,
-    if (LocalReducedMotion.current) snap() else tween(150),
+    if (LocalReducedMotion.current) snap() else tween(Motion.focus),
     label = "railWidth",
   )
 
   Box(
     modifier
       .fillMaxHeight()
-      .width(if (expanded) Layout.railExpanded + 72.dp else Layout.contentStart)
-      .background(if (expanded) expandedScrim else collapsedScrim),
+      .width(if (expanded) Layout.railExpanded + 72.dp else 150.dp),
   ) {
-    // The logo and the items start at the overscan safe edge.
-    Row(Modifier.padding(start = Layout.safeX + 4.dp, top = Layout.safeY), verticalAlignment = Alignment.CenterVertically) {
-      Box(
-        Modifier.size(32.dp).clip(MyraShapes.card).background(logoBrush),
-        contentAlignment = Alignment.Center,
-      ) { Text("M", style = MyraType.title) }
-      if (expanded) Text("Myra", Modifier.padding(start = 12.dp), style = MyraType.title, maxLines = 1)
+    Box(Modifier.fillMaxHeight().width(if (expanded) Layout.railExpanded + 72.dp else 110.dp)
+      .background(if (expanded) expandedScrim else collapsedScrim))
+    Row(Modifier.padding(start = 50.dp, top = 29.dp), verticalAlignment = Alignment.CenterVertically) {
+      Icon(MyraIcons.mark, "Myra", tint = Color.Unspecified)
+      if (expanded || current == Destination.Home) Text("Myra", Modifier.padding(start = 7.dp), style = MyraType.wordmark)
     }
     if (status != null) {
       if (expanded) {
@@ -118,8 +121,7 @@ fun Rail(
     }
     Column(
       Modifier
-        .align(Alignment.CenterStart)
-        .padding(start = Layout.safeX)
+        .padding(start = if (expanded) 53.dp else 50.dp, top = 135.dp)
         .onFocusChanged {
           expanded = it.hasFocus
           onFocusChange(it.hasFocus)
@@ -138,7 +140,7 @@ fun Rail(
           }
         }
         .focusGroup(),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
       Destination.entries.forEach { destination ->
         val selected = destination == current
@@ -146,18 +148,23 @@ fun Rail(
           onClick = { if (selected) scope.launch { shell.page?.restore() } else onSelect(destination) },
           description = destination.label,
           shape = MyraShapes.pill,
-          focusedScale = 1f,
-          containerColor = if (selected) MyraColors.accent.copy(alpha = 0.38f) else Color.Transparent,
-          focusedContainerColor = MyraColors.text,
-          focusedContentColor = MyraColors.bg,
+          contentColor = if (selected) MyraColors.currentIcon else Color(0xFFBCC7D4),
+          focusedContainerColor = MyraColors.focusFill,
+          focusedContentColor = MyraColors.ink,
           modifier = Modifier
             .width(itemWidth)
-            .height(40.dp)
+            .height(Layout.railItem)
+            .drawBehind {
+              if (selected && !expanded) drawRoundRect(
+                MyraColors.tick, Offset((-2).dp.toPx(), 8.dp.toPx()),
+                Size(2.5.dp.toPx(), 16.dp.toPx()), CornerRadius(1.25.dp.toPx()),
+              )
+            }
             .testTag("rail:${destination.route}")
             .then(if (selected) Modifier.focusRequester(shell.rail) else Modifier),
         ) {
-          Row(Modifier.align(Alignment.CenterStart).padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(destination.icon, null, Modifier.size(20.dp))
+          Row(Modifier.align(Alignment.CenterStart).padding(start = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(destination.icon, null, Modifier.size(18.dp), tint = LocalContentColor.current)
             if (expanded) Text(destination.label, Modifier.padding(start = 14.dp), style = MyraType.label, maxLines = 1)
           }
         }
@@ -165,5 +172,3 @@ fun Rail(
     }
   }
 }
-
-private val logoBrush = Brush.verticalGradient(listOf(Color(0xFF1FB9C4), Color(0xFF2C4BD8)))

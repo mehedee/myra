@@ -3,6 +3,15 @@
 package com.mehedee.myra.tv.ui.title
 
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.text.font.FontWeight
+import com.mehedee.myra.tv.ui.components.ReturnLabel
+import com.mehedee.myra.tv.ui.components.FocusSurface
+import com.mehedee.myra.tv.ui.theme.MyraShapes
+import com.mehedee.myra.tv.ui.model.RatingWriter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,7 +48,7 @@ import com.mehedee.myra.tv.ui.components.MetadataLine
 import com.mehedee.myra.tv.ui.components.MyraIcons
 import com.mehedee.myra.tv.ui.components.PageSkeleton
 import com.mehedee.myra.tv.ui.components.PillButton
-import com.mehedee.myra.tv.ui.components.PosterCard
+import com.mehedee.myra.tv.ui.components.LandscapeTile
 import com.mehedee.myra.tv.ui.model.TitleDetail
 import com.mehedee.myra.tv.ui.shell.FocusMemory
 import com.mehedee.myra.tv.ui.shell.LocalShell
@@ -58,7 +67,7 @@ import com.mehedee.myra.tv.ui.theme.Spacing
 import kotlinx.coroutines.launch
 
 @Composable
-fun TitleScreen(titleId: String, showSimilar: Boolean) {
+fun TitleScreen(titleId: String, showSimilar: Boolean, from: String = "Home") {
   val shell = LocalShell.current
   val (load, retry) = rememberLoad("title:$titleId") { shell.source.title(titleId) }
   when (load) {
@@ -75,14 +84,14 @@ fun TitleScreen(titleId: String, showSimilar: Boolean) {
         ErrorState("This title is no longer in the library.", retry, buttonModifier = Modifier.remembersFocus(memory, "retry"))
         PageFocus(memory)
       } else {
-        Content(detail, showSimilar)
+        Content(detail, showSimilar, from)
       }
     }
   }
 }
 
 @Composable
-private fun Content(detail: TitleDetail, showSimilar: Boolean) {
+private fun Content(detail: TitleDetail, showSimilar: Boolean, from: String) {
   val card = detail.card
   val similar = detail.moreLikeThis
   val memory = rememberFocusMemory(
@@ -94,42 +103,46 @@ private fun Content(detail: TitleDetail, showSimilar: Boolean) {
 
   Box(Modifier.fillMaxSize()) {
     Backdrop(card.backdrop)
-    Column(Modifier.fillMaxSize().padding(top = Layout.safeY)) {
-      // The summary takes what the row leaves; a long synopsis is cut to fit.
-      Column(
-        Modifier.weight(1f).fillMaxWidth().padding(start = Layout.safeX, end = Layout.safeX),
-        verticalArrangement = Arrangement.Bottom,
-      ) {
-        Text(card.title, style = MyraType.display, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(Spacing.xs))
-        MetadataLine(listOfNotNull(card.year?.toString(), card.lengthLabel, card.rating), quality = card.quality)
-        Spacer(Modifier.height(Spacing.xs))
-        Text(detail.genres.joinToString(", "), style = MyraType.label, color = MyraColors.text2)
-        Spacer(Modifier.height(Spacing.m))
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 34.dp)) {
+      Column(Modifier.padding(horizontal = 52.dp)) {
+        ReturnLabel(from)
+        Spacer(Modifier.height(29.dp))
+        Text(detail.genres.joinToString(" · ").uppercase(), style = MyraType.section, color = MyraColors.section)
+        Spacer(Modifier.height(7.dp))
         Text(
-          card.synopsis,
-          Modifier.widthIn(max = 520.dp).weight(1f, fill = false),
-          style = MyraType.body,
-          maxLines = 6,
-          overflow = TextOverflow.Ellipsis,
+          card.title, Modifier.widthIn(max = 660.dp),
+          style = if (card.title.length > 26) MyraType.compact else MyraType.display,
+          maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
-        Spacer(Modifier.height(Spacing.s))
+        Spacer(Modifier.height(9.dp))
+        MetadataLine(
+          listOfNotNull(card.year?.toString(), card.lengthLabel, card.language, card.rating),
+          quality = card.quality, score = card.score,
+        )
+        Spacer(Modifier.height(14.dp))
         Text(
-          "Cast  " + detail.cast.joinToString(", "),
-          Modifier.widthIn(max = 620.dp),
-          style = MyraType.label,
-          color = MyraColors.text2,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
+          detail.description ?: card.synopsis, Modifier.widthIn(max = 344.dp),
+          style = MyraType.body, color = MyraColors.body, maxLines = 6, overflow = TextOverflow.Ellipsis,
         )
-        Spacer(Modifier.height(Spacing.s))
-        Rating(detail.userStars, detail.hasNote)
-        Spacer(Modifier.height(Spacing.l))
-        Buttons(detail, memory, play)
+        Spacer(Modifier.height(14.dp))
+        if (detail.cast.isNotEmpty()) {
+          Row {
+            Text("With   ", style = MyraType.label, color = MyraColors.text2)
+            Text(
+              detail.cast.joinToString(", "), Modifier.widthIn(max = 600.dp), style = MyraType.action,
+              color = MyraColors.text2, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+        Spacer(Modifier.height(14.dp))
+        Rating(detail, memory)
       }
-      Spacer(Modifier.height(Spacing.m))
-      Text("More Like This", Modifier.padding(start = Layout.safeX), style = MyraType.title)
-      Pivot(Layout.safeX) {
+      Spacer(Modifier.height(18.dp))
+      Buttons(detail, memory, play)
+      if (similar.isEmpty()) return@Column
+      Spacer(Modifier.height(11.dp))
+      Text("More like this", Modifier.padding(start = 52.dp), style = MyraType.title)
+      Pivot(54.dp) {
         LazyRow(
           Modifier
             .fillMaxWidth()
@@ -144,14 +157,14 @@ private fun Content(detail: TitleDetail, showSimilar: Boolean) {
               }
             }
             .focusGroup(),
-          contentPadding = PaddingValues(start = Layout.safeX, end = Layout.safeX, top = 8.dp, bottom = Layout.safeY),
-          horizontalArrangement = Arrangement.spacedBy(Spacing.l),
+          contentPadding = PaddingValues(start = 54.dp, end = 54.dp, top = 6.dp, bottom = Layout.safeY),
+          horizontalArrangement = Arrangement.spacedBy(13.dp),
         ) {
           items(similar, key = { it.id }) { other ->
             val key = "more:${other.id}"
-            PosterCard(
-              other,
-              onClick = { shell.open(other) },
+            LandscapeTile(
+              other, similar = true,
+              onClick = { shell.open(other, "More like this") },
               modifier = Modifier.remembersFocus(memory, key).remembersFocus(row, key),
               onLongClick = { shell.showCardMenu(other) },
               onPlayKey = { shell.playCard(other) },
@@ -165,19 +178,53 @@ private fun Content(detail: TitleDetail, showSimilar: Boolean) {
 }
 
 @Composable
-private fun Rating(stars: Int, hasNote: Boolean) {
-  Row(verticalAlignment = Alignment.CenterVertically) {
-    Row(Modifier.semantics(mergeDescendants = true) {
-      contentDescription = if (stars == 0) "Not rated" else "Your rating: $stars of 5 stars"
-    }) {
-      repeat(5) {
-        Icon(MyraIcons.star, null, Modifier.size(16.dp), tint = if (it < stars) MyraColors.warning else MyraColors.text3.copy(alpha = 0.5f))
+private fun Rating(detail: TitleDetail, memory: FocusMemory) {
+  val shell = LocalShell.current
+  val scope = rememberCoroutineScope()
+  val stars = detail.userStars
+  val writer = shell.source as? RatingWriter
+  fun close() = shell.close(false, scope)
+  Row(Modifier.padding(start = 1.dp).focusGroup(), verticalAlignment = Alignment.CenterVertically) {
+    FocusSurface(
+      onClick = {
+        val items = if (writer != null) (5 downTo 0).map { rating ->
+          MenuItem(if (rating == 0) "Clear rating" else "$rating / 5", MyraIcons.star) {
+            scope.launch {
+              writer.setRating(detail.card.id, rating)
+              close()
+            }
+          }
+        } else listOf(MenuItem("Close") { close() })
+        shell.showMenu(MenuSpec("Your rating", if (stars == 0) "Not rated" else "$stars / 5", items))
+      },
+      description = if (stars == 0) "Your rating, not rated" else "Your rating: $stars of 5 stars",
+      shape = MyraShapes.option,
+      modifier = Modifier.remembersFocus(memory, "rating").testTag("rating"),
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Your rating", style = MyraType.label, color = MyraColors.text2)
+        Spacer(Modifier.width(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(3.5.dp)) {
+          repeat(5) {
+            Icon(if (it < stars) MyraIcons.star else MyraIcons.emptyStar, null, Modifier.size(15.dp), tint = MyraColors.gold)
+          }
+        }
       }
     }
-    Text(if (stars == 0) "Not rated" else "Your rating", Modifier.padding(start = Spacing.s), style = MyraType.caption, color = MyraColors.text2)
-    if (hasNote) {
-      Icon(MyraIcons.note, null, Modifier.padding(start = Spacing.l).size(14.dp), tint = MyraColors.text2)
-      Text("Private note", Modifier.padding(start = Spacing.xs), style = MyraType.caption, color = MyraColors.text2)
+    if (detail.hasNote) {
+      Spacer(Modifier.width(14.dp))
+      FocusSurface(
+        onClick = {
+          shell.showMenu(MenuSpec("Private note", detail.note ?: "View this note on your Mac.", listOf(MenuItem("Close") { close() })))
+        },
+        description = "Private note", shape = MyraShapes.option,
+        modifier = Modifier.remembersFocus(memory, "note").testTag("note"),
+      ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Icon(MyraIcons.note, null, Modifier.size(14.dp), tint = MyraColors.text2)
+          Text("Private note", Modifier.padding(start = 5.dp), style = MyraType.label, color = MyraColors.text2)
+        }
+      }
     }
   }
 }
@@ -190,9 +237,12 @@ private fun Buttons(detail: TitleDetail, memory: FocusMemory, play: FocusRequest
   val resume = card.resume
   Row(
     Modifier
-      .focusProperties { enter = { if (it == FocusDirection.Up) play else FocusRequester.Default } }
+      .padding(horizontal = Layout.safeX)
+      .horizontalScroll(rememberScrollState())
+      .padding(6.dp)
+      .focusProperties { enter = { play } }
       .focusGroup(),
-    horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     PillButton(
       if (resume != null) "Resume" else "Play",
@@ -201,7 +251,7 @@ private fun Buttons(detail: TitleDetail, memory: FocusMemory, play: FocusRequest
       modifier = Modifier.focusRequester(play).remembersFocus(memory, "btn:play").testTag("btn:play"),
     )
     if (detail.versions.size > 1) {
-      PillButton("Versions", {
+      PillButton("Versions · ${detail.versions.size}", {
         shell.showMenu(
           MenuSpec("Versions", card.title, detail.versions.map { version ->
             MenuItem(version.label, detail = version.detail) {
@@ -219,7 +269,7 @@ private fun Buttons(detail: TitleDetail, memory: FocusMemory, play: FocusRequest
       if (card.watchlisted) "In Watchlist" else "Watchlist",
       { scope.launch { shell.source.toggleWatchlist(card.id) } },
       Modifier.remembersFocus(memory, "btn:watchlist"),
-      if (card.watchlisted) MyraIcons.bookmarkFilled else MyraIcons.bookmark,
+      if (card.watchlisted) MyraIcons.bookmarkFilled else MyraIcons.plus,
     )
     PillButton(
       if (card.watched) "Watched" else "Mark watched",

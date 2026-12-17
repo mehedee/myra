@@ -1,5 +1,6 @@
 package com.mehedee.myra.tv.ui.model
 
+import androidx.paging.PagingData
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -29,6 +30,16 @@ interface LibraryUiSource {
   /** Watchlisted titles, newest first. */
   fun watchlist(): Flow<List<TitleCard>>
 
+  /** Bounded, ranked matches. Search keeps the literal input separate from the matched words. */
+  fun search(query: String): Flow<List<TitleCard>>
+
+  /** Emit null when the current mood has no unseen suggestions left. */
+  fun pick(moodId: String?, excluded: Set<String>): Flow<Pick?>
+  suspend fun deferPick(titleId: String)
+
+  fun facets(kind: TitleKind): Flow<Map<Facet, List<String>>>
+  fun browse(kind: TitleKind, filter: BrowseFilter): Flow<PagingData<TitleCard>>
+
   /** Short indexing status ("Indexing 1,240 files"), or null when idle. */
   fun indexingStatus(): Flow<String?>
 
@@ -43,4 +54,9 @@ interface LibraryUiSource {
 
   /** Selects a Tonight's pick mood, or clears it with null. */
   suspend fun selectMood(moodId: String?)
+}
+
+/** Optional capability for sources that can save personal ratings. Zero clears the rating. */
+interface RatingWriter {
+  suspend fun setRating(titleId: String, stars: Int)
 }

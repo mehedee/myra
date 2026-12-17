@@ -22,11 +22,24 @@ class PlayActions(
 )
 
 @Stable
-class MenuItem(val label: String, val icon: ImageVector? = null, val detail: String? = null, val onSelect: () -> Unit)
+class MenuItem(
+  val label: String,
+  val icon: ImageVector? = null,
+  val detail: String? = null,
+  val count: Int? = null,
+  val onSelect: () -> Unit,
+)
 
 /** A side panel: context menu, version picker or confirmation. */
 @Stable
-class MenuSpec(val title: String, val subtitle: String? = null, val items: List<MenuItem>)
+class MenuSpec(
+  val title: String,
+  val subtitle: String? = null,
+  val items: List<MenuItem>,
+  val section: String? = null,
+  val parent: MenuSpec? = null,
+  var initialIndex: Int = 0,
+)
 
 /** What a page can ask of the shell. */
 @Stable
@@ -36,9 +49,13 @@ class Shell(
   val openTitle: (id: String, kind: TitleKind, showSimilar: Boolean) -> Unit,
   val openHome: () -> Unit,
   val showSettings: () -> Unit,
+  val showPick: (String) -> Unit,
+  val showSetup: () -> Unit,
   val showCardMenu: (TitleCard) -> Unit,
   val showMenu: (MenuSpec) -> Unit,
 ) {
+  var recent by mutableStateOf(listOf<String>())
+  var hiddenRows by mutableStateOf(setOf<String>())
   var page: FocusMemory? = null
   /** Set by a page that uses Back itself. Returns true when it did. */
   var pageBack: (() -> Boolean)? = null
@@ -54,7 +71,13 @@ class Shell(
     }
   }
 
-  fun open(card: TitleCard) = openTitle(card.id, card.kind, false)
+  /** Optional source label for the non-interactive detail breadcrumb. */
+  var sourceLabel: String? = null
+
+  fun open(card: TitleCard, from: String? = null) {
+    sourceLabel = from
+    openTitle(card.id, card.kind, false)
+  }
 
   /** Play or resume from a card. A series without progress opens its page. */
   fun playCard(card: TitleCard) {

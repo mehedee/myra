@@ -13,7 +13,7 @@ import org.junit.Test
 
 /** Focus rules from DESIGN.md: focus is never lost and Back returns to where it was. */
 class NavigationTest : TvTest() {
-  private val recommended = "recommended:movie|saffron station|2014"
+  private val recommended = "recommended:movie|the last orbit|2025"
 
   private fun focusedTag(): String = rule.onNode(isFocused()).fetchSemanticsNode().config[SemanticsProperties.TestTag]
 
@@ -115,18 +115,18 @@ class NavigationTest : TvTest() {
     launch()
     press(Key.DirectionRight)
     press(Key.DirectionCenter)
-    assertFocused("ep:series|harbour nine|#s2e5")
+    assertFocused("ep:series|ember tide|#s4e5")
     press(Key.DirectionDown)
     // The missing sixth episode is skipped.
-    assertFocused("ep:series|harbour nine|#s2e7")
+    assertFocused("ep:series|ember tide|#s4e7")
     press(Key.DirectionUp, 6)
-    assertFocused("season:2")
+    assertFocused("season:4")
     press(Key.DirectionRight)
-    assertFocused("season:3")
+    assertFocused("season:5")
     press(Key.DirectionDown)
-    assertFocused("ep:series|harbour nine|#s3e1")
+    assertFocused("ep:series|ember tide|#s5e1")
     press(Key.DirectionCenter)
-    assertEquals("series|harbour nine|" to "series|harbour nine|#s3e1", played.single())
+    assertEquals("series|ember tide|" to "series|ember tide|#s5e1", played.single())
   }
 
   @Test
@@ -149,6 +149,63 @@ class NavigationTest : TvTest() {
     launch()
     press(Key.DirectionDown)
     press(Key.MediaPlayPause)
-    assertEquals("series|harbour nine|" to "series|harbour nine|#s2e5", played.single())
+    assertEquals("movie|monsoon letters|2024" to "movie|monsoon letters|2024#v1", played.single())
+  }
+
+  @Test
+  fun versionsIsAChildMenuAndRestoresThePoster() {
+    launch()
+    press(Key.DirectionDown, 3)
+    longPressOk()
+    press(Key.DirectionDown, 2)
+    press(Key.DirectionRight)
+    rule.onNodeWithText("4K · HDR · WEB-DL").assertExists()
+    assertFocused("menu:0")
+    press(Key.DirectionLeft)
+    assertFocused("menu:2")
+    press(Key.DirectionCenter)
+    back()
+    assertFocused("menu:2")
+    back()
+    assertFocused(recommended)
+    assertTrue(played.isEmpty())
+  }
+
+  @Test
+  fun leftJumpsToSeasonAndDownRestoresTheEpisode() {
+    launch()
+    press(Key.DirectionRight)
+    press(Key.DirectionCenter)
+    rule.onNodeWithText("4 of 10 watched").assertExists()
+    rule.onNodeWithText("E6   ·   Missing from your library").assertExists()
+    press(Key.DirectionLeft)
+    assertFocused("season:4")
+    press(Key.DirectionDown)
+    assertFocused("ep:series|ember tide|#s4e5")
+    press(Key.DirectionCenter)
+    assertEquals("series|ember tide|" to "series|ember tide|#s4e5", played.single())
+  }
+
+  @Test
+  fun titleRatingAndNoteReturnToTheOpeningControl() {
+    launch()
+    press(Key.DirectionDown, 3)
+    press(Key.DirectionCenter)
+    press(Key.DirectionUp)
+    assertFocused("rating")
+    press(Key.DirectionCenter)
+    press(Key.DirectionCenter)
+    assertFocused("rating")
+    press(Key.DirectionRight)
+    assertFocused("note")
+    press(Key.DirectionCenter)
+    rule.onNodeWithText("Watch again with the family.").assertExists()
+    back()
+    assertFocused("note")
+    press(Key.DirectionDown)
+    assertFocused("btn:play")
+    press(Key.DirectionDown)
+    press(Key.DirectionUp)
+    assertFocused("btn:play")
   }
 }

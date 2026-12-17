@@ -3,6 +3,11 @@
 package com.mehedee.myra.tv.ui
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import com.mehedee.myra.tv.ui.pages.SetupUiState
+import kotlinx.coroutines.flow.flowOf
+import com.mehedee.myra.tv.ui.components.LocalFixedTime
+import java.time.LocalTime
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -45,7 +50,11 @@ abstract class TvTest {
       onPlayInVlc = { id, version -> played += id to version },
       onTrailer = {},
     )
-    rule.setContent { MyraApp(source, play, onExit = { exits++ }) }
+    rule.setContent {
+      CompositionLocalProvider(LocalFixedTime provides LocalTime.of(20, 18)) {
+        MyraApp(source, play, onExit = { exits++ }, setup = flowOf(SetupUiState("http://192.168.1.42:8080", "482716")))
+      }
+    }
     settle()
   }
 
