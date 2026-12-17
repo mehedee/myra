@@ -47,3 +47,19 @@ data class PlayerPreferences(
   val autoSwitchToVlc: Boolean = true,
   val subtitleSize: SubtitleSize = SubtitleSize.MEDIUM,
 )
+
+/** The external player. Its result goes to whoever launched it, not to [PlayerScreen]. */
+interface ExternalPlayer {
+  val isInstalled: Boolean
+
+  /** Returns false when the player is missing or refuses the file; no result follows then. */
+  fun launch(request: PlaybackRequest): Boolean
+}
+
+/** Lets the caller read the running player's position before it replaces the screen. */
+class PlayerProgress {
+  internal var source: (() -> PlaybackResult?)? = null
+
+  /** Null when no player is running. Call on the main thread. */
+  fun latest(): PlaybackResult? = source?.invoke()
+}

@@ -3,6 +3,9 @@ package com.mehedee.myra.tv.data
 import com.mehedee.myra.tv.core.AppleDate
 import com.mehedee.myra.tv.core.ArchiveException
 import com.mehedee.myra.tv.core.ArchiveReader
+import com.mehedee.myra.tv.core.HomeCategoryPreferences
+import com.mehedee.myra.tv.core.home.settingHidden
+import com.mehedee.myra.tv.core.home.settingPinned
 import com.mehedee.myra.tv.data.archive.ImportMode
 import com.mehedee.myra.tv.data.archive.ImportPreview
 import kotlinx.coroutines.runBlocking
@@ -107,6 +110,70 @@ class ArchiveServiceTest {
     assertEquals(1_000_000, exported.personal.history.values.single().updated.epochMillis)
     assertEquals(sourceId, exported.sources.single().id)
     assertEquals("en", exported.playerState!!.audioLanguage)
+  }
+
+  @Test
+  fun aCredentialBearingCollectionIdBecomesAUuidAndNothingLeaks() = runBlocking<Unit> {
+    val secret = "http://user:hunter2@library.test/list?token=secret#part"
+    val text = String(ArchiveReader.write(archive()))
+      .replace(Regex("\\{\"id\":\"[^\"]*\",\"name\":\"Favourites\""), "{\"id\":\"$secret\",\"name\":\"Fav $secret\"")
+      .replace("mac note", "trailer $secret")
+    repository.importArchive(ArchiveReader.read(text.toByteArray()), ImportMode.MERGE)
+    repository.setNote("movie|heat|1995", "mine $secret")
+    repository.setWatched("movie|heat|1995", true)
+    repository.setWatched("movie|heat|1995", true)
+    val out = repository.exportArchive().decodeToString().replace("\\/", "/")
+    // Credentials never leave the TV. A query in text the user wrote (names, notes) is kept, as on the Mac.
+    for (leak in listOf("hunter2", "user:")) assertTrue(leak, leak !in out)
+    val exported = ArchiveReader.read(out.toByteArray()).personal
+    val id = exported.collections.single().id
+    assertEquals(id, java.util.UUID.fromString(id).toString().uppercase())
+    assertTrue(secret !in exported.collections.single().id)
+    assertEquals("Fav http://library.test/list?token=secret#part", exported.collections.single().name)
+    assertEquals(setOf("movie|heat|1995"), exported.watched)
+  }
+
+  @Test
+  fun exportNeverWritesCredentialsQueriesOrFragments() = runBlocking<Unit> {
+    val file = "http://user:hunter2@library.test/media/a.mkv?token=secret#part"
+    val id = "file|$file"
+    repository.toggleWatchlist(id)
+    repository.setRating(id, 4)
+    repository.setNote(id, "note")
+    repository.setTitleQuality(id, "1080p")
+    repository.react(id, Reaction.LIKE)
+    repository.react(id, Reaction.NOT_TONIGHT)
+    repository.saveProgress(file, 10.0, 100.0)
+    val text = repository.exportArchive().decodeToString().replace("\\/", "/")
+    for (secret in listOf("hunter2", "user:", "token=secret", "#part")) {
+      assertTrue(secret, secret !in text)
+    }
+    val exported = ArchiveReader.read(text.toByteArray()).personal
+    val clean = "file|http://library.test/media/a.mkv"
+    assertEquals(setOf(clean), exported.recommendationFeedback!!.liked)
+    assertEquals(setOf(clean), exported.recommendationFeedback!!.dismissed.keys)
+    assertEquals("1080p", exported.titleQualities!!.getValue(clean))
+    assertEquals(setOf("http://library.test/media/a.mkv"), exported.history.keys)
+  }
+
+  @Test
+  fun homeChoicesPersistExportAndMerge() = runBlocking<Unit> {
+    repository.updateHomeCategories { it.settingPinned("anime", true).settingHidden("tv-series", true) }
+    repository.updateHomeCategories { it.copy(sectionOrder = listOf("latest", "recent")) }
+    val saved = local().homeCategories!!
+    assertEquals(setOf("anime"), saved.pinned)
+    assertEquals(setOf("tv-series"), saved.hidden)
+    val bytes = repository.exportArchive()
+    assertEquals(saved, ArchiveReader.read(bytes).personal.homeCategories)
+
+    // Like the Mac, a merge keeps this device's choices and fills them only where it has none.
+    repository.updateHomeCategories { HomeCategoryPreferences() }
+    repository.importArchive(ArchiveReader.read(bytes), ImportMode.MERGE)
+    assertEquals(HomeCategoryPreferences(), local().homeCategories)
+    Library().use { other ->
+      other.repository.importArchive(ArchiveReader.read(bytes), ImportMode.MERGE)
+      assertEquals(saved, PersonalStore(other.db).load().homeCategories)
+    }
   }
 
   @Test

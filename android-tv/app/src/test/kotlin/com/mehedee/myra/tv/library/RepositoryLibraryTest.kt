@@ -5,6 +5,7 @@ package com.mehedee.myra.tv.library
 import android.icu.util.Calendar
 import android.icu.util.ULocale
 import com.mehedee.myra.tv.core.EpisodeInfo
+import com.mehedee.myra.tv.core.HomeCategoryPreferences
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.Metadata
 import com.mehedee.myra.tv.core.Title
@@ -153,7 +154,8 @@ class RepositoryLibraryTest {
     assertEquals(listOf(SeasonInfo(1, 4, 1)), library.seasons("series|show|").first())
     val details = record(library.title("series|show|"))
     settle()
-    assertEquals(3, details.last()!!.nextEpisode!!.number)
+    // Episode 2 is missing. Play still offers episode 3; only automatic continuation stops at the gap.
+    assertEquals("1|3", details.last()!!.nextEpisode!!.id)
 
     library.setWatched("series|show|", true, "1|3")
     assertEquals(3_000.0, data.saved.single().second, 0.0)
@@ -171,8 +173,13 @@ class RepositoryLibraryTest {
     val picks = record(library.pick(null, setOf("movie|film 1|2020", "movie|film 2|2020", "series|show|")))
     settle()
     assertEquals("movie|film 3|2020", picks.last()!!.card.id)
-    assertNull(library.correctMatch("movie|film 1|2020", "Dune", null, TitleKind.Movie))
-    assertEquals("Enter a title.", library.correctMatch("movie|film 1|2020", " ", null, TitleKind.Movie))
+    assertEquals(
+      FixResult.Updated("movie|dune|", TitleKind.Movie),
+      library.fixMatch("movie|film 1|2020", "Dune", null, TitleKind.Movie, null),
+    )
+    assertEquals(
+      FixResult.Rejected("Enter a title."), library.fixMatch("movie|film 1|2020", " ", null, TitleKind.Movie, null),
+    )
   }
 
   @Test fun setupServerRunsOnlyWhileCollected() = runTest {
@@ -191,5 +198,148 @@ class RepositoryLibraryTest {
     assertEquals("VLC", saved.defaultEngine.name)
     assertFalse(saved.autoSwitchToVlc)
     assertEquals("EXTRA_LARGE", saved.subtitleSize.name)
+  }
+
+  @Test fun weekendSettingIsSavedAndOverridesTheCalendar() = runTest {
+    val data = FakeData()
+    assertEquals(WeekendChoice.AUTOMATIC, library(data).weekendChoice())
+    library(data).saveWeekendChoice(WeekendChoice.SATURDAY_SUNDAY)
+    assertEquals("SATURDAY_SUNDAY", data.settings["weekend"])
+    assertEquals(WeekendChoice.SATURDAY_SUNDAY, library(data).weekendChoice())
+  }
+
+  @Test fun savedQualityDecidesWhatTheScreensPlay() = runTest {
+    val film = Title("movie|dune|2021", "Dune", "2021", Kind.MOVIE, listOf(version("Dune.2160p.mkv"), version("Dune.1080p.mkv")))
+    val data = FakeData(listOf(film))
+    data.data.value = data.data.value.copy(titleQualities = mapOf(film.id to "1080p"))
+    assertEquals(film.versions[1].id, library(data).versions(film.id).first().id)
+    val details = record(library(data).title(film.id))
+    settle()
+    assertEquals(film.versions[1].id, details.last()!!.versions.first().id)
+  }
+
+  @Test fun homeRowsFollowTheSavedChoices() = runTest {
+    val data = FakeData(films(10) + show())
+    val library = library(data)
+    val feeds = record(library.home())
+    val choices = record(library.homeChoices())
+    settle()
+    fun ids() = feeds.last().rows.map { it.id }
+    fun section(id: String) = choices.last().sections.first { it.id == id }
+    fun category(id: String) = choices.last().categories.first { it.id == id }
+    assertTrue(ids().containsAll(listOf("moods", "recommended", "recent")))
+    assertFalse("category-tv-series" in ids())
+
+    library.setHomeShown(section("recent"), false)
+    library.setHomeShown(section("tonight"), false)
+    library.setHomePinned("tv-series", true)
+    settle()
+    assertFalse("recent" in ids())
+    assertFalse("moods" in ids())
+    // A pinned category keeps its row however small it is, above the others.
+    assertTrue(ids().indexOf("category-tv-series") in 0 until ids().indexOf("recommended"))
+    assertTrue(category("tv-series").pinned)
+
+    // Past New Episodes, then past the pinned categories.
+    library.moveHomeChoice(section("recommended"), -1)
+    settle()
+    library.moveHomeChoice(section("recommended"), -1)
+    settle()
+    assertTrue(ids().indexOf("recommended") < ids().indexOf("category-tv-series"))
+
+    // The next launch never shows rows saved under other choices.
+    val slow = object : LibraryData by data {
+      override suspend fun forEachTitleBatch(block: suspend (List<Title>) -> Unit) = kotlinx.coroutines.awaitCancellation()
+    }
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    fun restarted() = record(RepositoryLibrary(slow, File(folder, "home.json"), folder, scope = backgroundScope, io = dispatcher, compute = dispatcher).home())
+    val same = restarted()
+    settle()
+    assertFalse("recent" in same.last().rows.map { it.id })
+    library.resetHome()
+    settle()
+    assertTrue("recent" in ids())
+    assertEquals(HomeCategoryPreferences(), data.data.value.homeCategories)
+  }
+
+  @Test fun markWatchedSetsRatherThanToggles() = runTest {
+    val data = FakeData(films(1))
+    val library = library(data)
+    val id = "movie|film 1|2020"
+    launch { library.setWatched(id, true) }
+    launch { library.setWatched(id, true) }
+    settle()
+    assertEquals(setOf(id), data.data.value.watched)
+    library.setWatched(id, false)
+    assertTrue(data.data.value.watched.isEmpty())
+  }
+
+  @Test fun markingAnEpisodePatchesTheCatalogueInPlace() = runTest {
+    val data = FakeData(listOf(show()))
+    val library = library(data)
+    record(library.home())
+    settle()
+    val before = library.currentCatalogue!!
+    library.setWatched("series|show|", true, "1|3")
+    assertSame(before.index, library.currentCatalogue!!.index)
+    assertNotSame(before, library.currentCatalogue)
+    assertEquals(1, data.builds)
+  }
+
+  @Test fun rebuildGivesUpTheOldSearchKeysFirst() = runTest {
+    val data = FakeData(films(3))
+    var during: (() -> Unit)? = null
+    val watched = object : LibraryData by data {
+      override suspend fun forEachTitleBatch(block: suspend (List<Title>) -> Unit) {
+        during?.invoke()
+        data.forEachTitleBatch(block)
+      }
+    }
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val library = RepositoryLibrary(watched, File(folder, "home.json"), folder, scope = backgroundScope, io = dispatcher, compute = dispatcher)
+    library.rebuild()
+    val old = library.currentCatalogue!!
+    var held = true
+    during = { held = old.search != null }
+    library.rebuild()
+    assertFalse(held)
+    assertNotNull(library.currentCatalogue!!.search)
+  }
+
+  @Test fun backgroundHoldsRebuildsAndCatchesUpOnce() = runTest {
+    val data = FakeData(films(2))
+    val library = library(data)
+    record(library.home())
+    settle()
+    assertEquals(1, data.builds)
+    library.setForeground(false)
+    for (count in 3..5) {
+      data.library.value = films(count).associateBy { it.id }
+      advanceTimeBy(120_000)
+      runCurrent()
+    }
+    assertEquals(1, data.builds)
+    library.setForeground(true)
+    advanceTimeBy(120_000)
+    runCurrent()
+    assertEquals(2, data.builds)
+    assertEquals(5, library.currentCatalogue!!.index.count)
+    // Nothing changed while away: nothing is rebuilt.
+    library.setForeground(false)
+    runCurrent()
+    library.setForeground(true)
+    advanceTimeBy(120_000)
+    runCurrent()
+    assertEquals(2, data.builds)
+  }
+
+  @Test fun exportsAreAtomicAndNeverOverwrite() = runTest {
+    val library = library(FakeData())
+    val first = File(library.export())
+    val second = File(library.export())
+    assertEquals("myra-export-2023-11-14-221320.json", first.name)
+    assertEquals("myra-export-2023-11-14-221320-2.json", second.name)
+    assertEquals("{}", second.readText())
+    assertEquals(setOf(first.name, second.name), first.parentFile!!.list()!!.toSet())
   }
 }

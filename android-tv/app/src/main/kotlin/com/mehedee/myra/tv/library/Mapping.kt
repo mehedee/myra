@@ -99,8 +99,7 @@ internal fun Version.info(): VersionInfo {
 
 internal fun SeriesOutline.allSeasons(): List<SeriesOutline.Season> = seasons + listOfNotNull(specials)
 
-internal fun SeriesOutline.Entry.item(fallbackStill: Art?): EpisodeItem {
-  val best = versions.firstOrNull()
+internal fun SeriesOutline.Entry.item(fallbackStill: Art?, best: Version? = versions.firstOrNull()): EpisodeItem {
   val seconds = played?.duration?.takeIf { it > 0 }
   return EpisodeItem(
     id = id,

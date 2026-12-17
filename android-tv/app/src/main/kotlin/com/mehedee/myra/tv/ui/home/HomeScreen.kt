@@ -97,7 +97,7 @@ fun HomeScreen() {
       ErrorState(load.message, retry, buttonModifier = Modifier.remembersFocus(memory, "retry"))
       PageFocus(memory)
     }
-    is Load.Ready -> if (load.value.hero == null && load.value.rows.all { it.id in shell.hiddenRows }) {
+    is Load.Ready -> if (load.value.hero == null && load.value.rows.isEmpty()) {
       val memory = rememberFocusMemory("action")
       EmptyState(
         MyraIcons.movie,
@@ -109,7 +109,7 @@ fun HomeScreen() {
       )
       PageFocus(memory)
     } else {
-      HomeContent(load.value.copy(rows = load.value.rows.filterNot { it.id in shell.hiddenRows }))
+      HomeContent(load.value)
     }
   }
 }

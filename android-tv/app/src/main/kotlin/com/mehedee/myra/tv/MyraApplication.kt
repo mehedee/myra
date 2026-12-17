@@ -2,8 +2,19 @@ package com.mehedee.myra.tv
 
 import android.app.Application
 import android.content.pm.ApplicationInfo
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import coil3.SingletonImageLoader
 import com.mehedee.myra.tv.data.MyraRepository
+import com.mehedee.myra.tv.library.LibraryData
+import com.mehedee.myra.tv.playback.PlaybackRecorder
+import com.mehedee.myra.tv.playback.WatchNextSink
+import com.mehedee.myra.tv.playback.sink
+import com.mehedee.myra.tv.player.watchnext.WatchNextPublisher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import com.mehedee.myra.tv.library.RepositoryData
 import com.mehedee.myra.tv.library.RepositoryLibrary
 import com.mehedee.myra.tv.ui.components.myraImageLoader
@@ -26,7 +37,7 @@ class MyraApplication : Application() {
 
   private val repository by lazy {
     RepositoryLibrary(
-      data = RepositoryData(MyraRepository.get(this)),
+      data = stored,
       snapshotFile = File(filesDir, "home-snapshot.json"),
       exportFolder = File(getExternalFilesDir(null) ?: filesDir, "exports"),
       storageFolders = listOfNotNull(filesDir, cacheDir, getDatabasePath("myra.db").parentFile),
@@ -35,9 +46,24 @@ class MyraApplication : Application() {
 
   val library: LibraryUiSource get() = if (demoMode) sample else repository
 
+  private val stored by lazy { RepositoryData(MyraRepository.get(this)) }
+  private val publisher by lazy { WatchNextPublisher(this).sink() }
+  private val results by lazy {
+    PlaybackRecorder(stored, publisher, CoroutineScope(SupervisorJob() + Dispatchers.IO))
+  }
+
+  /** Null in demo mode: sample titles have no files. */
+  internal val playbackData: LibraryData? get() = if (demoMode) null else stored
+  internal val recorder: PlaybackRecorder? get() = if (demoMode) null else results
+  internal val watchNext: WatchNextSink? get() = if (demoMode) null else publisher
+
   override fun onCreate() {
     super.onCreate()
     SingletonImageLoader.setSafe { myraImageLoader(this) }
+    ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+      override fun onStart(owner: LifecycleOwner) = repository.setForeground(true)
+      override fun onStop(owner: LifecycleOwner) = repository.setForeground(false)
+    })
   }
 
   private companion object {

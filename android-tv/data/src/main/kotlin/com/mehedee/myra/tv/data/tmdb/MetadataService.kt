@@ -7,6 +7,7 @@ import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.MatchCorrection
 import com.mehedee.myra.tv.core.Metadata
 import com.mehedee.myra.tv.core.Title
+import com.mehedee.myra.tv.data.MatchCandidate
 import com.mehedee.myra.tv.data.dataJson
 import com.mehedee.myra.tv.data.db.MetadataDao
 import com.mehedee.myra.tv.data.db.MetadataEntity
@@ -114,13 +115,29 @@ internal class MetadataService(
     return result
   }
 
-  private suspend fun search(title: Title, category: String, token: String): Int {
+  /** What TMDB lists for a name, for the user to choose from. Nothing is cached. */
+  suspend fun candidates(name: String, year: String?, kind: Kind, limit: Int, token: String): List<MatchCandidate> {
+    val category = if (kind == Kind.MOVIE) "movie" else "tv"
+    return client.get("search/$category", token, SearchResponse.serializer(), searchQuery(name, year, kind))
+      .results.asSequence().mapNotNull { item ->
+        val title = (item.title ?: item.name)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val date = item.releaseDate ?: item.firstAirDate
+        MatchCandidate(
+          item.id, title, date?.take(4)?.takeIf { it.length == 4 }, kind, image("w92", item.posterPath),
+        )
+      }.take(limit).toList()
+  }
+
+  private fun searchQuery(name: String, year: String?, kind: Kind): Map<String, String> {
     val query = LinkedHashMap<String, String>()
-    query["query"] = title.name
+    query["query"] = name
     query["include_adult"] = "false"
-    title.year?.let {
-      query[if (title.kind == Kind.MOVIE) "primary_release_year" else "first_air_date_year"] = it
-    }
+    year?.let { query[if (kind == Kind.MOVIE) "primary_release_year" else "first_air_date_year"] = it }
+    return query
+  }
+
+  private suspend fun search(title: Title, category: String, token: String): Int {
+    val query = searchQuery(title.name, title.year, title.kind)
     val wanted = comparable(title.name)
     val exact = client.get("search/$category", token, SearchResponse.serializer(), query).results.filter {
       comparable(it.title ?: it.name ?: "") == wanted &&

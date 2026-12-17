@@ -3,6 +3,7 @@ package com.mehedee.myra.tv.library
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.Title
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 /** Prints the retained heap of the catalogue on the build machine's JVM, a rough guide for ART. */
@@ -29,12 +30,25 @@ class CatalogueMemoryTest {
       )
     }
 
-  @Test fun retainedHeap() {
+  private fun build(size: Int, previous: Catalogue? = null, probe: () -> Unit = {}) =
+    Catalogue.Builder(previous).also { b -> for (i in 0 until size) b.add(title(i)) }.build(probe)
+
+  private fun megabytes(bytes: Long) = bytes / 1_048_576
+
+  /** Retained after a build, and the most held while a second build replaces the first. */
+  @Test fun retainedAndPeakHeap() {
     for (size in listOf(20_000, 100_000)) {
       val before = used()
-      val catalogue = Catalogue.Builder().also { b -> for (i in 0 until size) b.add(title(i)) }.build()
-      println("catalogue $size titles: ${(used() - before) / 1_048_576} MB retained")
+      val catalogue = build(size)
+      val retained = used() - before
+      // What the library does: the old search keys are given up first.
+      catalogue.releaseSearch()
+      var peak = 0L
+      val next = build(size, catalogue) { peak = used() - before }
+      println("catalogue $size titles: ${megabytes(retained)} MB retained, ${megabytes(peak)} MB peak during rebuild")
+      assertEquals(size, next.index.count)
       assertEquals(size, catalogue.index.count)
+      assertSame(catalogue.index.records[0], next.index.records[0])
     }
   }
 }

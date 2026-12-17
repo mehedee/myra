@@ -2,7 +2,12 @@ package com.mehedee.myra.tv.core
 
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationException
+import java.util.UUID
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 class ArchiveException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
@@ -30,7 +35,7 @@ object ArchiveReader {
         throw ArchiveException("This file is not a Myra backup.", error)
       }
     validate(archive)
-    return archive
+    return archive.copy(personal = CollectionIds.repair(archive.personal))
   }
 
   fun write(archive: EntertainmentArchive): ByteArray =
@@ -93,6 +98,35 @@ object ArchiveReader {
 }
 
 /**
+ * The Mac decodes collection ids as UUIDs and rejects the whole backup otherwise. Any other value
+ * gets a UUID derived from its credential-free form, so importing a file again finds the same one.
+ */
+object CollectionIds {
+  private val uuid = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+  fun repair(data: EntertainmentPersonalData): EntertainmentPersonalData {
+    val collections = repair(data.collections, { it.id }) { item, id -> item.copy(id = id) }
+    val smart = data.smartCollections?.let { list -> repair(list, { it.id }) { item, id -> item.copy(id = id) } }
+    return data.copy(collections = collections, smartCollections = smart)
+  }
+
+  private fun <T> repair(items: List<T>, id: (T) -> String, withId: (T, String) -> T): List<T> {
+    val taken = items.map(id).filter(uuid::matches).mapTo(HashSet()) { it.lowercase() }
+    return items.map { item ->
+      val old = id(item)
+      if (uuid.matches(old)) return@map item
+      val seed = PortableIds.portableText(old)
+      var attempt = 0
+      var next: String
+      do {
+        next = UUID.nameUUIDFromBytes("$seed#${attempt++}".toByteArray()).toString().uppercase()
+      } while (!taken.add(next.lowercase()))
+      withId(item, next)
+    }
+  }
+}
+
+/**
  * Removes URL credentials, queries and fragments from identities, so a title ID or file URL made
  * on the TV matches the one in a Mac export.
  */
@@ -105,6 +139,39 @@ object PortableIds {
         ?: throw ArchiveException("A library URL could not be prepared for export.")
       url.copy(userInfo = null, query = null, fragment = null).toString()
     }
+
+  /**
+   * The safety pass for free text such as names and notes: only URL credentials are removed, so a
+   * link the user wrote keeps its query and fragment (the Mac exports notes unchanged). Identities
+   * go through [portableId] in their typed fields before this pass. A URL that cannot be read is
+   * removed only when it may hold credentials.
+   */
+  fun portableText(value: String): String =
+    urls.replace(value) { match ->
+      val url = MediaUrl.parse(match.value)
+      when {
+        url == null -> if (match.value.substringAfter("://").substringBefore('/').contains('@')) "[link removed]" else match.value
+        url.userInfo == null -> match.value
+        else -> url.copy(userInfo = null).toString()
+      }
+    }
+
+  /** Every key and string value of a JSON tree through [portableText]. */
+  fun portableTree(element: JsonElement): JsonElement = when (element) {
+    is JsonObject -> {
+      val result = LinkedHashMap<String, JsonElement>()
+      for ((key, value) in element) {
+        if (result.put(portableText(key), portableTree(value)) != null) throw collision()
+      }
+      JsonObject(result)
+    }
+    is JsonArray -> JsonArray(element.map(::portableTree))
+    is JsonPrimitive -> if (element.isString) JsonPrimitive(portableText(element.content)) else element
+  }
+
+  /** The last pass over an export, so that no field is forgotten. */
+  fun clean(bytes: ByteArray): ByteArray =
+    portableTree(Json.parseToJsonElement(bytes.decodeToString())).toString().toByteArray()
 
   /** Throws when two values differ only by credentials or query tokens. */
   fun portableIds(values: Set<String>): Set<String> {

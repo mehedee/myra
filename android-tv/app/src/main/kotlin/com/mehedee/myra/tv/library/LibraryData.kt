@@ -1,9 +1,12 @@
 package com.mehedee.myra.tv.library
 
 import com.mehedee.myra.tv.core.EntertainmentPersonalData
+import com.mehedee.myra.tv.core.HomeCategoryPreferences
 import com.mehedee.myra.tv.core.Kind
+import com.mehedee.myra.tv.core.SkipMarkers
 import com.mehedee.myra.tv.core.Title
 import com.mehedee.myra.tv.data.ContinueWatching
+import com.mehedee.myra.tv.data.MatchCandidate
 import com.mehedee.myra.tv.data.MyraRepository
 import com.mehedee.myra.tv.data.Reaction
 import com.mehedee.myra.tv.data.Source
@@ -28,11 +31,16 @@ interface LibraryData {
   suspend fun forEachTitleBatch(block: suspend (List<Title>) -> Unit)
 
   suspend fun toggleWatchlist(titleId: String)
-  suspend fun toggleWatched(titleId: String)
+  suspend fun setWatched(titleId: String, watched: Boolean)
   suspend fun setRating(titleId: String, stars: Int?)
   suspend fun notTonight(titleId: String)
+  suspend fun updateHomeCategories(edit: (HomeCategoryPreferences) -> HomeCategoryPreferences)
   suspend fun saveProgress(fileUrl: String, seconds: Double, duration: Double)
-  suspend fun correctMatch(titleId: String, name: String, year: String?, kind: Kind)
+  suspend fun playbackEnded(fileUrl: String)
+  suspend fun playbackPosition(fileUrl: String): Pair<Double, Double>?
+  suspend fun skipMarkers(): Map<String, SkipMarkers>
+  suspend fun correctMatch(titleId: String, name: String, year: String?, kind: Kind, providerId: Int?): String?
+  suspend fun searchMatches(name: String, year: String?, kind: Kind): List<MatchCandidate>
 
   suspend fun hasToken(): Boolean
   suspend fun clearToken()
@@ -69,13 +77,23 @@ class RepositoryData(private val repository: MyraRepository) : LibraryData {
     repository.forEachTitleBatch(block = block)
 
   override suspend fun toggleWatchlist(titleId: String) = repository.toggleWatchlist(titleId)
-  override suspend fun toggleWatched(titleId: String) = repository.toggleWatched(titleId)
+  override suspend fun setWatched(titleId: String, watched: Boolean) = repository.setWatched(titleId, watched)
   override suspend fun setRating(titleId: String, stars: Int?) = repository.setRating(titleId, stars)
   override suspend fun notTonight(titleId: String) = repository.react(titleId, Reaction.NOT_TONIGHT)
+  override suspend fun updateHomeCategories(edit: (HomeCategoryPreferences) -> HomeCategoryPreferences) {
+    repository.updateHomeCategories(edit)
+  }
   override suspend fun saveProgress(fileUrl: String, seconds: Double, duration: Double) =
     repository.saveProgress(fileUrl, seconds, duration)
-  override suspend fun correctMatch(titleId: String, name: String, year: String?, kind: Kind) =
-    repository.correctMatch(titleId, name, year, kind)
+  override suspend fun playbackEnded(fileUrl: String) {
+    repository.playbackEnded(fileUrl)
+  }
+  override suspend fun playbackPosition(fileUrl: String) = repository.playbackPosition(fileUrl)
+  override suspend fun skipMarkers() = repository.skipMarkers()
+  override suspend fun correctMatch(titleId: String, name: String, year: String?, kind: Kind, providerId: Int?) =
+    repository.correctMatch(titleId, name, year, kind, providerId)
+  override suspend fun searchMatches(name: String, year: String?, kind: Kind) =
+    repository.searchMatches(name, year, kind)
 
   override suspend fun hasToken() = repository.hasToken()
   override suspend fun clearToken() = repository.clearToken()

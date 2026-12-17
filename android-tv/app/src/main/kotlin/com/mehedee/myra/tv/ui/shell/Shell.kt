@@ -1,5 +1,6 @@
 package com.mehedee.myra.tv.ui.shell
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,7 +15,18 @@ import com.mehedee.myra.tv.ui.model.TitleKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** Playback hooks. The lead wires these to the player module. */
+data class TitleLink(val id: String, val kind: TitleKind)
+
+/** The player route and the pages that links ask for. */
+interface PlaybackHost {
+  /** True while the player should be on screen. */
+  val active: Boolean
+  val titleRequest: TitleLink?
+  fun titleShown()
+  @Composable fun Screen()
+}
+
+/** Playback hooks into the player. */
 class PlayActions(
   val onPlay: (titleId: String, versionId: String?) -> Unit,
   val onPlayInVlc: (titleId: String, versionId: String?) -> Unit,
@@ -51,16 +63,18 @@ class Shell(
   val showSettings: () -> Unit,
   val showPick: (String) -> Unit,
   val showSetup: () -> Unit,
+  val showCustomiseHome: () -> Unit,
   val showCardMenu: (TitleCard) -> Unit,
   val showMenu: (MenuSpec) -> Unit,
 ) {
   var recent by mutableStateOf(listOf<String>())
-  var hiddenRows by mutableStateOf(setOf<String>())
   var page: FocusMemory? = null
   /** Set by a page that uses Back itself. Returns true when it did. */
   var pageBack: (() -> Boolean)? = null
   val rail = FocusRequester()
   var menu by mutableStateOf<MenuSpec?>(null)
+  /** The title whose Fix match form is open. */
+  var fix by mutableStateOf<TitleCard?>(null)
 
   /** Closes the side panel and returns focus to where it was. */
   fun close(toRail: Boolean, scope: CoroutineScope) {

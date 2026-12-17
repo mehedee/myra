@@ -11,6 +11,7 @@ import androidx.compose.ui.text.font.FontWeight
 import com.mehedee.myra.tv.ui.components.ReturnLabel
 import com.mehedee.myra.tv.ui.components.FocusSurface
 import com.mehedee.myra.tv.ui.theme.MyraShapes
+import com.mehedee.myra.tv.ui.model.MatchFixer
 import com.mehedee.myra.tv.ui.model.RatingWriter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -240,7 +241,8 @@ private fun Buttons(detail: TitleDetail, memory: FocusMemory, play: FocusRequest
       .padding(horizontal = Layout.safeX)
       .horizontalScroll(rememberScrollState())
       .padding(6.dp)
-      .focusProperties { enter = { play } }
+      // The remote lands on Play; a restore after a panel closes goes back to its own button.
+      .focusProperties { enter = { if (it == FocusDirection.Enter) FocusRequester.Default else play } }
       .focusGroup(),
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
@@ -283,5 +285,8 @@ private fun Buttons(detail: TitleDetail, memory: FocusMemory, play: FocusRequest
       Modifier.remembersFocus(memory, "btn:vlc"),
       MyraIcons.external,
     )
+    if (shell.source is MatchFixer) {
+      PillButton("Fix match", { shell.fix = card }, Modifier.remembersFocus(memory, "btn:fix").testTag("btn:fix"), MyraIcons.info)
+    }
   }
 }

@@ -1,5 +1,6 @@
 package com.mehedee.myra.tv.data
 
+import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.data.tmdb.MetadataService
 import com.mehedee.myra.tv.data.tmdb.TmdbException
 import kotlinx.coroutines.runBlocking
@@ -121,6 +122,18 @@ class TmdbTest {
     val metadata = repository.title("series|show|")!!.title.metadata!!
     assertEquals(mapOf("1" to 8), metadata.seasonCounts)
     assertEquals("Pilot", metadata.episodes!!.getValue("1|1").name)
+  }
+
+  @Test
+  fun candidateSearchListsTitlesWithoutMatching() = runBlocking<Unit> {
+    assertTrue(repository.searchMatches("Heat", null, Kind.MOVIE).isEmpty())
+    assertTrue(requests.isEmpty())
+    repository.setToken("read-token")
+    val found = repository.searchMatches(" Heat ", "1995", Kind.MOVIE, limit = 1).single()
+    assertEquals(MatchCandidate(5, "Heat", "1995", Kind.MOVIE, null), found)
+    assertTrue(requests.single().startsWith("/3/search/movie?query=Heat&include_adult=false&primary_release_year=1995"))
+    val dune = repository.searchMatches("Dune", null, Kind.MOVIE)
+    assertEquals(listOf(1, 2), dune.map { it.providerId })
   }
 
   @Test

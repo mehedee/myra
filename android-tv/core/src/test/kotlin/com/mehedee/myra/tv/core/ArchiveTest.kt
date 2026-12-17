@@ -128,4 +128,27 @@ class ArchiveTest {
       PortableIds.portableId("file|http://münich.example/a.mkv?t=1"),
     )
   }
+
+  @Test fun nonUuidCollectionIdsAreReplacedTheSameWayEachTime() {
+    val secret = "http://user:hunter2@nas.invalid/list?token=abc"
+    val real = "0e7c2f52-9c2b-4b8e-9c2a-6a1f0b1c2d3e"
+    val data = EntertainmentPersonalData(
+      collections = listOf(
+        EntertainmentCollection(secret, "One"), EntertainmentCollection(real, "Two"), EntertainmentCollection("1-1-1-1-1", "Three"),
+      ),
+    )
+    val ids = CollectionIds.repair(data).collections.map { it.id }
+    assertEquals(real, ids[1])
+    ids.forEach { assertEquals(36, it.length) }
+    assertEquals(3, ids.map { it.lowercase() }.toSet().size)
+    assertEquals(ids, CollectionIds.repair(data).collections.map { it.id })
+  }
+
+  @Test fun textKeepsPlainLinksAndLosesSecrets() {
+    assertEquals("see https://example.invalid/a b", PortableIds.portableText("see https://example.invalid/a b"))
+    assertEquals("see http://h/a?t=1 now", PortableIds.portableText("see http://u:p@h/a?t=1 now"))
+    assertEquals("https://youtube.com/watch?v=abc#t=1", PortableIds.portableText("https://youtube.com/watch?v=abc#t=1"))
+    assertEquals("http://[bad/path", PortableIds.portableText("http://[bad/path"))
+    assertEquals("[link removed]", PortableIds.portableText("http://u:p@[bad/path"))
+  }
 }

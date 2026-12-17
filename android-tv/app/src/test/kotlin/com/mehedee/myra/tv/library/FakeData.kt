@@ -1,7 +1,9 @@
 package com.mehedee.myra.tv.library
 
 import com.mehedee.myra.tv.core.*
+import com.mehedee.myra.tv.core.HomeCategoryPreferences
 import com.mehedee.myra.tv.data.ContinueWatching
+import com.mehedee.myra.tv.data.MatchCandidate
 import com.mehedee.myra.tv.data.Source
 import com.mehedee.myra.tv.data.TitleDetail
 import com.mehedee.myra.tv.data.TitleState
@@ -55,18 +57,32 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
     val list = data.value.watchlist
     data.value = data.value.copy(watchlist = if (titleId in list) list - titleId else list + titleId)
   }
-  override suspend fun toggleWatched(titleId: String) {
+  override suspend fun setWatched(titleId: String, watched: Boolean) {
     val list = data.value.watched
-    data.value = data.value.copy(watched = if (titleId in list) list - titleId else list + titleId)
+    data.value = data.value.copy(watched = if (watched) list + titleId else list - titleId)
   }
   override suspend fun setRating(titleId: String, stars: Int?) {}
   override suspend fun notTonight(titleId: String) {}
+  override suspend fun updateHomeCategories(edit: (HomeCategoryPreferences) -> HomeCategoryPreferences) {
+    data.value = data.value.copy(homeCategories = edit(data.value.homeCategories ?: HomeCategoryPreferences()))
+  }
   override suspend fun saveProgress(fileUrl: String, seconds: Double, duration: Double) {
     saved.add(Triple(fileUrl, seconds, duration))
   }
-  override suspend fun correctMatch(titleId: String, name: String, year: String?, kind: Kind) {
-    require(name.isNotBlank()) { "Enter a title." }
+  val ended = ArrayList<String>()
+  var markers = emptyMap<String, SkipMarkers>()
+  override suspend fun playbackEnded(fileUrl: String) {
+    ended.add(fileUrl)
   }
+  override suspend fun playbackPosition(fileUrl: String) = saved.lastOrNull { it.first == fileUrl }?.let { it.second to it.third }
+  override suspend fun skipMarkers() = markers
+  override suspend fun correctMatch(titleId: String, name: String, year: String?, kind: Kind, providerId: Int?): String? {
+    require(name.isNotBlank()) { "Enter a title." }
+    if (titleId !in library.value) return null
+    return "${kind.id}|${name.lowercase()}|${year.orEmpty()}"
+  }
+  override suspend fun searchMatches(name: String, year: String?, kind: Kind) =
+    listOf(MatchCandidate(1, name, year, kind, null))
   override suspend fun hasToken() = false
   override suspend fun clearToken() {}
   override suspend fun loadMetadata(titleId: String) {}

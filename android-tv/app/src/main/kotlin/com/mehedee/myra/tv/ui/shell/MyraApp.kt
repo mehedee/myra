@@ -2,6 +2,10 @@ package com.mehedee.myra.tv.ui.shell
 
 import android.net.Uri
 import android.view.KeyEvent
+import android.widget.Toast
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalContext
+import com.mehedee.myra.tv.ui.model.MatchFixer
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -57,9 +61,11 @@ fun MyraApp(
   setup: Flow<SetupUiState> = remember { flowOf(SetupUiState(status = "Setup server unavailable")) },
   /** Asked once at launch: true opens Setup over Home. */
   needsSetup: suspend () -> Boolean = { false },
+  playback: PlaybackHost? = null,
 ) {
   MyraTheme {
     val nav = rememberNavController()
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var micRequest by rememberSaveable { mutableStateOf(0) }
     val exit by rememberUpdatedState(onExit)
@@ -112,6 +118,10 @@ fun MyraApp(
               closeMenu()
               play.onPlayInVlc(card.id, card.resume?.versionId)
             })
+            if (source is MatchFixer) add(MenuItem("Fix match", MyraIcons.info) {
+              shell.menu = null
+              shell.fix = card
+            })
             add(MenuItem("More like this", MyraIcons.similar) {
               shell.menu = null
               openTitle(card.id, card.kind, true)
@@ -129,6 +139,7 @@ fun MyraApp(
         openHome = { nav.popBackStack("home", inclusive = false) },
         showSettings = { nav.navigate("settings") },
         showSetup = { nav.navigate("setup") },
+        showCustomiseHome = { nav.navigate("customise") },
         showPick = { nav.navigate("pick/${Uri.encode(it)}") },
         showCardMenu = ::cardMenu,
         showMenu = ::showMenu,
@@ -168,7 +179,7 @@ fun MyraApp(
     CompositionLocalProvider(LocalShell provides shell) {
       Box(
         Modifier.fillMaxSize().background(MyraColors.bg).onKeyEvent {
-          if (shell.menu != null || it.type != KeyEventType.KeyUp ||
+          if (shell.menu != null || shell.fix != null || route == "play" || it.type != KeyEventType.KeyUp ||
             (it.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_SEARCH && it.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_VOICE_ASSIST)
           ) return@onKeyEvent false
           micRequest++
@@ -184,6 +195,7 @@ fun MyraApp(
           popEnterTransition = { fadeIn(tween(fade)) },
           popExitTransition = { fadeOut(tween(fade)) },
         ) {
+          composable("play") { playback?.Screen() }
           composable("home") { HomeScreen() }
           composable("search") { SearchScreen(micRequest) }
           composable("movies") { BrowseScreen(TitleKind.Movie) }
@@ -192,6 +204,7 @@ fun MyraApp(
           composable("setup") { SetupScreen(setup) { nav.popBackStack() } }
           composable("watchlist") { WatchlistScreen() }
           composable("settings") { SettingsScreen() }
+          composable("customise") { CustomiseHomeScreen() }
           composable("title/{id}?similar={similar}&from={from}") {
             TitleScreen(it.arguments?.getString("id").orEmpty(), it.arguments?.getString("similar") == "true", it.arguments?.getString("from") ?: "Home")
           }
@@ -201,7 +214,7 @@ fun MyraApp(
           Rail(top, status, ::select, { railFocused = it })
           // Detail pages leave Back to the navigation stack. Top-level pages step out in order:
           // page (Home: rows to hero), rail, then Home or the exit question.
-          BackHandler(enabled = shell.menu == null) {
+          BackHandler(enabled = shell.menu == null && shell.fix == null) {
             val atHome = top == Destination.Home
             when {
               railFocused && atHome -> confirmExit()
@@ -217,7 +230,43 @@ fun MyraApp(
           if (!checkedSetup && needsSetup()) nav.navigate("setup")
           checkedSetup = true
         }
-        if (shell.menu == null && route != "setup") TvClock(Modifier.align(Alignment.TopEnd).padding(top = 32.dp, end = 51.dp))
+        val playing = playback?.active == true
+        LaunchedEffect(playing, route) {
+          if (playing && route != "play") {
+            shell.menu = null
+            nav.navigate("play") { launchSingleTop = true }
+          } else if (!playing && route == "play") {
+            nav.popBackStack()
+          }
+        }
+        val link = playback?.titleRequest
+        LaunchedEffect(link) {
+          if (link != null) {
+            shell.menu = null
+            nav.popBackStack("home", inclusive = false)
+            shell.openTitle(link.id, link.kind, false)
+            playback.titleShown()
+          }
+        }
+        if (shell.menu == null && shell.fix == null && route != "setup" && route != "play") TvClock(Modifier.align(Alignment.TopEnd).padding(top = 32.dp, end = 51.dp))
+        val fixer = source as? MatchFixer
+        val fixing = shell.fix
+        if (fixer != null && fixing != null) {
+          FixMatchPanel(
+            fixing, fixer,
+            onDismiss = {
+              shell.fix = null
+              shell.close(menuFromRail, scope)
+            },
+            onUpdated = { updated ->
+              shell.fix = null
+              // The open page belongs to the old id.
+              if (entry?.arguments?.getString("id") == fixing.id) nav.popBackStack()
+              shell.openTitle(updated.titleId, updated.kind, false)
+              Toast.makeText(context, "Match updated", Toast.LENGTH_SHORT).show()
+            },
+          )
+        }
         shell.menu?.let { menu ->
           SidePanel(menu) {
             val parent = menu.parent

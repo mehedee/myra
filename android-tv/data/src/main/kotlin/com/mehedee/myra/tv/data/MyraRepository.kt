@@ -10,11 +10,13 @@ import androidx.room.withTransaction
 import com.mehedee.myra.tv.core.AppleDate
 import com.mehedee.myra.tv.core.EntertainmentArchive
 import com.mehedee.myra.tv.core.EntertainmentPersonalData
+import com.mehedee.myra.tv.core.HomeCategoryPreferences
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.MatchCorrection
 import com.mehedee.myra.tv.core.Metadata
 import com.mehedee.myra.tv.core.RecommendationFeedback
 import com.mehedee.myra.tv.core.SeriesOutline
+import com.mehedee.myra.tv.core.SkipMarkers
 import com.mehedee.myra.tv.core.Title
 import com.mehedee.myra.tv.core.UrlBoundary
 import com.mehedee.myra.tv.data.archive.ArchiveService
@@ -325,6 +327,10 @@ class MyraRepository internal constructor(
 
   suspend fun toggleWatched(titleId: String) = change { it.copy(watched = it.watched.toggled(titleId)) }
 
+  /** An explicit set, so a repeated or concurrent request cannot flip the mark back. */
+  suspend fun setWatched(titleId: String, watched: Boolean) =
+    change { it.copy(watched = if (watched) it.watched + titleId else it.watched - titleId) }
+
   suspend fun toggleFollow(titleId: String) = change { it.copy(followed = it.followed.toggled(titleId)) }
 
   /** 1 to 5 stars; null removes the rating. */
@@ -368,6 +374,10 @@ class MyraRepository internal constructor(
     it.copy(titleQualities = next.ifEmpty { null })
   }
 
+  /** Edits the Home choices the Mac also keeps; [edit] runs inside the write's transaction. */
+  suspend fun updateHomeCategories(edit: (HomeCategoryPreferences) -> HomeCategoryPreferences) =
+    change { it.copy(homeCategories = edit(it.homeCategories ?: HomeCategoryPreferences())) }
+
   // Playback
 
   suspend fun saveProgress(fileUrl: String, seconds: Double, duration: Double) = withContext(Dispatchers.IO) {
@@ -393,6 +403,9 @@ class MyraRepository internal constructor(
   suspend fun playbackPosition(fileUrl: String): Pair<Double, Double>? = withContext(Dispatchers.IO) {
     db.history().get(fileUrl)?.let { it.seconds to it.duration }
   }
+
+  /** Intro and credits times by file URL, as imported from a Mac export. */
+  suspend fun skipMarkers(): Map<String, SkipMarkers> = withContext(Dispatchers.IO) { archives.skipMarkers() }
 
   // Metadata
 
@@ -433,6 +446,18 @@ class MyraRepository internal constructor(
     }
   }
 
+  /**
+   * TMDB titles for a name, best first. Empty without a token. Throws [TmdbException] or
+   * [IOException] when the search fails.
+   */
+  suspend fun searchMatches(name: String, year: String?, kind: Kind, limit: Int = 6): List<MatchCandidate> =
+    withContext(Dispatchers.IO) {
+      val cleaned = name.trim()
+      val token = tokens.read()
+      if (token.isEmpty() || cleaned.isEmpty() || cleaned.length > 300) return@withContext emptyList()
+      metadata.candidates(cleaned, year?.takeIf(yearPattern::matches), kind, limit.coerceIn(1, 20), token)
+    }
+
   private suspend fun correction(title: Title): MatchCorrection? {
     val corrections = personal.load().matchCorrections
     return title.versions.firstNotNullOfOrNull { corrections[it.id] }
@@ -441,8 +466,9 @@ class MyraRepository internal constructor(
   /**
    * Files a title under another name, year or kind, and moves its personal data with it. Throws
    * [IllegalArgumentException], changing nothing, when the files would not all land in one title.
+   * Returns the title's id afterwards, or null when it has no files.
    */
-  suspend fun correctMatch(titleId: String, name: String, year: String?, kind: Kind, providerId: Int? = null) =
+  suspend fun correctMatch(titleId: String, name: String, year: String?, kind: Kind, providerId: Int? = null): String? =
     withContext(Dispatchers.IO) {
       val cleaned = name.trim()
       require(
@@ -451,7 +477,7 @@ class MyraRepository internal constructor(
       ) { "Enter a title, an optional four-digit year, and a positive TMDB ID." }
       db.withTransaction {
         val urls = db.files().forTitle(titleId).map { it.url }
-        if (urls.isEmpty()) return@withTransaction
+        if (urls.isEmpty()) return@withTransaction null
         val correction = MatchCorrection(cleaned, year, kind, providerId)
         archives.backupBeforeCorrection()
         personal.update {
@@ -464,6 +490,7 @@ class MyraRepository internal constructor(
           "These files would split into ${next.size} titles. Enter a year, or correct them one title at a time."
         }
         personal.update { it.moveTitle(titleId, next.single()) }
+        next.single()
       }
     }
 

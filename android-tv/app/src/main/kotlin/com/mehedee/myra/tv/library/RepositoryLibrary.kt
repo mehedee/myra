@@ -7,7 +7,8 @@ import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
-import com.mehedee.myra.tv.core.BestVersionPicker
+import com.mehedee.myra.tv.core.EntertainmentPersonalData
+import com.mehedee.myra.tv.core.HomeCategoryPreferences
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.SeriesOutline
 import com.mehedee.myra.tv.core.home.*
@@ -18,17 +19,26 @@ import com.mehedee.myra.tv.core.recommend.TonightPlanner
 import com.mehedee.myra.tv.data.TitleSummary
 import com.mehedee.myra.tv.data.index.IndexProgress
 import com.mehedee.myra.tv.data.setup.SetupState
+import com.mehedee.myra.tv.playback.Releases
+import com.mehedee.myra.tv.playback.continueWith
 import com.mehedee.myra.tv.player.PlayerEngine
 import com.mehedee.myra.tv.player.PlayerPreferences
 import com.mehedee.myra.tv.player.SubtitleSize
 import com.mehedee.myra.tv.ui.model.*
 import com.mehedee.myra.tv.ui.pages.SetupUiState
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.random.Random
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.mehedee.myra.tv.data.TitleDetail as StoredTitle
 import com.mehedee.myra.tv.ui.model.HomeRow as UiRow
 import com.mehedee.myra.tv.core.home.HomeRow as CatalogueRow
@@ -38,7 +48,8 @@ import com.mehedee.myra.tv.core.home.HomeRow as CatalogueRow
  *
  * One coroutine owns a compact [Catalogue] (records and search keys, never whole titles). It
  * rebuilds after indexing or metadata changes, throttled by how long the last build took, and
- * patches single records after playback changes. Cards are read from the database by id, so
+ * patches single records after playback changes. In the background it only notes that something
+ * changed, and catches up with one rebuild when the app returns. Cards are read from the database by id, so
  * every list stays bounded. Home draws its saved rows until the first build is done.
  */
 class RepositoryLibrary(
@@ -52,24 +63,53 @@ class RepositoryLibrary(
   private val compute: CoroutineDispatcher = Dispatchers.Default,
   private val clock: () -> Long = System::currentTimeMillis,
   private val zone: () -> ZoneId = ZoneId::systemDefault,
-  private val weekend: () -> Set<java.time.DayOfWeek> = ::deviceWeekend,
+  private val weekend: () -> Set<DayOfWeek> = ::deviceWeekend,
   private val minimumRebuildGap: Long = 2_000,
-) : LibraryUiSource, RatingWriter, LibrarySettings {
+) : LibraryUiSource, RatingWriter, LibrarySettings, MatchFixer, HomeCustomiser {
   private val catalogue = MutableStateFlow<Catalogue?>(null)
   private val mood = MutableStateFlow<String?>(null)
   private val preferences = MutableStateFlow<PlayerChoices?>(null)
+  private val weekendSetting = MutableStateFlow<WeekendChoice?>(null)
+  private val weekendDays: Flow<Set<DayOfWeek>> = flow {
+    weekendChoice()
+    emitAll(weekendSetting.filterNotNull().map(::days))
+  }
 
   private val marks: Flow<Marks> =
     combine(data.personal, data.continueWatching(UP_NEXT)) { personal, watching ->
       Marks(personal, watching.associate { it.title.id to it.resumeInfo() })
     }.distinctUntilChanged().shareIn(scope, SharingStarted.WhileSubscribed(5_000, 0), 1)
 
+  private val foreground = MutableStateFlow(true)
+  /** Changes of the titles seen so far, and how many of them the catalogue holds. */
+  private val dirty = MutableStateFlow(0)
+  private var built = 0
+  private var buildCost = 0L
+  private var resumeSeen = emptyMap<String, Long>()
+
+  /** Orders patches against the publication of a rebuild, which must not lose them. */
+  private val writing = Mutex()
+  private var patchedDuringRebuild: MutableSet<String>? = null
+
   private val indexer: Job by lazy<Job> {
     scope.launch {
-      launch { keepBuilt() }
-      launch { keepResumeFresh() }
+      // Only counts, so it stays on in the background: that is how the catch-up knows it is needed.
+      launch { data.catalogueChanges().collect { dirty.update { it + 1 } } }
+      foreground.collectLatest { visible ->
+        if (visible) coroutineScope {
+          launch { keepBuilt() }
+          launch { keepResumeFresh() }
+        }
+      }
     }
   }
+
+  /** The app came to the front, or left it: rebuilds and playback patches run only in front. */
+  fun setForeground(visible: Boolean) {
+    foreground.value = visible
+  }
+
+  internal val currentCatalogue: Catalogue? get() = catalogue.value
 
   private val ready: Flow<Catalogue>
     get() {
@@ -79,16 +119,14 @@ class RepositoryLibrary(
 
   // Index
 
-  private suspend fun keepBuilt(): Unit = coroutineScope {
-    val dirty = MutableStateFlow(0)
-    launch { data.catalogueChanges().collect { dirty.update { it + 1 } } }
-    var built = 0
-    var cost = 0L
+  private suspend fun keepBuilt() {
+    // A rebuild that stopped half way left the catalogue without search keys.
+    if (catalogue.value?.let { it.search == null } == true) dirty.update { it + 1 }
     dirty.collect { version ->
       if (version == built) return@collect
       // Rebuilding an index that holds titles waits longer the longer a build takes.
-      if ((catalogue.value?.index?.count ?: 0) > 0) delay((cost * 10).coerceIn(minimumRebuildGap, maxOf(minimumRebuildGap, MAXIMUM_GAP)))
-      built = dirty.value
+      if ((catalogue.value?.index?.count ?: 0) > 0) delay((buildCost * 10).coerceIn(minimumRebuildGap, maxOf(minimumRebuildGap, MAXIMUM_GAP)))
+      val target = dirty.value
       val started = clock()
       try {
         rebuild()
@@ -97,31 +135,50 @@ class RepositoryLibrary(
       } catch (_: Exception) {
         // The last index stays; the next change tries again.
       }
-      cost = clock() - started
+      built = target
+      buildCost = clock() - started
+      // A failed rebuild left the library without search keys, so try again.
+      if (catalogue.value?.let { it.search == null } == true) {
+        delay(MAXIMUM_GAP)
+        dirty.update { it + 1 }
+      }
     }
   }
 
   internal suspend fun rebuild() {
-    val builder = Catalogue.Builder()
+    val old = writing.withLock {
+      patchedDuringRebuild = HashSet()
+      catalogue.value
+    }
+    // Two sets of search keys would not fit beside each other in a large library.
+    if (old != null && old.index.count > 0) old.releaseSearch()
+    val builder = Catalogue.Builder(old)
     data.forEachTitleBatch { batch -> batch.forEach(builder::add) }
-    catalogue.value = builder.build()
+    val next = builder.build()
+    val missed = writing.withLock {
+      catalogue.value = next
+      patchedDuringRebuild.orEmpty().also { patchedDuringRebuild = null }
+    }
+    patch(missed)
   }
 
   private suspend fun keepResumeFresh() {
-    var seen = emptyMap<String, Long>()
     data.continueWatching(UP_NEXT).collect { watching ->
       val now = watching.associate { it.title.id to it.updated }
-      val changed = (seen.keys + now.keys).filter { seen[it] != now[it] }
-      seen = now
+      val changed = (resumeSeen.keys + now.keys).filter { resumeSeen[it] != now[it] }
       patch(changed)
+      resumeSeen = now
     }
   }
 
-  private suspend fun patch(ids: Collection<String>) {
-    if (catalogue.value == null || ids.isEmpty()) return
+  private suspend fun patch(ids: Collection<String>) = withContext(compute) {
+    if (catalogue.value == null || ids.isEmpty()) return@withContext
     val factory = TitleRecordFactory()
-    val records = ids.mapNotNull { id -> data.title(id)?.title?.let { id to factory.record(it) } }.toMap()
-    catalogue.update { it?.patched(records) }
+    val records = ids.mapNotNull { id -> data.title(id)?.title?.let(factory::record) }
+    writing.withLock {
+      patchedDuringRebuild?.addAll(ids)
+      catalogue.update { it?.patched(records) }
+    }
   }
 
   // Cards
@@ -140,11 +197,13 @@ class RepositoryLibrary(
     indexer.start()
     launch { enrichWhileIdle() }
     var written: HomeSnapshot? = null
-    combine(catalogue, marks, mood, ::Triple).collectLatest { (current, marks, mood) ->
+    combine(catalogue, marks, mood, weekendDays, ::HomeInput).collectLatest { (current, marks, mood, weekend) ->
       val snapshot = if (current == null) {
-        withContext(io) { HomeSnapshot.read(snapshotFile) } ?: return@collectLatest
+        // Rows saved under other Home choices would bring back what the user hid.
+        val stamp = HomeSnapshot.stamp(marks.personal.homeCategories)
+        withContext(io) { HomeSnapshot.read(snapshotFile) }?.takeIf { it.choices == stamp } ?: return@collectLatest
       } else {
-        arrange(current, marks)
+        arrange(current, marks, weekend)
       }
       val feed = feed(snapshot, current, marks, mood)
       // A saved Home whose titles are all gone says nothing about the library.
@@ -157,14 +216,22 @@ class RepositoryLibrary(
     }
   }.distinctUntilChanged().flowOn(compute)
 
+  private data class HomeInput(
+    val catalogue: Catalogue?,
+    val marks: Marks,
+    val mood: String?,
+    val weekend: Set<DayOfWeek>,
+  )
+
   /** Decides which titles each row shows. */
-  private suspend fun arrange(current: Catalogue, marks: Marks): HomeSnapshot {
+  private suspend fun arrange(current: Catalogue, marks: Marks, weekend: Set<DayOfWeek>): HomeSnapshot {
     val index = current.index
-    if (index.count == 0) return HomeSnapshot(null, "", emptyList())
+    val choices = HomeSnapshot.stamp(marks.personal.homeCategories)
+    if (index.count == 0) return HomeSnapshot(null, "", emptyList(), choices)
     val personal = marks.personal
     val watching = marks.resume.keys.toList()
     val projection = index.project(personal).copy(continueWatching = watching)
-    val ranking = TonightPlanner.rank(index.records, personal, clock(), zone(), weekend = weekend())
+    val ranking = TonightPlanner.rank(index.records, personal, clock(), zone(), weekend = weekend)
     val followed = personal.followed.filter { index.record(it)?.kind == Kind.SERIES }.take(FOLLOWED)
     val newEpisodes = HomeRows.newEpisodeTitleIds(followed.mapNotNull { data.title(it)?.title }, personal)
     val rows = HomeRows.build(projection, personal, ranking.recommended.map { it.id }, newEpisodes)
@@ -177,7 +244,7 @@ class RepositoryLibrary(
       val after = if (result.firstOrNull()?.id == UP_NEXT_ROW) 1 else 0
       result.add(after, HomeSnapshot.Row(MOODS_ROW, "Tonight's pick", RowStyle.Moods, emptyList()))
     }
-    return HomeSnapshot(hero, if (watching.isNotEmpty()) "Continue watching" else "Tonight's pick", result)
+    return HomeSnapshot(hero, if (watching.isNotEmpty()) "Continue watching" else "Tonight's pick", result, choices)
   }
 
   private fun CatalogueRow.snapshot() =
@@ -214,6 +281,67 @@ class RepositoryLibrary(
     }
   }
 
+  // Customise Home
+
+  override fun homeChoices(): Flow<HomeChoices> {
+    indexer.start()
+    return combine(catalogue, data.personal) { current, personal ->
+      val preferences = personal.homeCategories ?: HomeCategoryPreferences()
+      // Tonight keeps its place at the top, so it can only be shown or hidden.
+      val movable = sections(preferences)
+      val rows = listOf(sectionChoice(HomeSection.TONIGHT, preferences)) + movable.mapIndexed { index, section ->
+        sectionChoice(section, preferences).copy(canMoveUp = index > 0, canMoveDown = index < movable.lastIndex)
+      }
+      val arranged = preferences.arrange(current?.index?.browseCategories.orEmpty())
+      HomeChoices(rows, arranged.mapIndexed { index, row ->
+        HomeChoice(
+          row.id, row.category.displayName, category = true, shown = !row.isHidden, pinned = row.isPinned,
+          // Pinned categories stay above the rest, so a move never crosses that line.
+          canMoveUp = arranged.getOrNull(index - 1)?.isPinned == row.isPinned,
+          canMoveDown = arranged.getOrNull(index + 1)?.isPinned == row.isPinned,
+        )
+      })
+    }.distinctUntilChanged().flowOn(compute)
+  }
+
+  /** The movable sections that the TV draws; it has no Browse row. */
+  private fun sections(preferences: HomeCategoryPreferences) =
+    preferences.arrangedSections().filter { it != HomeSection.BROWSE }
+
+  private fun sectionChoice(section: HomeSection, preferences: HomeCategoryPreferences) =
+    HomeChoice(section.id, section.title, category = false, shown = preferences.isShown(section))
+
+  override suspend fun setHomeShown(choice: HomeChoice, shown: Boolean) = data.updateHomeCategories { preferences ->
+    if (choice.category) preferences.settingHidden(choice.id, !shown)
+    else HomeSection.fromId(choice.id)?.let { preferences.settingSectionHidden(it, !shown) } ?: preferences
+  }
+
+  override suspend fun moveHomeChoice(choice: HomeChoice, offset: Int) {
+    val categories = catalogue.value?.index?.browseCategories.orEmpty()
+    data.updateHomeCategories { preferences ->
+      if (choice.category) {
+        val ids = preferences.arrange(categories).map { it.id }
+        val index = ids.indexOf(choice.id)
+        if (index < 0) preferences else preferences.moving(choice.id, index + offset, ids)
+      } else {
+        val visible = sections(preferences)
+        val index = visible.indexOfFirst { it.id == choice.id }
+        val other = visible.getOrNull(index + offset)
+        if (index < 0 || other == null) preferences
+        else {
+          val order = preferences.arrangedSections().map { it.id }.toMutableList()
+          java.util.Collections.swap(order, order.indexOf(choice.id), order.indexOf(other.id))
+          preferences.copy(sectionOrder = order)
+        }
+      }
+    }
+  }
+
+  override suspend fun setHomePinned(id: String, pinned: Boolean) =
+    data.updateHomeCategories { it.settingPinned(id, pinned) }
+
+  override suspend fun resetHome() = data.updateHomeCategories { HomeCategoryPreferences() }
+
   // Titles and series
 
   override fun title(titleId: String): Flow<TitleDetail?> = channelFlow {
@@ -246,8 +374,9 @@ class RepositoryLibrary(
     )
     val card = card(summary, record, marks, outline?.seasons?.size)
     val genres = metadata?.genres?.takeIf { it.isNotEmpty() } ?: record.traits.genres
-    val versions = if (series) emptyList() else BestVersionPicker.ranked(title.versions).map { it.info() }
-    val next = outline?.nextUp?.takeUnless { it.isFinished }
+    val versions = if (series) emptyList()
+    else Releases.offered(title.versions, title.id, marks.personal).map { it.info() }
+    val next = outline?.continueWith()?.takeUnless { it.isFinished }
     return TitleDetail(
       card = card,
       genres = genres,
@@ -258,10 +387,14 @@ class RepositoryLibrary(
       versions = versions,
       moreLikeThis = current?.let { cards(similar(it, record), it, marks) }.orEmpty(),
       otherFiles = outline?.otherFiles.orEmpty().map { it.info().copy(label = it.media.entry.name) },
-      nextEpisode = next?.item(card.backdrop),
+      nextEpisode = next?.item(card.backdrop, start(next, title.id, marks.personal)),
       note = stored.state.note,
     )
   }
+
+  /** The release an episode row plays: the one in progress, else by saved quality. */
+  private fun start(entry: SeriesOutline.Entry, titleId: String, personal: EntertainmentPersonalData) =
+    entry.played?.takeIf(Releases::resumable) ?: Releases.choose(entry.versions, titleId, personal)
 
   private fun similar(current: Catalogue, record: TitleRecord): List<String> {
     val genres = record.traits.genres.toHashSet()
@@ -292,9 +425,10 @@ class RepositoryLibrary(
     seasons.ifEmpty { if (outline.otherFiles.isEmpty()) emptyList() else listOf(SeasonInfo(1, 0, 0)) }
   }.distinctUntilChanged().flowOn(compute)
 
-  override fun episodes(titleId: String, season: Int): Flow<List<EpisodeItem>> = outline(titleId).map { pair ->
-    pair?.first?.season(season)?.entries?.map { it.item(pair.second) }.orEmpty()
-  }.distinctUntilChanged().flowOn(compute)
+  override fun episodes(titleId: String, season: Int): Flow<List<EpisodeItem>> =
+    combine(outline(titleId), data.personal) { pair, personal ->
+      pair?.first?.season(season)?.entries?.map { it.item(pair.second, start(it, titleId, personal)) }.orEmpty()
+    }.distinctUntilChanged().flowOn(compute)
 
   // Lists
 
@@ -314,19 +448,21 @@ class RepositoryLibrary(
     delay(SEARCH_DEBOUNCE)
     emitAll(
       combine(ready, marks, ::Pair).mapLatest { (current, marks) ->
+        // A rebuild of a large library has no keys for a moment; the last results stay.
+        val search = current.search ?: return@mapLatest null
         val job = currentCoroutineContext().job
-        val page = current.search.search(query, limit = SEARCH_RESULTS, isCancelled = { !job.isActive })
+        val page = search.search(query, limit = SEARCH_RESULTS, isCancelled = { !job.isActive })
         cards(page.ids, current, marks)
-      }
+      }.filterNotNull()
     )
   }.distinctUntilChanged().flowOn(compute)
 
   override fun pick(moodId: String?, excluded: Set<String>): Flow<Pick?> =
-    combine(ready, marks, ::Pair).mapLatest { (current, marks) ->
+    combine(ready, marks, weekendDays, ::Triple).mapLatest { (current, marks, weekend) ->
       val now = clock()
       // One order per day, so that "Suggest Another" is stable through an evening.
       val seed = Random(LocalDate.parse(today()).toEpochDay() * 31 + moodId.hashCode()).nextLong()
-      val context = MyraViewingContext.of(marks.personal, now, zone(), moodId?.let(MyraMood::fromId), seed, weekend())
+      val context = MyraViewingContext.of(marks.personal, now, zone(), moodId?.let(MyraMood::fromId), seed, weekend)
       val records = if (excluded.isEmpty()) current.index.records else current.index.records.filter { it.id !in excluded }
       val best = MyraRecommender.recommend(records, marks.personal, context, 1).firstOrNull() ?: return@mapLatest null
       val card = cards(listOf(best.id), current, marks).firstOrNull() ?: return@mapLatest null
@@ -420,21 +556,19 @@ class RepositoryLibrary(
 
   override suspend fun versions(titleId: String): List<VersionInfo> {
     val title = data.title(titleId)?.title ?: return emptyList()
-    val files = if (title.kind == Kind.MOVIE) BestVersionPicker.ranked(title.versions)
-    else SeriesOutline(title, today()).nextUp?.versions.orEmpty()
-    return files.map { it.info() }
+    val files = if (title.kind == Kind.MOVIE) title.versions
+    else SeriesOutline(title, today()).continueWith()?.versions.orEmpty()
+    return Releases.offered(files, titleId, data.personal.first()).map { it.info() }
   }
 
   override suspend fun toggleWatchlist(titleId: String) = data.toggleWatchlist(titleId)
 
   /** An episode has no watched flag of its own: its playback position says whether it was seen. */
-  override suspend fun setWatched(titleId: String, watched: Boolean, episodeId: String?) {
-    if (episodeId == null) {
-      if ((titleId in data.personal.first().watched) != watched) data.toggleWatched(titleId)
-      return
-    }
-    val title = data.title(titleId)?.title ?: return
-    val entry = SeriesOutline(title, today()).allSeasons().flatMap { it.entries }.firstOrNull { it.id == episodeId } ?: return
+  override suspend fun setWatched(titleId: String, watched: Boolean, episodeId: String?) = withContext(compute) {
+    if (episodeId == null) return@withContext data.setWatched(titleId, watched)
+    val title = data.title(titleId)?.title ?: return@withContext
+    val entry = SeriesOutline(title, today()).allSeasons().flatMap { it.entries }.firstOrNull { it.id == episodeId }
+      ?: return@withContext
     val minutes = entry.info?.minutes ?: title.metadata?.runtimeMinutes ?: EPISODE_MINUTES
     for (version in entry.versions) {
       val duration = version.duration.takeIf { it > 0 } ?: (minutes.coerceAtLeast(1) * 60.0)
@@ -449,12 +583,20 @@ class RepositoryLibrary(
     mood.value = moodId
   }
 
-  /** Refiles a title. Returns the reason when the repository refuses, else null. */
-  suspend fun correctMatch(titleId: String, name: String, year: String?, kind: TitleKind): String? = try {
-    data.correctMatch(titleId, name, year, kindOf(kind))
-    null
+  override suspend fun canSearchMatches(): Boolean = data.hasToken()
+
+  override suspend fun searchMatches(name: String, year: String?, kind: TitleKind): List<MatchOption> =
+    data.searchMatches(name, year, kindOf(kind)).map {
+      MatchOption(it.providerId, it.title, it.year, kind, it.posterUrl)
+    }
+
+  override suspend fun fixMatch(
+    titleId: String, name: String, year: String?, kind: TitleKind, providerId: Int?,
+  ): FixResult = try {
+    data.correctMatch(titleId, name, year, kindOf(kind), providerId)?.let { FixResult.Updated(it, kind) }
+      ?: FixResult.Rejected("This title is no longer in the library.")
   } catch (error: IllegalArgumentException) {
-    error.message ?: "The match could not be corrected."
+    FixResult.Rejected(error.message ?: "The match could not be corrected.")
   }
 
   // Setup
@@ -514,11 +656,24 @@ class RepositoryLibrary(
   override suspend fun hasToken() = data.hasToken()
   override suspend fun clearToken() = data.clearToken()
 
+  /** Written beside the target and renamed, so a half-written export never has the real name. */
   override suspend fun export(): String = withContext(io) {
     val bytes = data.exportArchive()
     exportFolder.mkdirs()
-    val file = File(exportFolder, "myra-export-${today()}.json")
-    file.writeBytes(bytes)
+    val time = java.time.Instant.ofEpochMilli(clock()).atZone(zone()).format(EXPORT_TIME)
+    var file = File(exportFolder, "myra-export-$time.json")
+    var copy = 2
+    while (file.exists()) file = File(exportFolder, "myra-export-$time-${copy++}.json")
+    val temporary = File.createTempFile("export", ".tmp", exportFolder)
+    try {
+      FileOutputStream(temporary).use {
+        it.write(bytes)
+        it.fd.sync()
+      }
+      if (!temporary.renameTo(file)) throw IOException("The export could not be saved.")
+    } finally {
+      temporary.delete()
+    }
     file.absolutePath
   }
 
@@ -544,6 +699,21 @@ class RepositoryLibrary(
     data.setAppSetting("player.subtitleSize", choices.subtitleSize.toString())
   }
 
+  private fun days(choice: WeekendChoice): Set<DayOfWeek> = when (choice) {
+    WeekendChoice.AUTOMATIC -> weekend()
+    WeekendChoice.FRIDAY_SATURDAY -> setOf(DayOfWeek.FRIDAY, DayOfWeek.SATURDAY)
+    WeekendChoice.SATURDAY_SUNDAY -> setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
+  }
+
+  override suspend fun weekendChoice(): WeekendChoice = weekendSetting.value
+    ?: (WeekendChoice.entries.firstOrNull { it.name == data.appSetting("weekend") } ?: WeekendChoice.AUTOMATIC)
+      .also { weekendSetting.value = it }
+
+  override suspend fun saveWeekendChoice(choice: WeekendChoice) {
+    weekendSetting.value = choice
+    data.setAppSetting("weekend", choice.name)
+  }
+
   override suspend fun storageUsedBytes(): Long = withContext(io) {
     storageFolders.sumOf { folder -> folder.walkBottomUp().filter { it.isFile }.sumOf { it.length() } }
   }
@@ -564,5 +734,6 @@ class RepositoryLibrary(
     const val ENRICH_REST = 10 * 60_000L
     const val SETUP_RETRY = 5_000L
     const val EPISODE_MINUTES = 45
+    val EXPORT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmmss", Locale.US)
   }
 }

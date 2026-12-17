@@ -66,6 +66,8 @@ import androidx.compose.ui.input.key.*
 import com.mehedee.myra.tv.ui.components.ProgressBar
 import com.mehedee.myra.tv.ui.components.SkeletonBlock
 import com.mehedee.myra.tv.ui.model.EpisodeItem
+import com.mehedee.myra.tv.ui.model.MatchFixer
+import com.mehedee.myra.tv.ui.components.PillButton
 import com.mehedee.myra.tv.ui.model.SeasonInfo
 import com.mehedee.myra.tv.ui.model.TitleDetail
 import com.mehedee.myra.tv.ui.shell.FocusMemory
@@ -122,6 +124,8 @@ private fun Content(detail: TitleDetail, seasons: List<SeasonInfo>) {
   var season by rememberSaveable { mutableIntStateOf(start) }
   val memory = rememberFocusMemory(next?.let { "ep:${it.id}" } ?: "season:$season")
   val tab = remember { FocusRequester() }
+  val fix = remember { FocusRequester() }
+  val fixable = shell.source is MatchFixer
   val (episodes, retry) = rememberLoad("episodes:${card.id}:$season") { shell.source.episodes(card.id, season) }
 
   val selected = seasons.firstOrNull { it.number == season } ?: seasons.first()
@@ -150,6 +154,14 @@ private fun Content(detail: TitleDetail, seasons: List<SeasonInfo>) {
             "${selected.watchedCount} of ${selected.episodeCount} watched",
             Modifier.padding(start = 14.dp), style = MyraType.label, color = MyraColors.text2,
           )
+          if (fixable) {
+            Spacer(Modifier.weight(1f))
+            PillButton(
+              "Fix match", { shell.fix = card },
+              Modifier.focusRequester(fix).focusProperties { down = tab }.remembersFocus(memory, "btn:fix").testTag("btn:fix"),
+              MyraIcons.info,
+            )
+          }
         }
       }
       Spacer(Modifier.height(8.dp))
@@ -175,6 +187,7 @@ private fun Content(detail: TitleDetail, seasons: List<SeasonInfo>) {
               .testTag("season:${info.number}")
               .then(if (info.number == season) Modifier.focusRequester(tab) else Modifier)
               .onFocusChanged { if (it.isFocused) season = info.number }
+              .focusProperties { if (fixable) up = fix }
               .remembersFocus(memory, "season:${info.number}"),
             leading = { SeasonRing(info) },
           )
