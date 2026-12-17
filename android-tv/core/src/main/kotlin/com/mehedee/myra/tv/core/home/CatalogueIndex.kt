@@ -91,25 +91,35 @@ data class HomeProjection(
 /**
  * The prepared catalogue: built once per catalogue change, then filtered cheaply. Give records in
  * catalogue order (the order of `EntertainmentGrouping.group`), which breaks every tie. A repeated
- * id keeps its first record. Immutable, so safe to read from any thread.
+ * id keeps its first record. Safe to read from any thread; [replace] is the only change.
  */
 class HomeCatalogueIndex(source: Iterable<TitleRecord>) {
-  val records: List<TitleRecord>
+  private val list = ArrayList<TitleRecord>()
+  val records: List<TitleRecord> get() = list
   private val indexById: HashMap<String, Int>
 
   init {
-    val list = ArrayList<TitleRecord>()
     val lookup = HashMap<String, Int>()
     for (record in source) {
       if (lookup.putIfAbsent(record.id, list.size) == null) list.add(record)
     }
-    records = list
     indexById = lookup
   }
 
   val count: Int get() = records.size
 
   fun record(id: String): TitleRecord? = indexById[id]?.let(records::get)
+
+  /**
+   * Swaps in a record that differs in playback state only, in constant time: the orders, categories
+   * and filter options kept here do not depend on it. Readers see the old or the new record. Call
+   * from one writer at a time. False when the id is unknown.
+   */
+  fun replace(record: TitleRecord): Boolean {
+    val position = indexById[record.id] ?: return false
+    list[position] = record
+    return true
+  }
 
   /** Every category with at least one title, for Browse tiles, category pages and chips. */
   val browseCategories: List<HomeCategory> by lazy {

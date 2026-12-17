@@ -31,7 +31,7 @@ interface LibraryData {
   suspend fun forEachTitleBatch(block: suspend (List<Title>) -> Unit)
 
   suspend fun toggleWatchlist(titleId: String)
-  suspend fun toggleWatched(titleId: String)
+  suspend fun setWatched(titleId: String, watched: Boolean)
   suspend fun setRating(titleId: String, stars: Int?)
   suspend fun notTonight(titleId: String)
   suspend fun updateHomeCategories(edit: (HomeCategoryPreferences) -> HomeCategoryPreferences)
@@ -77,7 +77,7 @@ class RepositoryData(private val repository: MyraRepository) : LibraryData {
     repository.forEachTitleBatch(block = block)
 
   override suspend fun toggleWatchlist(titleId: String) = repository.toggleWatchlist(titleId)
-  override suspend fun toggleWatched(titleId: String) = repository.toggleWatched(titleId)
+  override suspend fun setWatched(titleId: String, watched: Boolean) = repository.setWatched(titleId, watched)
   override suspend fun setRating(titleId: String, stars: Int?) = repository.setRating(titleId, stars)
   override suspend fun notTonight(titleId: String) = repository.react(titleId, Reaction.NOT_TONIGHT)
   override suspend fun updateHomeCategories(edit: (HomeCategoryPreferences) -> HomeCategoryPreferences) {

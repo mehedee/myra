@@ -20,18 +20,25 @@ import com.mehedee.myra.tv.data.TitleSummary
 import com.mehedee.myra.tv.data.index.IndexProgress
 import com.mehedee.myra.tv.data.setup.SetupState
 import com.mehedee.myra.tv.playback.Releases
+import com.mehedee.myra.tv.playback.continueWith
 import com.mehedee.myra.tv.player.PlayerEngine
 import com.mehedee.myra.tv.player.PlayerPreferences
 import com.mehedee.myra.tv.player.SubtitleSize
 import com.mehedee.myra.tv.ui.model.*
 import com.mehedee.myra.tv.ui.pages.SetupUiState
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.random.Random
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.mehedee.myra.tv.data.TitleDetail as StoredTitle
 import com.mehedee.myra.tv.ui.model.HomeRow as UiRow
 import com.mehedee.myra.tv.core.home.HomeRow as CatalogueRow
@@ -41,7 +48,8 @@ import com.mehedee.myra.tv.core.home.HomeRow as CatalogueRow
  *
  * One coroutine owns a compact [Catalogue] (records and search keys, never whole titles). It
  * rebuilds after indexing or metadata changes, throttled by how long the last build took, and
- * patches single records after playback changes. Cards are read from the database by id, so
+ * patches single records after playback changes. In the background it only notes that something
+ * changed, and catches up with one rebuild when the app returns. Cards are read from the database by id, so
  * every list stays bounded. Home draws its saved rows until the first build is done.
  */
 class RepositoryLibrary(
@@ -72,12 +80,36 @@ class RepositoryLibrary(
       Marks(personal, watching.associate { it.title.id to it.resumeInfo() })
     }.distinctUntilChanged().shareIn(scope, SharingStarted.WhileSubscribed(5_000, 0), 1)
 
+  private val foreground = MutableStateFlow(true)
+  /** Changes of the titles seen so far, and how many of them the catalogue holds. */
+  private val dirty = MutableStateFlow(0)
+  private var built = 0
+  private var buildCost = 0L
+  private var resumeSeen = emptyMap<String, Long>()
+
+  /** Orders patches against the publication of a rebuild, which must not lose them. */
+  private val writing = Mutex()
+  private var patchedDuringRebuild: MutableSet<String>? = null
+
   private val indexer: Job by lazy<Job> {
     scope.launch {
-      launch { keepBuilt() }
-      launch { keepResumeFresh() }
+      // Only counts, so it stays on in the background: that is how the catch-up knows it is needed.
+      launch { data.catalogueChanges().collect { dirty.update { it + 1 } } }
+      foreground.collectLatest { visible ->
+        if (visible) coroutineScope {
+          launch { keepBuilt() }
+          launch { keepResumeFresh() }
+        }
+      }
     }
   }
+
+  /** The app came to the front, or left it: rebuilds and playback patches run only in front. */
+  fun setForeground(visible: Boolean) {
+    foreground.value = visible
+  }
+
+  internal val currentCatalogue: Catalogue? get() = catalogue.value
 
   private val ready: Flow<Catalogue>
     get() {
@@ -87,16 +119,14 @@ class RepositoryLibrary(
 
   // Index
 
-  private suspend fun keepBuilt(): Unit = coroutineScope {
-    val dirty = MutableStateFlow(0)
-    launch { data.catalogueChanges().collect { dirty.update { it + 1 } } }
-    var built = 0
-    var cost = 0L
+  private suspend fun keepBuilt() {
+    // A rebuild that stopped half way left the catalogue without search keys.
+    if (catalogue.value?.let { it.search == null } == true) dirty.update { it + 1 }
     dirty.collect { version ->
       if (version == built) return@collect
       // Rebuilding an index that holds titles waits longer the longer a build takes.
-      if ((catalogue.value?.index?.count ?: 0) > 0) delay((cost * 10).coerceIn(minimumRebuildGap, maxOf(minimumRebuildGap, MAXIMUM_GAP)))
-      built = dirty.value
+      if ((catalogue.value?.index?.count ?: 0) > 0) delay((buildCost * 10).coerceIn(minimumRebuildGap, maxOf(minimumRebuildGap, MAXIMUM_GAP)))
+      val target = dirty.value
       val started = clock()
       try {
         rebuild()
@@ -105,8 +135,9 @@ class RepositoryLibrary(
       } catch (_: Exception) {
         // The last index stays; the next change tries again.
       }
-      cost = clock() - started
-      // A failed rebuild of a large library left it without search keys, so try again.
+      built = target
+      buildCost = clock() - started
+      // A failed rebuild left the library without search keys, so try again.
       if (catalogue.value?.let { it.search == null } == true) {
         delay(MAXIMUM_GAP)
         dirty.update { it + 1 }
@@ -115,28 +146,39 @@ class RepositoryLibrary(
   }
 
   internal suspend fun rebuild() {
-    val old = catalogue.value
-    if (old != null && old.index.count > Catalogue.LARGE) old.releaseSearch()
+    val old = writing.withLock {
+      patchedDuringRebuild = HashSet()
+      catalogue.value
+    }
+    // Two sets of search keys would not fit beside each other in a large library.
+    if (old != null && old.index.count > 0) old.releaseSearch()
     val builder = Catalogue.Builder(old)
     data.forEachTitleBatch { batch -> batch.forEach(builder::add) }
-    catalogue.value = builder.build()
+    val next = builder.build()
+    val missed = writing.withLock {
+      catalogue.value = next
+      patchedDuringRebuild.orEmpty().also { patchedDuringRebuild = null }
+    }
+    patch(missed)
   }
 
   private suspend fun keepResumeFresh() {
-    var seen = emptyMap<String, Long>()
     data.continueWatching(UP_NEXT).collect { watching ->
       val now = watching.associate { it.title.id to it.updated }
-      val changed = (seen.keys + now.keys).filter { seen[it] != now[it] }
-      seen = now
+      val changed = (resumeSeen.keys + now.keys).filter { resumeSeen[it] != now[it] }
       patch(changed)
+      resumeSeen = now
     }
   }
 
-  private suspend fun patch(ids: Collection<String>) {
-    if (catalogue.value == null || ids.isEmpty()) return
+  private suspend fun patch(ids: Collection<String>) = withContext(compute) {
+    if (catalogue.value == null || ids.isEmpty()) return@withContext
     val factory = TitleRecordFactory()
-    val records = ids.mapNotNull { id -> data.title(id)?.title?.let { id to factory.record(it) } }.toMap()
-    catalogue.update { it?.patched(records) }
+    val records = ids.mapNotNull { id -> data.title(id)?.title?.let(factory::record) }
+    writing.withLock {
+      patchedDuringRebuild?.addAll(ids)
+      catalogue.update { it?.patched(records) }
+    }
   }
 
   // Cards
@@ -334,7 +376,7 @@ class RepositoryLibrary(
     val genres = metadata?.genres?.takeIf { it.isNotEmpty() } ?: record.traits.genres
     val versions = if (series) emptyList()
     else Releases.offered(title.versions, title.id, marks.personal).map { it.info() }
-    val next = outline?.nextUp?.takeUnless { it.isFinished }
+    val next = outline?.continueWith()?.takeUnless { it.isFinished }
     return TitleDetail(
       card = card,
       genres = genres,
@@ -515,20 +557,18 @@ class RepositoryLibrary(
   override suspend fun versions(titleId: String): List<VersionInfo> {
     val title = data.title(titleId)?.title ?: return emptyList()
     val files = if (title.kind == Kind.MOVIE) title.versions
-    else SeriesOutline(title, today()).nextUp?.versions.orEmpty()
+    else SeriesOutline(title, today()).continueWith()?.versions.orEmpty()
     return Releases.offered(files, titleId, data.personal.first()).map { it.info() }
   }
 
   override suspend fun toggleWatchlist(titleId: String) = data.toggleWatchlist(titleId)
 
   /** An episode has no watched flag of its own: its playback position says whether it was seen. */
-  override suspend fun setWatched(titleId: String, watched: Boolean, episodeId: String?) {
-    if (episodeId == null) {
-      if ((titleId in data.personal.first().watched) != watched) data.toggleWatched(titleId)
-      return
-    }
-    val title = data.title(titleId)?.title ?: return
-    val entry = SeriesOutline(title, today()).allSeasons().flatMap { it.entries }.firstOrNull { it.id == episodeId } ?: return
+  override suspend fun setWatched(titleId: String, watched: Boolean, episodeId: String?) = withContext(compute) {
+    if (episodeId == null) return@withContext data.setWatched(titleId, watched)
+    val title = data.title(titleId)?.title ?: return@withContext
+    val entry = SeriesOutline(title, today()).allSeasons().flatMap { it.entries }.firstOrNull { it.id == episodeId }
+      ?: return@withContext
     val minutes = entry.info?.minutes ?: title.metadata?.runtimeMinutes ?: EPISODE_MINUTES
     for (version in entry.versions) {
       val duration = version.duration.takeIf { it > 0 } ?: (minutes.coerceAtLeast(1) * 60.0)
@@ -616,11 +656,24 @@ class RepositoryLibrary(
   override suspend fun hasToken() = data.hasToken()
   override suspend fun clearToken() = data.clearToken()
 
+  /** Written beside the target and renamed, so a half-written export never has the real name. */
   override suspend fun export(): String = withContext(io) {
     val bytes = data.exportArchive()
     exportFolder.mkdirs()
-    val file = File(exportFolder, "myra-export-${today()}.json")
-    file.writeBytes(bytes)
+    val time = java.time.Instant.ofEpochMilli(clock()).atZone(zone()).format(EXPORT_TIME)
+    var file = File(exportFolder, "myra-export-$time.json")
+    var copy = 2
+    while (file.exists()) file = File(exportFolder, "myra-export-$time-${copy++}.json")
+    val temporary = File.createTempFile("export", ".tmp", exportFolder)
+    try {
+      FileOutputStream(temporary).use {
+        it.write(bytes)
+        it.fd.sync()
+      }
+      if (!temporary.renameTo(file)) throw IOException("The export could not be saved.")
+    } finally {
+      temporary.delete()
+    }
     file.absolutePath
   }
 
@@ -681,5 +734,6 @@ class RepositoryLibrary(
     const val ENRICH_REST = 10 * 60_000L
     const val SETUP_RETRY = 5_000L
     const val EPISODE_MINUTES = 45
+    val EXPORT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmmss", Locale.US)
   }
 }

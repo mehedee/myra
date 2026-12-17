@@ -57,9 +57,9 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
     val list = data.value.watchlist
     data.value = data.value.copy(watchlist = if (titleId in list) list - titleId else list + titleId)
   }
-  override suspend fun toggleWatched(titleId: String) {
+  override suspend fun setWatched(titleId: String, watched: Boolean) {
     val list = data.value.watched
-    data.value = data.value.copy(watched = if (titleId in list) list - titleId else list + titleId)
+    data.value = data.value.copy(watched = if (watched) list + titleId else list - titleId)
   }
   override suspend fun setRating(titleId: String, stars: Int?) {}
   override suspend fun notTonight(titleId: String) {}

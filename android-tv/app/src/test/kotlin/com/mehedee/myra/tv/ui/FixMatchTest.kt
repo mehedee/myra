@@ -13,7 +13,9 @@ import com.mehedee.myra.tv.ui.model.MatchFixer
 import com.mehedee.myra.tv.ui.model.MatchOption
 import com.mehedee.myra.tv.ui.model.TitleKind
 import com.mehedee.myra.tv.ui.pages.FixForm
+import com.mehedee.myra.tv.ui.pages.FoundMatches
 import com.mehedee.myra.tv.ui.sample.SampleLibrary
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -27,10 +29,13 @@ class FixMatchTest : TvTest() {
     var token = true
     val saved = ArrayList<List<Any?>>()
     val asked = ArrayList<String>()
+    /** Holds search answers back while set. */
+    var gate: CompletableDeferred<Unit>? = null
     override fun title(titleId: String) = sample.title(if (titleId == NEW) "movie|the last orbit|2025" else titleId)
     override suspend fun canSearchMatches() = token
     override suspend fun searchMatches(name: String, year: String?, kind: TitleKind): List<MatchOption> {
       asked.add(name)
+      gate?.await()
       return (1..8).map { MatchOption(it, if (it == 1) name else "$name $it", "2025", kind, null) }
     }
     override suspend fun fixMatch(titleId: String, name: String, year: String?, kind: TitleKind, providerId: Int?): FixResult {
@@ -98,6 +103,29 @@ class FixMatchTest : TvTest() {
     rule.onNodeWithTag("fix").assertDoesNotExist()
     rule.onNodeWithTag("btn:play").assertIsDisplayed()
     assertEquals("Match updated", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+  }
+
+  @Test
+  fun aLateAnswerForAChangedFormIsDropped() {
+    val fixer = Fixer()
+    val gate = CompletableDeferred<Unit>()
+    fixer.gate = gate
+    openForm(fixer)
+    click("fix:find")
+    click("fix:type")
+    rule.runOnUiThread { gate.complete(Unit) }
+    settle()
+    rule.onNodeWithTag("fix:option:0").assertDoesNotExist()
+  }
+
+  @Test
+  fun resultsBelongToTheFormThatAskedForThem() {
+    val form = FixForm("Dune", "2021", TitleKind.Movie)
+    val found = FoundMatches(form, emptyList())
+    assertEquals(emptyList<MatchOption>(), found.optionsFor(form.copy(name = "Dune ")))
+    assertNull(found.optionsFor(form.copy(name = "Dun")))
+    assertNull(found.optionsFor(form.copy(year = "")))
+    assertNull(found.optionsFor(form.copy(kind = TitleKind.Series)))
   }
 
   @Test

@@ -154,7 +154,8 @@ class RepositoryLibraryTest {
     assertEquals(listOf(SeasonInfo(1, 4, 1)), library.seasons("series|show|").first())
     val details = record(library.title("series|show|"))
     settle()
-    assertEquals(3, details.last()!!.nextEpisode!!.number)
+    // Episode 2 is missing, so episode 3 is not offered as the next one.
+    assertNull(details.last()!!.nextEpisode)
 
     library.setWatched("series|show|", true, "1|3")
     assertEquals(3_000.0, data.saved.single().second, 0.0)
@@ -259,5 +260,86 @@ class RepositoryLibraryTest {
     settle()
     assertTrue("recent" in ids())
     assertEquals(HomeCategoryPreferences(), data.data.value.homeCategories)
+  }
+
+  @Test fun markWatchedSetsRatherThanToggles() = runTest {
+    val data = FakeData(films(1))
+    val library = library(data)
+    val id = "movie|film 1|2020"
+    launch { library.setWatched(id, true) }
+    launch { library.setWatched(id, true) }
+    settle()
+    assertEquals(setOf(id), data.data.value.watched)
+    library.setWatched(id, false)
+    assertTrue(data.data.value.watched.isEmpty())
+  }
+
+  @Test fun markingAnEpisodePatchesTheCatalogueInPlace() = runTest {
+    val data = FakeData(listOf(show()))
+    val library = library(data)
+    record(library.home())
+    settle()
+    val before = library.currentCatalogue!!
+    library.setWatched("series|show|", true, "1|3")
+    assertSame(before.index, library.currentCatalogue!!.index)
+    assertNotSame(before, library.currentCatalogue)
+    assertEquals(1, data.builds)
+  }
+
+  @Test fun rebuildGivesUpTheOldSearchKeysFirst() = runTest {
+    val data = FakeData(films(3))
+    var during: (() -> Unit)? = null
+    val watched = object : LibraryData by data {
+      override suspend fun forEachTitleBatch(block: suspend (List<Title>) -> Unit) {
+        during?.invoke()
+        data.forEachTitleBatch(block)
+      }
+    }
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val library = RepositoryLibrary(watched, File(folder, "home.json"), folder, scope = backgroundScope, io = dispatcher, compute = dispatcher)
+    library.rebuild()
+    val old = library.currentCatalogue!!
+    var held = true
+    during = { held = old.search != null }
+    library.rebuild()
+    assertFalse(held)
+    assertNotNull(library.currentCatalogue!!.search)
+  }
+
+  @Test fun backgroundHoldsRebuildsAndCatchesUpOnce() = runTest {
+    val data = FakeData(films(2))
+    val library = library(data)
+    record(library.home())
+    settle()
+    assertEquals(1, data.builds)
+    library.setForeground(false)
+    for (count in 3..5) {
+      data.library.value = films(count).associateBy { it.id }
+      advanceTimeBy(120_000)
+      runCurrent()
+    }
+    assertEquals(1, data.builds)
+    library.setForeground(true)
+    advanceTimeBy(120_000)
+    runCurrent()
+    assertEquals(2, data.builds)
+    assertEquals(5, library.currentCatalogue!!.index.count)
+    // Nothing changed while away: nothing is rebuilt.
+    library.setForeground(false)
+    runCurrent()
+    library.setForeground(true)
+    advanceTimeBy(120_000)
+    runCurrent()
+    assertEquals(2, data.builds)
+  }
+
+  @Test fun exportsAreAtomicAndNeverOverwrite() = runTest {
+    val library = library(FakeData())
+    val first = File(library.export())
+    val second = File(library.export())
+    assertEquals("myra-export-2023-11-14-221320.json", first.name)
+    assertEquals("myra-export-2023-11-14-221320-2.json", second.name)
+    assertEquals("{}", second.readText())
+    assertEquals(setOf(first.name, second.name), first.parentFile!!.list()!!.toSet())
   }
 }

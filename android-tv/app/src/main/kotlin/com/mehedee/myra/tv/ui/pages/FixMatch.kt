@@ -57,6 +57,13 @@ internal data class FixForm(val name: String, val year: String, val kind: TitleK
   }
 }
 
+/** Search results with the form that asked for them; they are stale once it reads otherwise. */
+internal data class FoundMatches(val query: FixForm, val options: List<MatchOption>) {
+  fun optionsFor(form: FixForm): List<MatchOption>? = options.takeIf { query.asks() == form.asks() }
+
+  private fun FixForm.asks() = copy(name = name.trim())
+}
+
 /** The Correct Match form, in the style of the side panel. */
 @Composable
 internal fun FixMatchPanel(
@@ -67,7 +74,7 @@ internal fun FixMatchPanel(
 ) = key(card.id) {
   var form by remember { mutableStateOf(FixForm(card.title, card.year?.toString().orEmpty(), card.kind)) }
   var canSearch by remember { mutableStateOf<Boolean?>(null) }
-  var options by remember { mutableStateOf<List<MatchOption>?>(null) }
+  var found by remember { mutableStateOf<FoundMatches?>(null) }
   var problem by remember { mutableStateOf<String?>(null) }
   var busy by remember { mutableStateOf(false) }
   val scope = rememberCoroutineScope()
@@ -83,18 +90,27 @@ internal fun FixMatchPanel(
     }
   }
 
+  /** A changed name, year or type drops the results, also when it is changed back. */
+  fun edit(next: FixForm) {
+    if (next == form) return
+    form = next
+    found = null
+    problem = null
+  }
+
   /** One request at a time; a second press waits for the first to finish. */
   fun run(action: suspend () -> Unit) {
     problem = form.problem
     if (problem != null || busy) return
     busy = true
+    val asked = form
     scope.launch {
       try {
         action()
       } catch (error: CancellationException) {
         throw error
       } catch (error: Exception) {
-        problem = error.message ?: "That did not work."
+        if (form == asked) problem = error.message ?: "That did not work."
       } finally {
         busy = false
       }
@@ -128,23 +144,27 @@ internal fun FixMatchPanel(
       Text("Fix match", style = MyraType.headline)
       Text("Watchlist, ratings and notes move with the title.", style = MyraType.detail, color = MyraColors.text3)
       Spacer(Modifier.height(4.dp))
-      Field("Name", form.name, "fix:name", Modifier.focusRequester(first)) { form = form.copy(name = it.take(300)) }
+      Field("Name", form.name, "fix:name", Modifier.focusRequester(first)) { edit(form.copy(name = it.take(300))) }
       Field("Year", form.year, "fix:year", placeholder = "Optional", number = true) { text ->
-        form = form.copy(year = text.filter { it in '0'..'9' }.take(4))
+        edit(form.copy(year = text.filter { it in '0'..'9' }.take(4)))
       }
       Option("Type", if (form.kind == TitleKind.Movie) "Movie" else "Series", "fix:type") {
-        form = form.copy(kind = if (form.kind == TitleKind.Movie) TitleKind.Series else TitleKind.Movie)
-        options = null
+        edit(form.copy(kind = if (form.kind == TitleKind.Movie) TitleKind.Series else TitleKind.Movie))
       }
       problem?.let { Text(it, Modifier.testTag("fix:problem"), style = MyraType.detail, color = MyraColors.warning) }
       when (canSearch) {
         true -> Option(if (busy) "Working…" else "Find on TMDB", null, "fix:find") {
-          run { options = fixer.searchMatches(form.name.trim(), form.year.ifEmpty { null }, form.kind).take(6) }
+          run {
+            val query = form
+            val options = fixer.searchMatches(query.name.trim(), query.year.ifEmpty { null }, query.kind).take(6)
+            // A late answer to a form that has changed since is dropped.
+            if (form == query) found = FoundMatches(query, options)
+          }
         }
         false -> Text("Add a TMDB token in Settings to search", style = MyraType.detail, color = MyraColors.text3)
         null -> Unit
       }
-      options?.let { found ->
+      found?.optionsFor(form)?.let { found ->
         if (found.isEmpty()) Text("No titles found.", style = MyraType.detail, color = MyraColors.text3)
         found.forEachIndexed { index, option -> Candidate(option, "fix:option:$index") { save(option) } }
       }

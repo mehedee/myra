@@ -2,6 +2,9 @@ package com.mehedee.myra.tv
 
 import android.app.Application
 import android.content.pm.ApplicationInfo
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import coil3.SingletonImageLoader
 import com.mehedee.myra.tv.data.MyraRepository
 import com.mehedee.myra.tv.library.LibraryData
@@ -57,6 +60,10 @@ class MyraApplication : Application() {
   override fun onCreate() {
     super.onCreate()
     SingletonImageLoader.setSafe { myraImageLoader(this) }
+    ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+      override fun onStart(owner: LifecycleOwner) = repository.setForeground(true)
+      override fun onStop(owner: LifecycleOwner) = repository.setForeground(false)
+    })
   }
 
   private companion object {

@@ -41,8 +41,8 @@ class CatalogueMemoryTest {
       val before = used()
       val catalogue = build(size)
       val retained = used() - before
-      // What the library does: a large catalogue gives up its search keys first.
-      if (size > Catalogue.LARGE) catalogue.releaseSearch()
+      // What the library does: the old search keys are given up first.
+      catalogue.releaseSearch()
       var peak = 0L
       val next = build(size, catalogue) { peak = used() - before }
       println("catalogue $size titles: ${megabytes(retained)} MB retained, ${megabytes(peak)} MB peak during rebuild")

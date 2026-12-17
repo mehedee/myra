@@ -8,26 +8,36 @@ import com.mehedee.myra.tv.core.home.TitleRecordFactory
 import com.mehedee.myra.tv.core.search.FuzzySearchIndex
 import com.mehedee.myra.tv.core.search.SearchDocument
 
-/** The compact, immutable view of the whole library. No [Title] is kept. */
-internal class Catalogue(
+/** The compact view of the whole library. No [Title] is kept. */
+internal class Catalogue private constructor(
   val index: HomeCatalogueIndex,
-  search: FuzzySearchIndex?,
+  private val keys: Keys,
   /** Season counts of series. */
   val seasons: Map<String, Int>,
 ) {
-  /** Null after [releaseSearch], until the next build replaces this catalogue. */
-  @Volatile var search: FuzzySearchIndex? = search
-    private set
+  constructor(index: HomeCatalogueIndex, search: FuzzySearchIndex, seasons: Map<String, Int>) :
+    this(index, Keys(search), seasons)
 
-  /** Frees the search keys of a large library before the next ones are made. */
+  /** Shared by every patched copy, so that one release frees the keys for all of them. */
+  private class Keys(@Volatile var search: FuzzySearchIndex?)
+
+  /** Null after [releaseSearch], until the next build replaces this catalogue. */
+  val search: FuzzySearchIndex? get() = keys.search
+
+  /** Frees the search keys before the next ones are made. */
   fun releaseSearch() {
-    search = null
+    keys.search = null
   }
 
-  /** A copy with fresh records for [changed] titles, after playback changes. Search is unchanged. */
-  fun patched(changed: Map<String, TitleRecord>): Catalogue =
-    if (changed.isEmpty()) this
-    else Catalogue(HomeCatalogueIndex(index.records.map { changed[it.id] ?: it }), search, seasons)
+  /**
+   * Replaces the records of [changed] titles, after playback changes, in constant time each. The
+   * result is a new object over the same index, so that observers look again.
+   */
+  fun patched(changed: Collection<TitleRecord>): Catalogue {
+    var replaced = false
+    for (record in changed) replaced = index.replace(record) || replaced
+    return if (replaced) Catalogue(index, keys, seasons) else this
+  }
 
   /**
    * Records that did not change since [previous] are taken from it, so a rebuild holds one copy of
@@ -91,7 +101,5 @@ internal class Catalogue(
     /** The display name, the parsed name and the name with its year. */
     private const val OWN_NAMES = 3
     private val episodeNumber = Regex("(?i)(?<![a-z])(s\\d{1,3})?e\\d{1,4}(e\\d{1,4})?(?!\\d)")
-    /** Above this size the old search keys are dropped before a rebuild. */
-    const val LARGE = 40_000
   }
 }
