@@ -103,7 +103,7 @@ fun CardArt(art: Art, size: DpSize, modifier: Modifier = Modifier) {
  * settled for 350 ms, with a 400 ms crossfade.
  */
 @Composable
-fun Backdrop(art: Art?, modifier: Modifier = Modifier, compact: Boolean = false, series: Boolean = false) {
+fun Backdrop(art: Art?, modifier: Modifier = Modifier, compact: Boolean = false, series: Boolean = false, pick: Boolean = false) {
   val reduced = LocalReducedMotion.current
   var shown by remember { mutableStateOf(art) }
   LaunchedEffect(art) {
@@ -130,26 +130,28 @@ fun Backdrop(art: Art?, modifier: Modifier = Modifier, compact: Boolean = false,
         }
       }
     }
-    Box(Modifier.fillMaxSize().scrims(compact, series))
+    Box(Modifier.fillMaxSize().scrims(compact, series, pick))
   }
 }
 
-private fun Modifier.scrims(compact: Boolean, series: Boolean) = drawWithCache {
+private fun Modifier.scrims(compact: Boolean, series: Boolean, pick: Boolean) = drawWithCache {
   val bg = MyraColors.bg
   val clear = bg.copy(alpha = 0f)
   val left = when {
+    pick -> Brush.horizontalGradient(0f to bg, .21f to bg.copy(.91f), .39f to bg.copy(.74f), .65f to clear)
     series -> Brush.horizontalGradient(0f to bg, .26f to bg.copy(.92f), .4f to bg.copy(.79f), .66f to clear)
     compact -> Brush.horizontalGradient(.04f to bg, .22f to bg.copy(.94f), .36f to bg.copy(.8f), .6f to clear)
     else -> Brush.horizontalGradient(.01f to bg, .18f to bg.copy(.93f), .34f to bg.copy(.79f), .64f to clear)
   }
   val bottom = when {
+    pick -> Brush.verticalGradient(0f to bg.copy(.94f), .18f to bg.copy(.7f), .38f to clear, .6f to clear, .92f to bg.copy(.9f), 1f to bg)
     series -> Brush.verticalGradient(.15f to clear, .33f to bg.copy(.6f), .46f to bg)
     compact -> Brush.verticalGradient(.27f to clear, .43f to bg.copy(.72f), .51f to bg)
     else -> Brush.verticalGradient(.34f to clear, .61f to bg.copy(.93f), .72f to bg)
   }
   val top = Brush.verticalGradient(0f to Color(0xFF080E1A).copy(if (series) .79f else .65f), .22f to Color.Transparent)
   onDrawBehind {
-    drawRect(top)
+    if (!pick) drawRect(top)
     drawRect(bottom)
     drawRect(left)
   }

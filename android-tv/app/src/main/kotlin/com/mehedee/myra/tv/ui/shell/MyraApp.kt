@@ -1,18 +1,15 @@
 package com.mehedee.myra.tv.ui.shell
 
 import android.net.Uri
+import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.unit.dp
-import com.mehedee.myra.tv.ui.components.TvClock
-import com.mehedee.myra.tv.ui.theme.Motion
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -20,13 +17,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -34,24 +32,33 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.mehedee.myra.tv.ui.components.MyraIcons
+import com.mehedee.myra.tv.ui.components.TvClock
 import com.mehedee.myra.tv.ui.home.HomeScreen
 import com.mehedee.myra.tv.ui.model.LibraryUiSource
 import com.mehedee.myra.tv.ui.model.TitleCard
 import com.mehedee.myra.tv.ui.model.TitleKind
-import com.mehedee.myra.tv.ui.pages.ComingPage
-import com.mehedee.myra.tv.ui.pages.WatchlistScreen
+import com.mehedee.myra.tv.ui.pages.*
 import com.mehedee.myra.tv.ui.series.SeriesScreen
 import com.mehedee.myra.tv.ui.theme.LocalReducedMotion
+import com.mehedee.myra.tv.ui.theme.Motion
 import com.mehedee.myra.tv.ui.theme.MyraColors
 import com.mehedee.myra.tv.ui.theme.MyraTheme
 import com.mehedee.myra.tv.ui.title.TitleScreen
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 @Composable
-fun MyraApp(source: LibraryUiSource, play: PlayActions, onExit: () -> Unit) {
+fun MyraApp(
+  source: LibraryUiSource,
+  play: PlayActions,
+  onExit: () -> Unit,
+  setup: Flow<SetupUiState> = remember { flowOf(SetupUiState(status = "Setup server unavailable")) },
+) {
   MyraTheme {
     val nav = rememberNavController()
     val scope = rememberCoroutineScope()
+    var micRequest by rememberSaveable { mutableStateOf(0) }
     val exit by rememberUpdatedState(onExit)
     var railFocused by remember { mutableStateOf(false) }
     var menuFromRail by remember { mutableStateOf(false) }
@@ -118,6 +125,8 @@ fun MyraApp(source: LibraryUiSource, play: PlayActions, onExit: () -> Unit) {
         openTitle = ::openTitle,
         openHome = { nav.popBackStack("home", inclusive = false) },
         showSettings = { nav.navigate("settings") },
+        showSetup = { nav.navigate("setup") },
+        showPick = { nav.navigate("pick/${Uri.encode(it)}") },
         showCardMenu = ::cardMenu,
         showMenu = ::showMenu,
       )
@@ -131,6 +140,11 @@ fun MyraApp(source: LibraryUiSource, play: PlayActions, onExit: () -> Unit) {
     val fade = if (LocalReducedMotion.current) 0 else Motion.page
 
     fun select(destination: Destination) {
+      if (destination == Destination.Search) {
+        micRequest = 0
+        nav.navigate("search")
+        return
+      }
       nav.navigate(destination.route) {
         popUpTo(nav.graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true
@@ -150,8 +164,11 @@ fun MyraApp(source: LibraryUiSource, play: PlayActions, onExit: () -> Unit) {
     CompositionLocalProvider(LocalShell provides shell) {
       Box(
         Modifier.fillMaxSize().background(MyraColors.bg).onKeyEvent {
-          if (shell.menu != null || it.key != Key.Search || it.type != KeyEventType.KeyUp) return@onKeyEvent false
-          select(Destination.Search)
+          if (shell.menu != null || it.type != KeyEventType.KeyUp ||
+            (it.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_SEARCH && it.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_VOICE_ASSIST)
+          ) return@onKeyEvent false
+          micRequest++
+          if (route != "search") nav.navigate("search")
           true
         }
       ) {
@@ -164,17 +181,19 @@ fun MyraApp(source: LibraryUiSource, play: PlayActions, onExit: () -> Unit) {
           popExitTransition = { fadeOut(tween(fade)) },
         ) {
           composable("home") { HomeScreen() }
-          composable("search") { ComingPage("Search", MyraIcons.search, "Voice and keyboard search arrive in a later build.") }
-          composable("movies") { ComingPage("Movies", MyraIcons.movie, "The film grid and filters arrive in a later build.") }
-          composable("series") { ComingPage("Series", MyraIcons.series, "The series grid and filters arrive in a later build.") }
+          composable("search") { SearchScreen(micRequest) }
+          composable("movies") { BrowseScreen(TitleKind.Movie) }
+          composable("series") { BrowseScreen(TitleKind.Series) }
+          composable("pick/{mood}") { PickScreen(it.arguments?.getString("mood") ?: "any") }
+          composable("setup") { SetupScreen(setup) { nav.popBackStack() } }
           composable("watchlist") { WatchlistScreen() }
-          composable("settings") { ComingPage("Settings", MyraIcons.settings, "Sources, metadata and player settings arrive in a later build.") }
+          composable("settings") { SettingsScreen() }
           composable("title/{id}?similar={similar}&from={from}") {
             TitleScreen(it.arguments?.getString("id").orEmpty(), it.arguments?.getString("similar") == "true", it.arguments?.getString("from") ?: "Home")
           }
           composable("show/{id}") { SeriesScreen(it.arguments?.getString("id").orEmpty()) }
         }
-        if (top != null) {
+        if (top != null && top != Destination.Search) {
           Rail(top, status, ::select, { railFocused = it })
           // Detail pages leave Back to the navigation stack. Top-level pages step out in order:
           // page (Home: rows to hero), rail, then Home or the exit question.
@@ -189,7 +208,7 @@ fun MyraApp(source: LibraryUiSource, play: PlayActions, onExit: () -> Unit) {
             }
           }
         }
-        if (shell.menu == null) TvClock(Modifier.align(Alignment.TopEnd).padding(top = 32.dp, end = 51.dp))
+        if (shell.menu == null && route != "setup") TvClock(Modifier.align(Alignment.TopEnd).padding(top = 32.dp, end = 51.dp))
         shell.menu?.let { menu ->
           SidePanel(menu) {
             val parent = menu.parent

@@ -12,7 +12,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import com.mehedee.myra.tv.ui.components.EmptyState
@@ -30,15 +29,6 @@ import com.mehedee.myra.tv.ui.shell.remembersFocus
 import com.mehedee.myra.tv.ui.theme.Layout
 import com.mehedee.myra.tv.ui.theme.MyraType
 import com.mehedee.myra.tv.ui.theme.Spacing
-
-/** A rail destination that is not built yet. */
-@Composable
-fun ComingPage(title: String, icon: ImageVector, message: String) {
-  val shell = LocalShell.current
-  val memory = rememberFocusMemory("action")
-  EmptyState(icon, title, message, "Go to Home", { shell.openHome() }, buttonModifier = Modifier.remembersFocus(memory, "action"))
-  PageFocus(memory)
-}
 
 @Composable
 fun WatchlistScreen() {

@@ -101,7 +101,7 @@ fun Rail(
       .background(if (expanded) expandedScrim else collapsedScrim))
     Row(Modifier.padding(start = 50.dp, top = 29.dp), verticalAlignment = Alignment.CenterVertically) {
       Icon(MyraIcons.mark, "Myra", tint = Color.Unspecified)
-      Text("Myra", Modifier.padding(start = 7.dp), style = MyraType.wordmark)
+      if (expanded || current == Destination.Home) Text("Myra", Modifier.padding(start = 7.dp), style = MyraType.wordmark)
     }
     if (status != null) {
       if (expanded) {

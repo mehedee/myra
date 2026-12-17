@@ -97,7 +97,7 @@ fun HomeScreen() {
       ErrorState(load.message, retry, buttonModifier = Modifier.remembersFocus(memory, "retry"))
       PageFocus(memory)
     }
-    is Load.Ready -> if (load.value.hero == null && load.value.rows.isEmpty()) {
+    is Load.Ready -> if (load.value.hero == null && load.value.rows.all { it.id in shell.hiddenRows }) {
       val memory = rememberFocusMemory("action")
       EmptyState(
         MyraIcons.movie,
@@ -109,7 +109,7 @@ fun HomeScreen() {
       )
       PageFocus(memory)
     } else {
-      HomeContent(load.value)
+      HomeContent(load.value.copy(rows = load.value.rows.filterNot { it.id in shell.hiddenRows }))
     }
   }
 }
@@ -301,7 +301,6 @@ private fun HeroButtons(card: TitleCard, memory: FocusMemory) {
 @Composable
 private fun RowSection(row: HomeRow, page: FocusMemory) {
   val shell = LocalShell.current
-  val scope = rememberCoroutineScope()
   val keys = remember(row) { row.keys() }
   val inRow = rememberFocusMemory(keys.firstOrNull().orEmpty())
   LaunchedEffect(keys) { if (inRow.key !in keys) inRow.key = keys.firstOrNull().orEmpty() }
@@ -339,8 +338,8 @@ private fun RowSection(row: HomeRow, page: FocusMemory) {
             Chip(
               mood.label,
               mood.selected,
-              onClick = { scope.launch { shell.source.selectMood(if (mood.selected) null else mood.id) } },
-              modifier = Modifier.remembersFocus(page, key).remembersFocus(inRow, key),
+              onClick = { shell.showPick(mood.id) },
+              modifier = Modifier.remembersFocus(page, key).remembersFocus(inRow, key).testTag(key),
             )
           }
         } else {

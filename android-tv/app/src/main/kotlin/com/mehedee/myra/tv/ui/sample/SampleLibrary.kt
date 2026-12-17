@@ -1,13 +1,16 @@
 package com.mehedee.myra.tv.ui.sample
 
+import androidx.paging.*
 import com.mehedee.myra.tv.R
 import com.mehedee.myra.tv.ui.model.Art
+import com.mehedee.myra.tv.ui.model.BrowseFilter
 import com.mehedee.myra.tv.ui.model.EpisodeItem
+import com.mehedee.myra.tv.ui.model.Facet
 import com.mehedee.myra.tv.ui.model.HeroItem
 import com.mehedee.myra.tv.ui.model.HomeFeed
 import com.mehedee.myra.tv.ui.model.HomeRow
 import com.mehedee.myra.tv.ui.model.LibraryUiSource
-import com.mehedee.myra.tv.ui.model.Mood
+import com.mehedee.myra.tv.ui.model.Pick
 import com.mehedee.myra.tv.ui.model.RatingWriter
 import com.mehedee.myra.tv.ui.model.ResumeInfo
 import com.mehedee.myra.tv.ui.model.RowStyle
@@ -16,8 +19,10 @@ import com.mehedee.myra.tv.ui.model.TitleCard
 import com.mehedee.myra.tv.ui.model.TitleDetail
 import com.mehedee.myra.tv.ui.model.TitleKind
 import com.mehedee.myra.tv.ui.model.VersionInfo
+import com.mehedee.myra.tv.ui.model.pickMoods
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -30,13 +35,14 @@ class SampleLibrary : LibraryUiSource, RatingWriter {
     val watchedEpisodes: Set<String>,
     val ratings: Map<String, Int> = emptyMap(),
     val mood: String? = null,
+    val deferred: Set<String> = emptySet(),
   )
 
   private val movies = listOf(
     "The Last Orbit", "Monsoon Letters", "North of Winter", "Paper Boats", "Paper Lanterns",
     "Northbound", "The Last Cartographer", "Ember Season", "Low Tide", "Orbit of Small Things",
     "The Glassblower", "Copper Sky", "Distant Letters", "Second Lantern", "Static Bloom",
-    "The Long Acre", "Winter Arithmetic", "Harbour Lights", "Blue Hour", "The Ninth Bridge",
+    "The Long Acre", "Winter in Dhaka", "Winter Song", "Harbour Lights", "Blue Hour", "The Ninth Bridge",
     "Saffron Station", "Cold Signal", "River of Names", "The Borrowed Summer", "Hollow Crown Road",
     "Tidewater", "A Map of Rain", "The Kite Makers", "Dust and Marigold", "Silent Engine",
     "Far Shore", "The Clockmender", "Red Terrace", "Midnight Orchard", "Open Water",
@@ -80,7 +86,8 @@ class SampleLibrary : LibraryUiSource, RatingWriter {
       "Red Temple" -> 2022
       "Monsoon Letters", "Paper Boats" -> 2024
       "The Last Orbit", "Seoul After Dark" -> 2025
-      "North of Winter" -> 2023
+      "North of Winter", "Winter in Dhaka" -> 2023
+      "Winter Song" -> 2024
       else -> 2012 + (i * 5) % 14
     }
     val id = if (series) "series|${name.lowercase()}|" else "movie|${name.lowercase()}|$year"
@@ -96,7 +103,7 @@ class SampleLibrary : LibraryUiSource, RatingWriter {
       rating = listOf("PG", "PG-13", "TV-14", "R")[i % 4],
       quality = listOf("4K", "1080p", "1080p", "720p")[i % 4],
       synopsis = synopses[i % synopses.size],
-      language = "English",
+      language = "English", genre = (genres + "Documentary")[i % 8],
     )
     val featured = base.copy(rating = null, quality = "4K")
     return when (name) {
@@ -112,6 +119,8 @@ class SampleLibrary : LibraryUiSource, RatingWriter {
         poster = art(R.drawable.sample_orbit_poster),
       )
       "Monsoon Letters" -> featured.copy(
+        genre = "Romance", lengthLabel = "1h 38m", score = "8.1",
+        synopsis = "When a letter arrives twenty years late, two old friends retrace a rainy summer through Dhaka.",
         language = "Bangla", backdrop = art(R.drawable.sample_letters),
         tile = art(R.drawable.sample_letters_tile), poster = art(R.drawable.sample_letters_poster),
       )
@@ -119,7 +128,11 @@ class SampleLibrary : LibraryUiSource, RatingWriter {
         backdrop = art(R.drawable.sample_winter), tile = art(R.drawable.sample_winter_tile),
         poster = art(R.drawable.sample_winter_poster),
       )
-      "Paper Boats" -> featured.copy(language = "Malayalam", poster = art(), backdrop = art())
+      "Winter in Dhaka" -> featured.copy(
+        language = "Bangla", backdrop = art(R.drawable.sample_letters),
+        poster = art(R.drawable.sample_letters_tile).copy(overlayTitle = true),
+      )
+      "Winter Song", "Paper Boats" -> featured.copy(language = "Malayalam", poster = art(), backdrop = art())
       "Seoul After Dark" -> featured.copy(
         language = "Korean", backdrop = art(R.drawable.sample_seoul),
         tile = art(R.drawable.sample_seoul_tile), poster = art(R.drawable.sample_seoul_poster),
@@ -147,7 +160,7 @@ class SampleLibrary : LibraryUiSource, RatingWriter {
 
   private val state = MutableStateFlow(
     State(
-      watchlist = listOf(films[6], series[2], films[11], films[19], series[5], films[27], films[3]).map { it.id },
+      watchlist = listOf(films[6], series[2], films[11], films[19], series[5], films[27], films[3], films[1]).map { it.id },
       watched = setOf(films[9].id, films[14].id),
       watchedEpisodes = buildSet {
         for (show in series.take(3)) {
@@ -179,11 +192,10 @@ class SampleLibrary : LibraryUiSource, RatingWriter {
     val upNext = inProgress.keys.map { s.decorate(byId.getValue(it)) }.filter { it.resume != null }
     fun cards(list: List<TitleCard>) = list.map { s.decorate(it) }
     val recommended = listOf(films[0], series[2], films[1], films[2], films[3], series[1]) + films.drop(20).take(12)
-    val moods = listOf("light" to "Light and easy", "tense" to "Edge of your seat", "moving" to "Something moving", "short" to "Under 100 minutes", "new" to "Surprise me")
     val rows = listOf(
       HomeRow("upnext", "Up Next", RowStyle.Landscape, upNext.drop(1)),
-      HomeRow("moods", "Tonight's pick", RowStyle.Moods, moods = moods.map { Mood(it.first, it.second, it.first == s.mood) }),
-      HomeRow("recommended", "Recommended", RowStyle.Poster, cards(if (s.mood == null) recommended else recommended.reversed())),
+      HomeRow("moods", "Tonight's pick", RowStyle.Moods, moods = pickMoods.map { it.copy(selected = it.id == s.mood) }),
+      HomeRow("recommended", "Recommended", RowStyle.Poster, cards(recommended)),
       HomeRow("recent", "Recently Added", RowStyle.Poster, cards(films.takeLast(10).reversed() + series.takeLast(5))),
       HomeRow("watchlist", "Watchlist", RowStyle.Poster, s.watchlist.map { s.decorate(byId.getValue(it)) }),
       HomeRow("action", "Action", RowStyle.Poster, cards(films.filterIndexed { i, _ -> i % 4 == 1 })),
@@ -301,4 +313,84 @@ class SampleLibrary : LibraryUiSource, RatingWriter {
   }
 
   override suspend fun selectMood(moodId: String?) = state.update { it.copy(mood = moodId) }
+
+  override fun search(query: String) = state.map { s ->
+    val term = query.trim().lowercase()
+    if (term.isEmpty()) emptyList() else catalogue.asSequence()
+      .filter { card ->
+        val title = card.title.lowercase()
+        term in title || (term.length >= 4 && title.split(' ').any { word ->
+          word.length == term.length && word.indices.count { word[it] != term[it] } <= 1
+        })
+      }.take(30).map { s.decorate(it) }.toList()
+  }
+
+  private fun minutes(card: TitleCard) = when (card) {
+    films[0] -> 124
+    films[1] -> 98
+    else -> 92 + films.indexOf(card) * 13 % 58
+  }
+
+  override fun pick(moodId: String?, excluded: Set<String>) = state.map { s ->
+    val card = films.firstOrNull {
+      it.id !in excluded && it.id !in s.deferred && it.id !in s.watched && when (moodId) {
+        "cosy", "feelGood" -> it.genre in listOf("Romance", "Comedy", "Adventure")
+        "thrilling" -> it.genre in listOf("Thriller", "Adventure", "Action")
+        "funny" -> it.genre == "Comedy"
+        "mindBending" -> it.genre in listOf("Sci-Fi", "Mystery", "Thriller")
+        "short" -> minutes(it) <= 95
+        "background" -> it.genre in listOf("Comedy", "Documentary")
+        "learn" -> it.genre == "Documentary"
+        else -> true
+      }
+    } ?: return@map null
+    val reason = when {
+      moodId == "cosy" && card.genre == "Romance" && card.id in s.watchlist -> "A cosy romance from your watchlist"
+      card.id in s.watchlist -> "From your watchlist"
+      else -> "An unwatched ${card.genre?.lowercase()} film from your library"
+    }
+    Pick(s.decorate(card).copy(lengthLabel = card.lengthLabel), reason, minutes(card))
+  }
+
+  override suspend fun deferPick(titleId: String) = state.update { it.copy(deferred = it.deferred + titleId) }
+
+  private fun TitleCard.value(facet: Facet): String? = when (facet) {
+    Facet.Genre -> genre
+    Facet.Language -> language
+    Facet.Year -> year?.toString()
+    Facet.Quality -> quality
+    Facet.Source -> if (quality == "720p") "Archive" else "Living room server"
+  }
+
+  override fun facets(kind: TitleKind) = flowOf(Facet.entries.associateWith { facet ->
+    catalogue.filter { it.kind == kind }.mapNotNull { it.value(facet) }.distinct().sorted()
+  })
+
+  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+  override fun browse(kind: TitleKind, filter: BrowseFilter) = state.flatMapLatest { s ->
+    Pager(PagingConfig(pageSize = 12, initialLoadSize = 18, enablePlaceholders = false, maxSize = 48)) {
+      object : PagingSource<Int, TitleCard>() {
+        override fun getRefreshKey(state: PagingState<Int, TitleCard>) = state.anchorPosition
+        override suspend fun load(params: LoadParams<Int>): LoadResult<Int, TitleCard> {
+          val offset = params.key ?: 0
+          val start = if (params is LoadParams.Prepend) (offset - params.loadSize).coerceAtLeast(0) else offset
+          val count = if (params is LoadParams.Prepend) offset - start else params.loadSize
+          val results = catalogue.asSequence().filter { card ->
+            card.kind == kind && (!filter.unwatchedOnly || card.id !in s.watched) &&
+              filter.values.all { (facet, value) -> card.value(facet) == value } &&
+              when (filter.category) {
+                "All" -> true
+                "Other Languages" -> card.language != "English"
+                else -> card.genre == filter.category
+              }
+          }.drop(start).take(count + 1).map { s.decorate(it) }.toList()
+          return LoadResult.Page(
+            results.take(count),
+            start.takeIf { it > 0 },
+            (start + count).takeIf { results.size > count },
+          )
+        }
+      }
+    }.flow
+  }
 }

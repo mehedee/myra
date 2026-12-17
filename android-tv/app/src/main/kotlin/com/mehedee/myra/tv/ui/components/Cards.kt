@@ -42,10 +42,11 @@ fun PosterCard(
   Column(Modifier.width(PosterSize.width)) {
     FocusSurface(onClick, card.description(), MyraShapes.card, modifier.size(PosterSize), onLongClick, onPlayKey) {
       CardArt(card.poster, PosterSize, Modifier.fillMaxSize())
-      if (card.poster.url == null && card.poster.drawable == null) {
+      if (card.poster.overlayTitle || (card.poster.url == null && card.poster.drawable == null)) {
+        if (card.poster.overlayTitle) Box(Modifier.fillMaxSize().background(similarShade))
         Text(
           card.title, Modifier.align(Alignment.BottomStart).padding(12.dp),
-          style = MyraType.title.copy(fontSize = 22.5.sp, letterSpacing = (-1).sp, fontWeight = FontWeight.Bold),
+          style = MyraType.title.copy(fontSize = if (card.title.split(" ").any { it.length >= 9 }) 17.sp else 22.5.sp, letterSpacing = (-1).sp, fontWeight = FontWeight.Bold),
           maxLines = 5, overflow = TextOverflow.Ellipsis,
         )
       }

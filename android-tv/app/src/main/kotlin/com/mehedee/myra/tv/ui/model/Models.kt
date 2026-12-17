@@ -9,7 +9,7 @@ import androidx.compose.runtime.Immutable
  * the UI uses an optional pre-sized [drawable] or a fallback palette (ARGB).
  */
 @Immutable
-data class Art(val url: String? = null, val startColor: Long, val endColor: Long, val drawable: Int? = null)
+data class Art(val url: String? = null, val startColor: Long, val endColor: Long, val drawable: Int? = null, val overlayTitle: Boolean = false)
 
 enum class TitleKind { Movie, Series }
 
@@ -150,3 +150,19 @@ fun List<EpisodeItem>.nextForAutoplay(currentId: String): EpisodeItem? {
     !it.missing && it.versionId != null && it.season == current.season && it.number == current.number + 1
   }
 }
+
+val pickMoods = listOf(
+  Mood("any", "Any mood"), Mood("cosy", "Cosy"), Mood("thrilling", "Thrilling"),
+  Mood("funny", "Funny"), Mood("mindBending", "Mind-bending"), Mood("feelGood", "Feel-good"),
+  Mood("short", "Something short"), Mood("background", "Background"), Mood("learn", "Learn something"),
+)
+
+data class Pick(val card: TitleCard, val reason: String, val minutes: Int?)
+
+enum class Facet { Genre, Language, Year, Quality, Source }
+
+data class BrowseFilter(
+  val category: String = "All",
+  val values: Map<Facet, String> = emptyMap(),
+  val unwatchedOnly: Boolean = false,
+)
