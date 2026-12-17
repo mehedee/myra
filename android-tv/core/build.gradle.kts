@@ -6,6 +6,7 @@ kotlin { jvmToolchain(17) }
 dependencies {
   implementation(libs.serialization.json)
   implementation(libs.coroutines.core)
+  implementation(libs.jsoup)
   testImplementation(libs.junit)
   testImplementation(libs.coroutines.test)
 }
