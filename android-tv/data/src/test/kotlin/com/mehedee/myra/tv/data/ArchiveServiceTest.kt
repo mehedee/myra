@@ -3,6 +3,9 @@ package com.mehedee.myra.tv.data
 import com.mehedee.myra.tv.core.AppleDate
 import com.mehedee.myra.tv.core.ArchiveException
 import com.mehedee.myra.tv.core.ArchiveReader
+import com.mehedee.myra.tv.core.HomeCategoryPreferences
+import com.mehedee.myra.tv.core.home.settingHidden
+import com.mehedee.myra.tv.core.home.settingPinned
 import com.mehedee.myra.tv.data.archive.ImportMode
 import com.mehedee.myra.tv.data.archive.ImportPreview
 import kotlinx.coroutines.runBlocking
@@ -130,6 +133,26 @@ class ArchiveServiceTest {
     assertEquals(setOf(clean), exported.recommendationFeedback!!.dismissed.keys)
     assertEquals("1080p", exported.titleQualities!!.getValue(clean))
     assertEquals(setOf("http://library.test/media/a.mkv"), exported.history.keys)
+  }
+
+  @Test
+  fun homeChoicesPersistExportAndMerge() = runBlocking<Unit> {
+    repository.updateHomeCategories { it.settingPinned("anime", true).settingHidden("tv-series", true) }
+    repository.updateHomeCategories { it.copy(sectionOrder = listOf("latest", "recent")) }
+    val saved = local().homeCategories!!
+    assertEquals(setOf("anime"), saved.pinned)
+    assertEquals(setOf("tv-series"), saved.hidden)
+    val bytes = repository.exportArchive()
+    assertEquals(saved, ArchiveReader.read(bytes).personal.homeCategories)
+
+    // Like the Mac, a merge keeps this device's choices and fills them only where it has none.
+    repository.updateHomeCategories { HomeCategoryPreferences() }
+    repository.importArchive(ArchiveReader.read(bytes), ImportMode.MERGE)
+    assertEquals(HomeCategoryPreferences(), local().homeCategories)
+    Library().use { other ->
+      other.repository.importArchive(ArchiveReader.read(bytes), ImportMode.MERGE)
+      assertEquals(saved, PersonalStore(other.db).load().homeCategories)
+    }
   }
 
   @Test

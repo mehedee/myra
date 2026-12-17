@@ -10,6 +10,7 @@ import androidx.room.withTransaction
 import com.mehedee.myra.tv.core.AppleDate
 import com.mehedee.myra.tv.core.EntertainmentArchive
 import com.mehedee.myra.tv.core.EntertainmentPersonalData
+import com.mehedee.myra.tv.core.HomeCategoryPreferences
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.MatchCorrection
 import com.mehedee.myra.tv.core.Metadata
@@ -368,6 +369,10 @@ class MyraRepository internal constructor(
     val next = if (quality == null) map - titleId else map + (titleId to quality)
     it.copy(titleQualities = next.ifEmpty { null })
   }
+
+  /** Edits the Home choices the Mac also keeps; [edit] runs inside the write's transaction. */
+  suspend fun updateHomeCategories(edit: (HomeCategoryPreferences) -> HomeCategoryPreferences) =
+    change { it.copy(homeCategories = edit(it.homeCategories ?: HomeCategoryPreferences())) }
 
   // Playback
 

@@ -8,6 +8,7 @@ import androidx.paging.PagingData
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
 import com.mehedee.myra.tv.core.EntertainmentPersonalData
+import com.mehedee.myra.tv.core.HomeCategoryPreferences
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.SeriesOutline
 import com.mehedee.myra.tv.core.home.*
@@ -56,7 +57,7 @@ class RepositoryLibrary(
   private val zone: () -> ZoneId = ZoneId::systemDefault,
   private val weekend: () -> Set<DayOfWeek> = ::deviceWeekend,
   private val minimumRebuildGap: Long = 2_000,
-) : LibraryUiSource, RatingWriter, LibrarySettings, MatchFixer {
+) : LibraryUiSource, RatingWriter, LibrarySettings, MatchFixer, HomeCustomiser {
   private val catalogue = MutableStateFlow<Catalogue?>(null)
   private val mood = MutableStateFlow<String?>(null)
   private val preferences = MutableStateFlow<PlayerChoices?>(null)
@@ -156,7 +157,9 @@ class RepositoryLibrary(
     var written: HomeSnapshot? = null
     combine(catalogue, marks, mood, weekendDays, ::HomeInput).collectLatest { (current, marks, mood, weekend) ->
       val snapshot = if (current == null) {
-        withContext(io) { HomeSnapshot.read(snapshotFile) } ?: return@collectLatest
+        // Rows saved under other Home choices would bring back what the user hid.
+        val stamp = HomeSnapshot.stamp(marks.personal.homeCategories)
+        withContext(io) { HomeSnapshot.read(snapshotFile) }?.takeIf { it.choices == stamp } ?: return@collectLatest
       } else {
         arrange(current, marks, weekend)
       }
@@ -181,7 +184,8 @@ class RepositoryLibrary(
   /** Decides which titles each row shows. */
   private suspend fun arrange(current: Catalogue, marks: Marks, weekend: Set<DayOfWeek>): HomeSnapshot {
     val index = current.index
-    if (index.count == 0) return HomeSnapshot(null, "", emptyList())
+    val choices = HomeSnapshot.stamp(marks.personal.homeCategories)
+    if (index.count == 0) return HomeSnapshot(null, "", emptyList(), choices)
     val personal = marks.personal
     val watching = marks.resume.keys.toList()
     val projection = index.project(personal).copy(continueWatching = watching)
@@ -198,7 +202,7 @@ class RepositoryLibrary(
       val after = if (result.firstOrNull()?.id == UP_NEXT_ROW) 1 else 0
       result.add(after, HomeSnapshot.Row(MOODS_ROW, "Tonight's pick", RowStyle.Moods, emptyList()))
     }
-    return HomeSnapshot(hero, if (watching.isNotEmpty()) "Continue watching" else "Tonight's pick", result)
+    return HomeSnapshot(hero, if (watching.isNotEmpty()) "Continue watching" else "Tonight's pick", result, choices)
   }
 
   private fun CatalogueRow.snapshot() =
@@ -234,6 +238,67 @@ class RepositoryLibrary(
       if (found == 0) delay(ENRICH_REST)
     }
   }
+
+  // Customise Home
+
+  override fun homeChoices(): Flow<HomeChoices> {
+    indexer.start()
+    return combine(catalogue, data.personal) { current, personal ->
+      val preferences = personal.homeCategories ?: HomeCategoryPreferences()
+      // Tonight keeps its place at the top, so it can only be shown or hidden.
+      val movable = sections(preferences)
+      val rows = listOf(sectionChoice(HomeSection.TONIGHT, preferences)) + movable.mapIndexed { index, section ->
+        sectionChoice(section, preferences).copy(canMoveUp = index > 0, canMoveDown = index < movable.lastIndex)
+      }
+      val arranged = preferences.arrange(current?.index?.browseCategories.orEmpty())
+      HomeChoices(rows, arranged.mapIndexed { index, row ->
+        HomeChoice(
+          row.id, row.category.displayName, category = true, shown = !row.isHidden, pinned = row.isPinned,
+          // Pinned categories stay above the rest, so a move never crosses that line.
+          canMoveUp = arranged.getOrNull(index - 1)?.isPinned == row.isPinned,
+          canMoveDown = arranged.getOrNull(index + 1)?.isPinned == row.isPinned,
+        )
+      })
+    }.distinctUntilChanged().flowOn(compute)
+  }
+
+  /** The movable sections that the TV draws; it has no Browse row. */
+  private fun sections(preferences: HomeCategoryPreferences) =
+    preferences.arrangedSections().filter { it != HomeSection.BROWSE }
+
+  private fun sectionChoice(section: HomeSection, preferences: HomeCategoryPreferences) =
+    HomeChoice(section.id, section.title, category = false, shown = preferences.isShown(section))
+
+  override suspend fun setHomeShown(choice: HomeChoice, shown: Boolean) = data.updateHomeCategories { preferences ->
+    if (choice.category) preferences.settingHidden(choice.id, !shown)
+    else HomeSection.fromId(choice.id)?.let { preferences.settingSectionHidden(it, !shown) } ?: preferences
+  }
+
+  override suspend fun moveHomeChoice(choice: HomeChoice, offset: Int) {
+    val categories = catalogue.value?.index?.browseCategories.orEmpty()
+    data.updateHomeCategories { preferences ->
+      if (choice.category) {
+        val ids = preferences.arrange(categories).map { it.id }
+        val index = ids.indexOf(choice.id)
+        if (index < 0) preferences else preferences.moving(choice.id, index + offset, ids)
+      } else {
+        val visible = sections(preferences)
+        val index = visible.indexOfFirst { it.id == choice.id }
+        val other = visible.getOrNull(index + offset)
+        if (index < 0 || other == null) preferences
+        else {
+          val order = preferences.arrangedSections().map { it.id }.toMutableList()
+          java.util.Collections.swap(order, order.indexOf(choice.id), order.indexOf(other.id))
+          preferences.copy(sectionOrder = order)
+        }
+      }
+    }
+  }
+
+  override suspend fun setHomePinned(id: String, pinned: Boolean) =
+    data.updateHomeCategories { it.settingPinned(id, pinned) }
+
+  override suspend fun resetHome() = data.updateHomeCategories { HomeCategoryPreferences() }
 
   // Titles and series
 

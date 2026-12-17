@@ -1,6 +1,7 @@
 package com.mehedee.myra.tv.library
 
 import com.mehedee.myra.tv.core.*
+import com.mehedee.myra.tv.core.HomeCategoryPreferences
 import com.mehedee.myra.tv.data.ContinueWatching
 import com.mehedee.myra.tv.data.MatchCandidate
 import com.mehedee.myra.tv.data.Source
@@ -62,6 +63,9 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
   }
   override suspend fun setRating(titleId: String, stars: Int?) {}
   override suspend fun notTonight(titleId: String) {}
+  override suspend fun updateHomeCategories(edit: (HomeCategoryPreferences) -> HomeCategoryPreferences) {
+    data.value = data.value.copy(homeCategories = edit(data.value.homeCategories ?: HomeCategoryPreferences()))
+  }
   override suspend fun saveProgress(fileUrl: String, seconds: Double, duration: Double) {
     saved.add(Triple(fileUrl, seconds, duration))
   }

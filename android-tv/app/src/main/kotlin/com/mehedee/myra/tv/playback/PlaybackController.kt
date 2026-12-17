@@ -127,6 +127,8 @@ internal class PlaybackController(
   }
 
   private fun fail(text: String) {
+    // An item that could not be restored must not be tried again on the next launch.
+    if (restoring) forget()
     restoring = false
     message(text)
   }
@@ -163,7 +165,13 @@ internal class PlaybackController(
 
   fun close(id: Int) {
     if (session?.id != id) return
+    // A version switch still being prepared must not open the player again.
+    pending?.cancel()
     session = null
+    forget()
+  }
+
+  private fun forget() {
     listOf(TITLE, URL, VLC, POSITION, QUALITY).forEach { state.remove<Any>(it) }
   }
 

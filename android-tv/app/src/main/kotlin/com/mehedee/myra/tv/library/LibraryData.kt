@@ -1,6 +1,7 @@
 package com.mehedee.myra.tv.library
 
 import com.mehedee.myra.tv.core.EntertainmentPersonalData
+import com.mehedee.myra.tv.core.HomeCategoryPreferences
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.SkipMarkers
 import com.mehedee.myra.tv.core.Title
@@ -33,6 +34,7 @@ interface LibraryData {
   suspend fun toggleWatched(titleId: String)
   suspend fun setRating(titleId: String, stars: Int?)
   suspend fun notTonight(titleId: String)
+  suspend fun updateHomeCategories(edit: (HomeCategoryPreferences) -> HomeCategoryPreferences)
   suspend fun saveProgress(fileUrl: String, seconds: Double, duration: Double)
   suspend fun playbackEnded(fileUrl: String)
   suspend fun playbackPosition(fileUrl: String): Pair<Double, Double>?
@@ -78,6 +80,9 @@ class RepositoryData(private val repository: MyraRepository) : LibraryData {
   override suspend fun toggleWatched(titleId: String) = repository.toggleWatched(titleId)
   override suspend fun setRating(titleId: String, stars: Int?) = repository.setRating(titleId, stars)
   override suspend fun notTonight(titleId: String) = repository.react(titleId, Reaction.NOT_TONIGHT)
+  override suspend fun updateHomeCategories(edit: (HomeCategoryPreferences) -> HomeCategoryPreferences) {
+    repository.updateHomeCategories(edit)
+  }
   override suspend fun saveProgress(fileUrl: String, seconds: Double, duration: Double) =
     repository.saveProgress(fileUrl, seconds, duration)
   override suspend fun playbackEnded(fileUrl: String) {

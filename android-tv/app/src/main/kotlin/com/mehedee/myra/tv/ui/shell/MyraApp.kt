@@ -139,6 +139,7 @@ fun MyraApp(
         openHome = { nav.popBackStack("home", inclusive = false) },
         showSettings = { nav.navigate("settings") },
         showSetup = { nav.navigate("setup") },
+        showCustomiseHome = { nav.navigate("customise") },
         showPick = { nav.navigate("pick/${Uri.encode(it)}") },
         showCardMenu = ::cardMenu,
         showMenu = ::showMenu,
@@ -203,6 +204,7 @@ fun MyraApp(
           composable("setup") { SetupScreen(setup) { nav.popBackStack() } }
           composable("watchlist") { WatchlistScreen() }
           composable("settings") { SettingsScreen() }
+          composable("customise") { CustomiseHomeScreen() }
           composable("title/{id}?similar={similar}&from={from}") {
             TitleScreen(it.arguments?.getString("id").orEmpty(), it.arguments?.getString("similar") == "true", it.arguments?.getString("from") ?: "Home")
           }

@@ -63,11 +63,11 @@ class Shell(
   val showSettings: () -> Unit,
   val showPick: (String) -> Unit,
   val showSetup: () -> Unit,
+  val showCustomiseHome: () -> Unit,
   val showCardMenu: (TitleCard) -> Unit,
   val showMenu: (MenuSpec) -> Unit,
 ) {
   var recent by mutableStateOf(listOf<String>())
-  var hiddenRows by mutableStateOf(setOf<String>())
   var page: FocusMemory? = null
   /** Set by a page that uses Back itself. Returns true when it did. */
   var pageBack: (() -> Boolean)? = null

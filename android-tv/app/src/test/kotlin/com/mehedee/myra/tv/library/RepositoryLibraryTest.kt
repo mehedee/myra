@@ -5,6 +5,7 @@ package com.mehedee.myra.tv.library
 import android.icu.util.Calendar
 import android.icu.util.ULocale
 import com.mehedee.myra.tv.core.EpisodeInfo
+import com.mehedee.myra.tv.core.HomeCategoryPreferences
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.Metadata
 import com.mehedee.myra.tv.core.Title
@@ -214,5 +215,49 @@ class RepositoryLibraryTest {
     val details = record(library(data).title(film.id))
     settle()
     assertEquals(film.versions[1].id, details.last()!!.versions.first().id)
+  }
+
+  @Test fun homeRowsFollowTheSavedChoices() = runTest {
+    val data = FakeData(films(10) + show())
+    val library = library(data)
+    val feeds = record(library.home())
+    val choices = record(library.homeChoices())
+    settle()
+    fun ids() = feeds.last().rows.map { it.id }
+    fun section(id: String) = choices.last().sections.first { it.id == id }
+    fun category(id: String) = choices.last().categories.first { it.id == id }
+    assertTrue(ids().containsAll(listOf("moods", "recommended", "recent")))
+    assertFalse("category-tv-series" in ids())
+
+    library.setHomeShown(section("recent"), false)
+    library.setHomeShown(section("tonight"), false)
+    library.setHomePinned("tv-series", true)
+    settle()
+    assertFalse("recent" in ids())
+    assertFalse("moods" in ids())
+    // A pinned category keeps its row however small it is, above the others.
+    assertTrue(ids().indexOf("category-tv-series") in 0 until ids().indexOf("recommended"))
+    assertTrue(category("tv-series").pinned)
+
+    // Past New Episodes, then past the pinned categories.
+    library.moveHomeChoice(section("recommended"), -1)
+    settle()
+    library.moveHomeChoice(section("recommended"), -1)
+    settle()
+    assertTrue(ids().indexOf("recommended") < ids().indexOf("category-tv-series"))
+
+    // The next launch never shows rows saved under other choices.
+    val slow = object : LibraryData by data {
+      override suspend fun forEachTitleBatch(block: suspend (List<Title>) -> Unit) = kotlinx.coroutines.awaitCancellation()
+    }
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    fun restarted() = record(RepositoryLibrary(slow, File(folder, "home.json"), folder, scope = backgroundScope, io = dispatcher, compute = dispatcher).home())
+    val same = restarted()
+    settle()
+    assertFalse("recent" in same.last().rows.map { it.id })
+    library.resetHome()
+    settle()
+    assertTrue("recent" in ids())
+    assertEquals(HomeCategoryPreferences(), data.data.value.homeCategories)
   }
 }

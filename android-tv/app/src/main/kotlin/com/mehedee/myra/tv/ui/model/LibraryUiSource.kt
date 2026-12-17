@@ -79,3 +79,27 @@ interface MatchFixer {
   suspend fun searchMatches(name: String, year: String?, kind: TitleKind): List<MatchOption>
   suspend fun fixMatch(titleId: String, name: String, year: String?, kind: TitleKind, providerId: Int?): FixResult
 }
+
+/** One section or category of Home, as Customise Home lists it. */
+data class HomeChoice(
+  val id: String,
+  val title: String,
+  val category: Boolean,
+  val shown: Boolean,
+  val pinned: Boolean = false,
+  val canMoveUp: Boolean = false,
+  val canMoveDown: Boolean = false,
+)
+
+data class HomeChoices(val sections: List<HomeChoice>, val categories: List<HomeChoice>)
+
+/** Optional capability for sources that keep Home choices. */
+interface HomeCustomiser {
+  fun homeChoices(): Flow<HomeChoices>
+  suspend fun setHomeShown(choice: HomeChoice, shown: Boolean)
+  /** [offset] is -1 for up and 1 for down. */
+  suspend fun moveHomeChoice(choice: HomeChoice, offset: Int)
+  /** Categories only. */
+  suspend fun setHomePinned(id: String, pinned: Boolean)
+  suspend fun resetHome()
+}
