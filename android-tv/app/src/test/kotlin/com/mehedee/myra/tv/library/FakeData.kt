@@ -1,0 +1,91 @@
+package com.mehedee.myra.tv.library
+
+import com.mehedee.myra.tv.core.*
+import com.mehedee.myra.tv.data.ContinueWatching
+import com.mehedee.myra.tv.data.Source
+import com.mehedee.myra.tv.data.TitleDetail
+import com.mehedee.myra.tv.data.TitleState
+import com.mehedee.myra.tv.data.TitleSummary
+import com.mehedee.myra.tv.data.index.IndexProgress
+import com.mehedee.myra.tv.data.setup.SetupState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+
+private const val ROOT = "http://nas.invalid/media/"
+
+internal fun version(path: String, season: Int? = null, episode: Int? = null, seconds: Double = 0.0, duration: Double = 0.0) =
+  Version(
+    MediaFile("s1", "Living room", ROOT, DirectoryEntry(path.substringAfterLast('/'), ROOT + path, EntryKind.FILE, 2_400_000_000, null), path),
+    progressSeconds = seconds, duration = duration, season = season, episode = episode,
+    lastPlayed = if (duration > 0) 1_000 else null,
+  )
+
+internal fun movie(name: String, year: String = "2020") =
+  Title("movie|${name.lowercase()}|$year", name, year, Kind.MOVIE, listOf(version("$name.$year.1080p.mkv")))
+
+/** An in-memory stand-in for the repository. */
+internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
+  val library = MutableStateFlow(titles.associateBy { it.id })
+  val watching = MutableStateFlow(emptyList<ContinueWatching>())
+  val data = MutableStateFlow(EntertainmentPersonalData())
+  val saved = ArrayList<Triple<String, Double, Double>>()
+  val settings = HashMap<String, String>()
+  var builds = 0
+  var stopped = 0
+
+  override val progress = MutableStateFlow(IndexProgress())
+  override val sources = MutableStateFlow(emptyList<Source>())
+  override val personal = data
+  override fun catalogueChanges() = library.map { }
+  override fun continueWatching(limit: Int) = watching
+  override fun watchlist(limit: Int) = combine(data, library) { d, l -> d.watchlist.mapNotNull { l[it]?.let(::summary) } }
+  override fun observeTitle(titleId: String) = combine(library, data) { _, _ -> title(titleId) }
+  override suspend fun title(titleId: String) =
+    library.value[titleId]?.let { TitleDetail(it, TitleState(false, false, false, null, null, false, false, null), null) }
+  override suspend fun summaries(ids: List<String>) = ids.mapNotNull { library.value[it] }.associate { it.id to summary(it) }
+  override suspend fun forEachTitleBatch(block: suspend (List<Title>) -> Unit) {
+    builds++
+    library.value.values.sortedBy { it.name }.chunked(200).forEach { block(it) }
+  }
+
+  private fun summary(title: Title) = TitleSummary(title.id, title.displayName, title.year, title.kind, null, null, 0)
+
+  override suspend fun toggleWatchlist(titleId: String) {
+    val list = data.value.watchlist
+    data.value = data.value.copy(watchlist = if (titleId in list) list - titleId else list + titleId)
+  }
+  override suspend fun toggleWatched(titleId: String) {
+    val list = data.value.watched
+    data.value = data.value.copy(watched = if (titleId in list) list - titleId else list + titleId)
+  }
+  override suspend fun setRating(titleId: String, stars: Int?) {}
+  override suspend fun notTonight(titleId: String) {}
+  override suspend fun saveProgress(fileUrl: String, seconds: Double, duration: Double) {
+    saved.add(Triple(fileUrl, seconds, duration))
+  }
+  override suspend fun correctMatch(titleId: String, name: String, year: String?, kind: Kind) {
+    require(name.isNotBlank()) { "Enter a title." }
+  }
+  override suspend fun hasToken() = false
+  override suspend fun clearToken() {}
+  override suspend fun loadMetadata(titleId: String) {}
+  override suspend fun enrichPending(limit: Int) = 0
+  override fun refresh(sourceId: String) {}
+  override suspend fun refreshAll() {}
+  override suspend fun removeSource(id: String) {}
+  override suspend fun exportArchive() = "{}".toByteArray()
+  override suspend fun appSetting(name: String) = settings[name]
+  override suspend fun setAppSetting(name: String, value: String?) {
+    if (value == null) settings.remove(name) else settings[name] = value
+  }
+  override fun setupHost() = object : SetupHost {
+    override val state = MutableStateFlow<SetupState?>(null)
+    override fun start() {
+      state.value = SetupState("http://192.168.1.9:4000/", "123456")
+    }
+    override fun stop() {
+      stopped++
+    }
+  }
+}

@@ -32,6 +32,8 @@ data class SetupUiState(
   val code: String = "",
   val status: String = "Waiting for your phone…",
   val progress: Float? = null,
+  /** What the QR code holds. It may add the pairing code after `#`, which a browser never sends. */
+  val qrUrl: String = url,
 )
 
 @Composable
@@ -71,7 +73,7 @@ fun SetupScreen(states: Flow<SetupUiState>, onBack: () -> Unit) {
         Spacer(Modifier.height(16.dp))
         Text("1. Connect your phone to the TV’s Wi-Fi.\n2. Open the address on your phone.\n3. Enter the code and add your sources.",
           style = MyraType.body, color = MyraColors.body)
-      } else if (state.url.isNotBlank()) PairingQr(state.url)
+      } else if (state.url.isNotBlank()) PairingQr(state.qrUrl)
       else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Icon(MyraIcons.mark, "Myra", Modifier.size(80.dp), tint = Color.Unspecified)
       }
@@ -87,7 +89,6 @@ fun SetupScreen(states: Flow<SetupUiState>, onBack: () -> Unit) {
   }
 }
 
-/** Encode only the address. The pairing secret stays on the TV. */
 @Composable
 private fun PairingQr(url: String) {
   val matrix = remember(url) {

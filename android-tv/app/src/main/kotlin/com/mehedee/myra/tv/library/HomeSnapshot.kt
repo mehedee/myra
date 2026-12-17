@@ -1,0 +1,40 @@
+package com.mehedee.myra.tv.library
+
+import com.mehedee.myra.tv.ui.model.RowStyle
+import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Which titles Home showed last, so the next launch can draw it before the index exists. */
+internal data class HomeSnapshot(val hero: String?, val eyebrow: String, val rows: List<Row>) {
+  data class Row(val id: String, val title: String, val style: RowStyle, val ids: List<String>)
+
+  val titleIds: List<String> get() = (listOfNotNull(hero) + rows.flatMap { it.ids }).distinct()
+
+  fun write(file: File) {
+    val json = JSONObject().put("hero", hero).put("eyebrow", eyebrow).put("rows", JSONArray(rows.map {
+      JSONObject().put("id", it.id).put("title", it.title).put("style", it.style.name).put("ids", JSONArray(it.ids))
+    }))
+    val temporary = File(file.path + ".tmp")
+    temporary.writeText(json.toString())
+    temporary.renameTo(file)
+  }
+
+  companion object {
+    /** Null when there is no readable snapshot; it is only a cache. */
+    fun read(file: File): HomeSnapshot? = runCatching {
+      val json = JSONObject(file.readText())
+      val rows = json.getJSONArray("rows")
+      HomeSnapshot(
+        json.optString("hero").ifEmpty { null },
+        json.getString("eyebrow"),
+        (0 until rows.length()).map { i ->
+          val row = rows.getJSONObject(i)
+          val ids = row.getJSONArray("ids")
+          Row(row.getString("id"), row.getString("title"), RowStyle.valueOf(row.getString("style")),
+            (0 until ids.length()).map(ids::getString))
+        },
+      )
+    }.getOrNull()
+  }
+}

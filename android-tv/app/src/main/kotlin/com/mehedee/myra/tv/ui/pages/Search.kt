@@ -173,6 +173,7 @@ internal fun SearchScreen(
         searching -> "Searching…"
         failed -> "Search unavailable"
         literal.isBlank() -> if (shell.recent.isEmpty()) "Search by title" else "Select a previous query"
+        matches.isEmpty() && literal.length < 3 -> "Type at least 3 characters"
         matches.isEmpty() -> "No titles found. Try another spelling."
         matches.size == 1 -> "1 title in your library"
         else -> "${matches.size} titles in your library"

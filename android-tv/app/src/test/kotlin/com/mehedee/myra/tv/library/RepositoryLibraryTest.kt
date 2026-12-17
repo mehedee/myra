@@ -1,0 +1,195 @@
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+
+package com.mehedee.myra.tv.library
+
+import android.icu.util.Calendar
+import android.icu.util.ULocale
+import com.mehedee.myra.tv.core.EpisodeInfo
+import com.mehedee.myra.tv.core.Kind
+import com.mehedee.myra.tv.core.Metadata
+import com.mehedee.myra.tv.core.Title
+import com.mehedee.myra.tv.data.ContinueWatching
+import com.mehedee.myra.tv.data.TitleSummary
+import com.mehedee.myra.tv.ui.model.*
+import java.io.File
+import java.nio.file.Files
+import java.time.DayOfWeek
+import java.time.ZoneId
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = android.app.Application::class)
+class RepositoryLibraryTest {
+  private val folder: File = Files.createTempDirectory("library").toFile()
+
+  private fun TestScope.library(data: FakeData): RepositoryLibrary {
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    return RepositoryLibrary(
+      data, File(folder, "home.json"), File(folder, "exports"),
+      scope = backgroundScope, io = dispatcher, compute = dispatcher,
+      clock = { 1_700_000_000_000 }, zone = { ZoneId.of("UTC") }, weekend = { setOf(DayOfWeek.FRIDAY, DayOfWeek.SATURDAY) },
+    )
+  }
+
+  private fun films(count: Int) = (1..count).map { movie("Film $it") }
+
+  /** Collects in the background; the returned list grows as the flow emits. */
+  private fun <T> TestScope.record(flow: kotlinx.coroutines.flow.Flow<T>): List<T> {
+    val seen = ArrayList<T>()
+    backgroundScope.launch(StandardTestDispatcher(testScheduler)) { flow.collect { seen.add(it) } }
+    runCurrent()
+    return seen
+  }
+
+  private fun TestScope.settle() {
+    advanceTimeBy(1_000)
+    runCurrent()
+  }
+
+  private fun watching(title: Title) = ContinueWatching(
+    TitleSummary(title.id, title.name, title.year, title.kind, null, null, 0),
+    title.versions.first().id, title.versions.first().media.entry.name, null, null, 600.0, 6_000.0, 5,
+  )
+
+  @Test fun emptyLibraryHasNoHeroAndNoRows() = runTest {
+    val feeds = record(library(FakeData()).home())
+    settle()
+    assertEquals(HomeFeed(null, emptyList()), feeds.last())
+  }
+
+  @Test fun homeRowsAndHeroFromTheLibrary() = runTest {
+    val data = FakeData(films(5))
+    val feeds = record(library(data).home())
+    settle()
+    var feed = feeds.last()
+    assertEquals("Tonight's pick", feed.hero!!.eyebrow)
+    assertEquals("moods", feed.rows.first().id)
+    assertEquals(5, feed.rows.first { it.id == "recent" }.items.size)
+    assertTrue(feed.rows.none { it.id == "upnext" || ':' in it.id })
+
+    val films = data.library.value.values.toList()
+    data.watching.value = listOf(watching(films[2]), watching(films[3]))
+    settle()
+    feed = feeds.last()
+    assertEquals("Continue watching", feed.hero!!.eyebrow)
+    assertEquals(films[2].id, feed.hero!!.card.id)
+    assertEquals(90, feed.hero!!.card.resume!!.remainingMinutes)
+    assertEquals(listOf("upnext", "moods"), feed.rows.take(2).map { it.id })
+    assertEquals(listOf(films[3].id), feed.rows.first().items.map { it.id })
+  }
+
+  @Test fun savedHomeShowsBeforeTheIndexIsBuilt() = runTest {
+    val data = FakeData(films(3))
+    record(library(data).home())
+    settle()
+    assertTrue(File(folder, "home.json").exists())
+    // The next launch, with an index that never finishes.
+    val slow = object : LibraryData by data {
+      override suspend fun forEachTitleBatch(block: suspend (List<Title>) -> Unit) = kotlinx.coroutines.awaitCancellation()
+    }
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val next = RepositoryLibrary(slow, File(folder, "home.json"), folder, scope = backgroundScope, io = dispatcher, compute = dispatcher)
+    val feeds = record(next.home())
+    settle()
+    assertEquals(3, feeds.last().rows.first { it.id == "recent" }.items.size)
+    assertNotNull(feeds.last().hero)
+  }
+
+  @Test fun searchWaitsAndCancelsSupersededQueries() = runTest {
+    val data = FakeData(listOf(movie("Winter Harbour"), movie("Summer Road")))
+    val library = library(data)
+    val first = ArrayList<List<TitleCard>>()
+    val job = backgroundScope.launch(StandardTestDispatcher(testScheduler)) { library.search("winter").collect { first.add(it) } }
+    advanceTimeBy(100)
+    assertEquals(0, data.builds)
+    job.cancel()
+    val second = record(library.search("summer"))
+    advanceTimeBy(149)
+    runCurrent()
+    assertTrue(second.isEmpty())
+    settle()
+    assertTrue(first.isEmpty())
+    assertEquals(listOf("Summer Road"), second.last().map { it.title })
+  }
+
+  @Test fun weekendFollowsTheCalendar() {
+    fun weekend(locale: String) = Calendar.getInstance(ULocale(locale)).weekData.let { weekendDays(it.weekendOnset, it.weekendCease) }
+    assertEquals(setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY), weekend("en_US"))
+    assertEquals(setOf(DayOfWeek.FRIDAY, DayOfWeek.SATURDAY), weekendDays(Calendar.FRIDAY, Calendar.SATURDAY))
+    assertEquals(setOf(DayOfWeek.FRIDAY), weekendDays(Calendar.FRIDAY, Calendar.FRIDAY))
+  }
+
+  private fun show(): Title {
+    val versions = listOf(
+      version("Show/S01E01.mkv", 1, 1, 3_000.0, 3_000.0),
+      version("Show/S01E03.mkv", 1, 3),
+    )
+    val metadata = Metadata(
+      providerId = 1, title = "Show", overview = "",
+      seasonCounts = mapOf("1" to 4),
+      episodes = (1..4).associate { "1|$it" to EpisodeInfo("Part $it", 50, airDate = "2020-01-0$it") },
+    )
+    return Title("series|show|", "Show", null, Kind.SERIES, versions, metadata)
+  }
+
+  @Test fun seriesKeepsGapsAndNextEpisode() = runTest {
+    val data = FakeData(listOf(show()))
+    val library = library(data)
+    val episodes = library.episodes("series|show|", 1).first()
+    assertEquals(listOf(false, true, false, true), episodes.map { it.missing })
+    assertNull(episodes[1].versionId)
+    assertTrue(episodes[0].watched)
+    assertEquals(listOf(SeasonInfo(1, 4, 1)), library.seasons("series|show|").first())
+    val details = record(library.title("series|show|"))
+    settle()
+    assertEquals(3, details.last()!!.nextEpisode!!.number)
+
+    library.setWatched("series|show|", true, "1|3")
+    assertEquals(3_000.0, data.saved.single().second, 0.0)
+    library.setWatched("series|show|", false, "1|3")
+    assertEquals(0.0, data.saved.last().second, 0.0)
+  }
+
+  @Test fun browseFacetsAndPick() = runTest {
+    val data = FakeData(films(3) + show())
+    val library = library(data)
+    val facets = record(library.facets(TitleKind.Movie))
+    settle()
+    assertEquals(listOf("1080p"), facets.last()[Facet.Quality])
+    assertEquals(listOf("2020"), facets.last()[Facet.Year])
+    val picks = record(library.pick(null, setOf("movie|film 1|2020", "movie|film 2|2020", "series|show|")))
+    settle()
+    assertEquals("movie|film 3|2020", picks.last()!!.card.id)
+    assertNull(library.correctMatch("movie|film 1|2020", "Dune", null, TitleKind.Movie))
+    assertEquals("Enter a title.", library.correctMatch("movie|film 1|2020", " ", null, TitleKind.Movie))
+  }
+
+  @Test fun setupServerRunsOnlyWhileCollected() = runTest {
+    val data = FakeData()
+    val library = library(data)
+    val state = library.setupStates().first()
+    runCurrent()
+    assertEquals("http://192.168.1.9:4000/#123456", state.qrUrl)
+    assertEquals(1, data.stopped)
+  }
+
+  @Test fun playerChoicesAreSaved() = runTest {
+    val data = FakeData()
+    library(data).savePlayerChoices(PlayerChoices(vlc = true, autoSwitch = false, subtitleSize = 3))
+    val saved = library(data).playerPreferences()
+    assertEquals("VLC", saved.defaultEngine.name)
+    assertFalse(saved.autoSwitchToVlc)
+    assertEquals("EXTRA_LARGE", saved.subtitleSize.name)
+  }
+}
