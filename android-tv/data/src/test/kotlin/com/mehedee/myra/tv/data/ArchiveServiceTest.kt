@@ -113,6 +113,25 @@ class ArchiveServiceTest {
   }
 
   @Test
+  fun aCredentialBearingCollectionIdBecomesAUuidAndNothingLeaks() = runBlocking<Unit> {
+    val secret = "http://user:hunter2@library.test/list?token=secret#part"
+    val text = String(ArchiveReader.write(archive()))
+      .replace(Regex("\\{\"id\":\"[^\"]*\",\"name\":\"Favourites\""), "{\"id\":\"$secret\",\"name\":\"Fav $secret\"")
+      .replace("mac note", "trailer $secret")
+    repository.importArchive(ArchiveReader.read(text.toByteArray()), ImportMode.MERGE)
+    repository.setNote("movie|heat|1995", "mine $secret")
+    repository.setWatched("movie|heat|1995", true)
+    repository.setWatched("movie|heat|1995", true)
+    val out = repository.exportArchive().decodeToString().replace("\\/", "/")
+    for (leak in listOf("hunter2", "user:", "token=secret", "#part")) assertTrue(leak, leak !in out)
+    val exported = ArchiveReader.read(out.toByteArray()).personal
+    val id = exported.collections.single().id
+    assertEquals(id, java.util.UUID.fromString(id).toString().uppercase())
+    assertEquals("Fav http://library.test/list", exported.collections.single().name)
+    assertEquals(setOf("movie|heat|1995"), exported.watched)
+  }
+
+  @Test
   fun exportNeverWritesCredentialsQueriesOrFragments() = runBlocking<Unit> {
     val file = "http://user:hunter2@library.test/media/a.mkv?token=secret#part"
     val id = "file|$file"

@@ -5,6 +5,7 @@ import androidx.room.withTransaction
 import com.mehedee.myra.tv.core.AppleDate
 import com.mehedee.myra.tv.core.ArchiveException
 import com.mehedee.myra.tv.core.ArchiveReader
+import com.mehedee.myra.tv.core.CollectionIds
 import com.mehedee.myra.tv.core.AppPreferences
 import com.mehedee.myra.tv.core.EntertainmentArchive
 import com.mehedee.myra.tv.core.EntertainmentGrouping
@@ -74,7 +75,7 @@ internal class ArchiveService(
    */
   suspend fun apply(archive: EntertainmentArchive, mode: ImportMode): List<String> {
     val added = db.withTransaction {
-      val local = personal.loadWithHistory()
+      val local = CollectionIds.repair(personal.loadWithHistory())
       writeBackup("personal-before-${mode.name.lowercase()}-", IMPORT_BACKUP, KEPT_BACKUPS)
       val incoming = archive.personal
       // A device with no title references has nothing waiting for the pre-5.0 migration.
@@ -99,7 +100,8 @@ internal class ArchiveService(
 
   suspend fun export(): ByteArray {
     val archive = db.withTransaction { current(personal.loadWithHistory()) }
-    val data = archive.personal
+    // Ids stored by an earlier build may not be UUIDs yet.
+    val data = CollectionIds.repair(archive.personal)
     val cleaned = data.copy(
       watchlist = PortableIds.portableIds(data.watchlist),
       watched = PortableIds.portableIds(data.watched),
@@ -118,7 +120,7 @@ internal class ArchiveService(
         )
       },
     )
-    val bytes = ArchiveReader.write(
+    val typed = ArchiveReader.write(
       archive.copy(
         personal = cleaned,
         sources = archive.sources.map { it.copy(url = PortableIds.portableId(it.url)) },
@@ -130,6 +132,7 @@ internal class ArchiveService(
         },
       )
     )
+    val bytes = PortableIds.clean(typed)
     ArchiveReader.read(bytes)
     return bytes
   }

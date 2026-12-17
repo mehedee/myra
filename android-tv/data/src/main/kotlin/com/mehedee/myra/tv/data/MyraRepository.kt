@@ -327,6 +327,10 @@ class MyraRepository internal constructor(
 
   suspend fun toggleWatched(titleId: String) = change { it.copy(watched = it.watched.toggled(titleId)) }
 
+  /** An explicit set, so a repeated or concurrent request cannot flip the mark back. */
+  suspend fun setWatched(titleId: String, watched: Boolean) =
+    change { it.copy(watched = if (watched) it.watched + titleId else it.watched - titleId) }
+
   suspend fun toggleFollow(titleId: String) = change { it.copy(followed = it.followed.toggled(titleId)) }
 
   /** 1 to 5 stars; null removes the rating. */
