@@ -11,16 +11,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.SavedStateHandle
 import com.mehedee.myra.tv.core.BestVersionPicker
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.library.LibraryData
+import com.mehedee.myra.tv.player.ExternalPlayer
 import com.mehedee.myra.tv.player.PlaybackRequest
 import com.mehedee.myra.tv.player.PlaybackResult
 import com.mehedee.myra.tv.player.PlayerEngine
 import com.mehedee.myra.tv.player.PlayerPreferences
+import com.mehedee.myra.tv.player.PlayerProgress
 import com.mehedee.myra.tv.player.PlayerScreen
 import com.mehedee.myra.tv.player.VersionOption
+import com.mehedee.myra.tv.player.vlc.VlcResults
+import com.mehedee.myra.tv.player.vlc.VlcReturn
+import com.mehedee.myra.tv.player.vlc.isVlcInstalled
 import com.mehedee.myra.tv.ui.model.TitleKind
 import com.mehedee.myra.tv.ui.shell.PlaybackHost
 import com.mehedee.myra.tv.ui.shell.TitleLink
@@ -37,7 +43,11 @@ internal data class PlayerSession(
   val request: PlaybackRequest,
   val preferences: PlayerPreferences,
   val quality: String? = null,
-)
+  /** Later sessions have larger stamps, also after a restart. */
+  val stamp: Long = 0,
+) {
+  val progress = PlayerProgress()
+}
 
 /**
  * Owns what is playing. The item is kept in [state], so a result from VLC still has a screen to
@@ -53,6 +63,8 @@ internal class PlaybackController(
   private val state: SavedStateHandle,
   private val message: (String) -> Unit,
   private val today: () -> String = { LocalDate.now().toString() },
+  private val vlcStore: PendingVlcStore = MemoryVlcStore(),
+  private val clock: () -> Long = System::currentTimeMillis,
 ) : PlaybackHost {
   var session by mutableStateOf<PlayerSession?>(null)
     private set
@@ -62,11 +74,16 @@ internal class PlaybackController(
   override val active: Boolean get() = session != null || restoring
   private var pending: Job? = null
   private var counter = state.get<Int>(ID) ?: 0
+  private var lastStamp = 0L
 
   init {
     val titleId = state.get<String>(TITLE)
     val url = state.get<String>(URL)
-    if (titleId != null && url != null) {
+    val launchedVlc = vlcStore.peek()?.session
+    if (launchedVlc != null && launchedVlc == state.get<Long>(STAMP)) {
+      // VLC's result is on its way and ends this playback; a restored player would compete with it.
+      forget()
+    } else if (titleId != null && url != null) {
       restoring = true
       start(
         titleId, url, state.get<Boolean>(VLC) == true, state.get<Long>(POSITION), state.get<String>(QUALITY),
@@ -87,6 +104,8 @@ internal class PlaybackController(
     unknownFileResumes: Boolean = false,
   ) {
     val data = data ?: return message("Sample titles cannot be played.")
+    // The running player's position must be saved before the next start position is read.
+    session?.let { current -> current.progress.latest()?.let { onResult(current, it) } }
     pending?.cancel()
     pending = scope.launch {
       try {
@@ -110,13 +129,15 @@ internal class PlaybackController(
         // A version chosen inside the Myra player stays in it.
         if (vlc == null) player = player.copy(defaultEngine = PlayerEngine.MYRA)
         val id = restoredId ?: ++counter
+        lastStamp = maxOf(clock(), lastStamp + 1)
+        state[STAMP] = lastStamp
         state[ID] = id
         state[TITLE] = titleId
         state[URL] = request.url
         state[VLC] = player.defaultEngine == PlayerEngine.VLC
         state[POSITION] = positionMs
         state[QUALITY] = quality
-        session = PlayerSession(id, titleId, request, player, quality)
+        session = PlayerSession(id, titleId, request, player, quality, lastStamp)
         restoring = false
       } catch (error: CancellationException) {
         throw error
@@ -141,6 +162,11 @@ internal class PlaybackController(
     pending = scope.launch {
       val title = data.title(link.titleId)?.title ?: return@launch fail("This title is no longer in the library.")
       session?.let { close(it.id) }
+      // Cancelling a restore above must not leave the player route open.
+      if (restoring) {
+        forget()
+        restoring = false
+      }
       titleRequest = TitleLink(title.id, if (title.kind == Kind.SERIES) TitleKind.Series else TitleKind.Movie)
     }
   }
@@ -150,7 +176,23 @@ internal class PlaybackController(
   }
 
   fun onResult(from: PlayerSession, result: PlaybackResult) {
-    recorder?.record(from.titleId, result)
+    recorder?.record(from.titleId, result, from.stamp)
+  }
+
+  fun launchVlc(from: PlayerSession, request: PlaybackRequest, launch: (PlaybackRequest) -> Boolean): Boolean {
+    vlcStore.save(
+      PendingVlc(from.titleId, request.url, request.startPositionMs, request.durationHintMs ?: 0, from.stamp)
+    )
+    return launch(request).also { if (!it) vlcStore.clear() }
+  }
+
+  /** Needs no player screen and no library entry: history is kept by file URL. */
+  fun onVlcResult(returned: VlcReturn) {
+    val launched = vlcStore.peek() ?: return
+    vlcStore.clear()
+    val result = VlcResults.toResult(launched.url, launched.startPositionMs, launched.durationHintMs, returned)
+    recorder?.record(launched.titleId, result, launched.session)
+    session?.takeIf { it.stamp == launched.session }?.let { close(it.id) }
   }
 
   fun switchVersion(version: VersionOption, positionMs: Long) {
@@ -172,7 +214,7 @@ internal class PlaybackController(
   }
 
   private fun forget() {
-    listOf(TITLE, URL, VLC, POSITION, QUALITY).forEach { state.remove<Any>(it) }
+    listOf(TITLE, URL, VLC, POSITION, QUALITY, STAMP).forEach { state.remove<Any>(it) }
   }
 
   @Composable
@@ -182,12 +224,22 @@ internal class PlaybackController(
     session?.let { shown[0] = it }
     val item = shown[0]
     Box(Modifier.fillMaxSize().background(Color.Black)) {
+      val context = LocalContext.current
+      val starter = LocalVlcStarter.current
       if (item != null) key(item.id) {
+        val external = remember(starter) {
+          object : ExternalPlayer {
+            override val isInstalled get() = isVlcInstalled(context)
+            override fun launch(request: PlaybackRequest) = isInstalled && launchVlc(item, request, starter)
+          }
+        }
         PlayerScreen(
           request = item.request,
           preferences = item.preferences,
           onResult = { onResult(item, it) },
           onExit = { close(item.id) },
+          externalPlayer = external,
+          progress = item.progress,
           onSwitchVersion = ::switchVersion,
         )
       }
@@ -201,5 +253,6 @@ internal class PlaybackController(
     const val VLC = "play.vlc"
     const val POSITION = "play.position"
     const val QUALITY = "play.quality"
+    const val STAMP = "play.stamp"
   }
 }

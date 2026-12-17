@@ -6,12 +6,10 @@ import com.mehedee.myra.tv.core.SeriesOutline
 import com.mehedee.myra.tv.core.SkipMarkers
 import com.mehedee.myra.tv.core.Title
 import com.mehedee.myra.tv.core.Version
-import com.mehedee.myra.tv.library.item
 import com.mehedee.myra.tv.library.sizeLabel
 import com.mehedee.myra.tv.player.NextUp
 import com.mehedee.myra.tv.player.PlaybackRequest
 import com.mehedee.myra.tv.player.VersionOption
-import com.mehedee.myra.tv.ui.model.nextForAutoplay
 
 /** Turns a stored title into the player's request. Pure. */
 internal class PlaybackPlanner(
@@ -43,14 +41,14 @@ internal class PlaybackPlanner(
       val version = file ?: title.resumeVersion?.takeIf(Releases::resumable) ?: chosen(title.versions) ?: return null
       return request(version, null, title.versions, positionMs)
     }
-    val entry = if (file != null) outline.entryContaining(file.id) else outline.nextUp
+    val entry = if (file != null) outline.entryContaining(file.id) else outline.continueWith()
     val version = file ?: entry?.let(::start) ?: title.resumeVersion ?: outline.otherFiles.firstOrNull() ?: return null
     if (entry == null) return request(version, null, listOf(version), positionMs)
 
     val following = ArrayList<SeriesOutline.Entry>()
     var last: SeriesOutline.Entry = entry
     while (following.size < CHAIN) {
-      last = autoplayNext(last) ?: break
+      last = outline.nextInSeason(last) ?: break
       following.add(last)
     }
     var next: NextUp? = null
@@ -59,13 +57,6 @@ internal class PlaybackPlanner(
       next = NextUp(listOfNotNull(title.displayName, request.subtitle).joinToString(" · "), request)
     }
     return request(version, entry, entry.versions, positionMs, next)
-  }
-
-  /** Only the immediate successor in the season; a gap leaves the choice to the viewer. */
-  private fun autoplayNext(entry: SeriesOutline.Entry): SeriesOutline.Entry? {
-    val season = outline?.season(entry.season) ?: return null
-    val id = season.entries.map { it.item(null) }.nextForAutoplay(entry.id)?.id ?: return null
-    return season.entries.first { it.id == id }
   }
 
   private fun request(

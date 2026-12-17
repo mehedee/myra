@@ -47,7 +47,6 @@ import com.mehedee.myra.tv.player.ui.OptionsPanel
 import com.mehedee.myra.tv.player.ui.PlayerTheme
 import com.mehedee.myra.tv.player.ui.SkipIntroButton
 import com.mehedee.myra.tv.player.ui.UpNextCard
-import com.mehedee.myra.tv.player.vlc.rememberVlcLauncher
 import kotlinx.coroutines.delay
 
 private const val VLC_MISSING = "VLC is not installed. Install VLC for Android TV from Google Play."
@@ -70,7 +69,9 @@ fun PlayerScreen(
   preferences: PlayerPreferences,
   onResult: (PlaybackResult) -> Unit,
   onExit: () -> Unit,
+  externalPlayer: ExternalPlayer,
   modifier: Modifier = Modifier,
+  progress: PlayerProgress? = null,
   onSwitchVersion: (VersionOption, positionMs: Long) -> Unit = { _, _ -> },
 ) {
   val context = LocalContext.current
@@ -105,9 +106,10 @@ fun PlayerScreen(
   var notice by remember(current.url) { mutableStateOf<String?>(null) }
   var exited by remember { mutableStateOf(false) }
 
-  val vlc = rememberVlcLauncher { result ->
-    report(result)
-    exitScreen()
+  val vlc = externalPlayer
+  DisposableEffect(progress) {
+    progress?.source = { controller?.result() }
+    onDispose { progress?.source = null }
   }
 
   fun closePlayer(playedNext: Boolean = false, countdownFinished: Boolean = false) {

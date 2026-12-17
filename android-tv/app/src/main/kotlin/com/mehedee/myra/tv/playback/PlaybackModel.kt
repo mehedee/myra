@@ -20,5 +20,6 @@ internal class PlaybackModel(application: Application, state: SavedStateHandle) 
     scope = viewModelScope,
     state = state,
     message = { Toast.makeText(application, it, Toast.LENGTH_LONG).show() },
+    vlcStore = PreferencesVlcStore(application),
   )
 }

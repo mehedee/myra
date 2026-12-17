@@ -37,15 +37,22 @@ internal class PlaybackRecorder(
   private val clock: () -> Long = System::currentTimeMillis,
   private val today: () -> String = { LocalDate.now().toString() },
 ) {
-  private class Job(val titleId: String = "", val result: PlaybackResult? = null, val done: CompletableDeferred<Unit>? = null)
+  private class Job(
+    val titleId: String = "",
+    val result: PlaybackResult? = null,
+    val session: Long = 0,
+    val done: CompletableDeferred<Unit>? = null,
+  )
 
   private val queue = Channel<Job>(Channel.UNLIMITED)
+  /** The newest session that saved each file. Only the queue's consumer reads it. */
+  private val newest = HashMap<String, Long>()
 
   init {
     scope.launch {
       for (job in queue) {
         try {
-          job.result?.let { save(job.titleId, it) }
+          job.result?.let { save(job.titleId, it, job.session) }
         } catch (error: CancellationException) {
           throw error
         } catch (_: Exception) {
@@ -56,8 +63,9 @@ internal class PlaybackRecorder(
     }
   }
 
-  fun record(titleId: String, result: PlaybackResult) {
-    queue.trySend(Job(titleId, result))
+  /** [session] grows with each playback; an older one never overwrites a newer one's save. */
+  fun record(titleId: String, result: PlaybackResult, session: Long = 0) {
+    queue.trySend(Job(titleId, result, session))
   }
 
   /** Returns when everything recorded so far is saved. */
@@ -67,15 +75,17 @@ internal class PlaybackRecorder(
     done.await()
   }
 
-  private suspend fun save(titleId: String, result: PlaybackResult) {
+  private suspend fun save(titleId: String, result: PlaybackResult, session: Long) {
     // Nothing was played, for example when a file could not be opened.
     if (result.positionMs <= 0 && result.durationMs <= 0 && !result.completed) return
-    val duration = if (result.durationMs > 0) result.durationMs / 1000.0
-    else data.playbackPosition(result.url)?.second ?: 0.0
+    if (session < (newest[result.url] ?: 0)) return
+    newest[result.url] = session
+    val before = data.playbackPosition(result.url)
+    val duration = if (result.durationMs > 0) result.durationMs / 1000.0 else before?.second ?: 0.0
     data.saveProgress(result.url, result.positionMs.coerceAtLeast(0) / 1000.0, duration)
     if (result.completed) data.playbackEnded(result.url)
     val title = data.title(titleId)?.title ?: return
-    when (val action = watchNextAction(title, result, data.personal.first(), today(), clock())) {
+    when (val action = watchNextAction(title, result, data.personal.first(), today(), clock(), before)) {
       is WatchNextAction.Publish -> watchNext.publish(action.entry)
       is WatchNextAction.Remove -> watchNext.remove(action.contentId)
       null -> Unit

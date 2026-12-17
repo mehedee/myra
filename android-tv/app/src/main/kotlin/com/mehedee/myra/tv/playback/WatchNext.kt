@@ -15,15 +15,26 @@ internal sealed interface WatchNextAction {
   data class Remove(val contentId: String) : WatchNextAction
 }
 
-/** Null leaves the row as it is. [title] is read after the result was saved. */
+private const val MINIMUM_MS = 5_000L
+
+/**
+ * Null leaves the row as it is. [title] is read after the result was saved; [before] is the file's
+ * position and length in seconds before it.
+ */
 internal fun watchNextAction(
   title: Title,
   result: PlaybackResult,
   personal: EntertainmentPersonalData,
   today: String,
   now: Long,
+  before: Pair<Double, Double>? = null,
 ): WatchNextAction? {
-  if (!result.completed && result.positionMs < 5_000) return null
+  if (!result.completed && result.positionMs < MINIMUM_MS) {
+    // Going back to the start ends "continue"; a short look at another file leaves the row alone.
+    val (seconds, duration) = before ?: return null
+    val wasPartWay = seconds * 1000 >= MINIMUM_MS && (duration <= 0 || seconds < duration - 10)
+    return if (wasPartWay) WatchNextAction.Remove(title.id) else null
+  }
   val outline = if (title.kind == Kind.SERIES) SeriesOutline(title, today) else null
   fun publish(
     type: WatchNextType,
@@ -52,7 +63,7 @@ internal fun watchNextAction(
       WatchNextType.CONTINUE, result.url, outline?.entryContaining(result.url), result.positionMs, result.durationMs,
     )
   }
-  val next = outline?.neighbour(result.url, 1) ?: return WatchNextAction.Remove(title.id)
+  val next = outline?.entryContaining(result.url)?.let(outline::following) ?: return WatchNextAction.Remove(title.id)
   val started = next.played?.takeIf(Releases::resumable)
   val version = started ?: Releases.choose(next.versions, title.id, personal) ?: return WatchNextAction.Remove(title.id)
   return publish(
