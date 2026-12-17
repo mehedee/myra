@@ -1,6 +1,7 @@
 package com.mehedee.myra.tv.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
@@ -85,6 +86,16 @@ class GoldenTitleIdTest {
       Golden(
         "TV/Top%20Gear%20%28TV%20Series%202002%E2%80%93%20%29/Season%204/Top%20Gear%20-%20%5B04x08%5D%20-%202004.07.18%20%5Bm00tv%5D.avi",
         "series|top gear|2002", 4, 8),
+      // The next five are Swift output measured on macOS.
+      Golden(
+        "Bangla/%E0%A6%B9%E0%A6%BE%E0%A6%93%E0%A6%AF%E0%A6%BC%E0%A6%BE%20%282022%29.mkv",
+        "movie|হাওয\u09BE\u09BC|2022"),
+      Golden("Movies/K%C4%B1r%C4%B1k%20%282014%29.mkv", "movie|k\u0131r\u0131k|2014"),
+      Golden("Movies/%E1%BA%9E%20%282014%29.mkv", "movie|ss|2014"),
+      Golden("Movies/A%2FB%201080p.mkv", "folder|\$RMovies/|a/b"),
+      Golden(
+        "Movies/Interstellar%201080p.mkv?token=1#part",
+        "folder|\$RMovies/?token=1#part|interstellar"),
     )
 
   @Test
@@ -96,6 +107,19 @@ class GoldenTitleIdTest {
       Golden(case.path, placement.key.replace(root, "\$R"), placement.season, placement.episode)
     }
     assertEquals(cases.joinToString("\n"), actual.joinToString("\n"))
+  }
+
+  @Test
+  fun urlsFollowFoundation() {
+    assertEquals("A/B 1080p.mkv", MediaUrl.parse(root + "Movies/A%2FB%201080p.mkv")!!.lastPathComponent)
+    assertEquals(
+      root + "Movies/?token=1#part",
+      MediaUrl.parse(root + "Movies/a.mkv?token=1#part")!!.deletingLastPathComponent().toString())
+    assertEquals(
+      "http://xn--mnich-kva.example/a%20b", MediaUrl.parse("http://münich.example/a b").toString())
+    assertNull(MediaUrl.parse("http://[bad/path"))
+    assertNull(MediaUrl.parse("http://bad]/path"))
+    assertEquals("http://[::1]:80/a", MediaUrl.parse("http://[::1]:80/a").toString())
   }
 
   @Test

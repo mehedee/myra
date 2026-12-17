@@ -103,4 +103,29 @@ class ArchiveTest {
       PortableIds.portableMap(mapOf("http://h/a?t=1" to 1, "http://h/a" to 2))
     }
   }
+
+  @Test
+  fun lengthLimitsCountGraphemeClustersAsSwiftDoes() {
+    // One Swift character, but four code points and seven UTF-16 units.
+    val technologist = "\uD83D\uDC69\uD83C\uDFFD\u200D\uD83D\uDCBB"
+    val archive = read(export)
+    fun withNote(note: String) =
+      ArchiveReader.write(
+        archive.copy(personal = archive.personal.copy(notes = mapOf("movie|dune|2021" to note))))
+    ArchiveReader.read(withNote(technologist.repeat(1_300)))
+    ArchiveReader.read(withNote(technologist.repeat(5_000)))
+    assertThrows(ArchiveException::class.java) { ArchiveReader.read(withNote(technologist.repeat(5_001))) }
+  }
+
+  @Test
+  fun sourceUrlsFoundationRejectsAreRejected() {
+    val bad = export.replace("http:\\/\\/media.local\\/\" } ]", "http:\\/\\/[bad\\/path\" } ]")
+    assertTrue(bad != export)
+    assertThrows(ArchiveException::class.java) { read(bad) }
+    assertThrows(ArchiveException::class.java) { PortableIds.portableId("file|http://[bad/path") }
+    assertEquals(
+      "file|http://xn--mnich-kva.example/a.mkv",
+      PortableIds.portableId("file|http://münich.example/a.mkv?t=1"),
+    )
+  }
 }

@@ -1,6 +1,7 @@
 package com.mehedee.myra.tv.core
 
 import java.io.ByteArrayOutputStream
+import java.net.IDN
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
@@ -36,19 +37,21 @@ data class MediaUrl(
   /** The decoded path. Undecodable escapes leave the path as written. */
   val decodedPath: String get() = percentDecode(path) ?: path
 
+  /** Split on the encoded path, then decoded, so an encoded slash stays part of the name. */
   val lastPathComponent: String
     get() {
-      val trimmed = decodedPath.trimEnd('/')
-      if (trimmed.isEmpty()) return if (decodedPath.isEmpty()) "" else "/"
-      return trimmed.substringAfterLast('/')
+      val trimmed = path.trimEnd('/')
+      if (trimmed.isEmpty()) return if (path.isEmpty()) "" else "/"
+      val component = trimmed.substringAfterLast('/')
+      return percentDecode(component) ?: component
     }
 
   val pathExtension: String get() = pathExtension(lastPathComponent)
 
-  /** The parent folder, with a trailing slash. */
+  /** The parent folder, with a trailing slash. The query and fragment stay, as in Foundation. */
   fun deletingLastPathComponent(): MediaUrl {
     val trimmed = path.trimEnd('/')
-    return copy(path = trimmed.substring(0, trimmed.lastIndexOf('/') + 1), query = null, fragment = null)
+    return copy(path = trimmed.substring(0, trimmed.lastIndexOf('/') + 1))
   }
 
   /** Swift `standardizedDirectoryURL`: no query or fragment, no dot segments. */
@@ -112,12 +115,26 @@ data class MediaUrl(
         val colon = authority.lastIndexOf(':')
         if (colon >= 0 && colon > authority.lastIndexOf(']')) {
           val digits = authority.substring(colon + 1)
-          if (digits.isNotEmpty()) port = digits.toIntOrNull() ?: return null
+          if (digits.isNotEmpty()) port = asciiInt(digits) ?: return null
           authority = authority.substring(0, colon)
         }
-        host = if (authority.startsWith("[")) authority else encode(authority, "")
+        host = parseHost(authority) ?: return null
       }
       return MediaUrl(scheme, userInfo, host, port, encode(rest, "/"), query, fragment, hasAuthority)
+    }
+
+    private val ipLiteral = Regex("\\[[0-9A-Fa-f:.]+(?:%25[A-Za-z0-9._~-]+)?]")
+
+    /** Null where Foundation rejects the URL: stray brackets or a name with no punycode form. */
+    private fun parseHost(authority: String): String? {
+      if (authority.startsWith("[")) return authority.takeIf(ipLiteral::matches)
+      if (authority.any { it == '[' || it == ']' }) return null
+      if (authority.all { it.code < 128 }) return encode(authority, "")
+      return try {
+        encode(IDN.toASCII(authority, IDN.ALLOW_UNASSIGNED), "")
+      } catch (_: IllegalArgumentException) {
+        null
+      }
     }
 
     /** A `file://` URL for a local absolute path. */

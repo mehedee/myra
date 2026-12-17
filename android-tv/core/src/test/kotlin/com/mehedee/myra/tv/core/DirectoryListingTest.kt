@@ -127,4 +127,29 @@ class DirectoryListingTest {
       DirectoryEntrySorter.sorted(entries, DirectorySortField.DATE, false).map { it.name },
     )
   }
+
+  @Test
+  fun anAbsurdDateIsUnknownRatherThanFatal() {
+    val entries =
+      parse(
+        """<table><tr><td><a href="a.mkv">a.mkv</a></td><td>+999999999-1-1 00:00</td></tr>
+          <tr><td><a href="b.mkv">b.mkv</a></td><td>2026-07-01 15:17</td></tr></table>""")
+    assertEquals(listOf(null, millis(2026, 7, 1, 15, 17)), entries.map { it.modifiedAt })
+  }
+
+  @Test
+  fun sortsALargeFolder() {
+    val count = 100_000
+    val entries =
+      (0 until count).map {
+        val name = "Episode ${(it * 7_919) % count}.mkv"
+        DirectoryEntry(name, root + it, EntryKind.FILE)
+      }
+    val start = System.nanoTime()
+    val sorted = DirectoryEntrySorter.sorted(entries, DirectorySortField.NAME, true)
+    println("Sorted $count names in ${(System.nanoTime() - start) / 1_000_000} ms")
+    assertEquals(
+      listOf("Episode 0.mkv", "Episode 1.mkv", "Episode 2.mkv"), sorted.take(3).map { it.name })
+    assertEquals("Episode ${count - 1}.mkv", sorted.last().name)
+  }
 }

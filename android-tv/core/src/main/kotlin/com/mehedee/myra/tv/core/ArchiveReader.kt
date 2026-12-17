@@ -40,7 +40,11 @@ object ArchiveReader {
     if (!valid) throw ArchiveException(message)
   }
 
-  private fun length(text: String) = text.codePointCount(0, text.length)
+  private val grapheme = Regex("\\X")
+
+  /** Swift's `String.count`: extended grapheme clusters, so one emoji sequence is one character. */
+  private fun fits(text: String, limit: Int) =
+    text.length <= limit || grapheme.findAll(text).take(limit + 1).count() <= limit
 
   private fun validate(archive: EntertainmentArchive) {
     check(archive.schemaVersion == 1, "Unsupported backup version.")
@@ -49,15 +53,15 @@ object ArchiveReader {
       data.schemaVersion == 1 && data.collections.size <= 5000 && data.history.size <= 100_000 &&
         data.matchCorrections.size <= 100_000 &&
         data.collections.map { it.id.lowercase() }.toSet().size == data.collections.size &&
-        data.collections.all { it.name.isNotEmpty() && length(it.name) <= 200 } &&
+        data.collections.all { it.name.isNotEmpty() && fits(it.name, 200) } &&
         data.history.values.all {
           it.seconds.isFinite() && it.duration.isFinite() && it.seconds >= 0 && it.duration >= 0
         } &&
         data.matchCorrections.values.all {
-          it.title.isNotEmpty() && length(it.title) <= 300 && (it.providerID == null || it.providerID > 0)
+          it.title.isNotEmpty() && fits(it.title, 300) && (it.providerID == null || it.providerID > 0)
         } &&
         data.ratings.orEmpty().size <= 100_000 && data.ratings.orEmpty().values.all { it in 1..5 } &&
-        data.notes.orEmpty().size <= 100_000 && data.notes.orEmpty().values.all { length(it) <= MAXIMUM_NOTE } &&
+        data.notes.orEmpty().size <= 100_000 && data.notes.orEmpty().values.all { fits(it, MAXIMUM_NOTE) } &&
         data.smartCollections.orEmpty().all { it.isValid } && data.smartCollections.orEmpty().size <= 200,
       "Invalid personal library data.",
     )
@@ -69,7 +73,7 @@ object ArchiveReader {
     for (source in archive.sources) {
       val url = MediaUrl.parse(source.url)
       check(
-        source.name.trimSpaces().isNotEmpty() && length(source.name) <= 300 && url != null &&
+        source.name.trimSpaces().isNotEmpty() && fits(source.name, 300) && url != null &&
           url.scheme in listOf("http", "https") && !url.host.isNullOrEmpty() && url.userInfo == null,
         "Sources must use HTTP(S) URLs without embedded credentials.",
       )
