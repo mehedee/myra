@@ -21,6 +21,7 @@ zxing = "3.5.3"
 securityCrypto = "1.1.0-alpha06"
 profileinstaller = "1.4.1"
 junit = "4.13.2"
+jsoup = "1.18.3"
 
 [libraries]
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
@@ -58,6 +59,7 @@ nanohttpd = { module = "org.nanohttpd:nanohttpd", version.ref = "nanohttpd" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 security-crypto = { module = "androidx.security:security-crypto", version.ref = "securityCrypto" }
 profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileinstaller" }
+jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
 junit = { module = "junit:junit", version.ref = "junit" }
 
 [plugins]
