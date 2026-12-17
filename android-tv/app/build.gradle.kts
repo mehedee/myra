@@ -1,8 +1,22 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.android)
   alias(libs.plugins.kotlin.compose)
 }
+val versionText = providers.gradleProperty("myraTvVersion").get()
+val versionParts = requireNotNull(Regex("""(\d{1,3})\.(\d{1,2})\.(\d{1,2})""").matchEntire(versionText)) {
+  "myraTvVersion must be MAJOR.MINOR.PATCH with MINOR and PATCH below 100, not '$versionText'."
+}.destructured.toList().map(String::toInt)
+
+// The release key stays outside the repository. HOME, not user.home, so a build can point elsewhere.
+val signingFile = File(providers.environmentVariable("HOME").orElse(System.getProperty("user.home")).get())
+  .resolve(".config/myra-tv/signing.properties")
+val releaseKey = signingFile.takeIf { it.isFile }?.let { file ->
+  Properties().apply { file.reader().use(::load) }
+}
+
 android {
   namespace = "com.mehedee.myra.tv"
   compileSdk = 35
@@ -10,16 +24,26 @@ android {
     applicationId = "com.mehedee.myra.tv"
     minSdk = 26
     targetSdk = 35
-    versionCode = 1
-    versionName = "0.1.0"
+    versionCode = versionParts[0] * 10_000 + versionParts[1] * 100 + versionParts[2]
+    versionName = versionText
+  }
+  signingConfigs {
+    if (releaseKey != null) create("release") {
+      fun value(name: String) = requireNotNull(releaseKey.getProperty(name)) { "$signingFile has no $name." }
+      storeFile = signingFile.parentFile.resolve(value("storeFile"))
+      storePassword = value("storePassword")
+      keyAlias = value("keyAlias")
+      keyPassword = value("keyPassword")
+    }
   }
   buildTypes {
     release {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      // Personal build: signed with the debug key until a release key exists.
-      signingConfig = signingConfigs.getByName("debug")
+      signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug").also {
+        logger.warn("Myra TV: $signingFile is missing, so the release build is signed with the debug key.")
+      }
     }
   }
   compileOptions {
@@ -54,10 +78,13 @@ dependencies {
   implementation(libs.coil.compose)
   implementation(libs.coil.network.okhttp)
   implementation(libs.zxing.core)
+  implementation(libs.okhttp)
+  implementation(libs.serialization.json)
   implementation(libs.profileinstaller)
   implementation(libs.coroutines.android)
   testImplementation(libs.junit)
   testImplementation(libs.robolectric)
+  testImplementation(libs.okhttp.mockwebserver)
   testImplementation(libs.roborazzi)
   testImplementation(libs.roborazzi.compose)
   testImplementation(platform(libs.compose.bom))

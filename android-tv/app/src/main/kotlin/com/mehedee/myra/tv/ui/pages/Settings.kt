@@ -138,6 +138,7 @@ fun SettingsScreen() {
       )))
     },
     MenuItem("Import from Mac", MyraIcons.external, "Transfer a Myra export over Wi-Fi", onSelect = shell.showSetup),
+    MenuItem("Back up to phone", MyraIcons.external, "Download your library data from the setup page", onSelect = shell.showSetup),
     library?.let {
       MenuItem("Export", MyraIcons.versions, "Save your library data on this TV") {
         scope.launch {
@@ -181,7 +182,15 @@ fun SettingsScreen() {
             "${Formatter.formatFileSize(context, free)} free",
           ).joinToString(" · ")
         }
-        message("About Myra", summary)
+        shell.showMenu(MenuSpec("About Myra", summary, listOfNotNull(
+          shell.checkForUpdates?.let { check ->
+            MenuItem("Check for updates", MyraIcons.external) {
+              shell.menu = null
+              check()
+            }
+          },
+          MenuItem("Close") { close() },
+        )))
       }
     },
     demo?.let {

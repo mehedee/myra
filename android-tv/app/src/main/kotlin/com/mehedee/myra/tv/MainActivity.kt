@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity() {
     }
     setContent {
       CompositionLocalProvider(LocalDemoMode provides demo, LocalVlcStarter provides ::startVlc) {
-        MyraApp(source, play, onExit = ::finish, setup = setup, needsSetup = needsSetup, playback = playback)
+        MyraApp(source, play, onExit = ::finish, setup = setup, needsSetup = needsSetup, playback = playback, updater = application.updater)
       }
     }
   }

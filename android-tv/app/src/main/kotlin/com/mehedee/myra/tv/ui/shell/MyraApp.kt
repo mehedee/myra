@@ -43,6 +43,7 @@ import com.mehedee.myra.tv.ui.model.LibraryUiSource
 import com.mehedee.myra.tv.ui.model.TitleCard
 import com.mehedee.myra.tv.ui.model.TitleKind
 import com.mehedee.myra.tv.ui.pages.*
+import com.mehedee.myra.tv.update.Updater
 import com.mehedee.myra.tv.ui.series.SeriesScreen
 import com.mehedee.myra.tv.ui.theme.LocalReducedMotion
 import com.mehedee.myra.tv.ui.theme.Motion
@@ -62,6 +63,7 @@ fun MyraApp(
   /** Asked once at launch: true opens Setup over Home. */
   needsSetup: suspend () -> Boolean = { false },
   playback: PlaybackHost? = null,
+  updater: Updater? = null,
 ) {
   MyraTheme {
     val nav = rememberNavController()
@@ -72,7 +74,7 @@ fun MyraApp(
     var railFocused by remember { mutableStateOf(false) }
     var menuFromRail by remember { mutableStateOf(false) }
 
-    val shell = remember(source, play) {
+    val shell = remember(source, play, updater) {
       lateinit var shell: Shell
       fun showMenu(menu: MenuSpec) {
         if (shell.menu == null) menuFromRail = railFocused
@@ -140,6 +142,12 @@ fun MyraApp(
         showSettings = { nav.navigate("settings") },
         showSetup = { nav.navigate("setup") },
         showCustomiseHome = { nav.navigate("customise") },
+        checkForUpdates = updater?.let {
+          {
+            it.check()
+            nav.navigate("update") { launchSingleTop = true }
+          }
+        },
         showPick = { nav.navigate("pick/${Uri.encode(it)}") },
         showCardMenu = ::cardMenu,
         showMenu = ::showMenu,
@@ -204,6 +212,7 @@ fun MyraApp(
           composable("setup") { SetupScreen(setup) { nav.popBackStack() } }
           composable("watchlist") { WatchlistScreen() }
           composable("settings") { SettingsScreen() }
+          composable("update") { updater?.let { UpdatesScreen(it) { nav.popBackStack() } } }
           composable("customise") { CustomiseHomeScreen() }
           composable("title/{id}?similar={similar}&from={from}") {
             TitleScreen(it.arguments?.getString("id").orEmpty(), it.arguments?.getString("similar") == "true", it.arguments?.getString("from") ?: "Home")
@@ -248,7 +257,7 @@ fun MyraApp(
             playback.titleShown()
           }
         }
-        if (shell.menu == null && shell.fix == null && route != "setup" && route != "play") TvClock(Modifier.align(Alignment.TopEnd).padding(top = 32.dp, end = 51.dp))
+        if (shell.menu == null && shell.fix == null && route != "setup" && route != "update" && route != "play") TvClock(Modifier.align(Alignment.TopEnd).padding(top = 32.dp, end = 51.dp))
         val fixer = source as? MatchFixer
         val fixing = shell.fix
         if (fixer != null && fixing != null) {

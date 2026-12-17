@@ -20,6 +20,9 @@ import com.mehedee.myra.tv.library.RepositoryLibrary
 import com.mehedee.myra.tv.ui.components.myraImageLoader
 import com.mehedee.myra.tv.ui.model.LibraryUiSource
 import com.mehedee.myra.tv.ui.sample.SampleLibrary
+import com.mehedee.myra.tv.update.AndroidInstaller
+import com.mehedee.myra.tv.update.UpdateClient
+import com.mehedee.myra.tv.update.Updater
 import java.io.File
 
 class MyraApplication : Application() {
@@ -56,6 +59,11 @@ class MyraApplication : Application() {
   internal val playbackData: LibraryData? get() = if (demoMode) null else stored
   internal val recorder: PlaybackRecorder? get() = if (demoMode) null else results
   internal val watchNext: WatchNextSink? get() = if (demoMode) null else publisher
+
+  /** Idle until the viewer asks for an update. */
+  val updater by lazy {
+    Updater(UpdateClient(), AndroidInstaller(this), File(cacheDir, "update"), CoroutineScope(SupervisorJob() + Dispatchers.Main))
+  }
 
   override fun onCreate() {
     super.onCreate()
