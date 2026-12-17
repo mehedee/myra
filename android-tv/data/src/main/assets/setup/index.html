@@ -41,6 +41,11 @@
     <button id="clearToken" class="secondary">Remove token</button>
   </section>
   <section>
+    <h2>Back up this TV</h2>
+    <p>Save your watchlist, history, ratings and notes on this phone. The file holds no passwords or tokens.</p>
+    <button id="backup">Download backup</button>
+  </section>
+  <section>
     <h2>Import from Myra for Mac</h2>
     <input id="file" type="file" accept="application/json,.json">
     <div id="preview"></div>
@@ -107,6 +112,22 @@ async function run(action) {
   } catch (error) { say(error.message); }
 }
 
+$('backup').onclick = () => run(async () => {
+  const response = await fetch('/api/export', { headers: { 'X-Myra-Code': $('code').value.trim() } });
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 429) askForCode(response.status);
+    throw new Error((await response.json()).error);
+  }
+  const named = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') || '');
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(await response.blob());
+  link.download = named ? named[1] : 'myra-tv-backup.json';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  return { message: 'Backup saved in this phone\u2019s downloads: ' + link.download };
+});
 $('connect').onclick = () => run(async () => {});
 $('add').onclick = () => run(async () => {
   const value = await call('/api/sources', { name: $('name').value, url: $('url').value });

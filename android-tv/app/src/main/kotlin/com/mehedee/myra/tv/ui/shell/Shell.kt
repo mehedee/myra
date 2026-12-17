@@ -64,6 +64,8 @@ class Shell(
   val showPick: (String) -> Unit,
   val showSetup: () -> Unit,
   val showCustomiseHome: () -> Unit,
+  /** Null when this build cannot update itself. Calling it starts a check. */
+  val checkForUpdates: (() -> Unit)?,
   val showCardMenu: (TitleCard) -> Unit,
   val showMenu: (MenuSpec) -> Unit,
 ) {

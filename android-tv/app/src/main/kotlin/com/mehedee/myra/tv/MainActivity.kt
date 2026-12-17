@@ -60,9 +60,20 @@ class MainActivity : ComponentActivity() {
     }
     setContent {
       CompositionLocalProvider(LocalDemoMode provides demo, LocalVlcStarter provides ::startVlc) {
-        MyraApp(source, play, onExit = ::finish, setup = setup, needsSetup = needsSetup, playback = playback)
+        MyraApp(source, play, onExit = ::finish, setup = setup, needsSetup = needsSetup, playback = playback, updater = application.updater)
       }
     }
+  }
+
+  override fun onResume() {
+    super.onResume()
+    // An install question that arrived while Myra was in the background opens now.
+    (application as MyraApplication).updater.resumed()
+  }
+
+  override fun onPause() {
+    (application as MyraApplication).updater.paused()
+    super.onPause()
   }
 
   override fun onNewIntent(intent: Intent) {
