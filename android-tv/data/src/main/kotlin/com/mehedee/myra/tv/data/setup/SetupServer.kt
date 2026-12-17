@@ -12,6 +12,10 @@ import java.io.IOException
 import java.net.URLDecoder
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.RejectedExecutionException
@@ -57,6 +61,8 @@ interface SetupActions {
   suspend fun refreshAll()
   suspend fun importArchive(archive: EntertainmentArchive, mode: ImportMode)
   fun preview(archive: EntertainmentArchive): ImportPreview
+  /** The export file. It never holds credentials. */
+  suspend fun exportArchive(): ByteArray
 }
 
 /**
@@ -222,6 +228,7 @@ class SetupServer internal constructor(
         return error(it, if (it === TooManyRequests) "Too many wrong codes. Wait, then use the new code." else "Wrong code.")
       }
       if (path == "/api/state" && session.method == Method.GET) return overview()
+      if (path == "/api/export" && session.method == Method.GET) return export()
       if (session.method != Method.POST) return error(Response.Status.NOT_FOUND, "Not found.")
       if (!busy.tryLock()) return error(Response.Status.CONFLICT, "The TV is still working. Try again.")
       try {
@@ -313,6 +320,17 @@ class SetupServer internal constructor(
       })
     }
 
+    private fun export(): Response {
+      val bytes = runBlocking { actions.exportArchive() }
+      val time = Instant.ofEpochMilli(clock()).atZone(ZoneId.systemDefault()).format(BACKUP_TIME)
+      val response = newFixedLengthResponse(
+        Response.Status.OK, "application/json; charset=utf-8", bytes.inputStream(), bytes.size.toLong(),
+      )
+      response.addHeader("Content-Disposition", "attachment; filename=\"myra-tv-backup-$time.json\"")
+      acted("Backup downloaded")
+      return response
+    }
+
     private fun done(action: String): Response {
       acted(action)
       return json(buildJsonObject { put("ok", true); put("message", action) })
@@ -328,6 +346,7 @@ class SetupServer internal constructor(
   private class TooLarge : Exception()
 
   private companion object {
+    val BACKUP_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmm", Locale.US)
     const val ATTEMPTS = 5
     const val LOCK_MILLIS = 30_000L
     const val FORM_LIMIT = 64_000

@@ -8,6 +8,9 @@ import com.mehedee.myra.tv.core.home.settingHidden
 import com.mehedee.myra.tv.core.home.settingPinned
 import com.mehedee.myra.tv.data.archive.ImportMode
 import com.mehedee.myra.tv.data.archive.ImportPreview
+import com.mehedee.myra.tv.data.setup.SetupServer
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -154,6 +157,25 @@ class ArchiveServiceTest {
     assertEquals(setOf(clean), exported.recommendationFeedback!!.dismissed.keys)
     assertEquals("1080p", exported.titleQualities!!.getValue(clean))
     assertEquals(setOf("http://library.test/media/a.mkv"), exported.history.keys)
+  }
+
+  @Test
+  fun theSetupPageDownloadsAReadableBackupWithoutCredentials() = runBlocking<Unit> {
+    repository.toggleWatchlist("file|http://user:hunter2@library.test/media/a.mkv?token=secret")
+    repository.setToken("tmdb-secret-token")
+    val setup = SetupServer(repository.setupActions, { ByteArray(0) }, { "127.0.0.1" }, { 0L })
+    try {
+      val state = setup.start()
+      val request = Request.Builder().url("${state.url}api/export").header("X-Myra-Code", state.code).build()
+      val text = OkHttpClient().newCall(request).execute().use { it.body!!.string() }.replace("\\/", "/")
+      for (secret in listOf("hunter2", "token=secret", "tmdb-secret-token")) assertTrue(secret, secret !in text)
+      assertEquals(
+        setOf("file|http://library.test/media/a.mkv"),
+        ArchiveReader.read(text.toByteArray()).personal.watchlist,
+      )
+    } finally {
+      setup.stop()
+    }
   }
 
   @Test

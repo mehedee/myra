@@ -542,6 +542,7 @@ class MyraRepository internal constructor(
       this@MyraRepository.importArchive(archive, mode)
 
     override fun preview(archive: EntertainmentArchive) = previewImport(archive)
+    override suspend fun exportArchive() = this@MyraRepository.exportArchive()
   }
 
   // Helpers

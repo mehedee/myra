@@ -33,6 +33,10 @@ class SetupServerTest {
     override suspend fun refreshAll() { calls.add("refresh") }
     override suspend fun importArchive(archive: EntertainmentArchive, mode: ImportMode) { calls.add("import $mode") }
     override fun preview(archive: EntertainmentArchive) = ImportPreview(1, 2, 3, 4, 5, 6, 7)
+    override suspend fun exportArchive(): ByteArray {
+      calls.add("export")
+      return export.toByteArray()
+    }
   }
   private val server = SetupServer(actions, { "<html>setup</html>".toByteArray() }, { "127.0.0.1" }, { time })
   private val started: SetupState = server.start()
@@ -159,6 +163,23 @@ class SetupServerTest {
   @Test
   fun otherHostNamesAreRefused() {
     assertEquals(403, call("api/state", started.code, host = "evil.example").first)
+  }
+
+  @Test
+  fun backupNeedsTheCodeAndDownloadsAsAFile() {
+    assertEquals(401, call("api/export", wrong()).first)
+    assertEquals(401, call("api/export", null).first)
+    assertTrue(calls.isEmpty())
+    val request = Request.Builder().url("${started.url}api/export?code=${started.code}").build()
+    client.newCall(request).execute().use {
+      assertEquals(200, it.code)
+      assertEquals("no-store", it.header("Cache-Control"))
+      val name = it.header("Content-Disposition")!!
+      assertTrue(name, Regex("attachment; filename=\"myra-tv-backup-\\d{4}-\\d{2}-\\d{2}-\\d{4}\\.json\"").matches(name))
+      assertEquals(export, it.body!!.string())
+    }
+    assertEquals(listOf("export"), calls)
+    assertEquals("Backup downloaded", server.state.value!!.lastAction)
   }
 
   @Test
