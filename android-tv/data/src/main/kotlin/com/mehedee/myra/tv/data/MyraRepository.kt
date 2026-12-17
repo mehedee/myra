@@ -48,6 +48,7 @@ import com.mehedee.myra.tv.data.tmdb.TokenStore
 import com.mehedee.myra.tv.data.tmdb.toMetadata
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -152,6 +153,7 @@ class MyraRepository internal constructor(
       db.sources().delete(id)
       others
     }
+    owed.remove(id)
     indexer.forget(id)
     overlapping.forEach(::restart)
   }
@@ -187,14 +189,18 @@ class MyraRepository internal constructor(
 
   /** Cancels running work for a source and queues a fresh scan. */
   private fun restart(sourceId: String) {
+    owed.remove(sourceId)
     indexer.forget(sourceId)
     indexer.queued(sourceId)
     scheduler.enqueue(sourceId, replace = true)
   }
 
   fun refresh(sourceId: String) {
+    // Work that waits out a retry delay is replaced, so that a refresh asked for starts now.
+    val waiting = isDeferred(sourceId)
+    owed.remove(sourceId)
     indexer.queued(sourceId)
-    scheduler.enqueue(sourceId)
+    scheduler.enqueue(sourceId, replace = waiting)
   }
 
   suspend fun refreshAll() = withContext(Dispatchers.IO) { db.sources().all().forEach { refresh(it.id) } }
@@ -207,13 +213,27 @@ class MyraRepository internal constructor(
         db.sources().update(it.copy(scanGeneration = null, scanStarted = null))
       }
     }
+    owed.remove(sourceId)
     indexer.forget(sourceId)
   }
 
-  /** The work of one refresh: scan, then follow-ups that need a fresh catalogue. */
+  /** Sources that are scanned but whose follow-ups wait for playback to end. */
+  private val owed: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+  /** True when the last [scanNow] of [sourceId] left work behind because something plays. */
+  internal fun isDeferred(sourceId: String) = indexer.isPaused(sourceId) || sourceId in owed
+
+  /**
+   * The work of one refresh: scan, then follow-ups that need a fresh catalogue. It never waits for
+   * playback to end; [isDeferred] says that it has to run again.
+   */
   internal suspend fun scanNow(sourceId: String): Boolean {
-    val ok = indexer.scan(sourceId)
-    playback.awaitIdle()
+    val ok = owed.remove(sourceId) || indexer.scan(sourceId)
+    if (indexer.isPaused(sourceId)) return false
+    if (playback.isPlaying) {
+      owed.add(sourceId)
+      return ok
+    }
     quietly { archives.migrateIdentities() }
     // Once for a whole Refresh All: after its last source.
     if (!progress.value.isRunning) quietly { archives.autoBackup() }

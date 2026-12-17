@@ -231,19 +231,67 @@ class IndexerTest {
   }
 
   @Test
-  fun indexingWaitsWhileSomethingPlays() = runBlocking<Unit> {
+  fun indexingStopsForPlaybackAndAsksToRunAgain() = runBlocking<Unit> {
     server.publish("/media/", files)
     val id = source()
     library.repository.playback.player(true)
-    val scan = async(Dispatchers.IO) { library.repository.scanNow(id) }
-    delay(500)
-    assertFalse(scan.isCompleted)
+    // Returning at once, not waiting inside the worker's time limit.
+    assertFalse(library.repository.scanNow(id))
+    assertTrue(library.repository.isDeferred(id))
     assertTrue(server.requests.isEmpty())
-    assertEquals(0, library.db.files().count())
+    assertNull(library.db.sources().get(id)!!.lastError)
+    assertEquals(ScanState.QUEUED, library.repository.progress.value.sources[id]!!.state)
+
+    // A refresh asked for meanwhile replaces the work that waits out its delay.
+    library.repository.refresh(id)
+    assertEquals(listOf(id), library.scheduler.replaced)
+
     library.repository.playback.player(false)
-    assertTrue(scan.await())
+    assertTrue(library.repository.scanNow(id))
+    assertFalse(library.repository.isDeferred(id))
     assertEquals(4, library.db.files().count())
   }
+
+  @Test
+  fun followUpsWaitForPlaybackWithoutAnotherScan() = runBlocking<Unit> {
+    server.publish("/media/", files)
+    val id = source()
+    server.onRequest = { if (it.endsWith("/Season%201/")) library.repository.playback.player(true) }
+    assertTrue(library.repository.scanNow(id))
+    assertTrue(library.repository.isDeferred(id))
+    val asked = server.requests.values.sumOf { it.get() }
+
+    library.repository.playback.player(false)
+    assertTrue(library.repository.scanNow(id))
+    assertFalse(library.repository.isDeferred(id))
+    assertEquals(asked, server.requests.values.sumOf { it.get() })
+  }
+
+  /** A file leaves a folder, and the scan that sees it stops for a film before it cleans up. */
+  private fun aPausedScanStillRemoves(later: Long) = runBlocking<Unit> {
+    server.publish("/media/", files + "Other/Gone.2001.mkv")
+    val id = source()
+    library.repository.scanNow(id)
+    time += 100_000
+    server.publish("/media/", files)
+    // The listing of Other is read and saved; Season 1 is still to come.
+    server.onRequest = { if (it == "/media/Other/") library.repository.playback.player(true) }
+    assertFalse(library.repository.scanNow(id))
+    assertTrue(library.repository.isDeferred(id))
+    assertNotNull(library.db.titles().get("movie|gone|2001"))
+
+    server.onRequest = {}
+    library.repository.playback.player(false)
+    time += later
+    assertTrue(library.repository.scanNow(id))
+    assertEquals(4, library.db.files().count())
+    assertNull(library.db.titles().get("movie|gone|2001"))
+    assertNotNull(library.db.titles().get("movie|heat|1995"))
+  }
+
+  @Test fun aResumedScanRemovesWhatItsSavedListingsDropped() = aPausedScanStillRemoves(later = 1_000)
+
+  @Test fun aScanStartedAfreshRemovesWhatAPausedOneLeftBehind() = aPausedScanStillRemoves(later = 7 * 3_600_000L)
 
   @Test
   fun aHoldForAnotherPlayerEndsByItself() {

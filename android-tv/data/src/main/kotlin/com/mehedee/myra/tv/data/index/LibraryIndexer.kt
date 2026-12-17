@@ -43,9 +43,17 @@ internal class LibraryIndexer(
   private val state = MutableStateFlow(IndexProgress())
   val progress: StateFlow<IndexProgress> = state.asStateFlow()
   private val locks = ConcurrentHashMap<String, Mutex>()
+  /** Sources whose scan stopped for playback. */
+  private val paused: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+  /** True when the last scan of [sourceId] stopped for playback and has to run again. */
+  fun isPaused(sourceId: String) = sourceId in paused
 
   private class Folder(val url: String, val path: List<String>, val depth: Int)
   private class Outcome(val folder: Folder, val old: FolderEntity?, val fetched: Result<Fetched>)
+
+  /** Something plays. What was read is saved. */
+  private class Paused : Exception()
 
   /** The source was removed, changed or reset while it was being scanned. */
   private class SourceGone : Exception()
@@ -57,16 +65,27 @@ internal class LibraryIndexer(
     }
   }
 
-  fun forget(sourceId: String) = state.update { IndexProgress(it.sources - sourceId) }
+  fun forget(sourceId: String) {
+    paused.remove(sourceId)
+    state.update { IndexProgress(it.sources - sourceId) }
+  }
 
   private fun report(progress: SourceProgress) =
     state.update { IndexProgress(it.sources + (progress.sourceId to progress)) }
 
-  /** Returns false when the source does not exist or the scan failed completely. */
+  /**
+   * Returns false when the source does not exist, the scan failed completely, or it stopped for
+   * playback, which [isPaused] tells.
+   */
   suspend fun scan(sourceId: String): Boolean =
     locks.getOrPut(sourceId) { Mutex() }.withLock {
+      paused.remove(sourceId)
       try {
         crawl(sourceId)
+      } catch (_: Paused) {
+        paused.add(sourceId)
+        report(SourceProgress(sourceId, ScanState.QUEUED))
+        false
       } catch (_: SourceGone) {
         forget(sourceId)
         false
@@ -129,9 +148,9 @@ internal class LibraryIndexer(
 
     while (queue.isNotEmpty()) {
       if (gate.isPlaying) {
-        // What is read so far is saved, so a worker stopped while it waits loses nothing.
+        // Waiting here could outlast the worker's time limit: save and let it be scheduled again.
         flush()
-        gate.awaitIdle()
+        throw Paused()
       }
       val batch = ArrayList<Folder>()
       while (batch.size < 2 && queue.isNotEmpty()) batch.add(queue.removeFirst())
@@ -171,7 +190,7 @@ internal class LibraryIndexer(
         when (fetched) {
           is Fetched.Unchanged -> {
             val old = outcome.old ?: continue
-            current(source, generation) { db.files().keepFolder(sourceId, folder.url, generation) }
+            current(source, generation) { db.files().keepFolder(sourceId, folder.url, old.generation, generation) }
             pendingFolders.add(old.copy(generation = generation))
             for (pair in dataJson.decodeFromString(SUBFOLDERS, old.subfolders)) enqueue(folder, pair[0], pair[1])
             progress = progress.copy(folders = progress.folders + 1, unchangedFolders = progress.unchangedFolders + 1)
@@ -325,7 +344,7 @@ internal class LibraryIndexer(
     const val BREAKER = 3
     const val MAXIMUM_DEPTH = 32
     const val MAXIMUM_FOLDERS = 100_000
-    /** Longer than a film, so that a scan held for playback still continues where it was. */
+    /** Longer than a film, so that a scan stopped for playback still continues where it was. */
     const val RESUME_MILLIS = 6 * 60 * 60 * 1000L
     val SUBFOLDERS = ListSerializer(ListSerializer(String.serializer()))
   }

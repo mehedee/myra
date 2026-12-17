@@ -95,8 +95,15 @@ interface FileDao {
   @Query("SELECT * FROM files WHERE url IN (:urls)") suspend fun get(urls: List<String>): List<FileEntity>
   @Query("SELECT * FROM files WHERE titleId = :titleId") suspend fun forTitle(titleId: String): List<FileEntity>
 
-  @Query("UPDATE files SET generation = :generation WHERE sourceId = :sourceId AND folderUrl = :folderUrl")
-  suspend fun keepFolder(sourceId: String, folderUrl: String, generation: Long)
+  /**
+   * Keeps the files of a folder's last listing, read at generation [from] or later. Older rows had
+   * already left that listing and stay stale, also when the scan that saw them go did not finish.
+   */
+  @Query(
+    """UPDATE files SET generation = :generation
+    WHERE sourceId = :sourceId AND folderUrl = :folderUrl AND generation >= :from"""
+  )
+  suspend fun keepFolder(sourceId: String, folderUrl: String, from: Long, generation: Long)
 
   @Query(
     """SELECT * FROM files WHERE sourceId = :sourceId AND generation != :generation AND url > :after
