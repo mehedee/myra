@@ -63,3 +63,10 @@ dependencies {
   testImplementation(libs.compose.ui.test.junit4)
   debugImplementation(libs.compose.ui.test.manifest)
 }
+
+// Roborazzi exercises the player's internal overlays without publishing a preview API.
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+  if (name == "compileDebugUnitTestKotlin") {
+    friendPaths.from(project(":player").tasks.named("bundleLibCompileToJarDebug"))
+  }
+}

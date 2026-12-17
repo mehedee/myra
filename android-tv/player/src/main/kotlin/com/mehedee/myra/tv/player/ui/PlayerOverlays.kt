@@ -2,17 +2,8 @@ package com.mehedee.myra.tv.player.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -24,14 +15,19 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
+import com.mehedee.myra.tv.player.NextUp
 import com.mehedee.myra.tv.player.PlaybackRequest
 import com.mehedee.myra.tv.player.PlayerTime
+import com.mehedee.myra.tv.player.UpNext
 
 private val BubbleWidth = 96.dp
+private val episodePrefix = Regex("""^S(\d+)\s*(?:·\s*)?(E\d+)\s*(?:·\s*)?""", RegexOption.IGNORE_CASE)
 
 @Composable
 internal fun ControlsOverlay(
@@ -41,38 +37,40 @@ internal fun ControlsOverlay(
   speed: Float,
   paused: Boolean,
   scrubbing: Boolean,
+  nowMs: Long = System.currentTimeMillis(),
 ) {
   val position = positionMs()
-  Box(Modifier.fillMaxSize()) {
-    Column(
-      Modifier
-        .align(Alignment.TopStart)
-        .fillMaxWidth()
-        .background(Brush.verticalGradient(listOf(Tokens.bg.copy(alpha = 0.85f), Color.Transparent)))
-        .padding(start = OverscanX, end = OverscanX, top = OverscanY, bottom = 32.dp),
-    ) {
-      Text(request.title, color = Tokens.text, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-      request.subtitle?.let { Text(it, color = Tokens.text2, fontSize = 16.sp, maxLines = 1) }
+  Box(Modifier.fillMaxSize().filmShade()) {
+    Column(Modifier.padding(start = 50.dp, top = 32.dp, end = 50.dp)) {
+      Heading(request.title)
+      request.subtitle?.let { Text(it, Modifier.padding(top = 5.dp), color = Tokens.text2, fontSize = 14.sp, maxLines = 1) }
     }
-    Column(
-      Modifier
-        .align(Alignment.BottomStart)
-        .fillMaxWidth()
-        .background(Brush.verticalGradient(listOf(Color.Transparent, Tokens.bg.copy(alpha = 0.92f))))
-        .padding(start = OverscanX, end = OverscanX, top = 32.dp, bottom = OverscanY),
-    ) {
+    Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 50.dp).padding(bottom = 55.dp)) {
       SeekBar(position, durationMs, request.chapterMarks, scrubbing)
-      Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        val elapsed = PlayerTime.duration(position)
-        Text(if (paused) "Paused · $elapsed" else elapsed, color = Tokens.text, fontSize = 14.sp)
+      Row(Modifier.fillMaxWidth().padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (paused) "▶" else "❚❚", color = Tokens.text, fontSize = 15.sp)
+        val elapsed = PlayerTime.duration(position).padStart(5, '0')
+        val total = if (durationMs > 0) "   /   ${PlayerTime.duration(durationMs)}" else ""
+        Text(elapsed + total, Modifier.padding(start = 13.dp).weight(1f), color = Tokens.text, fontSize = 16.sp)
         val tail = listOf(
           PlayerTime.remaining(position, durationMs),
-          PlayerTime.endsAt(System.currentTimeMillis(), position, durationMs, speed),
-        ).filter { it.isNotEmpty() }.joinToString(" · ")
-        Text(tail, color = Tokens.text2, fontSize = 14.sp)
+          PlayerTime.endsAt(nowMs, position, durationMs, speed),
+        ).filter { it.isNotEmpty() }.joinToString("   ·   ")
+        Text(tail, color = Tokens.text, fontSize = 16.sp)
       }
     }
   }
+}
+
+private fun Modifier.filmShade() = background(Brush.verticalGradient(
+  0f to Color(0xCF020717), .35f to Color.Transparent, .48f to Color.Transparent,
+  .81f to Color(0xDC060D19), 1f to Color(0xF7050911),
+)).background(Brush.horizontalGradient(0f to Color(0x78060916), .46f to Color.Transparent))
+
+@Composable
+private fun Heading(title: String) {
+  Text(title, color = Tokens.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
+    maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
@@ -94,20 +92,20 @@ private fun SeekBar(positionMs: Long, durationMs: Long, chapters: List<Long>, sc
         }
       }
       Canvas(Modifier.fillMaxWidth().height(16.dp)) {
-        val bar = 6.dp.toPx()
+        val bar = 5.dp.toPx()
         val top = (size.height - bar) / 2
         val radius = CornerRadius(bar / 2)
-        drawRoundRect(Color.White.copy(alpha = 0.25f), Offset(0f, top), Size(size.width, bar), radius)
+        drawRoundRect(Color.White.copy(alpha = 0.38f), Offset(0f, top), Size(size.width, bar), radius)
         drawRoundRect(Tokens.accent, Offset(0f, top), Size(size.width * fraction, bar), radius)
         if (durationMs > 0) {
           chapters.forEach { mark ->
             if (mark > 0 && mark < durationMs) {
               val tick = size.width * mark / durationMs
-              drawRect(Tokens.bg, Offset(tick - 1.dp.toPx(), top), Size(2.dp.toPx(), bar))
+              drawRect(Color.White, Offset(tick - 1.dp.toPx(), top - bar / 2), Size(2.dp.toPx(), bar * 2))
             }
           }
         }
-        drawCircle(Color.White, if (scrubbing) 8.dp.toPx() else 6.dp.toPx(), Offset(size.width * fraction, size.height / 2))
+        drawCircle(Color.White, 7.dp.toPx(), Offset(size.width * fraction, size.height / 2))
       }
     }
   }
@@ -115,24 +113,72 @@ private fun SeekBar(positionMs: Long, durationMs: Long, chapters: List<Long>, sc
 
 @Composable
 internal fun SkipIntroButton(focusRequester: FocusRequester, onClick: () -> Unit, modifier: Modifier = Modifier) {
-  PillButton("Skip Intro", onClick, modifier.focusRequester(focusRequester))
+  PillButton("Skip Intro", onClick, modifier.padding(start = 54.dp, top = 353.dp).width(114.dp).focusRequester(focusRequester), "»")
 }
 
 @Composable
 internal fun UpNextCard(
-  title: String,
+  current: PlaybackRequest,
+  next: NextUp,
   secondsLeft: Int,
+  suspended: Boolean,
   focusRequester: FocusRequester,
   onPlayNow: () -> Unit,
-  modifier: Modifier = Modifier,
+  onCancel: () -> Unit,
 ) {
-  Column(
-    modifier.width(320.dp).background(Tokens.surfaceRaised, RoundedCornerShape(16.dp)).padding(16.dp),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
-  ) {
-    Text("Up Next in $secondsLeft s", color = Tokens.text2, fontSize = 14.sp)
-    Text(title, color = Tokens.text, fontSize = 20.sp, fontWeight = FontWeight.Medium, maxLines = 2)
-    PillButton("Play now", onPlayNow, Modifier.focusRequester(focusRequester))
+  Box(Modifier.fillMaxSize().filmShade().padding(horizontal = 50.dp, vertical = 33.dp)) {
+    Column(Modifier.align(Alignment.BottomStart).width(420.dp).padding(bottom = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Text("FINISHING", color = Color(0xFF92CBFF), fontSize = 12.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
+      Heading(current.title)
+      current.subtitle?.let { Text(it, color = Tokens.text2, fontSize = 14.sp, maxLines = 1) }
+    }
+    Column(
+      Modifier.align(Alignment.BottomEnd).size(405.dp, 217.dp)
+        .background(Color(0xFA111721), RoundedCornerShape(16.dp))
+        .border(1.dp, Tokens.line, RoundedCornerShape(16.dp)).padding(21.dp),
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Heading("Up Next")
+        Spacer(Modifier.weight(1f))
+        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+          Canvas(Modifier.fillMaxSize().padding(1.5.dp)) {
+            val stroke = Stroke(2.5.dp.toPx())
+            drawCircle(Color(0x38FFFFFF), style = stroke)
+            drawArc(Tokens.accent, -90f, 360f * secondsLeft * 1000 / UpNext.COUNTDOWN_MS, false, style = stroke)
+          }
+          Text(secondsLeft.toString(), color = Tokens.text, fontSize = 12.sp)
+        }
+        Text(if (suspended) "Paused" else "Starts in ${secondsLeft}s",
+          Modifier.padding(start = 8.dp), color = Tokens.text, fontSize = 14.sp)
+      }
+      Row(Modifier.padding(top = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+        val request = next.request
+        val episode = request.subtitle ?: next.title
+        val prefix = episodePrefix.find(episode)
+        val number = prefix?.groupValues?.get(2)
+        val episodeName = if (prefix != null) "$number   ${episode.removePrefix(prefix.value)}" else episode
+        val metadata = listOfNotNull(
+          prefix?.let { "Season ${it.groupValues[1]}" },
+          request.durationHintMs?.takeIf { it >= 60000 }?.let { "${it / 60000} min" },
+        ).joinToString("   ·   ")
+        Box(Modifier.size(136.dp, 76.5.dp).background(
+          Brush.linearGradient(listOf(Color(0xFF235365), Color(0xFF101D2E))), RoundedCornerShape(6.5.dp)),
+          contentAlignment = Alignment.Center) {
+          Text(number ?: "▶", color = Tokens.text2, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        }
+        Column(Modifier.padding(start = 13.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text(request.title, color = Tokens.text2, fontSize = 14.sp, maxLines = 1)
+          Text(episodeName, color = Tokens.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+          if (metadata.isNotEmpty()) Text(metadata, color = Tokens.text2, fontSize = 12.sp)
+        }
+      }
+      Row(Modifier.padding(top = 19.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        PillButton("Play now", onPlayNow, Modifier.focusRequester(focusRequester).height(36.dp), "▶")
+        PillButton("Cancel", onCancel, Modifier.height(36.dp), "×")
+      }
+    }
   }
 }
 

@@ -27,6 +27,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -40,8 +41,6 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import androidx.tv.material3.Text
 import com.mehedee.myra.tv.player.engine.PlayerController
-import com.mehedee.myra.tv.player.ui.AboveControls
-import com.mehedee.myra.tv.player.ui.OverscanX
 import com.mehedee.myra.tv.player.ui.ControlsOverlay
 import com.mehedee.myra.tv.player.ui.MessagePanel
 import com.mehedee.myra.tv.player.ui.OptionsPanel
@@ -214,7 +213,9 @@ fun PlayerScreen(
       intro != null && active != null && active.positionMs >= intro.first && active.positionMs < intro.last
     }
   }
-  val showSkipIntro = inIntro && !panelOpen && !showUpNext && message == null
+  val showSkipIntro = inIntro && !showUpNext && message == null
+  var skipFocused by remember(showSkipIntro) { mutableStateOf(false) }
+  var countdownHeld by remember(showUpNext) { mutableStateOf(false) }
 
   LaunchedEffect(active) {
     while (active != null) {
@@ -233,8 +234,8 @@ fun PlayerScreen(
   LaunchedEffect(inUpNextWindow) {
     if (!inUpNextWindow) upNextElapsed = 0
   }
-  LaunchedEffect(showUpNext) {
-    if (!showUpNext) return@LaunchedEffect
+  LaunchedEffect(showUpNext, countdownHeld) {
+    if (!showUpNext || countdownHeld) return@LaunchedEffect
     while (upNextElapsed < UpNext.COUNTDOWN_MS) {
       delay(100)
       if (controller?.isPlaying == true || controller?.ended == true) upNextElapsed += 100
@@ -256,13 +257,13 @@ fun PlayerScreen(
   val upNext = remember { FocusRequester() }
   val panel = remember { FocusRequester() }
   val dialog = remember { FocusRequester() }
-  LaunchedEffect(panelOpen, showUpNext, showSkipIntro, message) {
+  LaunchedEffect(panelOpen, showUpNext, skipFocused, message) {
     withFrameNanos {} // Wait until the target is placed.
     val target = when {
       message != null -> dialog
       panelOpen -> panel
       showUpNext -> upNext
-      showSkipIntro -> skip
+      skipFocused -> skip
       else -> root
     }
     runCatching { target.requestFocus() }
@@ -303,14 +304,24 @@ fun PlayerScreen(
       else -> {
         // The options panel moves its own focus.
         if (panelOpen) return false
+        if (showUpNext) {
+          if (code in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT) {
+            if (down) countdownHeld = true
+            return code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN
+          }
+          return false
+        }
         when (code) {
           KeyEvent.KEYCODE_DPAD_LEFT -> if (down) scrub(-1, event.repeatCount) else commitScrub()
           KeyEvent.KEYCODE_DPAD_RIGHT -> if (down) scrub(1, event.repeatCount) else commitScrub()
-          KeyEvent.KEYCODE_DPAD_DOWN -> if (press) { panelOpen = true; show() }
-          KeyEvent.KEYCODE_DPAD_UP -> if (press) show()
+          KeyEvent.KEYCODE_DPAD_DOWN -> if (press) {
+            if (skipFocused) skipFocused = false else panelOpen = true
+            show()
+          }
+          KeyEvent.KEYCODE_DPAD_UP -> if (press) { skipFocused = showSkipIntro; show() }
           KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
             // A focused Skip Intro or Up Next button takes OK itself.
-            if (showSkipIntro || showUpNext) return false
+            if (skipFocused) return false
             if (press) { player.togglePlay(); show() }
           }
           else -> return false
@@ -358,7 +369,7 @@ fun PlayerScreen(
         onRelease = { it.player = null },
       )
 
-      if (controlsVisible && !panelOpen && message == null) {
+      if (controlsVisible && !showUpNext && message == null) {
         ControlsOverlay(
           request = current,
           positionMs = { scrubMs ?: active?.positionMs ?: resumeMs },
@@ -375,16 +386,18 @@ fun PlayerScreen(
         SkipIntroButton(
           focusRequester = skip,
           onClick = { controller?.seekTo(intro.last); show() },
-          modifier = Modifier.align(Alignment.BottomEnd).padding(end = OverscanX, bottom = AboveControls),
+          modifier = Modifier.focusProperties { canFocus = !panelOpen },
         )
       }
       if (showUpNext) {
         UpNextCard(
-          title = next.title,
+          current = current,
+          next = next,
+          suspended = countdownHeld || (!playing && !ended),
           secondsLeft = UpNext.secondsLeft(upNextElapsed),
           focusRequester = upNext,
           onPlayNow = { playNext() },
-          modifier = Modifier.align(Alignment.BottomEnd).padding(end = OverscanX, bottom = AboveControls),
+          onCancel = { upNextCancelled = true },
         )
       }
       if (panelOpen && active != null && message == null) {
@@ -401,7 +414,7 @@ fun PlayerScreen(
             panelOpen = false
             if (!openInVlc()) Toast.makeText(context, VLC_MISSING, Toast.LENGTH_LONG).show()
           },
-          modifier = Modifier.align(Alignment.BottomCenter),
+          onTransport = { panelOpen = false; show() },
         )
       }
       if (message != null) {
