@@ -1,0 +1,157 @@
+package com.mehedee.myra.tv.data.db
+
+import androidx.paging.PagingSource
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+
+/* Callers keep every `IN (:list)` argument at or below [SQL_CHUNK] items. */
+const val SQL_CHUNK = 500
+
+@Dao
+interface SourceDao {
+  @Query("SELECT * FROM sources ORDER BY position, name") suspend fun all(): List<SourceEntity>
+  @Query("SELECT * FROM sources ORDER BY position, name") fun observe(): Flow<List<SourceEntity>>
+  @Query("SELECT * FROM sources WHERE id = :id") suspend fun get(id: String): SourceEntity?
+  @Query("SELECT COALESCE(MAX(position), -1) + 1 FROM sources") suspend fun nextPosition(): Int
+  @Insert suspend fun insert(source: SourceEntity)
+  @Update suspend fun update(source: SourceEntity)
+  @Query("DELETE FROM sources WHERE id = :id") suspend fun delete(id: String)
+}
+
+private const val ROW =
+  """SELECT t.id AS id, COALESCE(m.title, t.name) AS name, t.year AS year, t.kind AS kind,
+    m.posterPath AS posterPath,
+    (SELECT f.artworkUrl FROM files f WHERE f.titleId = t.id AND f.artworkUrl IS NOT NULL LIMIT 1) AS artworkUrl,
+    m.rating AS rating, t.latestAdded AS latestAdded
+  FROM titles t LEFT JOIN metadata m ON m.titleId = t.id """
+
+@Dao
+interface TitleDao {
+  @Query("$ROW WHERE (:kind IS NULL OR t.kind = :kind) ORDER BY t.sortKey, t.id")
+  fun byName(kind: String?): PagingSource<Int, TitleRow>
+
+  @Query("$ROW WHERE (:kind IS NULL OR t.kind = :kind) ORDER BY t.latestAdded DESC, t.sortKey, t.id")
+  fun byAdded(kind: String?): PagingSource<Int, TitleRow>
+
+  @Query("$ROW WHERE (:kind IS NULL OR t.kind = :kind) ORDER BY t.year IS NULL, t.year DESC, t.sortKey, t.id")
+  fun byYear(kind: String?): PagingSource<Int, TitleRow>
+
+  @Query("$ROW WHERE (:kind IS NULL OR t.kind = :kind) ORDER BY COALESCE(m.rating, 0) DESC, t.sortKey, t.id")
+  fun byRating(kind: String?): PagingSource<Int, TitleRow>
+
+  @Query("$ROW WHERE (:kind IS NULL OR t.kind = :kind) ORDER BY t.latestAdded DESC, t.sortKey, t.id LIMIT :limit")
+  fun recentlyAdded(kind: String?, limit: Int): Flow<List<TitleRow>>
+
+  @Query("$ROW WHERE t.id IN (:ids)") suspend fun rows(ids: List<String>): List<TitleRow>
+
+  @Query("SELECT * FROM titles WHERE id = :id") suspend fun get(id: String): TitleEntity?
+
+  @Query("SELECT * FROM titles WHERE kind = 'series' AND id > :after ORDER BY id LIMIT :limit")
+  suspend fun seriesAfter(after: String, limit: Int): List<TitleEntity>
+
+  /** Titles with no metadata yet, or whose failed lookup may be tried again. */
+  @Query(
+    """SELECT t.id FROM titles t LEFT JOIN metadata m ON m.titleId = t.id
+    WHERE m.titleId IS NULL OR (m.retryAt IS NOT NULL AND m.retryAt <= :now)
+    ORDER BY t.latestAdded DESC, t.sortKey LIMIT :limit"""
+  )
+  suspend fun needingMetadata(now: Long, limit: Int): List<String>
+
+  @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(titles: List<TitleEntity>)
+  @Upsert suspend fun upsert(titles: List<TitleEntity>)
+
+  @Query(
+    """UPDATE titles SET latestAdded =
+    COALESCE((SELECT MAX(firstDiscovered) FROM files WHERE titleId = titles.id), 0) WHERE id IN (:ids)"""
+  )
+  suspend fun refreshAdded(ids: List<String>)
+
+  @Query("DELETE FROM titles WHERE id IN (:ids) AND NOT EXISTS (SELECT 1 FROM files WHERE titleId = titles.id)")
+  suspend fun deleteEmpty(ids: List<String>)
+
+  @Query("SELECT COUNT(*) FROM titles") suspend fun count(): Int
+}
+
+@Dao
+interface FileDao {
+  @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(files: List<FileEntity>)
+
+  @Query("SELECT url, firstDiscovered, titleId FROM files WHERE url IN (:urls)")
+  suspend fun discovered(urls: List<String>): List<FileDiscovered>
+
+  @Query("SELECT * FROM files WHERE url IN (:urls)") suspend fun get(urls: List<String>): List<FileEntity>
+  @Query("SELECT * FROM files WHERE titleId = :titleId") suspend fun forTitle(titleId: String): List<FileEntity>
+
+  @Query("UPDATE files SET generation = :generation WHERE sourceId = :sourceId AND folderUrl = :folderUrl")
+  suspend fun keepFolder(sourceId: String, folderUrl: String, generation: Long)
+
+  @Query(
+    """SELECT * FROM files WHERE sourceId = :sourceId AND generation != :generation AND url > :after
+    ORDER BY url LIMIT :limit"""
+  )
+  suspend fun stale(sourceId: String, generation: Long, after: String, limit: Int): List<FileEntity>
+
+  @Query("DELETE FROM files WHERE url IN (:urls)") suspend fun delete(urls: List<String>)
+
+  @Query("SELECT titleId FROM files WHERE sourceId = :sourceId GROUP BY titleId")
+  suspend fun titleIds(sourceId: String): List<String>
+
+  @Query("DELETE FROM files WHERE sourceId = :sourceId") suspend fun deleteSource(sourceId: String)
+  @Query("SELECT COUNT(*) FROM files WHERE sourceId = :sourceId") suspend fun count(sourceId: String): Int
+  @Query("SELECT COUNT(*) FROM files") suspend fun count(): Int
+}
+
+@Dao
+interface FolderDao {
+  @Query("SELECT * FROM folders WHERE sourceId = :sourceId AND url = :url")
+  suspend fun get(sourceId: String, url: String): FolderEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(folders: List<FolderEntity>)
+
+  @Query("SELECT url FROM folders WHERE sourceId = :sourceId AND generation != :generation")
+  suspend fun stale(sourceId: String, generation: Long): List<String>
+
+  @Query("DELETE FROM folders WHERE sourceId = :sourceId AND url IN (:urls)")
+  suspend fun delete(sourceId: String, urls: List<String>)
+
+  @Query("DELETE FROM folders WHERE sourceId = :sourceId") suspend fun deleteSource(sourceId: String)
+  @Query("DELETE FROM folders") suspend fun deleteAll()
+}
+
+@Dao
+interface MetadataDao {
+  @Query("SELECT * FROM metadata WHERE titleId = :titleId") suspend fun get(titleId: String): MetadataEntity?
+  @Upsert suspend fun put(metadata: MetadataEntity)
+}
+
+@Dao
+interface HistoryDao {
+  @Upsert suspend fun put(records: List<HistoryEntity>)
+  @Query("SELECT * FROM history WHERE fileUrl = :url") suspend fun get(url: String): HistoryEntity?
+  @Query("SELECT * FROM history WHERE fileUrl IN (:urls)") suspend fun get(urls: List<String>): List<HistoryEntity>
+  @Query("SELECT * FROM history") suspend fun all(): List<HistoryEntity>
+  @Query("DELETE FROM history WHERE fileUrl IN (:urls)") suspend fun delete(urls: List<String>)
+  @Query("DELETE FROM history") suspend fun clear()
+  @Query("SELECT COUNT(*) FROM history") suspend fun count(): Int
+
+  @Query(
+    """SELECT h.fileUrl AS fileUrl, h.seconds AS seconds, h.duration AS duration, h.updated AS updated,
+    f.titleId AS titleId, f.name AS name, f.season AS season, f.episode AS episode
+    FROM history h JOIN files f ON f.url = h.fileUrl ORDER BY h.updated DESC LIMIT :limit"""
+  )
+  suspend fun recent(limit: Int): List<HistoryFileRow>
+}
+
+@Dao
+interface PersonalDao {
+  @Query("SELECT * FROM personal") suspend fun all(): List<PersonalEntity>
+  @Query("SELECT * FROM personal") fun observe(): Flow<List<PersonalEntity>>
+  @Query("SELECT value FROM personal WHERE `key` = :key") suspend fun get(key: String): String?
+  @Upsert suspend fun put(entry: PersonalEntity)
+  @Query("DELETE FROM personal WHERE `key` = :key") suspend fun delete(key: String)
+}

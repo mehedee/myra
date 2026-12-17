@@ -1,0 +1,56 @@
+package com.mehedee.myra.tv.data
+
+import com.mehedee.myra.tv.core.Kind
+import com.mehedee.myra.tv.core.Title
+
+data class Source(
+  val id: String,
+  val name: String,
+  val url: String,
+  val lastScan: Long?,
+  val lastProblem: Long?,
+  val lastError: String?,
+  val failedFolders: Int,
+  val consecutiveFailures: Int,
+)
+
+enum class TitleSort { NAME, RECENTLY_ADDED, YEAR, RATING }
+
+/** A title in a list. Image URLs are null when unknown. */
+data class TitleSummary(
+  val id: String,
+  val name: String,
+  val year: String?,
+  val kind: Kind,
+  val posterUrl: String?,
+  val rating: Double?,
+  val latestAdded: Long,
+)
+
+/** The personal facts about one title. */
+data class TitleState(
+  val inWatchlist: Boolean,
+  val watched: Boolean,
+  val followed: Boolean,
+  val rating: Int?,
+  val note: String?,
+  val liked: Boolean,
+  val disliked: Boolean,
+  val preferredQuality: String?,
+)
+
+/** [title] carries its versions with playback positions, and its metadata. */
+data class TitleDetail(val title: Title, val state: TitleState, val posterUrl: String?)
+
+data class ContinueWatching(
+  val title: TitleSummary,
+  val fileUrl: String,
+  val fileName: String,
+  val season: Int?,
+  val episode: Int?,
+  val seconds: Double,
+  val duration: Double,
+  val updated: Long,
+)
+
+enum class Reaction { LIKE, DISLIKE, NOT_TONIGHT }
