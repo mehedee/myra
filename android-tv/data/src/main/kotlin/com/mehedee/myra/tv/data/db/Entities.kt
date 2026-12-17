@@ -124,6 +124,12 @@ data class TitleRow(
   val artworkUrl: String?,
   val rating: Double?,
   val latestAdded: Long,
+  val backdropPath: String?,
+  val overview: String?,
+  /** JSON array, as stored in metadata. */
+  val genres: String?,
+  val language: String?,
+  val runtimeMinutes: Int?,
 )
 
 data class HistoryFileRow(
