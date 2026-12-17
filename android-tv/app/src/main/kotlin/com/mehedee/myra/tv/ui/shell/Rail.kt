@@ -74,6 +74,22 @@ private val expandedScrim = Brush.horizontalGradient(
   0f to MyraColors.bg, 0.8f to MyraColors.bg.copy(alpha = 0.98f), 1f to Color.Transparent,
 )
 
+/**
+ * For the leftmost element of a row: Left opens the rail on the first press. Geometric focus
+ * search alone sometimes found another target, or nothing, and needed a second press.
+ */
+@Composable
+fun Modifier.leftOpensRail(leftmost: Boolean = true): Modifier {
+  val shell = LocalShell.current
+  if (!leftmost) return this
+  return onPreviewKeyEvent { event ->
+    if (event.key != Key.DirectionLeft) return@onPreviewKeyEvent false
+    // Without a rail the key stays with the focus system.
+    if (event.type != KeyEventType.KeyDown) true
+    else runCatching { shell.rail.requestFocus() }.isSuccess
+  }
+}
+
 /** The floating left rail: icons when collapsed, icons and labels while it has focus. */
 @Composable
 fun Rail(

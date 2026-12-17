@@ -1,7 +1,11 @@
 package com.mehedee.myra.tv.data
 
 import com.mehedee.myra.tv.core.EntertainmentGrouping
+import com.mehedee.myra.tv.data.index.PlaybackGate
 import com.mehedee.myra.tv.data.index.ScanState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
@@ -224,5 +228,44 @@ class IndexerTest {
     assertEquals(listOf(id), library.scheduler.replaced)
     library.repository.scanNow(id)
     assertTrue(library.db.files().stale(id, -1, "", 500).all { it.firstDiscovered == first })
+  }
+
+  @Test
+  fun indexingWaitsWhileSomethingPlays() = runBlocking<Unit> {
+    server.publish("/media/", files)
+    val id = source()
+    library.repository.playback.player(true)
+    val scan = async(Dispatchers.IO) { library.repository.scanNow(id) }
+    delay(500)
+    assertFalse(scan.isCompleted)
+    assertTrue(server.requests.isEmpty())
+    assertEquals(0, library.db.files().count())
+    library.repository.playback.player(false)
+    assertTrue(scan.await())
+    assertEquals(4, library.db.files().count())
+  }
+
+  @Test
+  fun aHoldForAnotherPlayerEndsByItself() {
+    var now = 1_000L
+    val gate = PlaybackGate { now }
+    gate.external(true)
+    assertTrue(gate.isPlaying)
+    now += PlaybackGate.EXTERNAL_LIMIT
+    assertFalse(gate.isPlaying)
+    gate.external(true)
+    gate.external(false)
+    assertFalse(gate.isPlaying)
+  }
+
+  @Test
+  fun sourcesKeepTheirHomeLibrary() = runBlocking<Unit> {
+    val added = library.repository.addSource("Sam English Movies", server.url("/media/"))
+    assertEquals("English 1080p", added.library)
+    library.repository.setSourceLibrary(added.id, "Hindi")
+    library.repository.updateSource(added.id, "Renamed", server.url("/other/"))
+    assertEquals("Hindi", library.repository.sources.first().single().library)
+    library.repository.setSourceLibrary(added.id, null)
+    assertEquals("Renamed", library.repository.sources.first().single().library)
   }
 }

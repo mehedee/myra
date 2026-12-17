@@ -84,15 +84,17 @@ Motion:
    progress bar when resuming, buttons: **Resume / Play** (focused on entry), **Details**,
    **Watchlist**. The hero shows the best "next action": in-progress episode or film first,
    then Tonight's pick.
-2. Rows, in Customise Home order: Up Next (16:9 tiles with progress and "32 min left"),
-   Tonight's pick moods (chips), Recommended, Recently Added, Watchlist, then category rows
-   (Action, Comedy, Other Languages ...).
+2. Rows, in Customise Home order: Continue Watching (16:9 tiles with progress and "32 min
+   left"), New on your servers, Top rated, one row per library, genre rows, then New Episodes,
+   Recommended, Watchlist and collections. Tonight's pick moods (chips) sit before the library
+   rows. Each title shows once, in its best release.
 3. When focus moves into the rows, the hero shrinks to a 40% header and the backdrop
    follows the focused card.
 
 ### Movies and Series
-Header with chips: All, categories, Other Languages. A filter button opens a side panel:
-Genre, Language, Year, Quality, Source, Unwatched only. Grid of posters, 6 per row.
+Header with Sort (Recently added, Rating, Year, Name; kept per page) and a filter button, then
+a row of library chips and a row of genre chips. The filter button opens a side panel:
+Library, Genre, Language, Year, Quality, Source, Unwatched only. Grid of posters, 6 per row.
 
 ### Title page
 Backdrop with scrim. Left column: title, metadata line, genres, synopsis, cast (names),

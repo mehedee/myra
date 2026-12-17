@@ -4,7 +4,9 @@ package com.mehedee.myra.tv.library
 
 import android.icu.util.Calendar
 import android.icu.util.ULocale
+import com.mehedee.myra.tv.core.AppleDate
 import com.mehedee.myra.tv.core.EpisodeInfo
+import com.mehedee.myra.tv.core.RecommendationFeedback
 import com.mehedee.myra.tv.core.HomeCategoryPreferences
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.Metadata
@@ -75,7 +77,7 @@ class RepositoryLibraryTest {
     settle()
     var feed = feeds.last()
     assertEquals("Tonight's pick", feed.hero!!.eyebrow)
-    assertEquals("moods", feed.rows.first().id)
+    assertEquals(listOf("recent", "moods"), feed.rows.take(2).map { it.id })
     assertEquals(5, feed.rows.first { it.id == "recent" }.items.size)
     assertTrue(feed.rows.none { it.id == "upnext" || ':' in it.id })
 
@@ -86,7 +88,7 @@ class RepositoryLibraryTest {
     assertEquals("Continue watching", feed.hero!!.eyebrow)
     assertEquals(films[2].id, feed.hero!!.card.id)
     assertEquals(90, feed.hero!!.card.resume!!.remainingMinutes)
-    assertEquals(listOf("upnext", "moods"), feed.rows.take(2).map { it.id })
+    assertEquals(listOf("upnext", "recent", "moods"), feed.rows.take(3).map { it.id })
     assertEquals(listOf(films[3].id), feed.rows.first().items.map { it.id })
   }
 
@@ -226,26 +228,26 @@ class RepositoryLibraryTest {
     settle()
     fun ids() = feeds.last().rows.map { it.id }
     fun section(id: String) = choices.last().sections.first { it.id == id }
-    fun category(id: String) = choices.last().categories.first { it.id == id }
-    assertTrue(ids().containsAll(listOf("moods", "recommended", "recent")))
-    assertFalse("category-tv-series" in ids())
+    fun row(id: String) = choices.last().categories.first { it.id == id }
+    // The fake source is "Living room", so its library row carries that name.
+    assertTrue(ids().containsAll(listOf("moods", "recommended", "recent", "lib-living-room")))
 
-    library.setHomeShown(section("recent"), false)
+    library.setHomeShown(row("recent"), false)
     library.setHomeShown(section("tonight"), false)
-    library.setHomePinned("tv-series", true)
+    library.setHomePinned("lib-living-room", true)
     settle()
     assertFalse("recent" in ids())
     assertFalse("moods" in ids())
-    // A pinned category keeps its row however small it is, above the others.
-    assertTrue(ids().indexOf("category-tv-series") in 0 until ids().indexOf("recommended"))
-    assertTrue(category("tv-series").pinned)
+    assertEquals("lib-living-room", ids().first())
+    assertTrue(row("lib-living-room").pinned)
 
-    // Past New Episodes, then past the pinned categories.
-    library.moveHomeChoice(section("recommended"), -1)
+    // A row moves past its neighbour, never past the pinned ones.
+    val before = choices.last().categories.map { it.id }
+    library.moveHomeChoice(row("recommended"), -1)
     settle()
-    library.moveHomeChoice(section("recommended"), -1)
-    settle()
-    assertTrue(ids().indexOf("recommended") < ids().indexOf("category-tv-series"))
+    val after = choices.last().categories.map { it.id }
+    assertEquals(before.indexOf("recommended") - 1, after.indexOf("recommended"))
+    assertEquals("lib-living-room", after.first())
 
     // The next launch never shows rows saved under other choices.
     val slow = object : LibraryData by data {
@@ -260,6 +262,120 @@ class RepositoryLibraryTest {
     settle()
     assertTrue("recent" in ids())
     assertEquals(HomeCategoryPreferences(), data.data.value.homeCategories)
+  }
+
+  /** A matched film that may headline an evening. */
+  private fun rated(name: String, rating: Double = 8.0, year: String = "2020", added: Long = 0, file: String = "$name.$year.1080p.mkv") =
+    Title(
+      "movie|${name.lowercase()}|$year", name, year, Kind.MOVIE, listOf(version(file).copy(firstDiscovered = added)),
+      Metadata(
+        providerId = 1, title = name, overview = "", rating = rating, voteCount = 900, genres = listOf("Action"),
+        backdropUrl = "https://image.tmdb.org/t/p/w1280/$name.jpg",
+      ),
+    )
+
+  private fun FakeData.add(vararg titles: Title) {
+    library.value = library.value + titles.associateBy { it.id }
+  }
+
+  @Test fun theHeroStaysForTheEveningUntilDismissed() = runTest {
+    val data = FakeData(listOf(rated("Harbour", 7.2))).also { it.token = true }
+    var now = 1_700_000_000_000 // 14 November 2023, 22:13 UTC
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    fun library() = RepositoryLibrary(
+      data, File(folder, "home.json"), folder, scope = backgroundScope, io = dispatcher, compute = dispatcher,
+      clock = { now }, zone = { ZoneId.of("UTC") },
+    )
+    val feeds = record(library().home())
+    settle()
+    assertEquals("Harbour", feeds.last().hero!!.card.title)
+    // Better titles arrive while indexing, and Myra starts again: the pick does not move.
+    data.add(rated("Beacon", 9.0), rated("Cove", 8.8))
+    advanceTimeBy(120_000)
+    runCurrent()
+    assertEquals("Harbour", feeds.last().hero!!.card.title)
+    now += 6 * 3_600_000 // 04:13, the same evening
+    val again = record(library().home())
+    settle()
+    assertEquals("Harbour", again.last().hero!!.card.title)
+
+    data.data.value = data.data.value.copy(
+      recommendationFeedback = RecommendationFeedback(dismissed = mapOf("movie|harbour|2020" to AppleDate.ofEpochMillis(now))),
+    )
+    settle()
+    assertNotEquals("Harbour", again.last().hero!!.card.title)
+    assertNotNull(again.last().hero)
+  }
+
+  @Test fun aLibraryWithATokenWaitsForDetailsBeforeItPicks() = runTest {
+    val data = FakeData(films(3)).also { it.token = true }
+    val feeds = record(library(data).home())
+    settle()
+    assertNull(feeds.last().hero)
+    assertTrue(data.settings.isEmpty())
+  }
+
+  @Test fun homeHidesOldAndSoftTitlesUntilToldNotTo() = runTest {
+    val data = FakeData(listOf(rated("New"), rated("Old", year = "1980"), rated("Soft", file = "Soft.480p.mkv")))
+    val library = library(data)
+    val feeds = record(library.home())
+    settle()
+    fun row(id: String) = feeds.last().rows.first { it.id == id }.items.map { it.title }
+    assertEquals(listOf("New"), row("recent"))
+    assertEquals(listOf("New"), row("topRated"))
+    assertEquals(listOf("New"), row("genre-action"))
+    // Movies and Search still list them.
+    assertEquals(3, library.matching(library.currentCatalogue!!, TitleKind.Movie, BrowseFilter(), Marks(data.data.value, emptyMap())).size)
+    library.saveHomeHiding(HomeHiding(below720p = false, before2000 = false))
+    settle()
+    assertEquals(3, row("recent").size)
+    assertEquals("false", data.settings["home.hideOld"])
+    assertEquals(HomeHiding(false, false), library(data).homeHiding())
+  }
+
+  @Test fun browseSortsAndFiltersByLibrary() = runTest {
+    val data = FakeData(listOf(rated("Alpha", 6.0, "2001", added = 3), rated("Bravo", 9.0, "2010", added = 1), rated("Charlie", 7.0, "2024", added = 2)))
+    val library = library(data)
+    record(library.home())
+    settle()
+    fun ids(filter: BrowseFilter) =
+      library.matching(library.currentCatalogue!!, TitleKind.Movie, filter, Marks(data.data.value, emptyMap()))
+        .map { library.currentCatalogue!!.index.record(it)!!.displayName }
+    assertEquals(listOf("Alpha", "Charlie", "Bravo"), ids(BrowseFilter()))
+    assertEquals(listOf("Bravo", "Charlie", "Alpha"), ids(BrowseFilter(sort = BrowseSort.RATING)))
+    assertEquals(listOf("Charlie", "Bravo", "Alpha"), ids(BrowseFilter(sort = BrowseSort.YEAR)))
+    assertEquals(listOf("Alpha", "Bravo", "Charlie"), ids(BrowseFilter(sort = BrowseSort.NAME)))
+    assertEquals(3, ids(BrowseFilter(values = mapOf(Facet.Library to "Living room", Facet.Genre to "Action"))).size)
+    assertTrue(ids(BrowseFilter(values = mapOf(Facet.Library to "Hindi"))).isEmpty())
+    library.saveBrowseSort(TitleKind.Movie, BrowseSort.YEAR)
+    assertEquals(BrowseSort.YEAR, library(data).browseSort(TitleKind.Movie))
+    assertEquals(BrowseSort.RECENT, library(data).browseSort(TitleKind.Series))
+  }
+
+  @Test fun homeIsNotRebuiltDuringALookupBatchOrAFilm() = runTest {
+    val data = FakeData(films(2))
+    val library = library(data)
+    record(library.home())
+    settle()
+    for (hold in listOf<(Boolean) -> Unit>({ data.lookups.value = it }, { data.playing = it })) {
+      val before = data.builds
+      hold(true)
+      for (count in 3..5) {
+        data.add(movie("Film $count ${data.builds}"))
+        advanceTimeBy(60_000)
+        runCurrent()
+      }
+      assertEquals(before, data.builds)
+      hold(false)
+      advanceTimeBy(60_000)
+      runCurrent()
+      assertEquals(before + 1, data.builds)
+    }
+  }
+
+  @Test fun aFlatReleasePlaysBeforeA3DOne() = runTest {
+    val film = Title("movie|tide|2020", "Tide", "2020", Kind.MOVIE, listOf(version("Tide.2020.2160p.3D.HSBS.mkv"), version("Tide.2020.1080p.mkv")))
+    assertEquals(film.versions[1].id, library(FakeData(listOf(film))).versions(film.id).first().id)
   }
 
   @Test fun markWatchedSetsRatherThanToggles() = runTest {

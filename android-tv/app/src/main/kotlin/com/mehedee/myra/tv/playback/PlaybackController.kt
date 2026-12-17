@@ -1,5 +1,6 @@
 package com.mehedee.myra.tv.playback
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.SavedStateHandle
 import com.mehedee.myra.tv.core.BestVersionPicker
 import com.mehedee.myra.tv.core.Kind
+import com.mehedee.myra.tv.data.index.PlaybackGate
 import com.mehedee.myra.tv.library.LibraryData
 import com.mehedee.myra.tv.player.ExternalPlayer
 import com.mehedee.myra.tv.player.PlaybackRequest
@@ -65,6 +67,8 @@ internal class PlaybackController(
   private val today: () -> String = { LocalDate.now().toString() },
   private val vlcStore: PendingVlcStore = MemoryVlcStore(),
   private val clock: () -> Long = System::currentTimeMillis,
+  /** Background work waits while the Myra player or VLC plays. */
+  private val gate: PlaybackGate = PlaybackGate(),
 ) : PlaybackHost {
   var session by mutableStateOf<PlayerSession?>(null)
     private set
@@ -183,13 +187,14 @@ internal class PlaybackController(
     vlcStore.save(
       PendingVlc(from.titleId, request.url, request.startPositionMs, request.durationHintMs ?: 0, from.stamp)
     )
-    return launch(request).also { if (!it) vlcStore.clear() }
+    return launch(request).also { if (it) gate.external(true) else vlcStore.clear() }
   }
 
   /** Needs no player screen and no library entry: history is kept by file URL. */
   fun onVlcResult(returned: VlcReturn) {
     val launched = vlcStore.peek() ?: return
     vlcStore.clear()
+    gate.external(false)
     val result = VlcResults.toResult(launched.url, launched.startPositionMs, launched.durationHintMs, returned)
     recorder?.record(launched.titleId, result, launched.session)
     session?.takeIf { it.stamp == launched.session }?.let { close(it.id) }
@@ -204,6 +209,13 @@ internal class PlaybackController(
   private fun height(version: VersionOption): Int =
     listOf("2160p" to 2160, "4K" to 2160, "1080p" to 1080, "720p" to 720, "480p" to 480)
       .firstOrNull { version.label.contains(it.first, ignoreCase = true) }?.second ?: 0
+
+  /** Back while the player is still being prepared. */
+  private fun cancelRestore() {
+    pending?.cancel()
+    restoring = false
+    forget()
+  }
 
   fun close(id: Int) {
     if (session?.id != id) return
@@ -223,6 +235,8 @@ internal class PlaybackController(
     val shown = remember { arrayOfNulls<PlayerSession>(1) }
     session?.let { shown[0] = it }
     val item = shown[0]
+    // Without a player yet, Back would pop the route and the shell would open it again.
+    BackHandler(enabled = item == null && restoring, onBack = ::cancelRestore)
     Box(Modifier.fillMaxSize().background(Color.Black)) {
       val context = LocalContext.current
       val starter = LocalVlcStarter.current
@@ -241,6 +255,7 @@ internal class PlaybackController(
           externalPlayer = external,
           progress = item.progress,
           onSwitchVersion = ::switchVersion,
+          onHoldingMedia = gate::player,
         )
       }
     }

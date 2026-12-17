@@ -55,6 +55,7 @@ class MigrationTest {
       val source = db.sources().all().single()
       assertEquals(7L, source.lastScan)
       assertNull(source.lastCompleteScan)
+      assertNull(source.library)
       assertEquals("[\"movie|dune|2021\"]", db.personal().get("watchlist"))
       val indexed = db.query("PRAGMA index_info(index_files_sourceId_generation_url)", null).use { cursor ->
         buildList { while (cursor.moveToNext()) add(cursor.getString(2)) }

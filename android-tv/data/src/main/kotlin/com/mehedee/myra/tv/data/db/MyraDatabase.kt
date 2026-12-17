@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     SourceEntity::class, FileEntity::class, FolderEntity::class, TitleEntity::class,
     MetadataEntity::class, HistoryEntity::class, PersonalEntity::class,
   ],
-  version = 2,
+  version = 3,
   exportSchema = true,
 )
 abstract class MyraDatabase : RoomDatabase() {
@@ -40,7 +40,14 @@ abstract class MyraDatabase : RoomDatabase() {
         }
       }
 
-    val MIGRATIONS = arrayOf<Migration>(MIGRATION_1_2)
+    private val MIGRATION_2_3 =
+      object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL("ALTER TABLE `sources` ADD COLUMN `library` TEXT")
+        }
+      }
+
+    val MIGRATIONS = arrayOf<Migration>(MIGRATION_1_2, MIGRATION_2_3)
 
     fun open(context: Context): MyraDatabase =
       Room.databaseBuilder(context.applicationContext, MyraDatabase::class.java, "myra.db")

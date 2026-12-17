@@ -63,6 +63,10 @@ FuzzySearch, MyraRecommender, DirectoryService) as JUnit tests.
 
 - Room database `myra.db`. Tables: sources, files, titles, versions, metadata, history,
   personal (key-value JSON blobs for sets and maps), home snapshot.
+- A source's Home library is `sources.library`; null derives it from the name and address
+  (`core` `SourceLibraries`).
+- While the Myra player or VLC plays (`PlaybackGate`), indexing, TMDB lookups and catalogue
+  rebuilds wait.
 - Indexer: WorkManager unique work per source. At most 2 concurrent HTTP requests per run.
   Parse listings as a stream. Commit in batches of 500. Continue past failed folders and
   record source health. Only a completed scan removes stale rows.

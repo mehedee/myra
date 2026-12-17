@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -63,6 +64,7 @@ import com.mehedee.myra.tv.ui.model.HomeRow
 import com.mehedee.myra.tv.ui.model.RowStyle
 import com.mehedee.myra.tv.ui.model.TitleCard
 import com.mehedee.myra.tv.ui.shell.FocusMemory
+import com.mehedee.myra.tv.ui.shell.leftOpensRail
 import com.mehedee.myra.tv.ui.shell.LocalShell
 import com.mehedee.myra.tv.ui.shell.Load
 import com.mehedee.myra.tv.ui.shell.PageFocus
@@ -284,7 +286,7 @@ private fun HeroButtons(card: TitleCard, memory: FocusMemory) {
       if (card.resume != null) "Resume" else "Play",
       onClick = { shell.playCard(card) },
       icon = MyraIcons.play,
-      modifier = Modifier.focusRequester(play).remembersFocus(memory, HERO_KEY).testTag("hero:play"),
+      modifier = Modifier.leftOpensRail().focusRequester(play).remembersFocus(memory, HERO_KEY).testTag("hero:play"),
     )
     PillButton("Details", { shell.open(card) }, Modifier.remembersFocus(memory, "hero:details"), MyraIcons.info)
     val scope = rememberCoroutineScope()
@@ -294,6 +296,20 @@ private fun HeroButtons(card: TitleCard, memory: FocusMemory) {
       modifier = Modifier.remembersFocus(memory, "hero:watchlist"),
       icon = if (card.watchlisted) MyraIcons.bookmarkFilled else MyraIcons.plus,
     )
+    // Only a suggestion can be turned down; what is half watched stays.
+    if (card.resume == null) {
+      PillButton(
+        "Not tonight",
+        onClick = {
+          scope.launch {
+            // The button may go with the hero, so focus returns to Play first.
+            runCatching { play.requestFocus() }
+            shell.source.deferPick(card.id)
+          }
+        },
+        modifier = Modifier.remembersFocus(memory, "hero:dismiss").testTag("hero:dismiss"),
+      )
+    }
   }
 }
 
@@ -333,19 +349,20 @@ private fun RowSection(row: HomeRow, page: FocusMemory) {
         }),
       ) {
         if (row.style == RowStyle.Moods) {
-          items(row.moods, key = { it.id }) { mood ->
+          itemsIndexed(row.moods, key = { _, mood -> mood.id }) { index, mood ->
             val key = cardKey(row.id, mood.id)
             Chip(
               mood.label,
               mood.selected,
               onClick = { shell.showPick(mood.id) },
-              modifier = Modifier.remembersFocus(page, key).remembersFocus(inRow, key).testTag(key),
+              modifier = Modifier.leftOpensRail(index == 0).remembersFocus(page, key).remembersFocus(inRow, key)
+                .testTag(key),
             )
           }
         } else {
-          items(row.items, key = { it.id }) { card ->
+          itemsIndexed(row.items, key = { _, card -> card.id }) { index, card ->
             val key = cardKey(row.id, card.id)
-            val modifier = Modifier.remembersFocus(page, key).remembersFocus(inRow, key).testTag(key)
+            val modifier = Modifier.leftOpensRail(index == 0).remembersFocus(page, key).remembersFocus(inRow, key).testTag(key)
             if (row.style == RowStyle.Landscape) {
               LandscapeTile(
                 card,

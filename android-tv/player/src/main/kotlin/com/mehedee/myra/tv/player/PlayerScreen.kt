@@ -60,6 +60,8 @@ private const val VLC_REFUSED = "VLC could not open this file."
  * goes to the background, then at exit), so the latest value wins. [onExit] runs once, after
  * the last result; the caller then removes the screen.
  *
+ * [onHoldingMedia] is true while the player holds its decoder and network stream.
+ *
  * [onSwitchVersion] reports a choice on the Version tab. The caller then passes a new request
  * with that URL, starting at the given position.
  */
@@ -73,6 +75,7 @@ fun PlayerScreen(
   modifier: Modifier = Modifier,
   progress: PlayerProgress? = null,
   onSwitchVersion: (VersionOption, positionMs: Long) -> Unit = { _, _ -> },
+  onHoldingMedia: (Boolean) -> Unit = {},
 ) {
   val context = LocalContext.current
   val view = LocalView.current
@@ -195,6 +198,13 @@ fun PlayerScreen(
     }
   }
 
+  val holding by rememberUpdatedState(onHoldingMedia)
+  val holds = controller != null
+  DisposableEffect(holds) {
+    if (holds) holding(true)
+    onDispose { if (holds) holding(false) }
+  }
+
   val active = controller
   val duration = active?.durationMs ?: current.durationHintMs ?: 0
   val ended = active?.ended == true
@@ -288,7 +298,29 @@ fun PlayerScreen(
     show()
   }
 
+  /** One press closes what is open or hides the controls; otherwise it leaves. */
+  fun back() {
+    when {
+      message != null -> exit()
+      showUpNext -> upNextCancelled = true
+      panelOpen -> { panelOpen = false; show() }
+      scrubMs != null -> scrubMs = null
+      controlsVisible && controller != null -> controlsVisible = false
+      else -> exit()
+    }
+  }
+
+  var backDown by remember { mutableStateOf(false) }
   fun onKey(event: KeyEvent): Boolean {
+    // Taken before Compose, which otherwise spends presses on moving focus out of nested groups.
+    if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+      if (event.action == KeyEvent.ACTION_DOWN) backDown = true
+      else if (backDown) {
+        backDown = false
+        if (!event.isCanceled) back()
+      }
+      return true
+    }
     val player = controller ?: return false
     if (message != null) return false
     val code = event.keyCode
@@ -333,16 +365,8 @@ fun PlayerScreen(
     return true
   }
 
-  BackHandler {
-    when {
-      message != null -> exit()
-      showUpNext -> upNextCancelled = true
-      panelOpen -> { panelOpen = false; show() }
-      scrubMs != null -> scrubMs = null
-      controlsVisible && active != null -> controlsVisible = false
-      else -> exit()
-    }
-  }
+  // For Back that arrives without a key event, or while nothing here has focus.
+  BackHandler(onBack = ::back)
 
   PlayerTheme {
     Box(

@@ -163,6 +163,8 @@ object MyraRecommender {
     personal: EntertainmentPersonalData,
     context: MyraViewingContext,
     limit: Int = 8,
+    /** Narrows what may be suggested; taste still comes from all [records]. */
+    eligible: (TitleRecord) -> Boolean = { true },
   ): List<MyraRecommendation> {
     if (limit <= 0) return emptyList()
     val taste = tasteProfile(records, personal, context)
@@ -180,6 +182,7 @@ object MyraRecommender {
       // Hard constraints are never traded for score.
       if (record.id in personal.watched || record.id in context.disliked || record.id in context.dismissed) continue
       if (context.kind != null && record.kind != context.kind) continue
+      if (!eligible(record)) continue
       if (context.languages.isNotEmpty() && record.metadataLanguage.orEmpty() !in context.languages) continue
       val genres = record.genres
       if (excluded.isNotEmpty() && genres.any { it in excluded }) continue

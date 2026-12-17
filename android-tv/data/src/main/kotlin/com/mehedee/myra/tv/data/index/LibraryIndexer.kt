@@ -38,6 +38,7 @@ internal class LibraryIndexer(
   private val fetcher: DirectoryFetcher,
   private val clock: () -> Long = System::currentTimeMillis,
   private val retryDelayMillis: Long = 500,
+  private val gate: PlaybackGate = PlaybackGate(),
 ) {
   private val state = MutableStateFlow(IndexProgress())
   val progress: StateFlow<IndexProgress> = state.asStateFlow()
@@ -127,6 +128,11 @@ internal class LibraryIndexer(
     }
 
     while (queue.isNotEmpty()) {
+      if (gate.isPlaying) {
+        // What is read so far is saved, so a worker stopped while it waits loses nothing.
+        flush()
+        gate.awaitIdle()
+      }
       val batch = ArrayList<Folder>()
       while (batch.size < 2 && queue.isNotEmpty()) batch.add(queue.removeFirst())
       val outcomes = coroutineScope {
@@ -319,7 +325,8 @@ internal class LibraryIndexer(
     const val BREAKER = 3
     const val MAXIMUM_DEPTH = 32
     const val MAXIMUM_FOLDERS = 100_000
-    const val RESUME_MILLIS = 60 * 60 * 1000L
+    /** Longer than a film, so that a scan held for playback still continues where it was. */
+    const val RESUME_MILLIS = 6 * 60 * 60 * 1000L
     val SUBFOLDERS = ListSerializer(ListSerializer(String.serializer()))
   }
 }

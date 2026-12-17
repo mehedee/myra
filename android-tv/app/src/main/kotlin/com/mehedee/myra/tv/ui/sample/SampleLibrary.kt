@@ -145,6 +145,22 @@ class SampleLibrary : LibraryUiSource, RatingWriter {
     }
   }
 
+  private val libraryNames = listOf("English 1080p", "Hindi", "Bangla", "South Indian", "Korean", "Animation", "IMDb Top 250")
+
+  /** Which sample library holds a title. */
+  private fun library(card: TitleCard): String = when (card.language) {
+    "Bangla" -> "Bangla"
+    "Korean" -> "Korean"
+    "Malayalam" -> "South Indian"
+    "Japanese" -> "Animation"
+    else -> when (films.indexOf(card) % 9) {
+      5 -> "Hindi"
+      7 -> "IMDb Top 250"
+      8 -> "Animation"
+      else -> "English 1080p"
+    }
+  }
+
   private fun episodeId(titleId: String, season: Int, episode: Int) = "$titleId#s${season}e$episode"
 
   /** Fixed in-progress state: (title, progress, minutes left, episode). */
@@ -192,20 +208,26 @@ class SampleLibrary : LibraryUiSource, RatingWriter {
     val upNext = inProgress.keys.map { s.decorate(byId.getValue(it)) }.filter { it.resume != null }
     fun cards(list: List<TitleCard>) = list.map { s.decorate(it) }
     val recommended = listOf(films[0], series[2], films[1], films[2], films[3], series[1]) + films.drop(20).take(12)
+    fun posters(id: String, title: String, list: List<TitleCard>) = HomeRow(id, title, RowStyle.Poster, cards(list))
+    // The order of the real Home: what is new and well rated, then each library, then genres.
     val rows = listOf(
-      HomeRow("upnext", "Up Next", RowStyle.Landscape, upNext.drop(1)),
+      HomeRow("upnext", "Continue Watching", RowStyle.Landscape, upNext.drop(1)),
+      posters("recent", "New on your servers", recommended),
+      posters("topRated", "Top rated", catalogue.filter { (it.score?.toDoubleOrNull() ?: 0.0) >= 7.5 } + series.drop(3).take(6)),
       HomeRow("moods", "Tonight's pick", RowStyle.Moods, moods = pickMoods.map { it.copy(selected = it.id == s.mood) }),
-      HomeRow("recommended", "Recommended", RowStyle.Poster, cards(recommended)),
-      HomeRow("recent", "Recently Added", RowStyle.Poster, cards(films.takeLast(10).reversed() + series.takeLast(5))),
+    ) + libraryNames.map { name ->
+      posters("lib-${name.lowercase().replace(' ', '-')}", name, films.filter { library(it) == name }.take(20))
+    } + listOf("Action", "Thriller", "Comedy", "Drama", "Sci-Fi").map { genre ->
+      val label = if (genre == "Sci-Fi") "Science Fiction" else genre
+      posters("genre-${label.lowercase().replace(' ', '-')}", label, films.filter { it.genre == genre }.take(20))
+    } + listOf(
+      posters("recommended", "Recommended for You", recommended),
       HomeRow("watchlist", "Watchlist", RowStyle.Poster, s.watchlist.map { s.decorate(byId.getValue(it)) }),
-      HomeRow("action", "Action", RowStyle.Poster, cards(films.filterIndexed { i, _ -> i % 4 == 1 })),
-      HomeRow("comedy", "Comedy", RowStyle.Poster, cards(films.filterIndexed { i, _ -> i % 4 == 2 })),
-      HomeRow("languages", "Other Languages", RowStyle.Poster, cards(films.filterIndexed { i, _ -> i % 5 == 3 })),
-    ).filter { it.style == RowStyle.Moods || it.items.isNotEmpty() }
+    )
     val hero = (upNext.firstOrNull() ?: s.decorate(recommended.first())).let {
       HeroItem(it, if (it.resume != null) "Continue watching" else "Tonight's pick")
     }
-    HomeFeed(hero, rows)
+    HomeFeed(hero, rows.filter { it.style == RowStyle.Moods || it.items.isNotEmpty() })
   }
 
   override fun title(titleId: String): Flow<TitleDetail?> = state.map { s ->
@@ -355,6 +377,7 @@ class SampleLibrary : LibraryUiSource, RatingWriter {
   override suspend fun deferPick(titleId: String) = state.update { it.copy(deferred = it.deferred + titleId) }
 
   private fun TitleCard.value(facet: Facet): String? = when (facet) {
+    Facet.Library -> library(this)
     Facet.Genre -> genre
     Facet.Language -> language
     Facet.Year -> year?.toString()
@@ -363,7 +386,9 @@ class SampleLibrary : LibraryUiSource, RatingWriter {
   }
 
   override fun facets(kind: TitleKind) = flowOf(Facet.entries.associateWith { facet ->
-    catalogue.filter { it.kind == kind }.mapNotNull { it.value(facet) }.distinct().sorted()
+    catalogue.filter { it.kind == kind }.mapNotNull { it.value(facet) }.distinct().sorted().let { values ->
+      if (facet == Facet.Library) libraryNames.filter { it in values } else values
+    }
   })
 
   @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)

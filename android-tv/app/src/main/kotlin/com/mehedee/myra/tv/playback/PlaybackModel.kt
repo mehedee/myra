@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.mehedee.myra.tv.MyraApplication
+import com.mehedee.myra.tv.data.index.PlaybackGate
 import com.mehedee.myra.tv.library.RepositoryLibrary
 import com.mehedee.myra.tv.player.PlayerPreferences
 
@@ -21,5 +22,6 @@ internal class PlaybackModel(application: Application, state: SavedStateHandle) 
     state = state,
     message = { Toast.makeText(application, it, Toast.LENGTH_LONG).show() },
     vlcStore = PreferencesVlcStore(application),
+    gate = PlaybackGate.shared,
   )
 }

@@ -4,8 +4,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -21,13 +21,19 @@ import com.mehedee.myra.tv.ui.model.*
 import com.mehedee.myra.tv.ui.shell.*
 import com.mehedee.myra.tv.ui.theme.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 
 private class BrowseModel(source: LibraryUiSource, kind: TitleKind) : ViewModel() {
-  val filter = MutableStateFlow(BrowseFilter())
+  /** Null until the saved order is read, so the grid is not drawn twice. */
+  val filter = MutableStateFlow<BrowseFilter?>(null)
   @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-  val pages = filter.flatMapLatest { source.browse(kind, it) }.cachedIn(viewModelScope)
+  val pages = filter.filterNotNull().flatMapLatest { source.browse(kind, it) }.cachedIn(viewModelScope)
+
+  init {
+    viewModelScope.launch { filter.value = BrowseFilter(sort = source.browseSort(kind)) }
+  }
 }
 
 @Composable
@@ -36,17 +42,29 @@ fun BrowseScreen(kind: TitleKind) {
   val scope = rememberCoroutineScope()
   val title = if (kind == TitleKind.Movie) "Movies" else "Series"
   val model = viewModel { BrowseModel(shell.source, kind) }
-  val filter by model.filter.collectAsState()
+  val saved by model.filter.collectAsState()
+  val filter = saved ?: BrowseFilter()
   val (facets, retry) = rememberLoad("facets") { shell.source.facets(kind) }
   val options = (facets as? Load.Ready)?.value.orEmpty()
   val cards = model.pages.collectAsLazyPagingItems()
-  val refresh = cards.loadState.refresh
+  // Nothing is loading yet while the saved order is read.
+  val refresh = if (saved == null) LoadState.Loading else cards.loadState.refresh
   val memory = rememberFocusMemory("All")
   val grid = rememberLazyGridState()
   fun apply(next: BrowseFilter) {
     model.filter.value = next
     scope.launch { grid.scrollToItem(0) }
     if (shell.menu != null) shell.close(false, scope)
+  }
+  /** Everything off, in the same order. */
+  fun cleared() = BrowseFilter(sort = filter.sort)
+  fun sorts() {
+    shell.showMenu(MenuSpec("Sort", items = BrowseSort.entries.map { sort ->
+      MenuItem(sort.label, if (sort == filter.sort) MyraIcons.check else null) {
+        apply(filter.copy(sort = sort))
+        scope.launch { shell.source.saveBrowseSort(kind, sort) }
+      }
+    }))
   }
   fun filters() {
     lateinit var panel: MenuSpec
@@ -68,27 +86,37 @@ fun BrowseScreen(kind: TitleKind) {
     shell.showMenu(panel)
   }
   val categories = listOf("All") + options[Facet.Genre].orEmpty() + "Other Languages"
+  val libraries = listOf("All") + options[Facet.Library].orEmpty()
+  val chosenLibrary = filter.values[Facet.Library] ?: "All"
   Column(Modifier.fillMaxSize().padding(top = 32.dp, bottom = Layout.safeY)) {
-    Text(title, Modifier.padding(start = Layout.contentStart), style = MyraType.headline)
-    Row(Modifier.padding(start = 106.dp, end = 50.dp, top = 17.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(6.dp).focusGroup(),
-        horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        categories.forEach { category ->
-          Chip(category, filter.category == category, {
-            apply(if (category == "All") BrowseFilter() else filter.copy(category = category))
-          }, Modifier.remembersFocus(memory, category).testTag("category:$category")
-            .focusProperties { if (category == "All") left = shell.rail })
-        }
+    Row(Modifier.fillMaxWidth().padding(start = Layout.contentStart, end = 140.dp), verticalAlignment = Alignment.CenterVertically) {
+      Text(title, Modifier.weight(1f), style = MyraType.headline)
+      PillButton("Sort: ${filter.sort.label}", ::sorts, Modifier.remembersFocus(memory, "sort").testTag("sort"))
+      Spacer(Modifier.width(9.dp))
+      PillButton("Filters", ::filters, Modifier.remembersFocus(memory, "filters").testTag("filters"), MyraIcons.settings)
+    }
+    ChipRow(Modifier.padding(top = 9.dp)) {
+      libraries.forEach { library ->
+        val key = "library:$library"
+        Chip(if (library == "All") "All libraries" else library, chosenLibrary == library, {
+          val values = if (library == "All") filter.values - Facet.Library else filter.values + (Facet.Library to library)
+          apply(filter.copy(values = values))
+        }, Modifier.leftOpensRail(library == "All").remembersFocus(memory, key).testTag(key))
       }
-      PillButton("Filters", ::filters, Modifier.padding(top = 4.dp).remembersFocus(memory, "filters")
-        .testTag("filters"), MyraIcons.settings)
+    }
+    ChipRow {
+      categories.forEach { category ->
+        Chip(category, filter.category == category, {
+          apply(if (category == "All") cleared() else filter.copy(category = category))
+        }, Modifier.leftOpensRail(category == "All").remembersFocus(memory, category).testTag("category:$category"))
+      }
     }
     when {
       facets is Load.Failed -> ErrorState(facets.message, retry)
       refresh is LoadState.Error -> ErrorState("Could not load $title.", cards::retry)
       refresh is LoadState.Loading && cards.itemCount == 0 -> PageSkeleton()
       cards.itemCount == 0 -> EmptyState(MyraIcons.movie, "No matches", "Try another category or filter.",
-        "Reset filters", { apply(BrowseFilter()); memory.key = "All"; scope.launch { memory.restore() } })
+        "Reset filters", { apply(cleared()); memory.key = "All"; scope.launch { memory.restore() } })
       else -> {
         Pivot(12.dp) {
           LazyVerticalGrid(GridCells.Fixed(6), Modifier.fillMaxSize(), state = grid,
@@ -97,8 +125,7 @@ fun BrowseScreen(kind: TitleKind) {
             items(cards.itemCount, key = cards.itemKey { it.id }) { index ->
               val card = cards[index]
               if (card == null) SkeletonCard() else PosterCard(card, { shell.open(card, title) },
-                Modifier.remembersFocus(memory, card.id).testTag("grid:${card.id}")
-                  .focusProperties { if (index % 6 == 0) left = shell.rail },
+                Modifier.leftOpensRail(index % 6 == 0).remembersFocus(memory, card.id).testTag("grid:${card.id}"),
                 { shell.showCardMenu(card) }, { shell.playCard(card) })
             }
             if (cards.loadState.append is LoadState.Error) item(span = { GridItemSpan(maxLineSpan) }) {
@@ -111,10 +138,20 @@ fun BrowseScreen(kind: TitleKind) {
   }
   LaunchedEffect(refresh, cards.itemCount) {
     if (refresh is LoadState.NotLoading && memory.key !in categories && memory.key != "filters" &&
+      memory.key != "sort" && !memory.key.startsWith("library:") &&
       shell.menu == null && cards.itemSnapshotList.items.none { it.id == memory.key }) {
       memory.key = cards.itemSnapshotList.items.firstOrNull()?.id ?: "All"
       memory.restore()
     }
   }
   PageFocus(memory)
+}
+
+@Composable
+private fun ChipRow(modifier: Modifier = Modifier, chips: @Composable () -> Unit) {
+  Row(
+    modifier.fillMaxWidth().padding(start = 106.dp, end = 50.dp).horizontalScroll(rememberScrollState())
+      .padding(horizontal = 6.dp, vertical = 4.dp).focusGroup(),
+    horizontalArrangement = Arrangement.spacedBy(9.dp),
+  ) { chips() }
 }

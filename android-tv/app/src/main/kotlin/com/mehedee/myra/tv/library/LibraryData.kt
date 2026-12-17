@@ -15,6 +15,7 @@ import com.mehedee.myra.tv.data.TitleSummary
 import com.mehedee.myra.tv.data.index.IndexProgress
 import com.mehedee.myra.tv.data.setup.SetupState
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** The part of [MyraRepository] the screens need, so that tests can stand in for it. */
@@ -45,7 +46,13 @@ interface LibraryData {
   suspend fun hasToken(): Boolean
   suspend fun clearToken()
   suspend fun loadMetadata(titleId: String)
-  suspend fun enrichPending(limit: Int): Int
+  suspend fun enrichPending(limit: Int, priority: List<String>): Int
+  /** True while a batch of TMDB lookups runs. */
+  val enriching: StateFlow<Boolean> get() = MutableStateFlow(false)
+  /** True while something plays; background work then waits. */
+  val isPlaying: Boolean get() = false
+  suspend fun awaitIdle() {}
+  suspend fun setSourceLibrary(id: String, library: String?) {}
 
   fun refresh(sourceId: String)
   suspend fun refreshAll()
@@ -100,7 +107,11 @@ class RepositoryData(private val repository: MyraRepository) : LibraryData {
   override suspend fun loadMetadata(titleId: String) {
     repository.loadMetadata(titleId)
   }
-  override suspend fun enrichPending(limit: Int) = repository.enrichPending(limit)
+  override suspend fun enrichPending(limit: Int, priority: List<String>) = repository.enrichPending(limit, priority)
+  override val enriching get() = repository.enrichingBatch
+  override val isPlaying get() = repository.playback.isPlaying
+  override suspend fun awaitIdle() = repository.playback.awaitIdle()
+  override suspend fun setSourceLibrary(id: String, library: String?) = repository.setSourceLibrary(id, library)
 
   override fun refresh(sourceId: String) = repository.refresh(sourceId)
   override suspend fun refreshAll() = repository.refreshAll()

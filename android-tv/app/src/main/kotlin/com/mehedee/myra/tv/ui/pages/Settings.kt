@@ -13,7 +13,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.unit.dp
+import com.mehedee.myra.tv.core.home.SourceLibraries
 import com.mehedee.myra.tv.ui.model.HomeCustomiser
+import com.mehedee.myra.tv.ui.model.HomeHiding
 import com.mehedee.myra.tv.ui.model.LibrarySettings
 import com.mehedee.myra.tv.ui.model.PlayerChoices
 import com.mehedee.myra.tv.ui.model.SourceStatus
@@ -41,6 +43,7 @@ fun SettingsScreen() {
   var auto by rememberSaveable { mutableStateOf(true) }
   var size by rememberSaveable { mutableIntStateOf(1) }
   var weekend by rememberSaveable { mutableStateOf(WeekendChoice.AUTOMATIC) }
+  var hiding by remember { mutableStateOf(HomeHiding()) }
   var token by remember { mutableStateOf<Boolean?>(null) }
   var sources by remember { mutableStateOf<List<SourceStatus>>(emptyList()) }
   LaunchedEffect(library) {
@@ -51,6 +54,7 @@ fun SettingsScreen() {
       size = it.subtitleSize
     }
     weekend = library.weekendChoice()
+    hiding = library.homeHiding()
     token = library.hasToken()
     library.sources().catch { }.collect { sources = it }
   }
@@ -79,6 +83,15 @@ fun SettingsScreen() {
       }
     }
   }
+  fun libraryPanel(library: LibrarySettings, source: SourceStatus, parent: MenuSpec) {
+    // The known rows, those other sources use, and a row of its own.
+    val names = (SourceLibraries.known + SourceLibraries.THREE_D + sources.map { it.library } + source.name).distinct()
+    shell.showMenu(MenuSpec("Home row", source.name, parent = parent, items = names.map { name ->
+      MenuItem(name, if (name == source.library) MyraIcons.check else null) {
+        run("Sources") { library.setSourceLibrary(source.id, name) }
+      }
+    } + MenuItem("Automatic") { run("Sources") { library.setSourceLibrary(source.id, null) } }))
+  }
   fun sourcesPanel(library: LibrarySettings) {
     lateinit var panel: MenuSpec
     val items = sources.map { source ->
@@ -89,6 +102,7 @@ fun SettingsScreen() {
             close()
             library.refreshSource(source.id)
           },
+          MenuItem("Home row", MyraIcons.home, detail = source.library) { libraryPanel(library, source, detail) },
           MenuItem("Remove", MyraIcons.delete) {
             shell.showMenu(MenuSpec("Remove ${source.name}?", "Watchlist, history and ratings stay.", parent = detail, items = listOf(
               MenuItem("Keep") { close() },
@@ -112,6 +126,22 @@ fun SettingsScreen() {
         scope.launch { library.saveWeekendChoice(choice) }
       }
     }))
+  }
+  fun homePanel() {
+    fun toggle(label: String, on: Boolean, next: HomeHiding) = option(label, if (on) "On" else "Off") {
+      hiding = next
+      scope.launch { library?.saveHomeHiding(next) }
+    }
+    shell.showMenu(MenuSpec("Home", items = listOfNotNull(
+      MenuItem("Customise Home", detail = "Rows") {
+        shell.menu = null
+        if (shell.source is HomeCustomiser) shell.showCustomiseHome()
+        else message("Customise Home", "Sample titles keep the standard Home.")
+      },
+      library?.let { toggle("Hide from Home: below 720p", hiding.below720p, hiding.copy(below720p = !hiding.below720p)) },
+      library?.let { toggle("Hide from Home: before year 2000", hiding.before2000, hiding.copy(before2000 = !hiding.before2000)) },
+      library?.let { MenuItem("Weekend days", detail = weekend.label) { weekendPanel(it) } },
+    )))
   }
   val engine = if (vlc) "VLC" else "Myra"
   val problems = sources.count { !it.healthy }
@@ -160,16 +190,7 @@ fun SettingsScreen() {
         option("Subtitle size", sizes[size]) { player { size = (size + 1) % sizes.size } },
       )))
     },
-    MenuItem("Home", MyraIcons.home, "Customise Home") {
-      shell.showMenu(MenuSpec("Home", items = listOfNotNull(
-        MenuItem("Customise Home", detail = "Sections and categories") {
-          shell.menu = null
-          if (shell.source is HomeCustomiser) shell.showCustomiseHome()
-          else message("Customise Home", "Sample titles keep the standard Home.")
-        },
-        library?.let { MenuItem("Weekend days", detail = weekend.label) { weekendPanel(it) } },
-      )))
-    },
+    MenuItem("Home", MyraIcons.home, "Customise Home", onSelect = ::homePanel),
     MenuItem("About", MyraIcons.info, "Myra for Google TV") {
       scope.launch {
         val used = library?.storageUsedBytes()

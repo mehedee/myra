@@ -83,10 +83,18 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
   }
   override suspend fun searchMatches(name: String, year: String?, kind: Kind) =
     listOf(MatchCandidate(1, name, year, kind, null))
-  override suspend fun hasToken() = false
+  var token = false
+  val lookups = MutableStateFlow(false)
+  override val enriching get() = lookups
+  var playing = false
+  override val isPlaying get() = playing
+  override suspend fun awaitIdle() {
+    while (playing) kotlinx.coroutines.delay(1_000)
+  }
+  override suspend fun hasToken() = token
   override suspend fun clearToken() {}
   override suspend fun loadMetadata(titleId: String) {}
-  override suspend fun enrichPending(limit: Int) = 0
+  override suspend fun enrichPending(limit: Int, priority: List<String>) = 0
   override fun refresh(sourceId: String) {}
   override suspend fun refreshAll() {}
   override suspend fun removeSource(id: String) {}

@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
 
 private const val RESET = "reset"
 
-/** Every Home section and category. OK opens what can be done with the row. */
+/** Every Home row. OK opens what can be done with the row. */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun CustomiseHomeScreen() {
@@ -74,13 +74,13 @@ internal fun CustomiseHomeScreen() {
           }
         }
       }
-      item { Text("SECTIONS", style = MyraType.section, color = MyraColors.section) }
+      item { Text("TONIGHT", style = MyraType.section, color = MyraColors.section) }
       items(choices.sections, key = { "section:${it.id}" }) {
         row("section:${it.id}", it.title, state(it)) { actions(it) }()
       }
-      item { Text("CATEGORIES", Modifier.padding(top = 8.dp), style = MyraType.section, color = MyraColors.section) }
+      item { Text("ROWS", Modifier.padding(top = 8.dp), style = MyraType.section, color = MyraColors.section) }
       if (choices.categories.isEmpty()) {
-        item { Text("Categories appear here once your library has titles.", style = MyraType.label, color = MyraColors.text2) }
+        item { Text("Rows appear here once your library has titles.", style = MyraType.label, color = MyraColors.text2) }
       }
       items(choices.categories, key = { "category:${it.id}" }) {
         row("category:${it.id}", it.title, state(it)) { actions(it) }()

@@ -137,6 +137,23 @@ class TmdbTest {
   }
 
   @Test
+  fun homeTitlesAreLookedUpFirstAndNotDuringPlayback() = runBlocking<Unit> {
+    scan("Dune.2021.mkv", "Heat.1995.mkv")
+    repository.setToken("read-token")
+    requests.clear()
+    repository.playback.player(true)
+    assertEquals(0, repository.enrichPending(1, listOf("movie|heat|1995")))
+    assertTrue(requests.isEmpty())
+    repository.playback.player(false)
+    repository.enrichPending(1, listOf("movie|gone|2000", "movie|heat|1995"))
+    assertTrue(requests.single().contains("query=Heat"))
+    // Heat now waits for its retry, so the batch moves on.
+    requests.clear()
+    repository.enrichPending(1, listOf("movie|heat|1995"))
+    assertTrue(requests.first().contains("query=Dune"))
+  }
+
+  @Test
   fun namesCompareWithoutPunctuation() {
     assertEquals(
       MetadataService.comparable("Spider-Man: Homecoming"), MetadataService.comparable("spider man homecoming"),

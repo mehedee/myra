@@ -69,7 +69,9 @@ internal fun card(summary: TitleSummary, record: TitleRecord?, marks: Marks, sea
     backdrop = backdrop,
     year = summary.year?.toIntOrNull(),
     lengthLabel = resume?.episodeLabel ?: length,
-    quality = record?.traits?.qualities?.firstOrNull()?.let(::qualityLabel),
+    // The best release, which is also the one that plays.
+    quality = record?.height?.takeIf { it > 0 }?.let { qualityLabel("${it}p") }
+      ?: record?.traits?.qualities?.firstOrNull()?.let(::qualityLabel),
     synopsis = summary.overview,
     watchlisted = summary.id in marks.personal.watchlist,
     watched = summary.id in marks.personal.watched,

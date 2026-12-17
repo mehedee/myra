@@ -63,6 +63,13 @@ interface TitleDao {
   )
   suspend fun needingMetadata(now: Long, limit: Int): List<String>
 
+  /** Those of [ids] that a lookup is due for. */
+  @Query(
+    """SELECT t.id FROM titles t LEFT JOIN metadata m ON m.titleId = t.id
+    WHERE t.id IN (:ids) AND (m.titleId IS NULL OR (m.retryAt IS NOT NULL AND m.retryAt <= :now))"""
+  )
+  suspend fun stillNeedingMetadata(ids: List<String>, now: Long): List<String>
+
   @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(titles: List<TitleEntity>)
   @Upsert suspend fun upsert(titles: List<TitleEntity>)
 

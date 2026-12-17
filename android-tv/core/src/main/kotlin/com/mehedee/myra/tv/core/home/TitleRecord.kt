@@ -1,6 +1,7 @@
 package com.mehedee.myra.tv.core.home
 
 import com.mehedee.myra.tv.core.Kind
+import com.mehedee.myra.tv.core.MediaFile
 import com.mehedee.myra.tv.core.Title
 import com.mehedee.myra.tv.core.recommend.MyraMood
 import com.mehedee.myra.tv.core.swiftCompare
@@ -37,7 +38,16 @@ data class TitleRecord(
   val lastPlayed: Long?,
   /** When the resumable file was played; null when there is nothing to resume. */
   val resumePlayed: Long?,
+  /** The library rows of its sources. */
+  val libraries: List<String> = emptyList(),
+  /** Height of the best release; 0 when unknown. */
+  val height: Int = 0,
+  val hasBackdrop: Boolean = false,
 ) {
+  /** The release year. */
+  val year: Int? get() = traits.years.firstOrNull()?.toIntOrNull()
+  /** Every release is in the 3D library. */
+  val isOnly3D: Boolean get() = libraries.size == 1 && libraries[0] == SourceLibraries.THREE_D
   val isResumable: Boolean get() = resumePlayed != null
   /** TMDB rating only when TMDB knows the title, else 0, as shelves sort it. */
   val shelfRating: Double get() = metadataRating ?: 0.0
@@ -52,7 +62,7 @@ data class TitleRecord(
 private fun minutes(seconds: Double): Int = ceil(seconds / 60).toInt().coerceIn(1, TitleRecord.MAXIMUM_MINUTES)
 
 /** Builds records and shares equal lists and folder facts between them. Not thread-safe. */
-class TitleRecordFactory {
+class TitleRecordFactory(private val libraryOf: (MediaFile) -> String = SourceLibraries::of) {
   private val folders = HashMap<String, FolderFacts>()
   private val shared = HashMap<Any, Any>()
 
@@ -103,6 +113,9 @@ class TitleRecordFactory {
       minutesNeeded = needed,
       lastPlayed = title.versions.mapNotNull { it.lastPlayed }.maxOrNull(),
       resumePlayed = resume?.lastPlayed,
+      libraries = share(title.versions.map { libraryOf(it.media) }.distinct()),
+      height = ReleaseFacts.bestHeight(title.versions),
+      hasBackdrop = metadata?.backdropUrl != null,
     )
   }
 }

@@ -65,6 +65,31 @@ class ScreenshotTest : TvTest() {
     shot("series_page")
   }
 
+  /** The library and genre rows further down. */
+  @Test
+  fun homeLibraryRows() {
+    launch()
+    press(Key.DirectionDown, 6)
+    shot("home_library_rows")
+    press(Key.DirectionDown, 6)
+    shot("home_genre_rows")
+  }
+
+  @Test
+  fun moviesChipsAndSort() {
+    launch()
+    press(Key.DirectionLeft)
+    press(Key.DirectionDown)
+    press(Key.DirectionCenter)
+    shot("movies_chips")
+    press(Key.DirectionUp, 3)
+    press(Key.DirectionRight, 6)
+    press(Key.DirectionLeft)
+    assertFocused("sort")
+    press(Key.DirectionCenter)
+    shot("movies_sort")
+  }
+
   @Test
   fun emptyState() {
     val empty = object : LibraryUiSource by SampleLibrary() {
