@@ -1,6 +1,8 @@
 package com.mehedee.myra.tv.player.vlc
 
+import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -29,7 +31,9 @@ internal class VlcContract : ActivityResultContract<PlaybackRequest, VlcReturn>(
   override fun createIntent(context: Context, input: PlaybackRequest): Intent =
     Intent(Intent.ACTION_VIEW).apply {
       setPackage(VLC_PACKAGE)
-      setDataAndType(Uri.parse(input.url), "video/*")
+      val uri = Uri.parse(input.url)
+      setDataAndType(uri, "video/*")
+      if (uri.scheme == ContentResolver.SCHEME_CONTENT) addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
       putExtra("title", input.title) // Verify on device.
       putExtra("position", input.startPositionMs) // Long, ms. Verify on device.
       input.externalSubtitleUrls.firstOrNull()?.let {
@@ -40,6 +44,7 @@ internal class VlcContract : ActivityResultContract<PlaybackRequest, VlcReturn>(
   override fun parseResult(resultCode: Int, intent: Intent?): VlcReturn = VlcReturn(
     positionMs = intent.longExtra("extra_position"), // Verify on device.
     durationMs = intent.longExtra("extra_duration"), // Verify on device.
+    success = resultCode == Activity.RESULT_OK,
   )
 
   @Suppress("DEPRECATION")

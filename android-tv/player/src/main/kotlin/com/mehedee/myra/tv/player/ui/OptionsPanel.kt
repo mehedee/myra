@@ -31,12 +31,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ListItem
 import androidx.tv.material3.Text
+import com.mehedee.myra.tv.player.VersionOption
 import com.mehedee.myra.tv.player.engine.PlayerController
 import com.mehedee.myra.tv.player.engine.TrackChoice
 import java.util.Locale
 
 private enum class Tab(val title: String) {
-  AUDIO("Audio"), SUBTITLES("Subtitles"), SYNC("Subtitle sync"), SPEED("Speed"), PLAYER("Player")
+  AUDIO("Audio"), SUBTITLES("Subtitles"), SYNC("Subtitle sync"), VERSION("Version"), SPEED("Speed"), PLAYER("Player")
 }
 
 private val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
@@ -45,6 +46,9 @@ private val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 internal fun OptionsPanel(
   controller: PlayerController,
   focusRequester: FocusRequester,
+  versions: List<VersionOption>,
+  currentUrl: String,
+  onSwitchVersion: (VersionOption) -> Unit,
   onPlayInVlc: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -61,7 +65,7 @@ internal fun OptionsPanel(
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      Tab.entries.forEach { entry ->
+      Tab.entries.filter { it != Tab.VERSION || versions.size > 1 }.forEach { entry ->
         val focus = Modifier.focusRequester(tabFocus.getValue(entry))
         PillButton(
           label = if (entry == tab) "• ${entry.title}" else entry.title,
@@ -102,6 +106,11 @@ internal fun OptionsPanel(
             PillButton("Reset", { controller.changeSubtitleOffset(0) })
           }
         }
+        Tab.VERSION -> ChoiceList(
+          versions.map { version ->
+            TrackChoice(version.label, version.url == currentUrl) { onSwitchVersion(version) }
+          },
+        )
         Tab.SPEED -> ChoiceList(
           speeds.map { speed ->
             TrackChoice("${speed.toString().removeSuffix(".0")}×", speed == controller.speed) {

@@ -16,7 +16,14 @@ data class PlaybackRequest(
   val introRange: LongRange? = null,
   val chapterMarks: List<Long> = emptyList(),
   val nextUp: NextUp? = null,
+  /** Where the end credits start. The Up Next card shows from here when it is set. */
+  val creditsStartMs: Long? = null,
+  /** The releases of this item, including this one. The player offers a choice when there are two or more. */
+  val versions: List<VersionOption> = emptyList(),
 )
+
+/** One release of an item, for example label "2160p · HDR · 14.2 GB". */
+data class VersionOption(val id: String, val label: String, val url: String)
 
 data class NextUp(val title: String, val request: PlaybackRequest)
 
@@ -27,7 +34,7 @@ data class PlaybackResult(
   /** 0 when unknown. */
   val durationMs: Long,
   val completed: Boolean,
-  /** True when playback went on to [PlaybackRequest.nextUp]. */
+  /** True when playback went on to [PlaybackRequest.nextUp]. It does not imply [completed]. */
   val playedNext: Boolean = false,
 )
 

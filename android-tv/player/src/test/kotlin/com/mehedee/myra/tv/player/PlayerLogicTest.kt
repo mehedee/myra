@@ -39,8 +39,35 @@ class PlayerLogicTest {
     val duration = 20 * 60_000L
     assertFalse(UpNext.inWindow(duration - 30_001, duration))
     assertTrue(UpNext.inWindow(duration - 30_000, duration))
-    assertFalse(UpNext.inWindow(40_000, 50_000))
     assertFalse(UpNext.inWindow(0, 0))
+  }
+
+  @Test fun showsUpNextInTheLastTenthOfAShortEpisode() {
+    assertFalse(UpNext.inWindow(44_999, 50_000))
+    assertTrue(UpNext.inWindow(45_000, 50_000))
+  }
+
+  @Test fun showsUpNextFromTheCredits() {
+    val duration = 40 * 60_000L
+    val credits = duration - 200_000
+    assertFalse(UpNext.inWindow(credits - 1, duration, credits))
+    assertTrue(UpNext.inWindow(credits, duration, credits))
+    // Credits outside the item are ignored.
+    assertFalse(UpNext.inWindow(duration - 30_001, duration, duration + 1))
+    assertTrue(UpNext.inWindow(duration - 30_000, duration, 0))
+  }
+
+  @Test fun goingToTheNextItemEarlyDoesNotCompleteIt() {
+    assertFalse(PlayerTime.marksCompleted(60_000, 600_000, ended = false, countdownFinished = false))
+    assertTrue(PlayerTime.marksCompleted(590_000, 600_000, ended = false, countdownFinished = false))
+    assertTrue(PlayerTime.marksCompleted(500_000, 600_000, ended = false, countdownFinished = true))
+    assertTrue(PlayerTime.marksCompleted(0, 0, ended = true, countdownFinished = false))
+  }
+
+  @Test fun nudgesTheResyncSeek() {
+    assertEquals(1_050, Seek.resyncTarget(1_000, 60_000))
+    assertEquals(59_920, Seek.resyncTarget(59_970, 60_000))
+    assertEquals(50, Seek.resyncTarget(0, 0))
   }
 
   @Test fun countsDownFromTen() {

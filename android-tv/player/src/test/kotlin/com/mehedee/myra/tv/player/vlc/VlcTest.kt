@@ -41,8 +41,12 @@ class VlcTest {
     assertTrue(VlcResults.toResult("u", 0, null, VlcReturn(598_000, 600_000)).completed)
   }
 
+  @Test fun takesAnExplicitZeroFromASuccessfulResult() {
+    assertEquals(0, VlcResults.toResult("u", 90_000, 600_000, VlcReturn(0, 600_000)).positionMs)
+  }
+
   @Test fun keepsTheStartPositionWhenVlcReportsNothing() {
-    listOf(VlcReturn(null, null), VlcReturn(0, 0), VlcReturn(-1, -1)).forEach {
+    listOf(VlcReturn(null, null), VlcReturn(0, 0, success = false), VlcReturn(-1, -1)).forEach {
       val result = VlcResults.toResult("u", 90_000, 600_000, it)
       assertEquals(90_000, result.positionMs)
       assertEquals(600_000, result.durationMs)

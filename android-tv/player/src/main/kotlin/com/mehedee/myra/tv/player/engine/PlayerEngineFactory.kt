@@ -10,6 +10,7 @@ import android.os.Looper
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -17,6 +18,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.ForwardingRenderer
 import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -60,6 +62,13 @@ internal object PlayerEngineFactory {
       .build()
   }
 
+  /** A file that no hardware decoder can play fails here, and then goes to VLC. */
+  private val videoInHardware = MediaCodecSelector { mimeType, secure, tunneling ->
+    val decoders = MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling)
+    if (!MimeTypes.isVideo(mimeType)) decoders
+    else DecoderOrder.video(decoders, { it.hardwareAccelerated }, { it.softwareOnly })
+  }
+
   fun create(context: Context, request: PlaybackRequest, offset: SubtitleOffset): ExoPlayer {
     val heapClass = context.getSystemService(ActivityManager::class.java).memoryClass
     // 4K releases run at 40 to 80 Mbit/s. The byte cap, not the time target, limits them,
@@ -74,9 +83,11 @@ internal object PlayerEngineFactory {
     val httpSource = OkHttpDataSource.Factory(http).setDefaultRequestProperties(request.httpHeaders)
     val sources = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, httpSource))
 
-    // Hardware decoders only. Audio passthrough comes from the default audio sink,
-    // which reads the TV's (or receiver's) capabilities.
-    val renderers = MyraRenderersFactory(context, offset).setEnableDecoderFallback(true)
+    // Audio passthrough comes from the default audio sink, which reads the TV's (or
+    // receiver's) capabilities.
+    val renderers = MyraRenderersFactory(context, offset)
+      .setMediaCodecSelector(videoInHardware)
+      .setEnableDecoderFallback(true)
 
     return ExoPlayer.Builder(context, renderers)
       .setMediaSourceFactory(sources)

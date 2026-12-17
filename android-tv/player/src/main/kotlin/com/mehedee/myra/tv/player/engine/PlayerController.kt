@@ -22,8 +22,11 @@ import com.mehedee.myra.tv.player.PlaybackRequest
 import com.mehedee.myra.tv.player.PlaybackResult
 import com.mehedee.myra.tv.player.PlayerPreferences
 import com.mehedee.myra.tv.player.PlayerTime
+import com.mehedee.myra.tv.player.Seek
 import com.mehedee.myra.tv.player.vlc.VlcHandoff
 import java.util.UUID
+
+private const val SUBTITLE_DEBOUNCE_MS = 400L
 
 internal data class TrackChoice(val label: String, val selected: Boolean, val select: () -> Unit)
 
@@ -36,6 +39,8 @@ internal class PlayerController(
   playWhenReady: Boolean,
   /** VLC can play what Media3 cannot. */
   private val onHandOff: () -> Unit,
+  /** Any seek, also one from the media session. */
+  private val onSeek: (positionMs: Long) -> Unit = {},
 ) {
   private val offset = SubtitleOffset()
   val player = PlayerEngineFactory.create(context, request, offset)
@@ -87,6 +92,14 @@ internal class PlayerController(
       isBuffering = state == Player.STATE_BUFFERING
       ended = state == Player.STATE_ENDED
       update()
+    }
+
+    override fun onPositionDiscontinuity(
+      oldPosition: Player.PositionInfo,
+      newPosition: Player.PositionInfo,
+      reason: Int,
+    ) {
+      if (reason == Player.DISCONTINUITY_REASON_SEEK) onSeek(newPosition.positionMs)
     }
 
     override fun onTracksChanged(tracks: Tracks) {
@@ -185,9 +198,21 @@ internal class PlayerController(
     player.setPlaybackSpeed(value)
   }
 
+  /** Applied after a pause in the presses, so repeated steps do not stutter the playback. */
   fun changeSubtitleOffset(ms: Long) {
     subtitleOffsetMs = ms.coerceIn(-60_000, 60_000)
-    offset.us = subtitleOffsetMs * 1000
+    main.removeCallbacks(applySubtitleOffset)
+    main.postDelayed(applySubtitleOffset, SUBTITLE_DEBOUNCE_MS)
+  }
+
+  /** The seek clears the cue on screen and makes the text renderer read again. */
+  private val applySubtitleOffset = Runnable {
+    val us = subtitleOffsetMs * 1000
+    if (released || offset.us == us) return@Runnable
+    offset.us = us
+    if (!ended && player.currentTracks.isTypeSelected(C.TRACK_TYPE_TEXT)) {
+      player.seekTo(Seek.resyncTarget(player.currentPosition, durationMs))
+    }
   }
 
   fun audioChoices(): List<TrackChoice> = choices(C.TRACK_TYPE_AUDIO)
@@ -232,15 +257,16 @@ internal class PlayerController(
       .ifEmpty { "Track $number" }
   }
 
-  fun result(playedNext: Boolean = false): PlaybackResult {
+  fun result(playedNext: Boolean = false, countdownFinished: Boolean = false): PlaybackResult {
     update()
-    val completed = playedNext || ended || PlayerTime.isCompleted(positionMs, durationMs)
+    val completed = PlayerTime.marksCompleted(positionMs, durationMs, ended, countdownFinished)
     return PlaybackResult(request.url, positionMs, durationMs, completed, playedNext)
   }
 
   fun release() {
     if (released) return
     released = true
+    main.removeCallbacks(applySubtitleOffset)
     player.removeListener(listener)
     session.release()
     player.release()

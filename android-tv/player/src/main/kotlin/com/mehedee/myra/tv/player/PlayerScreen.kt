@@ -61,6 +61,9 @@ private const val VLC_REFUSED = "VLC could not open this file."
  * [onResult] reports progress for one URL. It can run more than once for a URL (when Myra
  * goes to the background, then at exit), so the latest value wins. [onExit] runs once, after
  * the last result; the caller then removes the screen.
+ *
+ * [onSwitchVersion] reports a choice on the Version tab. The caller then passes a new request
+ * with that URL, starting at the given position.
  */
 @Composable
 fun PlayerScreen(
@@ -69,6 +72,7 @@ fun PlayerScreen(
   onResult: (PlaybackResult) -> Unit,
   onExit: () -> Unit,
   modifier: Modifier = Modifier,
+  onSwitchVersion: (VersionOption, positionMs: Long) -> Unit = { _, _ -> },
 ) {
   val context = LocalContext.current
   val view = LocalView.current
@@ -95,7 +99,8 @@ fun PlayerScreen(
   var panelOpen by remember(current.url) { mutableStateOf(false) }
   var interaction by remember { mutableIntStateOf(0) }
   var scrubMs by remember(current.url) { mutableStateOf<Long?>(null) }
-  var upNextCancelled by remember(current.url) { mutableStateOf(false) }
+  // Saved, so it stays when Myra goes to the background and the player is released.
+  var upNextCancelled by rememberSaveable(current.url) { mutableStateOf(false) }
   var upNextElapsed by remember(current.url) { mutableLongStateOf(0) }
   // A problem that leaves nothing to do but go back.
   var notice by remember(current.url) { mutableStateOf<String?>(null) }
@@ -106,9 +111,9 @@ fun PlayerScreen(
     exitScreen()
   }
 
-  fun closePlayer(playedNext: Boolean = false) {
+  fun closePlayer(playedNext: Boolean = false, countdownFinished: Boolean = false) {
     val active = controller ?: return
-    val result = active.result(playedNext)
+    val result = active.result(playedNext, countdownFinished)
     resumeMs = result.positionMs
     startPaused = true
     controller = null
@@ -123,9 +128,9 @@ fun PlayerScreen(
     exitScreen()
   }
 
-  fun playNext() {
+  fun playNext(countdownFinished: Boolean = false) {
     if (next == null || controller == null) return
-    closePlayer(playedNext = true)
+    closePlayer(playedNext = true, countdownFinished = countdownFinished)
     controlsVisible = true
     depth++
   }
@@ -165,6 +170,14 @@ fun PlayerScreen(
             notice = VLC_REQUIRED
           }
         },
+        onSeek = { target ->
+          // Seeking back out of the window offers Up Next again.
+          val duration = controller?.durationMs ?: 0
+          if (!UpNext.inWindow(target, duration, current.creditsStartMs)) {
+            upNextCancelled = false
+            upNextElapsed = 0
+          }
+        },
       )
     }
     val observer = LifecycleEventObserver { _, event ->
@@ -187,8 +200,11 @@ fun PlayerScreen(
   val playing = active?.isPlaying == true
   val message = notice ?: active?.errorMessage
   // Derived, so the position clock redraws the seek bar and not the whole screen.
-  val inUpNextWindow by remember(active) {
-    derivedStateOf { active != null && UpNext.inWindow(active.positionMs, active.durationMs) }
+  val creditsStart = current.creditsStartMs
+  val inUpNextWindow by remember(active, creditsStart) {
+    derivedStateOf {
+      active != null && UpNext.inWindow(active.positionMs, active.durationMs, creditsStart)
+    }
   }
   val showUpNext = next != null && active != null && !upNextCancelled && !panelOpen &&
     message == null && (inUpNextWindow || ended)
@@ -215,10 +231,7 @@ fun PlayerScreen(
     }
   }
   LaunchedEffect(inUpNextWindow) {
-    if (!inUpNextWindow) {
-      upNextCancelled = false
-      upNextElapsed = 0
-    }
+    if (!inUpNextWindow) upNextElapsed = 0
   }
   LaunchedEffect(showUpNext) {
     if (!showUpNext) return@LaunchedEffect
@@ -226,7 +239,7 @@ fun PlayerScreen(
       delay(100)
       if (controller?.isPlaying == true || controller?.ended == true) upNextElapsed += 100
     }
-    playNext()
+    playNext(countdownFinished = true)
   }
   LaunchedEffect(ended, upNextCancelled) {
     if (ended && (next == null || upNextCancelled)) exit()
@@ -370,7 +383,7 @@ fun PlayerScreen(
           title = next.title,
           secondsLeft = UpNext.secondsLeft(upNextElapsed),
           focusRequester = upNext,
-          onPlayNow = ::playNext,
+          onPlayNow = { playNext() },
           modifier = Modifier.align(Alignment.BottomEnd).padding(end = OverscanX, bottom = AboveControls),
         )
       }
@@ -378,6 +391,12 @@ fun PlayerScreen(
         OptionsPanel(
           controller = active,
           focusRequester = panel,
+          versions = current.versions,
+          currentUrl = current.url,
+          onSwitchVersion = { version ->
+            panelOpen = false
+            if (version.url != current.url) onSwitchVersion(version, active.result().positionMs)
+          },
           onPlayInVlc = {
             panelOpen = false
             if (!openInVlc()) Toast.makeText(context, VLC_MISSING, Toast.LENGTH_LONG).show()

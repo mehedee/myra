@@ -38,15 +38,28 @@ object PlayerTime {
   /** The same rule as Myra for macOS (SeriesOutline.isFinished): within 10 s of the end. */
   fun isCompleted(positionMs: Long, durationMs: Long): Boolean =
     durationMs > 0 && positionMs >= durationMs - 10_000
+
+  /**
+   * Whether to mark an item watched when the player leaves it. Going to the next item does not
+   * count by itself. [countdownFinished] means the Up Next countdown ran out in its window.
+   */
+  fun marksCompleted(positionMs: Long, durationMs: Long, ended: Boolean, countdownFinished: Boolean): Boolean =
+    ended || countdownFinished || isCompleted(positionMs, durationMs)
 }
 
 internal object UpNext {
   const val WINDOW_MS = 30_000L
   const val COUNTDOWN_MS = 10_000L
 
-  /** Items shorter than two windows never show the card; the end of the item still advances. */
-  fun inWindow(positionMs: Long, durationMs: Long): Boolean =
-    durationMs >= WINDOW_MS * 2 && positionMs >= durationMs - WINDOW_MS
+  /**
+   * From [creditsStartMs] when it is set and inside the item. Otherwise the last 30 s, or the
+   * last 10% of an item shorter than 5 minutes.
+   */
+  fun inWindow(positionMs: Long, durationMs: Long, creditsStartMs: Long? = null): Boolean {
+    val credits = creditsStartMs?.takeIf { it > 0 && (durationMs <= 0 || it < durationMs) }
+    if (credits != null) return positionMs >= credits
+    return durationMs > 0 && positionMs >= durationMs - minOf(WINDOW_MS, durationMs / 10)
+  }
 
   /** Whole seconds to show, from the playing time already spent on the card. */
   fun secondsLeft(elapsedMs: Long): Int = ((COUNTDOWN_MS - elapsedMs).coerceAtLeast(0) + 999).toInt() / 1000
@@ -54,6 +67,18 @@ internal object UpNext {
 
 internal object Seek {
   const val STEP_MS = 10_000L
+  private const val RESYNC_NUDGE_MS = 50L
+
+  /**
+   * A position next to [positionMs]. ExoPlayer ignores a seek to the current millisecond, so a
+   * seek that only resets the renderers must move a little. Forward stays inside the buffer.
+   */
+  fun resyncTarget(positionMs: Long, durationMs: Long): Long =
+    if (durationMs > 0 && positionMs + RESYNC_NUDGE_MS >= durationMs) {
+      (positionMs - RESYNC_NUDGE_MS).coerceAtLeast(0)
+    } else {
+      positionMs + RESYNC_NUDGE_MS
+    }
 
   /** [repeat] is the key repeat count: 0 for a press, then it grows while the key is held. */
   fun stepMs(repeat: Int): Long = when {
