@@ -83,11 +83,13 @@ Motion:
    Title, metadata line (year · runtime or "S2 · E5" · rating · quality), 3-line synopsis,
    progress bar when resuming, buttons: **Resume / Play** (focused on entry), **Details**,
    **Watchlist**. The hero shows the best "next action": in-progress episode or film first,
-   then Tonight's pick.
+   then Tonight's pick. The pick holds until 5 am while it still qualifies (720p or better,
+   unwatched, not 3D only, not turned down; with a TMDB token also a backdrop and a rating of
+   7.0 or more). Without a hero, focus starts on the first row and Back returns there.
 2. Rows, in Customise Home order: Continue Watching (16:9 tiles with progress and "32 min
    left"), New on your servers, Top rated, one row per library, genre rows, then New Episodes,
    Recommended, Watchlist and collections. Tonight's pick moods (chips) sit before the library
-   rows. Each title shows once, in its best release.
+   rows. Each title (the same id or TMDB match) shows once, in its best release.
 3. When focus moves into the rows, the hero shrinks to a 40% header and the backdrop
    follows the focused card.
 

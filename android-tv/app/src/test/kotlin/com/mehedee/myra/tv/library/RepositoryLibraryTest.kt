@@ -102,7 +102,10 @@ class RepositoryLibraryTest {
       override suspend fun forEachTitleBatch(block: suspend (List<Title>) -> Unit) = kotlinx.coroutines.awaitCancellation()
     }
     val dispatcher = StandardTestDispatcher(testScheduler)
-    val next = RepositoryLibrary(slow, File(folder, "home.json"), folder, scope = backgroundScope, io = dispatcher, compute = dispatcher)
+    val next = RepositoryLibrary(
+      slow, File(folder, "home.json"), folder, scope = backgroundScope, io = dispatcher, compute = dispatcher,
+      clock = { 1_700_000_000_000 }, zone = { ZoneId.of("UTC") },
+    )
     val feeds = record(next.home())
     settle()
     assertEquals(3, feeds.last().rows.first { it.id == "recent" }.items.size)
@@ -269,7 +272,7 @@ class RepositoryLibraryTest {
     Title(
       "movie|${name.lowercase()}|$year", name, year, Kind.MOVIE, listOf(version(file).copy(firstDiscovered = added)),
       Metadata(
-        providerId = 1, title = name, overview = "", rating = rating, voteCount = 900, genres = listOf("Action"),
+        providerId = (name.hashCode() and 0x7fffffff) + 1, title = name, overview = "", rating = rating, voteCount = 900, genres = listOf("Action"),
         backdropUrl = "https://image.tmdb.org/t/p/w1280/$name.jpg",
       ),
     )
@@ -315,15 +318,19 @@ class RepositoryLibraryTest {
     assertTrue(data.settings.isEmpty())
   }
 
-  @Test fun homeHidesOldAndSoftTitlesUntilToldNotTo() = runTest {
+  @Test fun homeHidesSoftTitlesButKeepsClassicsUntilAsked() = runTest {
     val data = FakeData(listOf(rated("New"), rated("Old", year = "1980"), rated("Soft", file = "Soft.480p.mkv")))
     val library = library(data)
     val feeds = record(library.home())
     settle()
-    fun row(id: String) = feeds.last().rows.first { it.id == id }.items.map { it.title }
+    fun row(id: String) = feeds.last().rows.first { it.id == id }.items.map { it.title }.sorted()
+    assertEquals(HomeHiding(below720p = true, before2000 = false), library.homeHiding())
+    assertEquals(listOf("New", "Old"), row("recent"))
+    assertEquals(listOf("New", "Old"), row("topRated"))
+    assertEquals(listOf("New", "Old"), row("genre-action"))
+    library.saveHomeHiding(HomeHiding(below720p = true, before2000 = true))
+    settle()
     assertEquals(listOf("New"), row("recent"))
-    assertEquals(listOf("New"), row("topRated"))
-    assertEquals(listOf("New"), row("genre-action"))
     // Movies and Search still list them.
     assertEquals(3, library.matching(library.currentCatalogue!!, TitleKind.Movie, BrowseFilter(), Marks(data.data.value, emptyMap())).size)
     library.saveHomeHiding(HomeHiding(below720p = false, before2000 = false))
@@ -457,5 +464,167 @@ class RepositoryLibraryTest {
     assertEquals("myra-export-2023-11-14-221320-2.json", second.name)
     assertEquals("{}", second.readText())
     assertEquals(setOf(first.name, second.name), first.parentFile!!.list()!!.toSet())
+  }
+
+  private fun TestScope.timed(data: LibraryData, now: () -> Long): RepositoryLibrary {
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    return RepositoryLibrary(
+      data, File(folder, "home.json"), folder, scope = backgroundScope, io = dispatcher, compute = dispatcher,
+      clock = now, zone = { ZoneId.of("UTC") },
+    )
+  }
+
+  @Test fun theFirstBuildWaitsForTheFilmToEnd() = runTest {
+    val data = FakeData(films(2)).also { it.playing = true }
+    record(library(data).home())
+    advanceTimeBy(60_000)
+    runCurrent()
+    assertEquals(0, data.builds)
+    data.playing = false
+    settle()
+    assertEquals(1, data.builds)
+  }
+
+  @Test fun aRebuildStandsStillWhileSomethingPlays() = runTest {
+    val data = FakeData(films(450))
+    var read = 0
+    val watched = object : LibraryData by data {
+      override val isPlaying get() = data.playing
+      override suspend fun awaitIdle() = data.awaitIdle()
+      override suspend fun forEachTitleBatch(block: suspend (List<Title>) -> Unit) = data.forEachTitleBatch { batch ->
+        block(batch)
+        read++
+        // A film starts after the first batch.
+        if (read == 1) data.playing = true
+      }
+    }
+    val library = timed(watched) { 1_700_000_000_000 }
+    record(library.home())
+    advanceTimeBy(60_000)
+    runCurrent()
+    assertEquals(1, read)
+    assertNull(library.currentCatalogue)
+    data.playing = false
+    settle()
+    assertEquals(3, read)
+    assertEquals(450, library.currentCatalogue!!.index.count)
+  }
+
+  @Test fun librariesWithLookAlikeNamesGetRowsOfTheirOwn() = runTest {
+    fun from(source: String, name: String) = movie(name).let { title ->
+      title.copy(versions = title.versions.map { it.copy(media = it.media.copy(sourceId = source, sourceName = source)) })
+    }
+    val data = FakeData(listOf(from("Archive A", "One"), from("Archive-A", "Two")))
+    val feeds = record(library(data).home())
+    settle()
+    val rows = feeds.last().rows.filter { it.id.startsWith("lib-") }
+    assertEquals(listOf("Archive A", "Archive-A"), rows.map { it.title }.sorted())
+    assertEquals(2, rows.map { it.id }.toSet().size)
+  }
+
+  @Test fun movingARowKeepsTheMacsOrder() = runTest {
+    val data = FakeData(films(3))
+    data.data.value = data.data.value.copy(
+      homeCategories = HomeCategoryPreferences(order = listOf("english-movies", "anime"), hidden = setOf("anime")),
+    )
+    val library = library(data)
+    val choices = record(library.homeChoices())
+    record(library.home())
+    settle()
+    library.moveHomeChoice(choices.last().categories.first { it.id == "topRated" }, -1)
+    settle()
+    val saved = data.data.value.homeCategories!!
+    assertEquals(listOf("english-movies", "anime"), saved.order.filter { it == "english-movies" || it == "anime" })
+    assertTrue(saved.order.indexOf("topRated") < saved.order.indexOf("recent"))
+    library.setHomeShown(choices.last().categories.first { it.id == "recent" }, false)
+    assertEquals(setOf("recent"), data.data.value.homeCategories!!.hiddenSections)
+    assertEquals(setOf("anime"), data.data.value.homeCategories!!.hidden)
+  }
+
+  @Test fun aMoodOnlyMarksItsChip() = runTest {
+    val data = FakeData(films(5))
+    var arranged = 0
+    var read = 0
+    val counted = object : LibraryData by data {
+      override suspend fun appSetting(name: String) = data.appSetting(name).also { if (name == "home.hero") arranged++ }
+      override suspend fun summaries(ids: List<String>) = data.summaries(ids).also { read++ }
+    }
+    val library = timed(counted) { 1_700_000_000_000 }
+    val feeds = record(library.home())
+    settle()
+    val before = arranged to read
+    assertTrue(arranged > 0)
+    val mood = feeds.last().rows.first { it.style == RowStyle.Moods }.moods.first()
+    library.selectMood(mood.id)
+    settle()
+    assertEquals(before, arranged to read)
+    assertEquals(listOf(mood.id), feeds.last().rows.first { it.style == RowStyle.Moods }.moods.filter { it.selected }.map { it.id })
+  }
+
+  @Test fun theHeroRollsOverAtFiveWhileHomeIsOpen() = runTest {
+    val data = FakeData(listOf(rated("Harbour"))).also { it.token = true }
+    var now = 1_700_024_340_000 // 15 November 2023, 04:59 UTC
+    record(timed(data) { now }.home())
+    settle()
+    assertTrue(data.settings.getValue("home.hero").startsWith("2023-11-14\n"))
+    now += 61_000
+    advanceTimeBy(61_000)
+    runCurrent()
+    assertTrue(data.settings.getValue("home.hero").startsWith("2023-11-15\n"))
+  }
+
+  @Test fun aColdStartNeverShowsAnEarlierEveningsHero() = runTest {
+    val data = FakeData(listOf(rated("Harbour"))).also { it.token = true }
+    var now = 1_700_000_000_000 // 14 November 2023, 22:13 UTC
+    record(timed(data) { now }.home())
+    settle()
+    val slow = object : LibraryData by data {
+      override suspend fun forEachTitleBatch(block: suspend (List<Title>) -> Unit) = kotlinx.coroutines.awaitCancellation()
+    }
+    val same = record(timed(slow) { now }.home())
+    settle()
+    assertNotNull(same.last().hero)
+    now += 8 * 3_600_000
+    val next = record(timed(slow) { now }.home())
+    settle()
+    assertNull(next.last().hero)
+    assertTrue(next.last().rows.isNotEmpty())
+  }
+
+  @Test fun theSavedHeroIsCheckedAgainOnEveryBuild() = runTest {
+    val data = FakeData(listOf(rated("Harbour"))).also { it.token = true }
+    val feeds = record(library(data).home())
+    settle()
+    assertEquals("Harbour", feeds.last().hero!!.card.title)
+    // Its only release is now a 3D one.
+    data.add(rated("Harbour", file = "Harbour.2020.1080p.3D.HSBS.mkv"))
+    advanceTimeBy(120_000)
+    runCurrent()
+    assertNull(feeds.last().hero)
+  }
+
+  @Test fun theStandInHeroWithoutATokenIsStillAGoodOne() = runTest {
+    val data = FakeData(
+      listOf(
+        movie("Flat"),
+        rated("Deep", added = 5, file = "Deep.2020.1080p.SBS.mkv"),
+        rated("Soft", added = 4, file = "Soft.480p.mkv"),
+        movie("Spare"),
+      ),
+    )
+    data.settings["home.hideLowQuality"] = "false"
+    var now = 1_700_000_000_000
+    val feeds = record(timed(data) { now }.home())
+    settle()
+    val first = feeds.last().hero!!.card.title
+    assertTrue(first, first == "Flat" || first == "Spare")
+    // "Not tonight" moves on, and the turned down title stays out until the morning.
+    val dismissed = feeds.last().hero!!.card.id
+    data.data.value = data.data.value.copy(
+      recommendationFeedback = RecommendationFeedback(dismissed = mapOf(dismissed to AppleDate.ofEpochMillis(now))),
+    )
+    settle()
+    assertNotEquals(dismissed, feeds.last().hero!!.card.id)
+    assertTrue(feeds.last().hero!!.card.title in setOf("Flat", "Spare"))
   }
 }

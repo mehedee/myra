@@ -43,11 +43,15 @@ data class TitleRecord(
   /** Height of the best release; 0 when unknown. */
   val height: Int = 0,
   val hasBackdrop: Boolean = false,
+  /** When the first file of the title was found. */
+  val firstDiscovered: Long = latestDiscovered,
+  /** The TMDB id; 0 without a match. */
+  val providerId: Int = 0,
+  /** Every release is 3D, by its name or its library. */
+  val isOnly3D: Boolean = false,
 ) {
   /** The release year. */
   val year: Int? get() = traits.years.firstOrNull()?.toIntOrNull()
-  /** Every release is in the 3D library. */
-  val isOnly3D: Boolean get() = libraries.size == 1 && libraries[0] == SourceLibraries.THREE_D
   val isResumable: Boolean get() = resumePlayed != null
   /** TMDB rating only when TMDB knows the title, else 0, as shelves sort it. */
   val shelfRating: Double get() = metadataRating ?: 0.0
@@ -116,6 +120,10 @@ class TitleRecordFactory(private val libraryOf: (MediaFile) -> String = SourceLi
       libraries = share(title.versions.map { libraryOf(it.media) }.distinct()),
       height = ReleaseFacts.bestHeight(title.versions),
       hasBackdrop = metadata?.backdropUrl != null,
+      firstDiscovered = title.firstDiscovered,
+      providerId = metadata?.providerId ?: 0,
+      isOnly3D = title.versions.isNotEmpty() &&
+        title.versions.all { ReleaseFacts.is3D(it) || libraryOf(it.media) == SourceLibraries.THREE_D },
     )
   }
 }

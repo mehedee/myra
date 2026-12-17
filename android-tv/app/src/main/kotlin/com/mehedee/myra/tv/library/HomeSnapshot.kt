@@ -14,13 +14,15 @@ internal data class HomeSnapshot(
   val rows: List<Row>,
   /** [stamp] of the Home choices these rows follow. */
   val choices: String = "",
+  /** The evening the hero was picked for. */
+  val evening: String = "",
 ) {
   data class Row(val id: String, val title: String, val style: RowStyle, val ids: List<String>)
 
   val titleIds: List<String> get() = (listOfNotNull(hero) + rows.flatMap { it.ids }).distinct()
 
   fun write(file: File) {
-    val json = JSONObject().put("hero", hero).put("eyebrow", eyebrow).put("choices", choices).put("rows", JSONArray(rows.map {
+    val json = JSONObject().put("hero", hero).put("eyebrow", eyebrow).put("choices", choices).put("evening", evening).put("rows", JSONArray(rows.map {
       JSONObject().put("id", it.id).put("title", it.title).put("style", it.style.name).put("ids", JSONArray(it.ids))
     }))
     val temporary = File(file.path + ".tmp")
@@ -53,6 +55,7 @@ internal data class HomeSnapshot(
             (0 until ids.length()).map(ids::getString))
         },
         json.optString("choices"),
+        json.optString("evening"),
       )
     }.getOrNull()
   }

@@ -3,6 +3,12 @@
 package com.mehedee.myra.tv.ui
 
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import com.mehedee.myra.tv.player.ExternalPlayer
 import com.mehedee.myra.tv.player.PlaybackRequest
@@ -11,6 +17,8 @@ import com.mehedee.myra.tv.player.PlayerScreen
 import com.mehedee.myra.tv.ui.model.HeroItem
 import com.mehedee.myra.tv.ui.model.LibraryUiSource
 import com.mehedee.myra.tv.ui.sample.SampleLibrary
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -70,6 +78,58 @@ class RemoteFixesTest : TvTest() {
       assertFocused("rail:home")
       press(Key.DirectionRight)
     }
+  }
+
+  /** A library whose hero goes away for good once it is turned down. */
+  private class NoSecondPick(private val sample: SampleLibrary = SampleLibrary()) : LibraryUiSource by sample {
+    private val turnedDown = MutableStateFlow(false)
+    override fun home() = sample.home().combine(turnedDown) { feed, gone ->
+      val hero: HeroItem? = feed.hero?.let { HeroItem(it.card.copy(resume = null), "Tonight's pick") }
+      feed.copy(hero = if (gone) null else hero)
+    }
+
+    override suspend fun deferPick(titleId: String) {
+      turnedDown.value = true
+    }
+  }
+
+  private fun dismissTheHero() {
+    launch(NoSecondPick())
+    repeat(3) { press(Key.DirectionRight) }
+    assertFocused("hero:dismiss")
+    press(Key.DirectionCenter)
+    rule.onNodeWithTag("hero:play").assertDoesNotExist()
+  }
+
+  @Test
+  fun focusMovesToTheFirstRowWhenTheHeroGoes() {
+    dismissTheHero()
+    rule.onNode(isFocused()).assert(hasTestTagStartingWith("upnext:"))
+  }
+
+  @Test
+  fun backAndTheRailStillWorkWithoutAHero() {
+    dismissTheHero()
+    val first = focusedTag()
+    // Down a row: Back returns to the first one, and Back again opens the rail.
+    press(Key.DirectionDown)
+    back()
+    assertFocused(first)
+    back()
+    assertFocused("rail:home")
+    press(Key.DirectionRight)
+    assertFocused(first)
+  }
+
+  private fun back() {
+    rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+    settle()
+  }
+
+  private fun focusedTag(): String = rule.onNode(isFocused()).fetchSemanticsNode().config[SemanticsProperties.TestTag]
+
+  private fun hasTestTagStartingWith(prefix: String) = SemanticsMatcher("test tag starts with $prefix") {
+    it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith(prefix) == true
   }
 
   @Test

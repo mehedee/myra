@@ -74,6 +74,8 @@ class Shell(
   /** Set by a page that uses Back itself. Returns true when it did. */
   var pageBack: (() -> Boolean)? = null
   val rail = FocusRequester()
+  /** True while the rail holds focus, so that a page never takes it away. */
+  var railFocused = false
   var menu by mutableStateOf<MenuSpec?>(null)
   /** The title whose Fix match form is open. */
   var fix by mutableStateOf<TitleCard?>(null)

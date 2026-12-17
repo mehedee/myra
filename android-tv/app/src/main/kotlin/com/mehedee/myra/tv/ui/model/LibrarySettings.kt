@@ -9,7 +9,7 @@ data class SourceStatus(
 )
 
 /** What Home leaves out. Movies, Series and Search still list it. */
-data class HomeHiding(val below720p: Boolean = true, val before2000: Boolean = true)
+data class HomeHiding(val below720p: Boolean = true, val before2000: Boolean = false)
 
 /** [subtitleSize] indexes Small, Medium, Large, Extra large. */
 data class PlayerChoices(val vlc: Boolean = false, val autoSwitch: Boolean = true, val subtitleSize: Int = 1)

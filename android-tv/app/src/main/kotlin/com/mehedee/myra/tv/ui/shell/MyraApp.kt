@@ -220,7 +220,10 @@ fun MyraApp(
           composable("show/{id}") { SeriesScreen(it.arguments?.getString("id").orEmpty()) }
         }
         if (top != null && top != Destination.Search) {
-          Rail(top, status, ::select, { railFocused = it })
+          Rail(top, status, ::select, {
+            railFocused = it
+            shell.railFocused = it
+          })
           // Detail pages leave Back to the navigation stack. Top-level pages step out in order:
           // page (Home: rows to hero), rail, then Home or the exit question.
           BackHandler(enabled = shell.menu == null && shell.fix == null) {

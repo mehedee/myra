@@ -131,7 +131,7 @@ data class MyraViewingContext(
         mood = mood,
         liked = feedback?.liked.orEmpty(),
         disliked = feedback?.disliked.orEmpty(),
-        dismissed = feedback?.activeDismissals(now).orEmpty(),
+        dismissed = feedback?.activeDismissals(now, zone).orEmpty(),
         seed = seed,
       )
     }

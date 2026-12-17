@@ -83,6 +83,8 @@ class RepositoryLibrary(
   private val dirty = MutableStateFlow(0)
   private var built = 0
   private var buildCost = 0L
+  /** Milliseconds the last rebuild stood still for playback. */
+  private var heldForPlayback = 0L
   private val homeFilters = MutableStateFlow<HomeFilters?>(null)
   private val filterSettings: Flow<HomeFilters> = flow {
     homeHiding()
@@ -140,10 +142,11 @@ class RepositoryLibrary(
       // Rebuilding an index that holds titles waits longer the longer a build takes.
       if ((catalogue.value?.index?.count ?: 0) > 0) {
         delay((buildCost * 10).coerceIn(minimumRebuildGap, maxOf(minimumRebuildGap, MAXIMUM_GAP)))
-        // Once for a whole batch of lookups, and never beside a film.
+        // Once for a whole batch of lookups.
         data.enriching.first { !it }
-        data.awaitIdle()
       }
+      // Never beside a film, not even the first build.
+      data.awaitIdle()
       val target = dirty.value
       val started = clock()
       try {
@@ -154,7 +157,7 @@ class RepositoryLibrary(
         // The last index stays; the next change tries again.
       }
       built = target
-      buildCost = clock() - started
+      buildCost = clock() - started - heldForPlayback
       // A failed rebuild left the library without search keys, so try again.
       if (catalogue.value?.let { it.search == null } == true) {
         delay(MAXIMUM_GAP)
@@ -173,7 +176,17 @@ class RepositoryLibrary(
     val libraries = sourceLibraries.first()
     builtLibraries = libraries
     val builder = Catalogue.Builder(old, libraries)
-    data.forEachTitleBatch { batch -> batch.forEach(builder::add) }
+    heldForPlayback = 0
+    suspend fun holdWhilePlaying() {
+      val from = clock()
+      data.awaitIdle()
+      heldForPlayback += clock() - from
+    }
+    data.forEachTitleBatch { batch ->
+      holdWhilePlaying()
+      batch.forEach(builder::add)
+    }
+    holdWhilePlaying()
     val next = builder.build()
     val missed = writing.withLock {
       catalogue.value = next
@@ -217,22 +230,20 @@ class RepositoryLibrary(
     indexer.start()
     launch { enrichWhileIdle() }
     var written: HomeSnapshot? = null
-    combine(catalogue, marks, mood, weekendDays, filterSettings, ::HomeInput).collectLatest { input ->
-      val (current, marks, mood, weekend, filters) = input
-      val snapshot = if (current == null) {
-        // Rows saved under other Home choices would bring back what the user hid.
-        val stamp = HomeSnapshot.stamp(marks.personal.homeCategories, filters)
-        withContext(io) { HomeSnapshot.read(snapshotFile) }?.takeIf { it.choices == stamp } ?: return@collectLatest
-      } else {
-        arrange(current, marks, weekend, filters)
-      }
-      val feed = feed(snapshot, current, marks, mood)
+    val arranged = combine(catalogue, marks, weekendDays, filterSettings, evenings(), ::HomeInput)
+      .mapLatest { (current, marks, weekend, filters, evening) ->
+        val snapshot = if (current == null) savedHome(marks, filters, evening)
+        else arrange(current, marks, weekend, filters, evening)
+        snapshot?.let { Arranged(it, feed(it, current, marks), built = current != null) }
+      }.filterNotNull()
+    // The mood only marks its chip: rows are neither arranged nor read again.
+    combine(arranged, mood, ::Pair).collectLatest { (home, mood) ->
       // A saved Home whose titles are all gone says nothing about the library.
-      if (current == null && feed.hero == null && feed.rows.isEmpty()) return@collectLatest
-      send(feed)
-      if (current != null && snapshot != written) withContext(io) {
-        runCatching { snapshot.write(snapshotFile) }
-        written = snapshot
+      if (!home.built && home.feed.hero == null && home.feed.rows.isEmpty()) return@collectLatest
+      send(home.feed.selecting(mood))
+      if (home.built && home.snapshot != written) withContext(io) {
+        runCatching { home.snapshot.write(snapshotFile) }
+        written = home.snapshot
       }
     }
   }.distinctUntilChanged().flowOn(compute)
@@ -240,31 +251,55 @@ class RepositoryLibrary(
   private data class HomeInput(
     val catalogue: Catalogue?,
     val marks: Marks,
-    val mood: String?,
     val weekend: Set<DayOfWeek>,
     val filters: HomeFilters,
+    val evening: String,
   )
+
+  private class Arranged(val snapshot: HomeSnapshot, val feed: HomeFeed, val built: Boolean)
+
+  /**
+   * The current evening, and each following one while the app is in front. The wait is cut into
+   * short steps, because a delay does not count the time the TV sleeps.
+   */
+  private fun evenings(): Flow<String> = foreground.flatMapLatest { visible ->
+    if (!visible) emptyFlow() else flow {
+      while (true) {
+        val now = clock()
+        emit(HomeShelves.evening(now, zone()))
+        delay((HomeShelves.nextRollover(now, zone()) - now).coerceIn(1, ROLLOVER_CHECK))
+      }
+    }
+  }.distinctUntilChanged()
+
+  /** The Home of the last launch, until the index is built. */
+  private suspend fun savedHome(marks: Marks, filters: HomeFilters, evening: String): HomeSnapshot? {
+    // Rows saved under other Home choices would bring back what the user hid.
+    val stamp = HomeSnapshot.stamp(marks.personal.homeCategories, filters)
+    val saved = withContext(io) { HomeSnapshot.read(snapshotFile) }?.takeIf { it.choices == stamp } ?: return null
+    // An earlier evening's pick is over; what is half watched is not.
+    return if (saved.evening == evening || saved.eyebrow == CONTINUE_EYEBROW) saved else saved.copy(hero = null)
+  }
 
   /** Decides which titles each row shows. */
   private suspend fun arrange(
-    current: Catalogue, marks: Marks, weekend: Set<DayOfWeek>, filters: HomeFilters,
+    current: Catalogue, marks: Marks, weekend: Set<DayOfWeek>, filters: HomeFilters, evening: String,
   ): HomeSnapshot {
     val index = current.index
     val choices = HomeSnapshot.stamp(marks.personal.homeCategories, filters)
-    if (index.count == 0) return HomeSnapshot(null, "", emptyList(), choices)
+    if (index.count == 0) return HomeSnapshot(null, "", emptyList(), choices, evening)
     val personal = marks.personal
     val watching = marks.resume.keys.toList()
     val now = clock()
-    val evening = HomeShelves.evening(now, zone())
     val shelves = HomeShelves(index.records, personal, filters, LocalDate.parse(evening).year)
     val context = MyraViewingContext.of(
       personal, now, zone(), seed = LocalDate.parse(evening).toEpochDay(), weekend = weekend,
     )
-    val hero = watching.firstOrNull() ?: tonightHero(current, shelves, context, evening, personal)
+    val hero = watching.firstOrNull() ?: tonightHero(shelves, context, evening)
 
     val preferences = personal.homeCategories ?: HomeCategoryPreferences()
     val libraries = shelves.libraries
-    val libraryIds = libraries.associateBy(HomeLayout::libraryId)
+    val libraryIds = HomeLayout.libraryRows(libraries)
     val genres = HomeGenre.entries.associateBy { it.id }
     val rows = ArrayList<HomeSnapshot.Row>()
     fun add(id: String, title: String, ids: List<String>, style: RowStyle = RowStyle.Poster) {
@@ -308,42 +343,37 @@ class RepositoryLibrary(
       val at = rows.indexOfFirst { it.id.startsWith("lib-") || it.id.startsWith("genre-") }
       rows.add(if (at < 0) rows.size else at, HomeSnapshot.Row(MOODS_ROW, "Tonight's pick", RowStyle.Moods, emptyList()))
     }
-    return HomeSnapshot(hero, if (watching.isNotEmpty()) "Continue watching" else "Tonight's pick", rows, choices)
+    return HomeSnapshot(hero, if (watching.isNotEmpty()) CONTINUE_EYEBROW else "Tonight's pick", rows, choices, evening)
   }
 
   /**
-   * One pick per evening. It stays through every rebuild until 5 in the morning, unless the viewer
-   * dismisses, finishes or dislikes it.
+   * One pick per evening. It stays through every rebuild until 5 in the morning for as long as it
+   * still qualifies: not dismissed, finished or disliked, and its files and details still good.
    */
-  private suspend fun tonightHero(
-    current: Catalogue,
-    shelves: HomeShelves,
-    context: MyraViewingContext,
-    evening: String,
-    personal: EntertainmentPersonalData,
-  ): String? {
+  private suspend fun tonightHero(shelves: HomeShelves, context: MyraViewingContext, evening: String): String? {
+    // Without a token there will never be ratings or backdrops to ask for.
+    val needsDetails = data.hasToken()
     val saved = data.appSetting(HERO)?.split('\n', limit = 2)?.takeIf { it.size == 2 && it[0] == evening }?.get(1)
-    if (saved != null && current.index.record(saved) != null && saved !in personal.watched &&
-      saved !in context.dismissed && saved !in context.disliked
-    ) return saved
-    val pick = shelves.hero(context)
+    if (saved != null && shelves.stillSuitsHero(saved, context, needsDetails)) return saved
+    val pick = shelves.hero(context) ?: if (needsDetails) null else shelves.heroWithoutDetails(context)
     if (pick != null) data.setAppSetting(HERO, "$evening\n$pick")
-    // Without a token there will never be ratings or backdrops, so the newest title stands in.
-    return pick ?: if (data.hasToken()) null else shelves.newOnServers().firstOrNull { it !in personal.watched }
+    return pick
   }
 
-  private suspend fun feed(snapshot: HomeSnapshot, current: Catalogue?, marks: Marks, mood: String?): HomeFeed {
+  private suspend fun feed(snapshot: HomeSnapshot, current: Catalogue?, marks: Marks): HomeFeed {
     val cards = cards(snapshot.titleIds, current, marks).associateBy { it.id }
     val rows = snapshot.rows.map { row ->
-      if (row.style == RowStyle.Moods) {
-        UiRow(row.id, row.title, row.style, moods = pickMoods.map { it.copy(selected = it.id == mood) })
-      } else {
-        UiRow(row.id, row.title, row.style, row.ids.mapNotNull(cards::get))
-      }
+      if (row.style == RowStyle.Moods) UiRow(row.id, row.title, row.style, moods = pickMoods)
+      else UiRow(row.id, row.title, row.style, row.ids.mapNotNull(cards::get))
     }.filter { it.style == RowStyle.Moods || it.items.isNotEmpty() }
     val hero = snapshot.hero?.let(cards::get)?.let { HeroItem(it, snapshot.eyebrow) }
     return HomeFeed(hero, if (cards.isEmpty()) emptyList() else rows)
   }
+
+  private fun HomeFeed.selecting(mood: String?) =
+    if (mood == null) this else copy(rows = rows.map { row ->
+      if (row.style != RowStyle.Moods) row else row.copy(moods = row.moods.map { it.copy(selected = it.id == mood) })
+    })
 
   /** Small TMDB batches while Home is open, nothing is indexing and a token exists. */
   private suspend fun enrichWhileIdle() {
@@ -400,7 +430,7 @@ class RepositoryLibrary(
     data.updateHomeCategories { preferences ->
       val ids = homeRows(catalogue.value, preferences).map { it.id }
       val index = ids.indexOf(choice.id)
-      if (index < 0) preferences else preferences.moving(choice.id, index + offset, ids)
+      if (index < 0) preferences else HomeLayout.moving(preferences, choice.id, index + offset, ids)
     }
   }
 
@@ -751,7 +781,8 @@ class RepositoryLibrary(
   override suspend fun homeHiding(): HomeHiding {
     val filters = homeFilters.value ?: HomeFilters(
       hideBelow720p = data.appSetting("home.hideLowQuality") != "false",
-      hideBefore2000 = data.appSetting("home.hideOld") != "false",
+      // Classic films stay on Home unless the viewer hides them.
+      hideBefore2000 = data.appSetting("home.hideOld") == "true",
     ).also { homeFilters.value = it }
     return HomeHiding(filters.hideBelow720p, filters.hideBefore2000)
   }
@@ -845,6 +876,8 @@ class RepositoryLibrary(
     const val ENRICH_PAUSE = 10_000L
     const val WANTED = 500
     const val HERO = "home.hero"
+    const val CONTINUE_EYEBROW = "Continue watching"
+    const val ROLLOVER_CHECK = 60_000L
     const val ENRICH_REST = 10 * 60_000L
     const val SETUP_RETRY = 5_000L
     const val EPISODE_MINUTES = 45

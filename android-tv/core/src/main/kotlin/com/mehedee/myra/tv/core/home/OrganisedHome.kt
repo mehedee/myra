@@ -5,10 +5,12 @@ import com.mehedee.myra.tv.core.HomeCategoryPreferences
 import com.mehedee.myra.tv.core.recommend.MyraRecommender
 import com.mehedee.myra.tv.core.recommend.MyraViewingContext
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 
 /** What Home leaves out. Movies, Series and Search still list it. */
-data class HomeFilters(val hideBelow720p: Boolean = true, val hideBefore2000: Boolean = true) {
+data class HomeFilters(val hideBelow720p: Boolean = true, val hideBefore2000: Boolean = false) {
   /** A title of unknown resolution or year is not hidden. */
   fun hides(record: TitleRecord): Boolean =
     (hideBelow720p && record.height in 1 until 720) ||
@@ -54,8 +56,28 @@ object HomeLayout {
   const val WATCHLIST = "watchlist"
   const val COLLECTIONS = "collections"
 
-  fun libraryId(library: String): String =
-    "lib-" + library.lowercase().map { if (it.isLetterOrDigit()) it else '-' }.joinToString("")
+  /**
+   * The row id of a library. A name with anything besides letters, digits and single spaces gets a
+   * suffix from the whole name, so "Archive A" and "Archive-A" stay apart whatever else exists.
+   */
+  fun libraryId(library: String): String {
+    val slug = library.lowercase().map { if (it.isLetterOrDigit()) it else '-' }.joinToString("")
+    val plain = library.split(' ').all { word -> word.isNotEmpty() && word.all(Char::isLetterOrDigit) }
+    return "lib-" + if (plain) slug else "$slug-${suffix(library)}"
+  }
+
+  private fun suffix(name: String) = Integer.toHexString(name.hashCode())
+
+  /** Library by row id, in row order. Names that differ only in case get a suffix too. */
+  fun libraryRows(libraries: Collection<String>): Map<String, String> {
+    val rows = LinkedHashMap<String, String>()
+    for (library in SourceLibraries.sorted(libraries)) {
+      var id = libraryId(library)
+      while (id in rows) id += "-" + suffix(library)
+      rows[id] = library
+    }
+    return rows
+  }
 
   /** Every row that can show for these libraries, in the default order. */
   fun defaults(libraries: Collection<String>): List<HomeRowSpec> =
@@ -64,7 +86,7 @@ object HomeLayout {
       HomeRowSpec(NEW, "New on your servers"),
       HomeRowSpec(TOP_RATED, "Top rated"),
     ) +
-      SourceLibraries.sorted(libraries).map { HomeRowSpec(libraryId(it), it) } +
+      libraryRows(libraries).map { (id, library) -> HomeRowSpec(id, library) } +
       HomeGenre.entries.map { HomeRowSpec(it.id, it.label) } +
       listOf(
         HomeRowSpec(NEW_EPISODES, "New Episodes"),
@@ -76,10 +98,35 @@ object HomeLayout {
   fun isShown(preferences: HomeCategoryPreferences, id: String): Boolean =
     id !in preferences.hidden && preferences.hiddenSections?.contains(id) != true
 
+  /**
+   * A row the Mac has as a section is hidden in [HomeCategoryPreferences.hiddenSections], every
+   * other row in [HomeCategoryPreferences.hidden]: that is where each is read.
+   */
   fun settingShown(preferences: HomeCategoryPreferences, id: String, shown: Boolean): HomeCategoryPreferences {
-    if (!shown) return preferences.copy(hidden = preferences.hidden + id)
+    if (!shown) {
+      return if (HomeSection.fromId(id) == null) preferences.copy(hidden = preferences.hidden + id)
+      else preferences.copy(hiddenSections = preferences.hiddenSections.orEmpty() + id)
+    }
     val sections = preferences.hiddenSections?.minus(id)?.ifEmpty { null }
     return preferences.copy(hidden = preferences.hidden - id, hiddenSections = sections)
+  }
+
+  /**
+   * Moves a row within [ids], the current arrangement. Ids of the stored order that have no row
+   * here, such as the Mac's categories, stay behind the id they followed.
+   */
+  fun moving(preferences: HomeCategoryPreferences, id: String, destination: Int, ids: List<String>): HomeCategoryPreferences {
+    val order = preferences.moving(id, destination, ids).order.toMutableList()
+    var at = 0
+    for (kept in preferences.order.distinct()) {
+      val found = order.indexOf(kept)
+      if (found >= 0) {
+        at = found + 1
+      } else {
+        order.add(at++, kept)
+      }
+    }
+    return preferences.withOrder(order)
   }
 
   /**
@@ -118,6 +165,8 @@ class HomeShelves(
   /** Titles Home may suggest: nothing that exists only in 3D. */
   val suggestible: List<TitleRecord> = visible.filterNot { it.isOnly3D }
 
+  private val suggestibleById: Map<String, TitleRecord> by lazy { suggestible.associateBy { it.id } }
+
   /** Unwatched first, then by quality score. */
   private val ranked: List<TitleRecord> by lazy {
     val scores = HashMap<String, Double>(visible.size * 2)
@@ -130,7 +179,7 @@ class HomeShelves(
   }
 
   fun newOnServers(limit: Int = ROW): List<String> =
-    visible.sortedWith(compareByDescending<TitleRecord> { it.latestDiscovered }
+    suggestible.sortedWith(compareByDescending<TitleRecord> { it.firstDiscovered }
       .thenByDescending { it.year ?: 0 }.thenByDescending { it.shelfRating }.thenBy { it.id })
       .take(limit).map { it.id }
 
@@ -139,11 +188,31 @@ class HomeShelves(
       .sortedWith(compareByDescending<TitleRecord> { it.shelfRating }.thenByDescending { it.voteCount }.thenBy { it.id })
       .take(limit).map { it.id }
 
-  fun library(library: String, limit: Int = ROW): List<String> =
-    ranked.asSequence().filter { library in it.libraries }.take(limit).map { it.id }.toList()
+  private class Shelved(val libraries: Map<String, List<String>>, val genres: Map<HomeGenre, List<String>>)
 
-  fun genre(genre: HomeGenre, limit: Int = ROW): List<String> =
-    ranked.asSequence().filter { !it.isOnly3D && genre.holds(it.genres) }.take(limit).map { it.id }.toList()
+  /** Every library and genre row, from one pass over the ranked titles. Only 3D's own row has 3D. */
+  private val shelved: Shelved by lazy {
+    val libraries = HashMap<String, ArrayList<String>>()
+    val genres = HashMap<HomeGenre, ArrayList<String>>()
+    for (record in ranked) {
+      for (library in record.libraries) {
+        if (record.isOnly3D && library != SourceLibraries.THREE_D) continue
+        val row = libraries.getOrPut(library) { ArrayList(ROW) }
+        if (row.size < ROW) row.add(record.id)
+      }
+      if (record.isOnly3D) continue
+      for (genre in HomeGenre.entries) {
+        if (!genre.holds(record.genres)) continue
+        val row = genres.getOrPut(genre) { ArrayList(ROW) }
+        if (row.size < ROW) row.add(record.id)
+      }
+    }
+    Shelved(libraries, genres)
+  }
+
+  fun library(library: String): List<String> = shelved.libraries[library].orEmpty()
+
+  fun genre(genre: HomeGenre): List<String> = shelved.genres[genre].orEmpty()
 
   /** The libraries that have a title, in row order. */
   val libraries: List<String> get() = SourceLibraries.sorted(unique.flatMapTo(HashSet()) { it.libraries })
@@ -154,10 +223,25 @@ class HomeShelves(
     return ids.filter { it in shown }
   }
 
+  /** The least a hero needs, with or without TMDB details. */
+  private fun playable(record: TitleRecord): Boolean =
+    !record.isOnly3D && record.height >= 720 && record.id !in personal.watched
+
   /** What may headline the evening. */
   fun suitsHero(record: TitleRecord): Boolean =
-    record.hasBackdrop && record.shelfRating >= HERO_RATING && (record.year ?: 0) >= 2000 &&
-      record.height >= 720 && record.id !in personal.watched
+    playable(record) && record.hasBackdrop && record.shelfRating >= HERO_RATING
+
+  private fun allowed(id: String, context: MyraViewingContext) = id !in context.dismissed && id !in context.disliked
+
+  /** Whether an earlier pick may still headline; [needsDetails] is false without a TMDB token. */
+  fun stillSuitsHero(id: String, context: MyraViewingContext, needsDetails: Boolean): Boolean {
+    val record = suggestibleById[id] ?: return false
+    return allowed(id, context) && if (needsDetails) suitsHero(record) else playable(record)
+  }
+
+  /** Without a token there are no ratings or backdrops, so the newest title stands in. */
+  fun heroWithoutDetails(context: MyraViewingContext): String? =
+    newOnServers(Int.MAX_VALUE).firstOrNull { stillSuitsHero(it, context, needsDetails = false) }
 
   /** Tonight's pick for the hero, or null when nothing qualifies. */
   fun hero(context: MyraViewingContext): String? {
@@ -188,9 +272,19 @@ class HomeShelves(
     const val TOP_VOTES = 500
     const val HERO_RATING = 7.0
 
-    /** The day an evening belongs to: it ends at 5 in the morning. */
-    fun evening(now: Long, zone: ZoneId): String =
-      Instant.ofEpochMilli(now).atZone(zone).minusHours(5).toLocalDate().toString()
+    private val ROLLOVER: LocalTime = LocalTime.of(5, 0)
+
+    private fun eveningDate(now: Long, zone: ZoneId): LocalDate {
+      val local = Instant.ofEpochMilli(now).atZone(zone)
+      return if (local.toLocalTime() < ROLLOVER) local.toLocalDate().minusDays(1) else local.toLocalDate()
+    }
+
+    /** The day an evening belongs to: it ends at 5 in the morning, by the wall clock. */
+    fun evening(now: Long, zone: ZoneId): String = eveningDate(now, zone).toString()
+
+    /** The next 5 in the morning after [now], in epoch milliseconds. */
+    fun nextRollover(now: Long, zone: ZoneId): Long =
+      eveningDate(now, zone).plusDays(1).atTime(ROLLOVER).atZone(zone).toInstant().toEpochMilli()
 
     /** TMDB rating weighted by votes, times how recent and how sharp the title is. */
     fun score(record: TitleRecord, currentYear: Int): Double {
@@ -209,14 +303,14 @@ class HomeShelves(
       return weighted * recency * resolution
     }
 
-    /** One record per film or show: the sharpest, which then counts for every library of the rest. */
+    /**
+     * One record per TMDB film or show: the sharpest, which then counts for every library of the
+     * rest. Titles without a match stay apart, as equal names and years can be different works.
+     */
     fun deduplicate(records: List<TitleRecord>): List<TitleRecord> {
       val kept = LinkedHashMap<String, TitleRecord>(records.size * 2)
       for (record in records) {
-        // Without a year two equal names may well be different works.
-        val year = record.year
-        val key = if (year == null) record.id
-        else "${record.kind.id}|${TitleFacetDerivation.fold(record.displayName)}|$year"
+        val key = if (record.providerId > 0) "tmdb|${record.kind.id}|${record.providerId}" else record.id
         val other = kept[key]
         if (other == null) {
           kept[key] = record
@@ -224,7 +318,10 @@ class HomeShelves(
         }
         val best = if (better(record, other)) record else other
         val libraries = (other.libraries + record.libraries).distinct()
-        kept[key] = if (libraries == best.libraries) best else best.copy(libraries = libraries)
+        val first = minOf(other.firstDiscovered, record.firstDiscovered)
+        kept[key] =
+          if (libraries == best.libraries && first == best.firstDiscovered) best
+          else best.copy(libraries = libraries, firstDiscovered = first)
       }
       return kept.values.toList()
     }

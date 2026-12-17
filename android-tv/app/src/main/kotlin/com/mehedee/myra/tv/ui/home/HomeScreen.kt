@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -88,6 +89,8 @@ private fun cardKey(row: String, id: String) = "$row:$id"
 private fun HomeRow.keys(): List<String> =
   if (style == RowStyle.Moods) moods.map { cardKey(id, it.id) } else items.map { cardKey(id, it.id) }
 
+private fun HomeFeed.firstRowKey(): String = rows.firstOrNull()?.keys()?.firstOrNull() ?: HERO_KEY
+
 @Composable
 fun HomeScreen() {
   val shell = LocalShell.current
@@ -119,7 +122,7 @@ fun HomeScreen() {
 @Composable
 private fun HomeContent(feed: HomeFeed) {
   val shell = LocalShell.current
-  val memory = rememberFocusMemory(if (feed.hero != null) HERO_KEY else feed.rows.first().keys().first())
+  val memory = rememberFocusMemory(if (feed.hero != null) HERO_KEY else feed.firstRowKey())
   val list = rememberLazyListState()
   val scope = rememberCoroutineScope()
   val cards = remember(feed) {
@@ -142,23 +145,42 @@ private fun HomeContent(feed: HomeFeed) {
 
   // Focus is never lost: when the focused card leaves its row, move to a neighbour.
   val order = remember(memory) { HashMap<String, List<String>>() }
+  // The last focused key of each row, for a Home without a hero.
+  val lastInRow = remember(memory) { HashMap<String, String>() }
+  LaunchedEffect(memory) { snapshotFlow { memory.key }.collect { lastInRow[it.substringBefore(':')] = it } }
   LaunchedEffect(feed) {
     val key = memory.key
     val rowId = key.substringBefore(':')
     val now = feed.rows.firstOrNull { it.id == rowId }?.keys().orEmpty()
-    if (rowId != "hero" && key !in now) {
-      val index = order[rowId]?.indexOf(key) ?: 0
-      memory.key = now.getOrNull(index.coerceIn(0, maxOf(0, now.lastIndex))) ?: HERO_KEY
-      if (shell.menu == null) memory.restore()
+    val hero = feed.hero
+    val moved = when {
+      rowId == "hero" && hero == null -> feed.firstRowKey()
+      // A resume card has no "Not tonight".
+      key == "hero:dismiss" && hero?.card?.resume != null -> HERO_KEY
+      rowId == "hero" || key in now -> null
+      else -> {
+        val index = order[rowId]?.indexOf(key) ?: 0
+        now.getOrNull(index.coerceIn(0, maxOf(0, now.lastIndex)))
+          ?: if (hero != null) HERO_KEY else feed.firstRowKey()
+      }
     }
     feed.rows.forEach { order[it.id] = it.keys() }
+    if (moved != null) {
+      memory.key = moved
+      if (rowId == "hero" && hero == null) list.scrollToItem(0)
+      if (shell.menu == null && !shell.railFocused) memory.restore()
+    }
   }
 
   DisposableEffect(memory) {
     val back: () -> Boolean = {
-      val wasInRows = inRows.value
+      // Up to the hero, or without one to the first row; from there Back leaves the page.
+      val first = currentFeed.rows.firstOrNull()
+      val hero = currentFeed.hero != null
+      val wasInRows = if (hero) inRows.value else first != null && memory.key.substringBefore(':') != first.id
       if (wasInRows) {
-        memory.key = HERO_KEY
+        memory.key = if (hero) HERO_KEY
+        else lastInRow[first!!.id]?.takeIf { it in first.keys() } ?: currentFeed.firstRowKey()
         scope.launch {
           list.scrollToItem(0)
           memory.restore()
