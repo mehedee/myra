@@ -123,3 +123,17 @@ data class EpisodeItem(
   val missing: Boolean = false,
   val versionId: String? = null,
 )
+
+/**
+ * Player wiring: pass the ordered, unfiltered season from [LibraryUiSource.episodes].
+ * Only the immediate successor can autoplay. A missing placeholder, a numbering gap,
+ * or the end of the season stops playback until the viewer makes a choice.
+ */
+fun List<EpisodeItem>.nextForAutoplay(currentId: String): EpisodeItem? {
+  val index = indexOfFirst { it.id == currentId }
+  val current = getOrNull(index) ?: return null
+  if (current.missing) return null
+  return getOrNull(index + 1)?.takeIf {
+    !it.missing && it.versionId != null && it.season == current.season && it.number == current.number + 1
+  }
+}
