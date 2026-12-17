@@ -9,17 +9,19 @@ import com.mehedee.myra.tv.core.trimSpaces
  */
 data class SearchDocument(val id: String, val names: List<String>, val sortKey: String = names.firstOrNull().orEmpty()) {
   companion object {
-    /** The display name, the parsed name (with its year) and one file name. */
+    /** File names kept per title, so a very long series stays bounded. */
+    const val MAXIMUM_FILE_NAMES = 200
+
+    /** The display name, the parsed name (with its year) and every distinct file name. */
     fun of(title: Title): SearchDocument {
-      val file = title.versions.firstOrNull()?.media?.entry?.name
+      val files = LinkedHashSet<String>()
+      for (version in title.versions) {
+        files.add(version.media.entry.name)
+        if (files.size == MAXIMUM_FILE_NAMES) break
+      }
       return SearchDocument(
         title.id,
-        listOfNotNull(
-          title.displayName,
-          title.name,
-          title.year?.let { "${title.name} $it" },
-          file,
-        ),
+        listOfNotNull(title.displayName, title.name, title.year?.let { "${title.name} $it" }) + files,
         title.displayName,
       )
     }
@@ -31,7 +33,8 @@ data class SearchPage(val ids: List<String>, val total: Int)
 /**
  * An in-memory index. Names are normalised once; a query allocates only its hit list.
  * A title with three short names costs about 170 bytes (JVM estimate from the benchmark test), and
- * names outside Latin-1 cost more. The id string, held by the catalogue too, is extra. Build it off
+ * names outside Latin-1 cost more. A 100-episode series
+ * with its file names costs about 6 KB (JVM estimate). The id string, held by the catalogue too, is extra. Build it off
  * the main thread. Immutable; searches may run on any thread.
  */
 class FuzzySearchIndex(documents: Iterable<SearchDocument>) {

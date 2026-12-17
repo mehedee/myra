@@ -57,29 +57,55 @@ object FuzzySearch {
     return compiled.score(haystack, 0, haystack.length).takeIf { it >= 0 }
   }
 
-  fun editDistance(left: String, right: String, maximum: Int): Int =
-    EditDistance(maxOf(left.length, right.length)).distance(left, right, 0, right.length, maximum)
+  /** Levenshtein distance over grapheme clusters, or `maximum + 1` when it is greater. */
+  fun editDistance(left: String, right: String, maximum: Int): Int {
+    val starts = IntArray(left.length + 1)
+    val count = Graphemes.starts(left, 0, left.length, starts)
+    return EditDistance(right.length).distance(left, starts, count, right, 0, right.length, maximum)
+  }
 }
 
-/** Levenshtein distance with reused rows, giving up once [maximum] is passed. */
+/**
+ * Levenshtein distance over grapheme clusters, as Swift compares `[Character]`. Rows are reused,
+ * and it gives up once [maximum] is passed.
+ */
 internal class EditDistance(capacity: Int) {
   private var previous = IntArray(capacity + 1)
   private var current = IntArray(capacity + 1)
+  private var starts = IntArray(capacity + 1)
 
-  fun distance(word: String, text: String, start: Int, end: Int, maximum: Int): Int {
-    val length = end - start
-    if (kotlin.math.abs(word.length - length) > maximum) return maximum + 1
-    if (length >= previous.size) {
-      previous = IntArray(length * 2 + 1)
-      current = IntArray(length * 2 + 1)
+  /** [word] has [size] clusters starting at [wordStarts]; see [Graphemes.starts]. */
+  fun distance(
+    word: String,
+    wordStarts: IntArray,
+    size: Int,
+    text: String,
+    start: Int,
+    end: Int,
+    maximum: Int,
+  ): Int {
+    // A text has no more clusters than code units.
+    if (size - (end - start) > maximum) return maximum + 1
+    if (end - start >= previous.size) {
+      val capacity = (end - start) * 2 + 1
+      previous = IntArray(capacity)
+      current = IntArray(capacity)
+      starts = IntArray(capacity)
     }
+    val length = Graphemes.starts(text, start, end, starts)
+    if (kotlin.math.abs(size - length) > maximum) return maximum + 1
     for (j in 0..length) previous[j] = j
-    for (i in word.indices) {
-      val letter = word[i]
+    for (i in 0 until size) {
+      val from = wordStarts[i]
+      val width = wordStarts[i + 1] - from
       current[0] = i + 1
       var lowest = i + 1
       for (j in 0 until length) {
-        var cost = previous[j] + if (letter == text[start + j]) 0 else 1
+        val other = starts[j]
+        val same =
+          starts[j + 1] - other == width && word[from] == text[other] &&
+            (width == 1 || word.regionMatches(from, text, other, width))
+        var cost = previous[j] + if (same) 0 else 1
         if (previous[j + 1] + 1 < cost) cost = previous[j + 1] + 1
         if (current[j] + 1 < cost) cost = current[j] + 1
         current[j + 1] = cost
@@ -95,25 +121,24 @@ internal class EditDistance(capacity: Int) {
 /** A query prepared once and matched against many normalised names. Not thread-safe. */
 internal class CompiledQuery private constructor(val needle: String) {
   private class Word(val text: String) {
+    val starts = IntArray(text.length + 1)
+    /** Length in grapheme clusters, the unit of every spelling rule. */
+    val size = Graphemes.starts(text, 0, text.length, starts)
     val exactOnly: Boolean
     val threshold: Int
     val letters = letterMask(text, 0, text.length)
     val pairs = pairMask(text)
+    /** The most letters and adjacent pairs that [threshold] edits can remove. */
+    val spareLetters: Int
+    val sparePairs: Int
 
     init {
-      // Combining marks do not count towards a word's length.
-      var length = 0
-      var digits = true
-      var i = 0
-      while (i < text.length) {
-        val c = text.codePointAt(i)
-        i += Character.charCount(c)
-        if (isMarkCodePoint(c)) continue
-        length++
-        if (!Character.isDigit(c)) digits = false
-      }
-      exactOnly = digits || length < 4
-      threshold = if (exactOnly) 0 else if (length >= 8) 2 else 1
+      val digits = (0 until size).all { Character.isDigit(text.codePointAt(starts[it])) }
+      exactOnly = digits || size < 4
+      threshold = if (exactOnly) 0 else if (size >= 8) 2 else 1
+      val widest = IntArray(size) { starts[it + 1] - starts[it] }.apply { sort() }.takeLast(threshold)
+      spareLetters = widest.sum()
+      sparePairs = widest.sumOf { it + 1 }
     }
   }
 
@@ -121,16 +146,16 @@ internal class CompiledQuery private constructor(val needle: String) {
   private val distance = EditDistance(64)
 
   /** True when some word is long enough for spelling tolerance. */
-  val isApproximate: Boolean = words.any { it.text.length >= 3 }
+  val isApproximate: Boolean = words.any { it.size >= 3 }
 
   /**
-   * False only when no name with these character sets can match: each letter a candidate lacks
-   * costs one edit, and one edit breaks at most two adjacent pairs.
+   * False only when no name with these character sets can match: one edit changes one grapheme
+   * cluster, so it removes at most that cluster's letters and one more adjacent pair than that.
    */
   fun mayMatch(letters: Long, pairs: Long): Boolean {
     for (word in words) {
-      if (java.lang.Long.bitCount(word.letters and letters.inv()) > word.threshold) return false
-      if (java.lang.Long.bitCount(word.pairs and pairs.inv()) > 2 * word.threshold) return false
+      if (java.lang.Long.bitCount(word.letters and letters.inv()) > word.spareLetters) return false
+      if (java.lang.Long.bitCount(word.pairs and pairs.inv()) > word.sparePairs) return false
     }
     return true
   }
@@ -173,7 +198,7 @@ internal class CompiledQuery private constructor(val needle: String) {
     val size = word.text.length
     if (length >= size && text.regionMatches(start, word.text, 0, size)) return if (length == size) 0 else 1
     if (word.exactOnly) return Int.MAX_VALUE
-    val result = distance.distance(word.text, text, start, end, word.threshold)
+    val result = distance.distance(word.text, word.starts, word.size, text, start, end, word.threshold)
     return if (result <= word.threshold) 10 + result else Int.MAX_VALUE
   }
 

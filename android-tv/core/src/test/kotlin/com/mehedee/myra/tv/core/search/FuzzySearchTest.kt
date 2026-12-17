@@ -1,5 +1,8 @@
 package com.mehedee.myra.tv.core.search
 
+import com.mehedee.myra.tv.core.Kind
+import com.mehedee.myra.tv.core.home.title
+import com.mehedee.myra.tv.core.home.version
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -21,6 +24,38 @@ class FuzzySearchTest {
     assertNotNull(FuzzySearch.score("পথের", "পথের পাঁচালী.mkv"))
     assertEquals(1, FuzzySearch.editDistance("kitten", "mitten", 2))
     assertEquals(3, FuzzySearch.editDistance("kitten", "sitting", 2))
+  }
+
+  /** Lengths and edits count Swift `Character`s; the expected sizes come from Swift 6. */
+  @Test fun spellingRulesCountGraphemeClusters() {
+    fun sizes(text: String): List<Int> {
+      val starts = IntArray(text.length + 1)
+      val count = Graphemes.starts(text, 0, text.length, starts)
+      return (0 until count).map { starts[it + 1] - starts[it] }
+    }
+    assertEquals(listOf(1, 2, 1), sizes("পথের"))
+    assertEquals(listOf(3, 2), sizes("ক্ষমা"))
+    assertEquals(listOf(6), sizes("স্ত্রী"))
+    assertEquals(listOf(3, 4, 1), sizes("क्षत्रिय"))
+    assertEquals(listOf(2, 1), sizes("ಕ್ಷ"))
+    assertEquals(listOf(3), sizes("ค่ำ"))
+    assertEquals(listOf(2, 2, 1, 1), sizes("မြန်မာ"))
+    assertEquals(listOf(3), sizes("\u1112\u1161\u11AB"))
+    // One wrong cluster is one edit, however many code points it holds.
+    assertEquals(1, FuzzySearch.editDistance("পাঁচালী", "পাচালী", 2))
+    assertEquals(1, FuzzySearch.editDistance("ক্ষমতা", "কমতা", 1))
+    assertNotNull(FuzzySearch.score("ক্ষমতাবান", "কমতাবান.mkv"))
+    assertEquals(listOf("a"), FuzzySearchIndex(listOf(SearchDocument("a", listOf("কমতাবান")))).search("ক্ষমতাবান").ids)
+    // Three clusters are too short for tolerance, although they are seven code points.
+    assertNull(FuzzySearch.score("পাঁচালী", "পাঁচালা.mkv"))
+  }
+
+  @Test fun everyEpisodeFileNameIsSearchableUpToTheCap() {
+    val versions = (1..250).map { version("Show/Show.S01E$it.Chapter$it.mkv") }
+    val show = title("Show", Kind.SERIES, versions = versions + versions.first())
+    val document = SearchDocument.of(show)
+    assertEquals(SearchDocument.MAXIMUM_FILE_NAMES, document.names.count { it.endsWith(".mkv") })
+    assertEquals(listOf(show.id), FuzzySearchIndex(listOf(document)).search("chapter199").ids)
   }
 
   @Test fun boundedSafeCandidateExpression() {
@@ -55,14 +90,15 @@ class FuzzySearchTest {
   /** The character filters must never reject a name the scorer accepts. */
   @Test fun prefilterAgreesWithScoring() {
     val random = Random(7)
-    fun word() = String(CharArray(random.nextInt(1, 10)) { "abcde1"[random.nextInt(6)] })
+    val units = listOf("a", "b", "c", "d", "e", "1", "ক", "ষ", "ক্ষ", "কা")
+    fun word() = List(random.nextInt(1, 10)) { units[random.nextInt(units.size)] }.joinToString("")
     val names = List(400) { List(random.nextInt(1, 4)) { word() }.joinToString(" ") }.distinct()
     val index = FuzzySearchIndex(names.map { file(it) })
     repeat(1500) {
       val query = if (random.nextBoolean()) word() else "${word()} ${word()}"
       if (query.length < 3) return@repeat
       val expected = names.filter { name ->
-        if (query.split(' ').any { it.length >= 3 }) FuzzySearch.score(query, name) != null else name.contains(query)
+        if (query.split(' ').any { Graphemes.starts(it, 0, it.length, IntArray(it.length + 1)) >= 3 }) FuzzySearch.score(query, name) != null else name.contains(query)
       }.toSet()
       assertEquals(query, expected, index.search(query, limit = 500).ids.toSet())
     }
@@ -70,6 +106,23 @@ class FuzzySearchTest {
 }
 
 class FuzzySearchBenchmarkTest {
+  private fun heap(): Long {
+    repeat(3) { System.gc() }
+    return Runtime.getRuntime().run { totalMemory() - freeMemory() }
+  }
+
+  @Test fun hundredEpisodeSeries() {
+    val documents = List(1_000) { show ->
+      val versions = (1..100).map { version("The.Long.Show.$show.S01E$it.Episode.Name.1080p.WEB-DL.x264.mkv") }
+      SearchDocument.of(title("The Long Show $show", Kind.SERIES, versions = versions))
+    }
+    val before = heap()
+    val index = FuzzySearchIndex(documents)
+    println("Fuzzy index, 100-episode series: about ${(heap() - before) / 1_000} bytes per title")
+    assertEquals(1_000, documents.size)
+    assertEquals(1_000, index.size)
+  }
+
   @Test fun hundredThousandTitles() {
     val random = Random(1)
     val syllables = listOf("in", "ter", "stel", "lar", "ma", "tri", "ko", "ra", "shan", "dur", "bel", "ova", "nex", "qui", "pol", "ya")
@@ -79,10 +132,6 @@ class FuzzySearchBenchmarkTest {
       val name = if (number == 99_999) "Interstellar" else List(random.nextInt(1, 5)) { word() }.joinToString(" ")
       val year = 1950 + number % 75
       SearchDocument("movie|${name.lowercase()}|$year|$number", listOf(name, "$name $year", "${name.replace(' ', '.')}.$year.1080p.mkv"), name)
-    }
-    fun heap(): Long {
-      repeat(3) { System.gc() }
-      return Runtime.getRuntime().run { totalMemory() - freeMemory() }
     }
     val before = heap()
     var start = System.nanoTime()
