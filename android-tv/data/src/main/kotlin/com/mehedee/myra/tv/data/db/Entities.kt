@@ -21,12 +21,17 @@ data class SourceEntity(
   val consecutiveFailures: Int = 0,
   val scanGeneration: Long? = null,
   val scanStarted: Long? = null,
+  /** When every folder was last read. [lastScan] also counts scans with failed folders. */
+  val lastCompleteScan: Long? = null,
 )
 
 /** One video file. Times are epoch milliseconds. */
 @Entity(
   tableName = "files",
-  indices = [Index("sourceId", "folderUrl"), Index("titleId"), Index("firstDiscovered")],
+  indices = [
+    Index("sourceId", "folderUrl"), Index("titleId"), Index("firstDiscovered"),
+    Index("sourceId", "generation", "url"),
+  ],
 )
 data class FileEntity(
   @PrimaryKey val url: String,

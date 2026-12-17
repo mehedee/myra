@@ -89,8 +89,10 @@ class FakeTokens(var token: String = "") : TokenStore {
 
 class FakeScheduler : RefreshScheduler {
   val queued = ArrayList<String>()
-  override fun enqueue(sourceId: String) {
+  val replaced = ArrayList<String>()
+  override fun enqueue(sourceId: String, replace: Boolean) {
     queued.add(sourceId)
+    if (replace) replaced.add(sourceId)
   }
 
   override fun cancel(sourceId: String) {

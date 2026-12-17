@@ -9,7 +9,6 @@ import androidx.room.InvalidationTracker
 import androidx.room.withTransaction
 import com.mehedee.myra.tv.core.AppleDate
 import com.mehedee.myra.tv.core.EntertainmentArchive
-import com.mehedee.myra.tv.core.EntertainmentGrouping
 import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.MatchCorrection
@@ -103,41 +102,74 @@ class MyraRepository internal constructor(
     }.source()
   }
 
-  /** A new address drops the source's indexed files; personal data stays. */
+  /**
+   * A new address drops the indexed files outside it and starts a fresh scan; personal data stays.
+   */
   suspend fun updateSource(id: String, name: String, url: String) = withContext(Dispatchers.IO) {
     val address = SourceAddress.normalize(url)
     require(name.trim().isNotEmpty() && name.trim().length <= 300) { "Give the source a name." }
-    db.withTransaction {
-      val old = db.sources().get(id) ?: return@withTransaction
+    val rescan = db.withTransaction {
+      val old = db.sources().get(id) ?: return@withTransaction emptyList()
       require(db.sources().all().none { it.url == address && it.id != id }) { "This source was already added." }
       if (old.url != address) {
-        dropIndex(id)
+        val overlapping = dropIndex(old, address)
         db.sources().update(SourceEntity(id, name.trim(), address, old.position))
+        overlapping + id
       } else {
         db.sources().update(old.copy(name = name.trim()))
+        emptyList()
       }
     }
+    rescan.forEach(::restart)
   }
 
   /** Removes a source and its indexed files. Watchlist, history and ratings stay. */
   suspend fun removeSource(id: String) = withContext(Dispatchers.IO) {
     scheduler.cancel(id)
-    db.withTransaction {
-      dropIndex(id)
+    val overlapping = db.withTransaction {
+      val old = db.sources().get(id) ?: return@withTransaction emptyList()
+      val others = dropIndex(old, null)
       db.sources().delete(id)
+      others
     }
     indexer.forget(id)
+    overlapping.forEach(::restart)
   }
 
-  private suspend fun dropIndex(sourceId: String) {
-    val titles = db.files().titleIds(sourceId)
-    db.files().deleteSource(sourceId)
-    writer.tidy(titles)
-    // Overlapping sources share file rows, so every folder is read again.
-    db.folders().deleteAll()
-    for (source in db.sources().all()) {
-      db.sources().update(source.copy(scanGeneration = null, scanStarted = null))
+  /**
+   * Removes a source's rows from the index. Files that another source also covers move to it, and
+   * files under [newUrl] stay, so both keep their discovery date. Returns the overlapping sources,
+   * which must be scanned again.
+   */
+  private suspend fun dropIndex(old: SourceEntity, newUrl: String?): List<String> {
+    fun prefix(url: String) = url.trimEnd('/') + "/"
+    val titles = db.files().titleIds(old.id)
+    val removed = prefix(old.url)
+    val overlapping = db.sources().all().filter {
+      it.id != old.id && (prefix(it.url).startsWith(removed) || removed.startsWith(prefix(it.url)))
     }
+    for (other in overlapping) db.files().reassign(old.id, other.id, prefix(other.url))
+    if (newUrl == null) {
+      db.files().deleteSource(old.id)
+    } else {
+      db.files().deleteOutside(old.id, prefix(newUrl))
+      db.files().reassign(old.id, old.id, prefix(newUrl))
+    }
+    writer.tidy(titles)
+    // Their folders are read again, and until then their index is not complete.
+    db.folders().deleteSource(old.id)
+    for (other in overlapping) {
+      db.folders().deleteSource(other.id)
+      db.sources().update(other.copy(scanGeneration = null, scanStarted = null, lastCompleteScan = null))
+    }
+    return overlapping.map { it.id }
+  }
+
+  /** Cancels running work for a source and queues a fresh scan. */
+  private fun restart(sourceId: String) {
+    indexer.forget(sourceId)
+    indexer.queued(sourceId)
+    scheduler.enqueue(sourceId, replace = true)
   }
 
   fun refresh(sourceId: String) {
@@ -162,7 +194,8 @@ class MyraRepository internal constructor(
   internal suspend fun scanNow(sourceId: String): Boolean {
     val ok = indexer.scan(sourceId)
     quietly { archives.migrateIdentities() }
-    quietly { archives.autoBackup() }
+    // Once for a whole Refresh All: after its last source.
+    if (!progress.value.isRunning) quietly { archives.autoBackup() }
     quietly { enrichPending() }
     return ok
   }
@@ -389,7 +422,10 @@ class MyraRepository internal constructor(
     return title.versions.firstNotNullOfOrNull { corrections[it.id] }
   }
 
-  /** Files a title under another name, year or kind, and moves its personal data with it. */
+  /**
+   * Files a title under another name, year or kind, and moves its personal data with it. Throws
+   * [IllegalArgumentException], changing nothing, when the files would not all land in one title.
+   */
   suspend fun correctMatch(titleId: String, name: String, year: String?, kind: Kind, providerId: Int? = null) =
     withContext(Dispatchers.IO) {
       val cleaned = name.trim()
@@ -401,11 +437,17 @@ class MyraRepository internal constructor(
         val urls = db.files().forTitle(titleId).map { it.url }
         if (urls.isEmpty()) return@withTransaction
         val correction = MatchCorrection(cleaned, year, kind, providerId)
-        val next = "${kind.id}|${EntertainmentGrouping.normalized(cleaned)}|${year.orEmpty()}"
+        archives.backupBeforeCorrection()
         personal.update {
-          it.copy(matchCorrections = it.matchCorrections + urls.associateWith { correction }).moveTitle(titleId, next)
+          it.copy(matchCorrections = it.matchCorrections + urls.associateWith { correction })
         }
         writer.regroup(urls)
+        // The grouping decides the new id (it may take a year from the file name).
+        val next = urls.chunked(SQL_CHUNK).flatMapTo(HashSet()) { chunk -> db.files().get(chunk).map { it.titleId } }
+        require(next.size == 1) {
+          "These files would split into ${next.size} titles. Enter a year, or correct them one title at a time."
+        }
+        personal.update { it.moveTitle(titleId, next.single()) }
       }
     }
 
@@ -421,7 +463,7 @@ class MyraRepository internal constructor(
 
   suspend fun exportArchive(): ByteArray = withContext(Dispatchers.IO) { archives.export() }
 
-  /** Backup files written before imports and after scans, newest first. */
+  /** Backup files written before imports and corrections and after scans, newest first. */
   fun backupFiles(): List<File> = archives.backupFiles()
 
   /** A new, stopped server. The Setup screen calls `start()` and `stop()`. */

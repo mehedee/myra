@@ -16,7 +16,8 @@ import com.mehedee.myra.tv.data.moveTitle
 object PersonalIdentityMigration {
   const val VERSION = 5
 
-  data class Result(val data: EntertainmentPersonalData, val changed: Boolean)
+  /** [unmatched] counts old ids with no destination; their facts stay under the old id. */
+  data class Result(val data: EntertainmentPersonalData, val changed: Boolean, val unmatched: Int = 0)
 
   private class Destination(val id: String, val total: Int) {
     val files = ArrayList<Version>()
@@ -60,7 +61,9 @@ object PersonalIdentityMigration {
       }
       data = data.moveTitle(old, target.id)
     }
-    return Result(data.copy(history = history), destinations.isNotEmpty())
+    return Result(
+      data.copy(history = history), destinations.isNotEmpty(), orphans.size - destinations.size,
+    )
   }
 
   fun referencedIds(data: EntertainmentPersonalData): Set<String> {

@@ -172,4 +172,57 @@ class IndexerTest {
   fun credentialsInASourceAddressAreRefused() = runBlocking<Unit> {
     library.repository.addSource("X", "http://user:secret@host/media/")
   }
+
+  @Test
+  fun redirectedListingResolvesLinksAgainstItsTarget() = runBlocking<Unit> {
+    server.publish("/media/", listOf("Other/x.mkv"))
+    server.publish("/media/Moved/Here/", listOf("Heat.1995.mkv"))
+    server.redirects["/media/Other/"] = "/media/Moved/Here/"
+    val id = source()
+    library.repository.scanNow(id)
+    assertEquals(listOf("Moved/Here/Heat.1995.mkv"), urls(id))
+
+    // A failed redirected folder keeps its files, though their addresses are under the target.
+    time += 100_000
+    server.statuses["/media/Other/"] = 404
+    library.repository.scanNow(id)
+    assertEquals(listOf("Moved/Here/Heat.1995.mkv"), urls(id))
+  }
+
+  @Test
+  fun removingAnOverlappingSourceKeepsSharedFiles() = runBlocking<Unit> {
+    server.publish("/media/", files)
+    server.publish("/media/Series/", listOf("The Bear/Season 1/The.Bear.S01E01.mkv", "The Bear/Season 1/The.Bear.S01E02.mkv"))
+    val whole = source()
+    library.repository.scanNow(whole)
+    val first = time
+    time += 100_000
+    val part = source("/media/Series/")
+    library.repository.scanNow(part)
+    assertEquals(2, library.db.files().count(part))
+
+    library.repository.removeSource(part)
+    assertEquals(4, library.db.files().count())
+    assertEquals(listOf(whole), library.scheduler.replaced)
+    library.repository.scanNow(whole)
+    val rows = library.db.files().stale(whole, -1, "", 500)
+    assertEquals(4, rows.size)
+    assertTrue(rows.all { it.firstDiscovered == first })
+  }
+
+  @Test
+  fun aNewAddressRestartsTheScanAndKeepsDiscoveryDates() = runBlocking<Unit> {
+    server.publish("/media/", files)
+    server.publish("/media/Series/", listOf("The Bear/Season 1/The.Bear.S01E01.mkv", "The Bear/Season 1/The.Bear.S01E02.mkv"))
+    val id = source()
+    library.repository.scanNow(id)
+    val first = time
+    time += 100_000
+
+    library.repository.updateSource(id, "Media", server.url("/media/Series/"))
+    assertEquals(2, library.db.files().count())
+    assertEquals(listOf(id), library.scheduler.replaced)
+    library.repository.scanNow(id)
+    assertTrue(library.db.files().stale(id, -1, "", 500).all { it.firstDiscovered == first })
+  }
 }

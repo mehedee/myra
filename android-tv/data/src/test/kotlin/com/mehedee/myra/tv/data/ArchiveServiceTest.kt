@@ -141,4 +141,79 @@ class ArchiveServiceTest {
   fun otherFilesAreRefused() {
     repository.readArchive("{\"hello\":1}".toByteArray())
   }
+
+  private fun preFiveBackups() = repository.backupFiles().filter { it.name.startsWith("personal-pre-5.0-") }
+
+  @Test
+  fun pre5MigrationWaitsForCompleteScansOfEverySource() = runBlocking<Unit> {
+    server.publish("/media/", listOf("The Bear/Season 1/Old.Name.S01E01.mkv"))
+    server.publish("/more/", listOf("Other/Heat.1995.mkv"))
+    server.statuses["/more/Other/"] = 404
+    val old = "series|old name|"
+    repository.importArchive(
+      archive(identityVersion = null, watchlist = "\"$old\",\"series|gone|\"", source = server.url("/media/")),
+      ImportMode.REPLACE,
+    )
+    val more = repository.addSource("More", server.url("/more/")).id
+    repository.scanNow(sourceId)
+    repository.scanNow(more)
+
+    assertNull(local().identityVersion)
+    assertEquals(setOf(old, "series|gone|"), local().watchlist)
+    assertNull(library.db.sources().get(more)!!.lastCompleteScan)
+    assertTrue(preFiveBackups().isEmpty())
+
+    server.statuses.clear()
+    repository.scanNow(more)
+    assertEquals(5, local().identityVersion)
+    // The id with no destination is kept.
+    assertEquals(setOf("series|the bear|", "series|gone|"), local().watchlist)
+    assertEquals(setOf(old, "series|gone|"), ArchiveReader.read(preFiveBackups().single().readBytes()).personal.watchlist)
+  }
+
+  @Test
+  fun pre5MigrationBacksUpEvenWhenNothingMoves() = runBlocking<Unit> {
+    server.publish("/media/", listOf("Dune.2021.mkv"))
+    repository.importArchive(archive(identityVersion = null, source = server.url("/media/")), ImportMode.REPLACE)
+    repository.scanNow(sourceId)
+    assertEquals(5, local().identityVersion)
+    assertEquals(1, preFiveBackups().size)
+  }
+
+  @Test
+  fun aLaterMergeKeepsThePendingMigration() = runBlocking<Unit> {
+    repository.importArchive(archive(identityVersion = null), ImportMode.REPLACE)
+    repository.importArchive(archive(identityVersion = 5), ImportMode.MERGE)
+    assertNull(local().identityVersion)
+  }
+
+  @Test
+  fun keepsFiveBackupsOfEachKindAndOneAutomaticPerHour() = runBlocking<Unit> {
+    var time = 1_000_000_000_000L
+    Library { time }.use { timed ->
+      val url = "http://library.test/a \"history\":{}.mkv"
+      timed.repository.toggleWatchlist("movie|old|2000")
+      timed.repository.setNote("movie|old|2000", "\"history\":{}")
+      timed.repository.saveProgress(url, 10.0, 100.0)
+      timed.repository.saveProgress("http://library.test/b.mkv", 20.0, 100.0)
+      val source = timed.repository.addSource("Empty", server.url("/none/")).id
+      fun automatic() = timed.repository.backupFiles().filter { it.name.startsWith("auto-") }
+
+      timed.repository.scanNow(source)
+      timed.repository.scanNow(source)
+      assertEquals(1, automatic().size)
+      val written = ArchiveReader.read(automatic().single().readBytes()).personal
+      assertEquals(setOf("movie|old|2000"), written.watchlist)
+      assertEquals(20.0, written.history.getValue("http://library.test/b.mkv").seconds, 0.0)
+      assertEquals(10.0, written.history.getValue(url).seconds, 0.0)
+
+      repeat(8) {
+        time += 3_600_000
+        timed.repository.scanNow(source)
+        timed.repository.importArchive(archive(source = server.url("/none/")), ImportMode.MERGE)
+      }
+      assertEquals(5, automatic().size)
+      assertEquals(5, timed.repository.backupFiles().count { it.name.startsWith("personal-before-merge-") })
+    }
+  }
 }

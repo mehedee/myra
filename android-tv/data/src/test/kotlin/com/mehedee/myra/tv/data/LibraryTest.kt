@@ -91,4 +91,37 @@ class LibraryTest {
     repository.forEachTitleBatch(3) { seen.add(it.size) }
     assertEquals(listOf(3, 1), seen)
   }
+
+  @Test
+  fun correctionWithoutAYearFollowsTheRegroupedId() = runBlocking<Unit> {
+    server.publish("/y/", listOf("Heat.1995.1080p.mkv"))
+    val source = repository.addSource("Y", server.url("/y/")).id
+    server.publish("/m/", listOf("Dune.2021.mkv"))
+    repository.scanNow(library.db.sources().all().first { it.name == "M" }.id)
+    repository.scanNow(source)
+    repository.toggleWatchlist("movie|heat|1995")
+    repository.setNote("movie|heat|1995", "keep")
+
+    repository.correctMatch("movie|heat|1995", "Heat", null, Kind.MOVIE)
+
+    // The file name still supplies the year, so the data must not move to "movie|heat|".
+    val data = PersonalStore(library.db).load()
+    assertEquals(setOf("movie|heat|1995"), data.watchlist)
+    assertEquals("keep", data.notes!!.getValue("movie|heat|1995"))
+    assertTrue(repository.title("movie|heat|1995")!!.state.inWatchlist)
+    assertTrue(repository.backupFiles().any { it.name.startsWith("personal-before-correction-") })
+  }
+
+  @Test
+  fun correctionThatWouldSplitATitleChangesNothing() = runBlocking<Unit> {
+    repository.correctMatch("movie|heat|1995", "Alien", "1979", Kind.MOVIE)
+    repository.toggleWatchlist("movie|alien|1979")
+    val before = PersonalStore(library.db).load()
+
+    val result = runCatching { repository.correctMatch("movie|alien|1979", "Other", null, Kind.MOVIE) }
+
+    assertTrue(result.exceptionOrNull() is IllegalArgumentException)
+    assertEquals(before, PersonalStore(library.db).load())
+    assertEquals(2, repository.title("movie|alien|1979")!!.title.versions.size)
+  }
 }

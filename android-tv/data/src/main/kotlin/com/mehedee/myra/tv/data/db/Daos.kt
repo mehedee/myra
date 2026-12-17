@@ -102,6 +102,17 @@ interface FileDao {
   suspend fun titleIds(sourceId: String): List<String>
 
   @Query("DELETE FROM files WHERE sourceId = :sourceId") suspend fun deleteSource(sourceId: String)
+
+  /** Hands the files under [prefix] to [to]; its next scan refreshes or removes them. */
+  @Query(
+    """UPDATE files SET sourceId = :to, generation = 0
+    WHERE sourceId = :from AND substr(url, 1, length(:prefix)) = :prefix"""
+  )
+  suspend fun reassign(from: String, to: String, prefix: String)
+
+  @Query("DELETE FROM files WHERE sourceId = :sourceId AND substr(url, 1, length(:prefix)) != :prefix")
+  suspend fun deleteOutside(sourceId: String, prefix: String)
+
   @Query("SELECT COUNT(*) FROM files WHERE sourceId = :sourceId") suspend fun count(sourceId: String): Int
   @Query("SELECT COUNT(*) FROM files") suspend fun count(): Int
 }
@@ -120,7 +131,6 @@ interface FolderDao {
   suspend fun delete(sourceId: String, urls: List<String>)
 
   @Query("DELETE FROM folders WHERE sourceId = :sourceId") suspend fun deleteSource(sourceId: String)
-  @Query("DELETE FROM folders") suspend fun deleteAll()
 }
 
 @Dao
@@ -135,6 +145,8 @@ interface HistoryDao {
   @Query("SELECT * FROM history WHERE fileUrl = :url") suspend fun get(url: String): HistoryEntity?
   @Query("SELECT * FROM history WHERE fileUrl IN (:urls)") suspend fun get(urls: List<String>): List<HistoryEntity>
   @Query("SELECT * FROM history") suspend fun all(): List<HistoryEntity>
+  @Query("SELECT * FROM history WHERE fileUrl > :after ORDER BY fileUrl LIMIT :limit")
+  suspend fun after(after: String, limit: Int): List<HistoryEntity>
   @Query("DELETE FROM history WHERE fileUrl IN (:urls)") suspend fun delete(urls: List<String>)
   @Query("DELETE FROM history") suspend fun clear()
   @Query("SELECT COUNT(*) FROM history") suspend fun count(): Int

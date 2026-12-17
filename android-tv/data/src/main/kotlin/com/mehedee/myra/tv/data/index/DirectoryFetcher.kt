@@ -50,7 +50,7 @@ class DirectoryFetcher(base: OkHttpClient = OkHttpClient()) {
       val request = Request.Builder().url(target).header("User-Agent", "Myra/1.0")
       usable?.etag?.let { tag -> request.header("If-None-Match", tag) }
       if (usable?.etag == null) usable?.lastModified?.let { request.header("If-Modified-Since", it) }
-      val step = execute(request.build()) { response -> read(response, url, boundary, usable) }
+      val step = execute(request.build()) { response -> read(response, target, boundary, usable) }
       when (step) {
         is Step.Done -> return step.value
         is Step.Redirect -> {
@@ -112,7 +112,7 @@ class DirectoryFetcher(base: OkHttpClient = OkHttpClient()) {
     }
 
   private companion object {
-    const val HASH_VERSION = "v1:"
+    const val HASH_VERSION = "v2:"
     const val MAXIMUM_REDIRECTS = 5
     const val MAXIMUM_PAGE_BYTES = 6_000_000
   }

@@ -12,6 +12,7 @@ import com.mehedee.myra.tv.data.db.MyraDatabase
 import com.mehedee.myra.tv.data.db.SQL_CHUNK
 import com.mehedee.myra.tv.data.db.SourceEntity
 import java.io.IOException
+import java.util.TreeSet
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -45,7 +46,7 @@ internal class LibraryIndexer(
   private class Folder(val url: String, val path: List<String>, val depth: Int)
   private class Outcome(val folder: Folder, val old: FolderEntity?, val fetched: Result<Fetched>)
 
-  /** The source was removed or its address changed while it was being scanned. */
+  /** The source was removed, changed or reset while it was being scanned. */
   private class SourceGone : Exception()
 
   /** A refresh was asked for. A scan that is already running keeps its progress. */
@@ -95,7 +96,9 @@ internal class LibraryIndexer(
     val seen = HashSet<String>()
     queue.add(Folder(source.url, emptyList(), 0))
     seen.add(source.url)
-    val failed = ArrayList<String>()
+    var failedFolders = 0
+    // URL prefixes whose old rows must survive this scan.
+    val failed = TreeSet<String>()
     var error: String? = null
     var streak = 0
     var truncated = false
@@ -106,11 +109,11 @@ internal class LibraryIndexer(
       // A folder snapshot is written after all of its files, so a resume never loses any.
       while (pendingFiles.isNotEmpty()) {
         val batch = ArrayList(pendingFiles.subList(0, minOf(BATCH, pendingFiles.size)))
-        current(source) { writer.putScanned(batch, clock()) }
+        current(source, generation) { writer.putScanned(batch, clock()) }
         pendingFiles.subList(0, batch.size).clear()
       }
       if (pendingFolders.isNotEmpty()) {
-        current(source) { db.folders().put(pendingFolders) }
+        current(source, generation) { db.folders().put(pendingFolders) }
         pendingFolders.clear()
       }
     }
@@ -143,18 +146,26 @@ internal class LibraryIndexer(
         val fetched = outcome.fetched.getOrNull()
         if (fetched == null) {
           streak++
-          failed.add(folder.url.trimEnd('/') + "/")
+          failedFolders++
+          val prefix = folder.url.trimEnd('/') + "/"
+          failed.add(prefix)
+          // A redirected folder lists children outside its own address.
+          outcome.old?.let { old ->
+            for (pair in dataJson.decodeFromString(SUBFOLDERS, old.subfolders)) {
+              if (!pair[1].startsWith(prefix)) failed.add(pair[1].trimEnd('/') + "/")
+            }
+          }
           if (error == null) {
             error = "${folder.path.joinToString("/").ifEmpty { "/" }}: ${outcome.fetched.exceptionOrNull()?.message}"
           }
-          progress = progress.copy(failedFolders = failed.size)
+          progress = progress.copy(failedFolders = failedFolders)
           continue
         }
         streak = 0
         when (fetched) {
           is Fetched.Unchanged -> {
             val old = outcome.old ?: continue
-            current(source) { db.files().keepFolder(sourceId, folder.url, generation) }
+            current(source, generation) { db.files().keepFolder(sourceId, folder.url, generation) }
             pendingFolders.add(old.copy(generation = generation))
             for (pair in dataJson.decodeFromString(SUBFOLDERS, old.subfolders)) enqueue(folder, pair[0], pair[1])
             progress = progress.copy(folders = progress.folders + 1, unchangedFolders = progress.unchangedFolders + 1)
@@ -202,16 +213,17 @@ internal class LibraryIndexer(
 
     val rootFailed = failed.contains(source.url.trimEnd('/') + "/")
     var removed = 0
-    if (!rootFailed && !truncated) removed = removeStale(source, generation, failed)
+    if (!rootFailed && !truncated) removed = removeStale(source, generation, outermost(failed))
     val now = clock()
-    val ok = failed.isEmpty() && !truncated
-    current(source) {
+    val ok = failedFolders == 0 && !truncated
+    current(source, generation) {
       db.sources().update(
         it.copy(
           lastScan = if (rootFailed) it.lastScan else now,
+          lastCompleteScan = if (ok) now else it.lastCompleteScan,
           lastProblem = if (ok) it.lastProblem else now,
           lastError = if (ok) null else error ?: "The source has too many folders; nothing was removed.",
-          failedFolders = failed.size,
+          failedFolders = failedFolders,
           consecutiveFailures = if (ok) 0 else it.consecutiveFailures + 1,
           scanGeneration = null,
           scanStarted = null,
@@ -246,34 +258,47 @@ internal class LibraryIndexer(
     }
   }
 
+  /** Drops prefixes inside another, so the floor of a URL is the only prefix that can hold it. */
+  private fun outermost(prefixes: TreeSet<String>): TreeSet<String> {
+    val result = TreeSet<String>()
+    for (prefix in prefixes) if (result.isEmpty() || !prefix.startsWith(result.last())) result.add(prefix)
+    return result
+  }
+
   /** Deletes what this scan did not see, except under folders that could not be read. */
-  private suspend fun removeStale(source: SourceEntity, generation: Long, failed: List<String>): Int {
+  private suspend fun removeStale(source: SourceEntity, generation: Long, failed: TreeSet<String>): Int {
     var removed = 0
-    fun kept(url: String) = failed.any { url.startsWith(it) }
+    fun kept(url: String) = failed.floor(url)?.let { url.startsWith(it) } == true
     var after = ""
     while (true) {
       val rows = db.files().stale(source.id, generation, after, SQL_CHUNK)
       if (rows.isEmpty()) break
       after = rows.last().url
-      val gone = rows.filter { !kept(it.url) }
+      // folderUrl covers a redirected folder, whose files live under the target's address.
+      val gone = rows.filter { !kept(it.url) && !kept(it.folderUrl.trimEnd('/') + "/") }
       if (gone.isEmpty()) continue
-      current(source) {
+      current(source, generation) {
         db.files().delete(gone.map { it.url })
         writer.tidy(gone.map { it.titleId }.toSet())
       }
       removed += gone.size
     }
     for (chunk in db.folders().stale(source.id, generation).filter { !kept(it) }.chunked(SQL_CHUNK)) {
-      current(source) { db.folders().delete(source.id, chunk) }
+      current(source, generation) { db.folders().delete(source.id, chunk) }
     }
     return removed
   }
 
-  /** Runs [block] in a transaction, only while the source still has the scanned address. */
-  private suspend fun current(source: SourceEntity, block: suspend (SourceEntity) -> Unit) {
+  /**
+   * Runs [block] in a transaction, only while the source still has the scanned address and, with a
+   * [generation], nothing has reset the scan.
+   */
+  private suspend fun current(source: SourceEntity, generation: Long? = null, block: suspend (SourceEntity) -> Unit) {
     db.withTransaction {
       val now = db.sources().get(source.id)
-      if (now == null || now.url != source.url) throw SourceGone()
+      if (now == null || now.url != source.url || (generation != null && now.scanGeneration != generation)) {
+        throw SourceGone()
+      }
       block(now)
     }
   }

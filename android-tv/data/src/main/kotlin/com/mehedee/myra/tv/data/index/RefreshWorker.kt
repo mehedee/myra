@@ -23,14 +23,15 @@ class RefreshWorker(context: Context, parameters: WorkerParameters) : CoroutineW
   internal class Scheduler(private val context: Context) : RefreshScheduler {
     private fun name(sourceId: String) = "myra-index-$sourceId"
 
-    override fun enqueue(sourceId: String) {
+    override fun enqueue(sourceId: String, replace: Boolean) {
       val request =
         OneTimeWorkRequestBuilder<RefreshWorker>()
           .setInputData(workDataOf(SOURCE_ID to sourceId))
           .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
           .addTag(TAG)
           .build()
-      WorkManager.getInstance(context).enqueueUniqueWork(name(sourceId), ExistingWorkPolicy.KEEP, request)
+      val policy = if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
+      WorkManager.getInstance(context).enqueueUniqueWork(name(sourceId), policy, request)
     }
 
     override fun cancel(sourceId: String) {
@@ -45,6 +46,7 @@ class RefreshWorker(context: Context, parameters: WorkerParameters) : CoroutineW
 }
 
 internal interface RefreshScheduler {
-  fun enqueue(sourceId: String)
+  /** [replace] cancels work that is queued or running; otherwise it is left to finish. */
+  fun enqueue(sourceId: String, replace: Boolean = false)
   fun cancel(sourceId: String)
 }

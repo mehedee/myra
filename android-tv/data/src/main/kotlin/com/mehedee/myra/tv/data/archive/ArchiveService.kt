@@ -1,6 +1,8 @@
 package com.mehedee.myra.tv.data.archive
 
+import android.util.Log
 import androidx.room.withTransaction
+import com.mehedee.myra.tv.core.AppleDate
 import com.mehedee.myra.tv.core.ArchiveException
 import com.mehedee.myra.tv.core.ArchiveReader
 import com.mehedee.myra.tv.core.AppPreferences
@@ -8,6 +10,7 @@ import com.mehedee.myra.tv.core.EntertainmentArchive
 import com.mehedee.myra.tv.core.EntertainmentGrouping
 import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.EntertainmentSource
+import com.mehedee.myra.tv.core.PlaybackRecord
 import com.mehedee.myra.tv.core.PlayerPersonalState
 import com.mehedee.myra.tv.core.PortableIds
 import com.mehedee.myra.tv.core.RecommendationFeedback
@@ -26,6 +29,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 
 enum class ImportMode { MERGE, REPLACE }
 
@@ -49,6 +54,7 @@ internal class ArchiveService(
   private val clock: () -> Long = System::currentTimeMillis,
 ) {
   private val migrating = Mutex()
+  private val backingUp = Mutex()
 
   fun read(bytes: ByteArray): EntertainmentArchive = ArchiveReader.read(bytes)
 
@@ -68,11 +74,14 @@ internal class ArchiveService(
   suspend fun apply(archive: EntertainmentArchive, mode: ImportMode): List<String> {
     val added = db.withTransaction {
       val local = personal.loadWithHistory()
-      writeBackup(current(local), "personal-before-${mode.name.lowercase()}-${clock()}.json")
+      writeBackup("personal-before-${mode.name.lowercase()}-", IMPORT_BACKUP, KEPT_BACKUPS)
       val incoming = archive.personal
-      var result = if (mode == ImportMode.REPLACE) incoming else merge(local, incoming)
-      // Null asks for the pre-5.0 identity migration once every source has been scanned.
-      if (incoming.identityVersion == null) result = result.copy(identityVersion = null)
+      // A device with no title references has nothing waiting for the pre-5.0 migration.
+      val mine =
+        if (PersonalIdentityMigration.referencedIds(local).isEmpty()) {
+          local.copy(identityVersion = incoming.identityVersion)
+        } else local
+      val result = if (mode == ImportMode.REPLACE) incoming else merge(mine, incoming)
       ArchiveReader.read(ArchiveReader.write(archive.copy(personal = result, sources = emptyList())))
       personal.save(result)
       personal.replaceHistory(result.history)
@@ -110,31 +119,40 @@ internal class ArchiveService(
     return bytes
   }
 
-  /** A dated copy of the personal data, at most three kept. Nothing is written for an empty library. */
-  suspend fun autoBackup() {
-    val archive = db.withTransaction { current(personal.loadWithHistory()) }
-    val data = archive.personal
-    if (data.history.isEmpty() && PersonalIdentityMigration.referencedIds(data).isEmpty()) return
-    writeBackup(archive, "auto-${clock() / 86_400_000}.json")
-    backups.listFiles { file -> file.name.startsWith("auto-") && file.name.endsWith(".json") }
-      ?.sortedByDescending { it.name }?.drop(3)?.forEach { it.delete() }
+  /** A dated copy of the personal data, at most one an hour. Nothing is written for an empty library. */
+  suspend fun autoBackup() = backingUp.withLock {
+    val newest = backupsNamed(AUTO_BACKUP).firstOrNull()?.let { stamp(it) }
+    if (newest != null && clock() - newest in 0 until AUTO_INTERVAL_MILLIS) return@withLock
+    db.withTransaction {
+      if (db.history().count() == 0 && PersonalIdentityMigration.referencedIds(personal.load()).isEmpty()) {
+        return@withTransaction
+      }
+      writeBackup("auto-", AUTO_BACKUP, KEPT_BACKUPS)
+    }
+  }
+
+  /** A copy of the personal data before a change that moves it to other title ids. */
+  suspend fun backupBeforeCorrection() = db.withTransaction {
+    writeBackup("personal-before-correction-", CORRECTION_BACKUP, KEPT_BACKUPS)
   }
 
   fun backupFiles(): List<File> =
     backups.listFiles { file -> file.name.endsWith(".json") }?.sortedByDescending { it.lastModified() }.orEmpty()
 
   /**
-   * Moves pre-5.0 title IDs to the folder-based series IDs. Waits until every source has been
-   * scanned, so a half-read library cannot strand references.
+   * Moves pre-5.0 title IDs to the folder-based series IDs. Waits until the latest scan of every
+   * source read all of its folders, so a half-read library cannot strand references.
    */
   suspend fun migrateIdentities() = migrating.withLock {
     db.withTransaction {
       val state = personal.load()
       if (state.identityVersion == PersonalIdentityMigration.VERSION) return@withTransaction
       val sources = db.sources().all()
-      if (sources.isEmpty() || sources.any { it.lastScan == null } || db.files().count() == 0) {
-        return@withTransaction
+      val incomplete = sources.any {
+        it.lastCompleteScan == null || it.consecutiveFailures > 0 || it.scanGeneration != null
       }
+      if (sources.isEmpty() || incomplete || db.files().count() == 0) return@withTransaction
+      writeBackup("personal-pre-5.0-")
       val data = state.copy(history = personal.history())
       val referenced = PersonalIdentityMigration.referencedIds(data)
       val current = HashSet<String>()
@@ -158,8 +176,10 @@ internal class ArchiveService(
       }
       val moved = PersonalIdentityMigration.migrate(data, relevant.asSequence(), current, clock())
       if (moved.changed) {
-        writeBackup(current(data), "personal-pre-5.0-${clock()}.json")
         personal.putHistory(moved.data.history.filter { data.history[it.key] != it.value })
+      }
+      if (moved.unmatched > 0) {
+        Log.w(TAG, "${moved.unmatched} old title ids have no matching title; their data was kept.")
       }
       personal.save(moved.data)
     }
@@ -208,20 +228,63 @@ internal class ArchiveService(
     return added
   }
 
-  private fun writeBackup(archive: EntertainmentArchive, name: String) {
-    val bytes = ArchiveReader.write(archive)
+  /**
+   * Writes the current data to `<name><time>.json`, reading history a page at a time, then keeps
+   * the newest [keep] files that match [group]. Call inside a transaction.
+   */
+  private suspend fun writeBackup(name: String, group: Regex? = null, keep: Int = 0) {
+    // History is left empty here and streamed into its place. Quotes inside values are escaped,
+    // so the marker can only be the member itself.
+    val frame = ArchiveReader.write(current(personal.load())).decodeToString()
+    val marker = "\"history\":{"
+    val split = frame.indexOf("$marker}") + marker.length
+    check(split >= marker.length) { "The backup could not be prepared." }
     backups.mkdirs()
-    val temporary = File(backups, "$name.tmp")
-    FileOutputStream(temporary).use {
-      it.write(bytes)
-      it.fd.sync()
+    var time = clock()
+    while (File(backups, "$name$time.json").exists()) time++
+    val target = File(backups, "$name$time.json")
+    val temporary = File(backups, "${target.name}.tmp")
+    FileOutputStream(temporary).use { output ->
+      val writer = output.bufferedWriter()
+      writer.write(frame, 0, split)
+      var after = ""
+      var first = true
+      while (true) {
+        val page = db.history().after(after, SQL_CHUNK)
+        if (page.isEmpty()) break
+        after = page.last().fileUrl
+        for (row in page) {
+          if (!first) writer.write(",")
+          first = false
+          writer.write(Json.encodeToString(String.serializer(), row.fileUrl))
+          writer.write(":")
+          val record = PlaybackRecord(row.seconds, row.duration, AppleDate.ofEpochMillis(row.updated))
+          writer.write(Json.encodeToString(PlaybackRecord.serializer(), record))
+        }
+      }
+      writer.write(frame, split, frame.length - split)
+      writer.flush()
+      output.fd.sync()
     }
-    if (!temporary.renameTo(File(backups, name))) throw ArchiveException("The backup could not be saved.")
+    if (!temporary.renameTo(target)) throw ArchiveException("The backup could not be saved.")
+    if (group != null) backupsNamed(group).drop(keep).forEach { it.delete() }
   }
+
+  private fun stamp(file: File): Long = file.name.removeSuffix(".json").substringAfterLast('-').toLongOrNull() ?: 0
+
+  /** Backups of one kind, newest first. */
+  private fun backupsNamed(group: Regex): List<File> =
+    backups.listFiles { file -> group.matches(file.name) }?.sortedByDescending(::stamp).orEmpty()
 
   companion object {
     private const val APP_PREFERENCES = "appPreferences"
     private const val PLAYER_STATE = "playerState"
+    private const val TAG = "Myra"
+    private const val KEPT_BACKUPS = 5
+    private const val AUTO_INTERVAL_MILLIS = 60 * 60 * 1000L
+    private val AUTO_BACKUP = Regex("auto-[0-9]+\\.json")
+    private val IMPORT_BACKUP = Regex("personal-before-(merge|replace)-[0-9]+\\.json")
+    private val CORRECTION_BACKUP = Regex("personal-before-correction-[0-9]+\\.json")
 
     /**
      * The union of both sides, as Swift `mergedPersonal`: the newest playback record wins and this
@@ -272,7 +335,8 @@ internal class ArchiveService(
         preferences = local.preferences.copy(
           preferredQuality = local.preferences.preferredQuality ?: imported.preferences.preferredQuality,
         ),
-        identityVersion = local.identityVersion ?: imported.identityVersion,
+        // Null means the pre-5.0 migration is still pending, so either side keeps it pending.
+        identityVersion = local.identityVersion?.takeIf { imported.identityVersion != null },
       )
     }
   }
