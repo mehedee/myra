@@ -27,7 +27,8 @@ private const val ROW =
   """SELECT t.id AS id, COALESCE(m.title, t.name) AS name, t.year AS year, t.kind AS kind,
     m.posterPath AS posterPath,
     (SELECT f.artworkUrl FROM files f WHERE f.titleId = t.id AND f.artworkUrl IS NOT NULL LIMIT 1) AS artworkUrl,
-    m.rating AS rating, t.latestAdded AS latestAdded
+    m.rating AS rating, t.latestAdded AS latestAdded, m.backdropPath AS backdropPath,
+    m.overview AS overview, m.genres AS genres, m.language AS language, m.runtimeMinutes AS runtimeMinutes
   FROM titles t LEFT JOIN metadata m ON m.titleId = t.id """
 
 @Dao

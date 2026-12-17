@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +55,8 @@ fun MyraApp(
   play: PlayActions,
   onExit: () -> Unit,
   setup: Flow<SetupUiState> = remember { flowOf(SetupUiState(status = "Setup server unavailable")) },
+  /** Asked once at launch: true opens Setup over Home. */
+  needsSetup: suspend () -> Boolean = { false },
 ) {
   MyraTheme {
     val nav = rememberNavController()
@@ -161,6 +164,7 @@ fun MyraApp(
       )
     }
 
+    var checkedSetup by rememberSaveable { mutableStateOf(false) }
     CompositionLocalProvider(LocalShell provides shell) {
       Box(
         Modifier.fillMaxSize().background(MyraColors.bg).onKeyEvent {
@@ -207,6 +211,11 @@ fun MyraApp(
               else -> shell.openHome()
             }
           }
+        }
+        // After the NavHost, so that its graph exists.
+        LaunchedEffect(Unit) {
+          if (!checkedSetup && needsSetup()) nav.navigate("setup")
+          checkedSetup = true
         }
         if (shell.menu == null && route != "setup") TvClock(Modifier.align(Alignment.TopEnd).padding(top = 32.dp, end = 51.dp))
         shell.menu?.let { menu ->

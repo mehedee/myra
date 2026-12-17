@@ -1,0 +1,103 @@
+package com.mehedee.myra.tv.library
+
+import com.mehedee.myra.tv.core.EntertainmentPersonalData
+import com.mehedee.myra.tv.core.Kind
+import com.mehedee.myra.tv.core.Title
+import com.mehedee.myra.tv.data.ContinueWatching
+import com.mehedee.myra.tv.data.MyraRepository
+import com.mehedee.myra.tv.data.Reaction
+import com.mehedee.myra.tv.data.Source
+import com.mehedee.myra.tv.data.TitleDetail
+import com.mehedee.myra.tv.data.TitleSummary
+import com.mehedee.myra.tv.data.index.IndexProgress
+import com.mehedee.myra.tv.data.setup.SetupState
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+
+/** The part of [MyraRepository] the screens need, so that tests can stand in for it. */
+interface LibraryData {
+  val progress: StateFlow<IndexProgress>
+  val sources: Flow<List<Source>>
+  val personal: Flow<EntertainmentPersonalData>
+  fun catalogueChanges(): Flow<Unit>
+  fun continueWatching(limit: Int): Flow<List<ContinueWatching>>
+  fun watchlist(limit: Int): Flow<List<TitleSummary>>
+  fun observeTitle(titleId: String): Flow<TitleDetail?>
+  suspend fun title(titleId: String): TitleDetail?
+  suspend fun summaries(ids: List<String>): Map<String, TitleSummary>
+  suspend fun forEachTitleBatch(block: suspend (List<Title>) -> Unit)
+
+  suspend fun toggleWatchlist(titleId: String)
+  suspend fun toggleWatched(titleId: String)
+  suspend fun setRating(titleId: String, stars: Int?)
+  suspend fun notTonight(titleId: String)
+  suspend fun saveProgress(fileUrl: String, seconds: Double, duration: Double)
+  suspend fun correctMatch(titleId: String, name: String, year: String?, kind: Kind)
+
+  suspend fun hasToken(): Boolean
+  suspend fun clearToken()
+  suspend fun loadMetadata(titleId: String)
+  suspend fun enrichPending(limit: Int): Int
+
+  fun refresh(sourceId: String)
+  suspend fun refreshAll()
+  suspend fun removeSource(id: String)
+  suspend fun exportArchive(): ByteArray
+  suspend fun appSetting(name: String): String?
+  suspend fun setAppSetting(name: String, value: String?)
+  fun setupHost(): SetupHost
+}
+
+/** The phone setup server, running between [start] and [stop]. */
+interface SetupHost {
+  val state: StateFlow<SetupState?>
+  fun start()
+  fun stop()
+}
+
+class RepositoryData(private val repository: MyraRepository) : LibraryData {
+  override val progress get() = repository.progress
+  override val sources get() = repository.sources
+  override val personal get() = repository.personalData
+  override fun catalogueChanges() = repository.catalogueChanges()
+  override fun continueWatching(limit: Int) = repository.continueWatching(limit)
+  override fun watchlist(limit: Int) = repository.watchlist(limit)
+  override fun observeTitle(titleId: String) = repository.observeTitle(titleId)
+  override suspend fun title(titleId: String) = repository.title(titleId)
+  override suspend fun summaries(ids: List<String>) = repository.titleSummaries(ids)
+  override suspend fun forEachTitleBatch(block: suspend (List<Title>) -> Unit) =
+    repository.forEachTitleBatch(block = block)
+
+  override suspend fun toggleWatchlist(titleId: String) = repository.toggleWatchlist(titleId)
+  override suspend fun toggleWatched(titleId: String) = repository.toggleWatched(titleId)
+  override suspend fun setRating(titleId: String, stars: Int?) = repository.setRating(titleId, stars)
+  override suspend fun notTonight(titleId: String) = repository.react(titleId, Reaction.NOT_TONIGHT)
+  override suspend fun saveProgress(fileUrl: String, seconds: Double, duration: Double) =
+    repository.saveProgress(fileUrl, seconds, duration)
+  override suspend fun correctMatch(titleId: String, name: String, year: String?, kind: Kind) =
+    repository.correctMatch(titleId, name, year, kind)
+
+  override suspend fun hasToken() = repository.hasToken()
+  override suspend fun clearToken() = repository.clearToken()
+  override suspend fun loadMetadata(titleId: String) {
+    repository.loadMetadata(titleId)
+  }
+  override suspend fun enrichPending(limit: Int) = repository.enrichPending(limit)
+
+  override fun refresh(sourceId: String) = repository.refresh(sourceId)
+  override suspend fun refreshAll() = repository.refreshAll()
+  override suspend fun removeSource(id: String) = repository.removeSource(id)
+  override suspend fun exportArchive() = repository.exportArchive()
+  override suspend fun appSetting(name: String) = repository.appSetting(name)
+  override suspend fun setAppSetting(name: String, value: String?) = repository.setAppSetting(name, value)
+
+  override fun setupHost(): SetupHost = repository.setupServer().let { server ->
+    object : SetupHost {
+      override val state = server.state
+      override fun start() {
+        server.start()
+      }
+      override fun stop() = server.stop()
+    }
+  }
+}

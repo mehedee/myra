@@ -57,6 +57,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 
 /**
  * The app's one door to sources, the catalogue, personal data, TMDB and setup. Every function is
@@ -293,6 +295,20 @@ class MyraRepository internal constructor(
     db.query("SELECT id FROM titles ORDER BY sortKey, id LIMIT $limit OFFSET $offset", null).use { cursor ->
       buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
     }
+
+  /** Emits once, then after any change to the indexed files, titles or metadata. */
+  fun catalogueChanges(): Flow<Unit> = changes("titles", "files", "metadata")
+
+  /** List rows for known ids, for example a saved Home. Ids that no longer exist are left out. */
+  suspend fun titleSummaries(ids: List<String>): Map<String, TitleSummary> =
+    withContext(Dispatchers.IO) { summaries(ids) }
+
+  // App settings of this device. They are not part of an export.
+
+  suspend fun appSetting(name: String): String? = withContext(Dispatchers.IO) { personal.extra("tv.$name") }
+
+  suspend fun setAppSetting(name: String, value: String?) =
+    withContext(Dispatchers.IO) { personal.setExtra("tv.$name", value) }
 
   // Personal data
 
@@ -535,6 +551,9 @@ class MyraRepository internal constructor(
   private fun TitleRow.summary() = TitleSummary(
     id, name, year, if (kind == Kind.SERIES.id) Kind.SERIES else Kind.MOVIE,
     MetadataService.image("w342", posterPath) ?: artworkUrl, rating, latestAdded,
+    MetadataService.image("w1280", backdropPath), overview.orEmpty(),
+    genres?.let { dataJson.decodeFromString(ListSerializer(String.serializer()), it) }.orEmpty(),
+    language.orEmpty(), runtimeMinutes,
   )
 
   companion object {

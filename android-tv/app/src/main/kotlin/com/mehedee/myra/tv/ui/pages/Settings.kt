@@ -10,13 +10,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.unit.dp
+import com.mehedee.myra.tv.ui.model.LibrarySettings
+import com.mehedee.myra.tv.ui.model.PlayerChoices
+import com.mehedee.myra.tv.ui.model.SourceStatus
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.mehedee.myra.tv.ui.components.*
 import com.mehedee.myra.tv.ui.shell.*
 import com.mehedee.myra.tv.ui.theme.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -26,32 +33,125 @@ fun SettingsScreen() {
   val context = LocalContext.current
   val memory = rememberFocusMemory("Sources")
   val scope = rememberCoroutineScope()
+  val library = shell.source as? LibrarySettings
+  val demo = LocalDemoMode.current
   var vlc by rememberSaveable { mutableStateOf(false) }
   var auto by rememberSaveable { mutableStateOf(true) }
   var size by rememberSaveable { mutableIntStateOf(1) }
+  var token by remember { mutableStateOf<Boolean?>(null) }
+  var sources by remember { mutableStateOf<List<SourceStatus>>(emptyList()) }
+  LaunchedEffect(library) {
+    if (library == null) return@LaunchedEffect
+    library.playerChoices().let {
+      vlc = it.vlc
+      auto = it.autoSwitch
+      size = it.subtitleSize
+    }
+    token = library.hasToken()
+    library.sources().catch { }.collect { sources = it }
+  }
   val sizes = listOf("Small", "Medium", "Large", "Extra large")
   val (feed, _) = rememberLoad("settingsRows") { shell.source.home() }
+  fun close() = shell.close(false, scope)
   fun option(label: String, value: String, change: () -> Unit) = MenuItem(label, detail = value) {
     change()
-    shell.close(false, scope)
+    close()
+  }
+  fun player(change: () -> Unit) {
+    change()
+    if (library != null) scope.launch { library.savePlayerChoices(PlayerChoices(vlc, auto, size)) }
+  }
+  fun message(title: String, text: String) =
+    shell.showMenu(MenuSpec(title, text, listOf(MenuItem("Close") { close() })))
+  /** Runs a write from a panel and shows why it failed. */
+  fun run(title: String, action: suspend () -> Unit) {
+    close()
+    scope.launch {
+      try {
+        action()
+      } catch (error: CancellationException) {
+        throw error
+      } catch (error: Exception) {
+        message(title, error.message ?: "That did not work.")
+      }
+    }
+  }
+  fun sourcesPanel(library: LibrarySettings) {
+    lateinit var panel: MenuSpec
+    val items = sources.map { source ->
+      MenuItem(source.name, detail = source.health) {
+        lateinit var detail: MenuSpec
+        detail = MenuSpec(source.name, source.url, parent = panel, items = listOf(
+          MenuItem("Refresh", MyraIcons.shuffle) {
+            close()
+            library.refreshSource(source.id)
+          },
+          MenuItem("Remove", MyraIcons.delete) {
+            shell.showMenu(MenuSpec("Remove ${source.name}?", "Watchlist, history and ratings stay.", parent = detail, items = listOf(
+              MenuItem("Keep") { close() },
+              MenuItem("Remove") { run("Sources") { library.removeSource(source.id) } },
+            )))
+          },
+        ))
+        shell.showMenu(detail)
+      }
+    } + MenuItem("Add from phone", MyraIcons.plus) {
+      shell.menu = null
+      shell.showSetup()
+    } + listOfNotNull(MenuItem("Refresh all", MyraIcons.shuffle) { run("Sources") { library.refreshAll() } }.takeIf { sources.isNotEmpty() })
+    panel = MenuSpec("Sources", items = items)
+    shell.showMenu(panel)
   }
   val engine = if (vlc) "VLC" else "Myra"
-  val rows = listOf(
-    MenuItem("Sources", MyraIcons.series, "Add a source from your phone", onSelect = shell.showSetup),
-    MenuItem("Metadata", MyraIcons.info, "TMDB token · Not configured", onSelect = shell.showSetup),
+  val problems = sources.count { !it.healthy }
+  val rows = listOfNotNull(
+    if (library == null) MenuItem("Sources", MyraIcons.series, "Add a source from your phone", onSelect = shell.showSetup)
+    else MenuItem("Sources", MyraIcons.series, when {
+      sources.isEmpty() -> "Add a source from your phone"
+      problems > 0 -> "$problems of ${sources.size} need attention"
+      else -> "${sources.size} ${if (sources.size == 1) "source" else "sources"}"
+    }) { if (sources.isEmpty()) shell.showSetup() else sourcesPanel(library) },
+    MenuItem("Metadata", MyraIcons.info, if (token == true) "TMDB token · Saved" else "TMDB token · Not configured") {
+      if (library == null || token != true) shell.showSetup()
+      else shell.showMenu(MenuSpec("Metadata", "A TMDB token is saved.", listOf(
+        MenuItem("Set up from phone", MyraIcons.external) {
+          shell.menu = null
+          shell.showSetup()
+        },
+        MenuItem("Clear token", MyraIcons.delete) {
+          run("Metadata") {
+            library.clearToken()
+            token = false
+          }
+        },
+      )))
+    },
     MenuItem("Import from Mac", MyraIcons.external, "Transfer a Myra export over Wi-Fi", onSelect = shell.showSetup),
+    library?.let {
+      MenuItem("Export", MyraIcons.versions, "Save your library data on this TV") {
+        scope.launch {
+          val text = try {
+            "Saved to ${it.export()}"
+          } catch (error: CancellationException) {
+            throw error
+          } catch (error: Exception) {
+            error.message ?: "The export could not be saved."
+          }
+          message("Export", text)
+        }
+      }
+    },
     MenuItem("Player", MyraIcons.play, "$engine   ·   ${sizes[size]} subtitles") {
-      shell.showMenu(MenuSpec("Player", "Preview settings", listOf(
-        option("Default player", engine) { vlc = !vlc },
-        option("Auto-switch to VLC", if (auto) "On" else "Off") { auto = !auto },
-        option("Subtitle size", sizes[size]) { size = (size + 1) % sizes.size },
+      shell.showMenu(MenuSpec("Player", if (library == null) "Preview settings" else null, listOf(
+        option("Default player", engine) { player { vlc = !vlc } },
+        option("Auto-switch to VLC", if (auto) "On" else "Off") { player { auto = !auto } },
+        option("Subtitle size", sizes[size]) { player { size = (size + 1) % sizes.size } },
       )))
     },
     MenuItem("Home", MyraIcons.home, "Customise rows") {
       val entries = (feed as? Load.Ready)?.value?.rows.orEmpty()
       if (entries.isEmpty()) {
-        shell.showMenu(MenuSpec("Customise Home", "No rows available yet.",
-          listOf(MenuItem("Close") { shell.close(false, scope) })))
+        message("Customise Home", "No rows available yet.")
       } else shell.showMenu(MenuSpec("Customise Home", items = entries.map { row ->
         val hidden = row.id in shell.hiddenRows
         option(row.title, if (hidden) "Hidden" else "Visible") {
@@ -61,17 +161,24 @@ fun SettingsScreen() {
     },
     MenuItem("About", MyraIcons.info, "Myra for Google TV") {
       scope.launch {
+        val used = library?.storageUsedBytes()
         val summary = withContext(Dispatchers.IO) {
           val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName
-          val bytes = StatFs(context.filesDir.path).availableBytes
-          "Version $version · ${Formatter.formatFileSize(context, bytes)} free"
+          val free = StatFs(context.filesDir.path).availableBytes
+          listOfNotNull(
+            "Version $version",
+            used?.let { "${Formatter.formatFileSize(context, it)} used" },
+            "${Formatter.formatFileSize(context, free)} free",
+          ).joinToString(" · ")
         }
-        shell.showMenu(MenuSpec("About Myra", summary,
-          listOf(MenuItem("Close") { shell.close(false, scope) })))
+        message("About Myra", summary)
       }
     },
+    demo?.let {
+      MenuItem("Demo mode", MyraIcons.movie, if (it.enabled) "On · Sample titles" else "Off", onSelect = it.toggle)
+    },
   )
-  Column(Modifier.fillMaxSize().padding(start = Layout.contentStart, top = 32.dp, end = 100.dp)) {
+  Column(Modifier.fillMaxSize().padding(start = Layout.contentStart, top = 32.dp, end = 100.dp).verticalScroll(rememberScrollState())) {
     Text("Settings", style = MyraType.headline)
     Spacer(Modifier.height(27.dp))
     rows.forEach { row ->

@@ -25,6 +25,12 @@ data class TitleSummary(
   val posterUrl: String?,
   val rating: Double?,
   val latestAdded: Long,
+  val backdropUrl: String? = null,
+  val overview: String = "",
+  val genres: List<String> = emptyList(),
+  /** TMDB language code; empty when unknown. */
+  val language: String = "",
+  val runtimeMinutes: Int? = null,
 )
 
 /** The personal facts about one title. */

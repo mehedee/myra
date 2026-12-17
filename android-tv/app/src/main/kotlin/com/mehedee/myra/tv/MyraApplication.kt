@@ -1,17 +1,46 @@
 package com.mehedee.myra.tv
 
 import android.app.Application
+import android.content.pm.ApplicationInfo
 import coil3.SingletonImageLoader
+import com.mehedee.myra.tv.data.MyraRepository
+import com.mehedee.myra.tv.library.RepositoryData
+import com.mehedee.myra.tv.library.RepositoryLibrary
 import com.mehedee.myra.tv.ui.components.myraImageLoader
 import com.mehedee.myra.tv.ui.model.LibraryUiSource
 import com.mehedee.myra.tv.ui.sample.SampleLibrary
+import java.io.File
 
 class MyraApplication : Application() {
-  /** Sample data until the Room implementation replaces it. */
-  val library: LibraryUiSource by lazy { SampleLibrary() }
+  private val settings by lazy { getSharedPreferences("myra-app", MODE_PRIVATE) }
+
+  val debuggable: Boolean get() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+
+  var demoMode: Boolean
+    get() = debuggable && settings.getBoolean(DEMO, false)
+    set(value) {
+      settings.edit().putBoolean(DEMO, value).commit()
+    }
+
+  private val sample by lazy { SampleLibrary() }
+
+  private val repository by lazy {
+    RepositoryLibrary(
+      data = RepositoryData(MyraRepository.get(this)),
+      snapshotFile = File(filesDir, "home-snapshot.json"),
+      exportFolder = File(getExternalFilesDir(null) ?: filesDir, "exports"),
+      storageFolders = listOfNotNull(filesDir, cacheDir, getDatabasePath("myra.db").parentFile),
+    )
+  }
+
+  val library: LibraryUiSource get() = if (demoMode) sample else repository
 
   override fun onCreate() {
     super.onCreate()
     SingletonImageLoader.setSafe { myraImageLoader(this) }
+  }
+
+  private companion object {
+    const val DEMO = "demo"
   }
 }
