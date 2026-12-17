@@ -64,6 +64,13 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
   override suspend fun saveProgress(fileUrl: String, seconds: Double, duration: Double) {
     saved.add(Triple(fileUrl, seconds, duration))
   }
+  val ended = ArrayList<String>()
+  var markers = emptyMap<String, SkipMarkers>()
+  override suspend fun playbackEnded(fileUrl: String) {
+    ended.add(fileUrl)
+  }
+  override suspend fun playbackPosition(fileUrl: String) = saved.lastOrNull { it.first == fileUrl }?.let { it.second to it.third }
+  override suspend fun skipMarkers() = markers
   override suspend fun correctMatch(titleId: String, name: String, year: String?, kind: Kind) {
     require(name.isNotBlank()) { "Enter a title." }
   }

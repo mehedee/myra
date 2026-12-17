@@ -7,7 +7,7 @@ import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
-import com.mehedee.myra.tv.core.BestVersionPicker
+import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.SeriesOutline
 import com.mehedee.myra.tv.core.home.*
@@ -18,12 +18,14 @@ import com.mehedee.myra.tv.core.recommend.TonightPlanner
 import com.mehedee.myra.tv.data.TitleSummary
 import com.mehedee.myra.tv.data.index.IndexProgress
 import com.mehedee.myra.tv.data.setup.SetupState
+import com.mehedee.myra.tv.playback.Releases
 import com.mehedee.myra.tv.player.PlayerEngine
 import com.mehedee.myra.tv.player.PlayerPreferences
 import com.mehedee.myra.tv.player.SubtitleSize
 import com.mehedee.myra.tv.ui.model.*
 import com.mehedee.myra.tv.ui.pages.SetupUiState
 import java.io.File
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.random.Random
@@ -52,12 +54,17 @@ class RepositoryLibrary(
   private val compute: CoroutineDispatcher = Dispatchers.Default,
   private val clock: () -> Long = System::currentTimeMillis,
   private val zone: () -> ZoneId = ZoneId::systemDefault,
-  private val weekend: () -> Set<java.time.DayOfWeek> = ::deviceWeekend,
+  private val weekend: () -> Set<DayOfWeek> = ::deviceWeekend,
   private val minimumRebuildGap: Long = 2_000,
 ) : LibraryUiSource, RatingWriter, LibrarySettings {
   private val catalogue = MutableStateFlow<Catalogue?>(null)
   private val mood = MutableStateFlow<String?>(null)
   private val preferences = MutableStateFlow<PlayerChoices?>(null)
+  private val weekendSetting = MutableStateFlow<WeekendChoice?>(null)
+  private val weekendDays: Flow<Set<DayOfWeek>> = flow {
+    weekendChoice()
+    emitAll(weekendSetting.filterNotNull().map(::days))
+  }
 
   private val marks: Flow<Marks> =
     combine(data.personal, data.continueWatching(UP_NEXT)) { personal, watching ->
@@ -98,11 +105,18 @@ class RepositoryLibrary(
         // The last index stays; the next change tries again.
       }
       cost = clock() - started
+      // A failed rebuild of a large library left it without search keys, so try again.
+      if (catalogue.value?.let { it.search == null } == true) {
+        delay(MAXIMUM_GAP)
+        dirty.update { it + 1 }
+      }
     }
   }
 
   internal suspend fun rebuild() {
-    val builder = Catalogue.Builder()
+    val old = catalogue.value
+    if (old != null && old.index.count > Catalogue.LARGE) old.releaseSearch()
+    val builder = Catalogue.Builder(old)
     data.forEachTitleBatch { batch -> batch.forEach(builder::add) }
     catalogue.value = builder.build()
   }
@@ -140,11 +154,11 @@ class RepositoryLibrary(
     indexer.start()
     launch { enrichWhileIdle() }
     var written: HomeSnapshot? = null
-    combine(catalogue, marks, mood, ::Triple).collectLatest { (current, marks, mood) ->
+    combine(catalogue, marks, mood, weekendDays, ::HomeInput).collectLatest { (current, marks, mood, weekend) ->
       val snapshot = if (current == null) {
         withContext(io) { HomeSnapshot.read(snapshotFile) } ?: return@collectLatest
       } else {
-        arrange(current, marks)
+        arrange(current, marks, weekend)
       }
       val feed = feed(snapshot, current, marks, mood)
       // A saved Home whose titles are all gone says nothing about the library.
@@ -157,14 +171,21 @@ class RepositoryLibrary(
     }
   }.distinctUntilChanged().flowOn(compute)
 
+  private data class HomeInput(
+    val catalogue: Catalogue?,
+    val marks: Marks,
+    val mood: String?,
+    val weekend: Set<DayOfWeek>,
+  )
+
   /** Decides which titles each row shows. */
-  private suspend fun arrange(current: Catalogue, marks: Marks): HomeSnapshot {
+  private suspend fun arrange(current: Catalogue, marks: Marks, weekend: Set<DayOfWeek>): HomeSnapshot {
     val index = current.index
     if (index.count == 0) return HomeSnapshot(null, "", emptyList())
     val personal = marks.personal
     val watching = marks.resume.keys.toList()
     val projection = index.project(personal).copy(continueWatching = watching)
-    val ranking = TonightPlanner.rank(index.records, personal, clock(), zone(), weekend = weekend())
+    val ranking = TonightPlanner.rank(index.records, personal, clock(), zone(), weekend = weekend)
     val followed = personal.followed.filter { index.record(it)?.kind == Kind.SERIES }.take(FOLLOWED)
     val newEpisodes = HomeRows.newEpisodeTitleIds(followed.mapNotNull { data.title(it)?.title }, personal)
     val rows = HomeRows.build(projection, personal, ranking.recommended.map { it.id }, newEpisodes)
@@ -246,7 +267,8 @@ class RepositoryLibrary(
     )
     val card = card(summary, record, marks, outline?.seasons?.size)
     val genres = metadata?.genres?.takeIf { it.isNotEmpty() } ?: record.traits.genres
-    val versions = if (series) emptyList() else BestVersionPicker.ranked(title.versions).map { it.info() }
+    val versions = if (series) emptyList()
+    else Releases.offered(title.versions, title.id, marks.personal).map { it.info() }
     val next = outline?.nextUp?.takeUnless { it.isFinished }
     return TitleDetail(
       card = card,
@@ -258,10 +280,14 @@ class RepositoryLibrary(
       versions = versions,
       moreLikeThis = current?.let { cards(similar(it, record), it, marks) }.orEmpty(),
       otherFiles = outline?.otherFiles.orEmpty().map { it.info().copy(label = it.media.entry.name) },
-      nextEpisode = next?.item(card.backdrop),
+      nextEpisode = next?.item(card.backdrop, start(next, title.id, marks.personal)),
       note = stored.state.note,
     )
   }
+
+  /** The release an episode row plays: the one in progress, else by saved quality. */
+  private fun start(entry: SeriesOutline.Entry, titleId: String, personal: EntertainmentPersonalData) =
+    entry.played?.takeIf(Releases::resumable) ?: Releases.choose(entry.versions, titleId, personal)
 
   private fun similar(current: Catalogue, record: TitleRecord): List<String> {
     val genres = record.traits.genres.toHashSet()
@@ -292,9 +318,10 @@ class RepositoryLibrary(
     seasons.ifEmpty { if (outline.otherFiles.isEmpty()) emptyList() else listOf(SeasonInfo(1, 0, 0)) }
   }.distinctUntilChanged().flowOn(compute)
 
-  override fun episodes(titleId: String, season: Int): Flow<List<EpisodeItem>> = outline(titleId).map { pair ->
-    pair?.first?.season(season)?.entries?.map { it.item(pair.second) }.orEmpty()
-  }.distinctUntilChanged().flowOn(compute)
+  override fun episodes(titleId: String, season: Int): Flow<List<EpisodeItem>> =
+    combine(outline(titleId), data.personal) { pair, personal ->
+      pair?.first?.season(season)?.entries?.map { it.item(pair.second, start(it, titleId, personal)) }.orEmpty()
+    }.distinctUntilChanged().flowOn(compute)
 
   // Lists
 
@@ -314,19 +341,21 @@ class RepositoryLibrary(
     delay(SEARCH_DEBOUNCE)
     emitAll(
       combine(ready, marks, ::Pair).mapLatest { (current, marks) ->
+        // A rebuild of a large library has no keys for a moment; the last results stay.
+        val search = current.search ?: return@mapLatest null
         val job = currentCoroutineContext().job
-        val page = current.search.search(query, limit = SEARCH_RESULTS, isCancelled = { !job.isActive })
+        val page = search.search(query, limit = SEARCH_RESULTS, isCancelled = { !job.isActive })
         cards(page.ids, current, marks)
-      }
+      }.filterNotNull()
     )
   }.distinctUntilChanged().flowOn(compute)
 
   override fun pick(moodId: String?, excluded: Set<String>): Flow<Pick?> =
-    combine(ready, marks, ::Pair).mapLatest { (current, marks) ->
+    combine(ready, marks, weekendDays, ::Triple).mapLatest { (current, marks, weekend) ->
       val now = clock()
       // One order per day, so that "Suggest Another" is stable through an evening.
       val seed = Random(LocalDate.parse(today()).toEpochDay() * 31 + moodId.hashCode()).nextLong()
-      val context = MyraViewingContext.of(marks.personal, now, zone(), moodId?.let(MyraMood::fromId), seed, weekend())
+      val context = MyraViewingContext.of(marks.personal, now, zone(), moodId?.let(MyraMood::fromId), seed, weekend)
       val records = if (excluded.isEmpty()) current.index.records else current.index.records.filter { it.id !in excluded }
       val best = MyraRecommender.recommend(records, marks.personal, context, 1).firstOrNull() ?: return@mapLatest null
       val card = cards(listOf(best.id), current, marks).firstOrNull() ?: return@mapLatest null
@@ -420,9 +449,9 @@ class RepositoryLibrary(
 
   override suspend fun versions(titleId: String): List<VersionInfo> {
     val title = data.title(titleId)?.title ?: return emptyList()
-    val files = if (title.kind == Kind.MOVIE) BestVersionPicker.ranked(title.versions)
+    val files = if (title.kind == Kind.MOVIE) title.versions
     else SeriesOutline(title, today()).nextUp?.versions.orEmpty()
-    return files.map { it.info() }
+    return Releases.offered(files, titleId, data.personal.first()).map { it.info() }
   }
 
   override suspend fun toggleWatchlist(titleId: String) = data.toggleWatchlist(titleId)
@@ -542,6 +571,21 @@ class RepositoryLibrary(
     data.setAppSetting("player.vlc", choices.vlc.toString())
     data.setAppSetting("player.autoSwitch", choices.autoSwitch.toString())
     data.setAppSetting("player.subtitleSize", choices.subtitleSize.toString())
+  }
+
+  private fun days(choice: WeekendChoice): Set<DayOfWeek> = when (choice) {
+    WeekendChoice.AUTOMATIC -> weekend()
+    WeekendChoice.FRIDAY_SATURDAY -> setOf(DayOfWeek.FRIDAY, DayOfWeek.SATURDAY)
+    WeekendChoice.SATURDAY_SUNDAY -> setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
+  }
+
+  override suspend fun weekendChoice(): WeekendChoice = weekendSetting.value
+    ?: (WeekendChoice.entries.firstOrNull { it.name == data.appSetting("weekend") } ?: WeekendChoice.AUTOMATIC)
+      .also { weekendSetting.value = it }
+
+  override suspend fun saveWeekendChoice(choice: WeekendChoice) {
+    weekendSetting.value = choice
+    data.setAppSetting("weekend", choice.name)
   }
 
   override suspend fun storageUsedBytes(): Long = withContext(io) {

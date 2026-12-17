@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import com.mehedee.myra.tv.ui.model.LibrarySettings
 import com.mehedee.myra.tv.ui.model.PlayerChoices
 import com.mehedee.myra.tv.ui.model.SourceStatus
+import com.mehedee.myra.tv.ui.model.WeekendChoice
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.mehedee.myra.tv.ui.components.*
@@ -38,6 +39,7 @@ fun SettingsScreen() {
   var vlc by rememberSaveable { mutableStateOf(false) }
   var auto by rememberSaveable { mutableStateOf(true) }
   var size by rememberSaveable { mutableIntStateOf(1) }
+  var weekend by rememberSaveable { mutableStateOf(WeekendChoice.AUTOMATIC) }
   var token by remember { mutableStateOf<Boolean?>(null) }
   var sources by remember { mutableStateOf<List<SourceStatus>>(emptyList()) }
   LaunchedEffect(library) {
@@ -47,6 +49,7 @@ fun SettingsScreen() {
       auto = it.autoSwitch
       size = it.subtitleSize
     }
+    weekend = library.weekendChoice()
     token = library.hasToken()
     library.sources().catch { }.collect { sources = it }
   }
@@ -102,6 +105,14 @@ fun SettingsScreen() {
     panel = MenuSpec("Sources", items = items)
     shell.showMenu(panel)
   }
+  fun weekendPanel(library: LibrarySettings) {
+    shell.showMenu(MenuSpec("Weekend days", "Used for tonight's suggestions", WeekendChoice.entries.map { choice ->
+      option(choice.label, if (choice == weekend) "Selected" else "") {
+        weekend = choice
+        scope.launch { library.saveWeekendChoice(choice) }
+      }
+    }))
+  }
   val engine = if (vlc) "VLC" else "Myra"
   val problems = sources.count { !it.healthy }
   val rows = listOfNotNull(
@@ -150,14 +161,16 @@ fun SettingsScreen() {
     },
     MenuItem("Home", MyraIcons.home, "Customise rows") {
       val entries = (feed as? Load.Ready)?.value?.rows.orEmpty()
-      if (entries.isEmpty()) {
-        message("Customise Home", "No rows available yet.")
-      } else shell.showMenu(MenuSpec("Customise Home", items = entries.map { row ->
+      val items = entries.map { row ->
         val hidden = row.id in shell.hiddenRows
         option(row.title, if (hidden) "Hidden" else "Visible") {
           shell.hiddenRows = if (hidden) shell.hiddenRows - row.id else shell.hiddenRows + row.id
         }
-      }))
+      } + listOfNotNull(library?.let {
+        MenuItem("Weekend days", detail = weekend.label) { weekendPanel(it) }
+      })
+      if (items.isEmpty()) message("Customise Home", "No rows available yet.")
+      else shell.showMenu(MenuSpec("Customise Home", items = items))
     },
     MenuItem("About", MyraIcons.info, "Myra for Google TV") {
       scope.launch {

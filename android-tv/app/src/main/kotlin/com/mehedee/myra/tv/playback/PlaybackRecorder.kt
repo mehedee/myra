@@ -1,0 +1,84 @@
+package com.mehedee.myra.tv.playback
+
+import com.mehedee.myra.tv.library.LibraryData
+import com.mehedee.myra.tv.player.PlaybackResult
+import com.mehedee.myra.tv.player.watchnext.WatchNextEntry
+import com.mehedee.myra.tv.player.watchnext.WatchNextPublisher
+import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+internal interface WatchNextSink {
+  suspend fun publish(entry: WatchNextEntry)
+  suspend fun remove(contentId: String)
+}
+
+internal fun WatchNextPublisher.sink() = object : WatchNextSink {
+  override suspend fun publish(entry: WatchNextEntry) {
+    this@sink.publish(entry)
+  }
+  override suspend fun remove(contentId: String) {
+    this@sink.remove(contentId)
+  }
+}
+
+/**
+ * Saves results one at a time in the order the player reports them, so the latest one wins. It
+ * outlives the screen, which may be gone before a write ends.
+ */
+internal class PlaybackRecorder(
+  private val data: LibraryData,
+  private val watchNext: WatchNextSink,
+  scope: CoroutineScope,
+  private val clock: () -> Long = System::currentTimeMillis,
+  private val today: () -> String = { LocalDate.now().toString() },
+) {
+  private class Job(val titleId: String = "", val result: PlaybackResult? = null, val done: CompletableDeferred<Unit>? = null)
+
+  private val queue = Channel<Job>(Channel.UNLIMITED)
+
+  init {
+    scope.launch {
+      for (job in queue) {
+        try {
+          job.result?.let { save(job.titleId, it) }
+        } catch (error: CancellationException) {
+          throw error
+        } catch (_: Exception) {
+          // A lost position must not stop the ones that follow.
+        }
+        job.done?.complete(Unit)
+      }
+    }
+  }
+
+  fun record(titleId: String, result: PlaybackResult) {
+    queue.trySend(Job(titleId, result))
+  }
+
+  /** Returns when everything recorded so far is saved. */
+  suspend fun flush() {
+    val done = CompletableDeferred<Unit>()
+    queue.trySend(Job(done = done))
+    done.await()
+  }
+
+  private suspend fun save(titleId: String, result: PlaybackResult) {
+    // Nothing was played, for example when a file could not be opened.
+    if (result.positionMs <= 0 && result.durationMs <= 0 && !result.completed) return
+    val duration = if (result.durationMs > 0) result.durationMs / 1000.0
+    else data.playbackPosition(result.url)?.second ?: 0.0
+    data.saveProgress(result.url, result.positionMs.coerceAtLeast(0) / 1000.0, duration)
+    if (result.completed) data.playbackEnded(result.url)
+    val title = data.title(titleId)?.title ?: return
+    when (val action = watchNextAction(title, result, data.personal.first(), today(), clock())) {
+      is WatchNextAction.Publish -> watchNext.publish(action.entry)
+      is WatchNextAction.Remove -> watchNext.remove(action.contentId)
+      null -> Unit
+    }
+  }
+}

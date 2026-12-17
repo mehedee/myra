@@ -110,6 +110,29 @@ class ArchiveServiceTest {
   }
 
   @Test
+  fun exportNeverWritesCredentialsQueriesOrFragments() = runBlocking<Unit> {
+    val file = "http://user:hunter2@library.test/media/a.mkv?token=secret#part"
+    val id = "file|$file"
+    repository.toggleWatchlist(id)
+    repository.setRating(id, 4)
+    repository.setNote(id, "note")
+    repository.setTitleQuality(id, "1080p")
+    repository.react(id, Reaction.LIKE)
+    repository.react(id, Reaction.NOT_TONIGHT)
+    repository.saveProgress(file, 10.0, 100.0)
+    val text = repository.exportArchive().decodeToString().replace("\\/", "/")
+    for (secret in listOf("hunter2", "user:", "token=secret", "#part")) {
+      assertTrue(secret, secret !in text)
+    }
+    val exported = ArchiveReader.read(text.toByteArray()).personal
+    val clean = "file|http://library.test/media/a.mkv"
+    assertEquals(setOf(clean), exported.recommendationFeedback!!.liked)
+    assertEquals(setOf(clean), exported.recommendationFeedback!!.dismissed.keys)
+    assertEquals("1080p", exported.titleQualities!!.getValue(clean))
+    assertEquals(setOf("http://library.test/media/a.mkv"), exported.history.keys)
+  }
+
+  @Test
   fun failedBackupLeavesDataUntouched() = runBlocking<Unit> {
     repository.toggleWatchlist("movie|old|2000")
     // A file where the backup folder belongs makes every backup write fail.

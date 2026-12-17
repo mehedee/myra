@@ -15,6 +15,7 @@ import com.mehedee.myra.tv.core.MatchCorrection
 import com.mehedee.myra.tv.core.Metadata
 import com.mehedee.myra.tv.core.RecommendationFeedback
 import com.mehedee.myra.tv.core.SeriesOutline
+import com.mehedee.myra.tv.core.SkipMarkers
 import com.mehedee.myra.tv.core.Title
 import com.mehedee.myra.tv.core.UrlBoundary
 import com.mehedee.myra.tv.data.archive.ArchiveService
@@ -393,6 +394,9 @@ class MyraRepository internal constructor(
   suspend fun playbackPosition(fileUrl: String): Pair<Double, Double>? = withContext(Dispatchers.IO) {
     db.history().get(fileUrl)?.let { it.seconds to it.duration }
   }
+
+  /** Intro and credits times by file URL, as imported from a Mac export. */
+  suspend fun skipMarkers(): Map<String, SkipMarkers> = withContext(Dispatchers.IO) { archives.skipMarkers() }
 
   // Metadata
 

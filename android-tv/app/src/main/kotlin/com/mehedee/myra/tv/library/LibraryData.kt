@@ -2,6 +2,7 @@ package com.mehedee.myra.tv.library
 
 import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.Kind
+import com.mehedee.myra.tv.core.SkipMarkers
 import com.mehedee.myra.tv.core.Title
 import com.mehedee.myra.tv.data.ContinueWatching
 import com.mehedee.myra.tv.data.MyraRepository
@@ -32,6 +33,9 @@ interface LibraryData {
   suspend fun setRating(titleId: String, stars: Int?)
   suspend fun notTonight(titleId: String)
   suspend fun saveProgress(fileUrl: String, seconds: Double, duration: Double)
+  suspend fun playbackEnded(fileUrl: String)
+  suspend fun playbackPosition(fileUrl: String): Pair<Double, Double>?
+  suspend fun skipMarkers(): Map<String, SkipMarkers>
   suspend fun correctMatch(titleId: String, name: String, year: String?, kind: Kind)
 
   suspend fun hasToken(): Boolean
@@ -74,6 +78,11 @@ class RepositoryData(private val repository: MyraRepository) : LibraryData {
   override suspend fun notTonight(titleId: String) = repository.react(titleId, Reaction.NOT_TONIGHT)
   override suspend fun saveProgress(fileUrl: String, seconds: Double, duration: Double) =
     repository.saveProgress(fileUrl, seconds, duration)
+  override suspend fun playbackEnded(fileUrl: String) {
+    repository.playbackEnded(fileUrl)
+  }
+  override suspend fun playbackPosition(fileUrl: String) = repository.playbackPosition(fileUrl)
+  override suspend fun skipMarkers() = repository.skipMarkers()
   override suspend fun correctMatch(titleId: String, name: String, year: String?, kind: Kind) =
     repository.correctMatch(titleId, name, year, kind)
 

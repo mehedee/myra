@@ -21,6 +21,7 @@ import com.mehedee.myra.tv.ui.model.LibraryUiSource
 import com.mehedee.myra.tv.ui.sample.SampleLibrary
 import com.mehedee.myra.tv.ui.shell.MyraApp
 import com.mehedee.myra.tv.ui.shell.PlayActions
+import com.mehedee.myra.tv.ui.shell.PlaybackHost
 import org.junit.Before
 import org.junit.Rule
 import org.junit.runner.RunWith
@@ -44,7 +45,7 @@ abstract class TvTest {
     InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
   }
 
-  protected fun launch(source: LibraryUiSource = SampleLibrary()) {
+  protected fun launch(source: LibraryUiSource = SampleLibrary(), playback: PlaybackHost? = null) {
     val play = PlayActions(
       onPlay = { id, version -> played += id to version },
       onPlayInVlc = { id, version -> played += id to version },
@@ -52,7 +53,7 @@ abstract class TvTest {
     )
     rule.setContent {
       CompositionLocalProvider(LocalFixedTime provides LocalTime.of(20, 18)) {
-        MyraApp(source, play, onExit = { exits++ }, setup = flowOf(SetupUiState("http://192.168.1.42:8080", "482716")))
+        MyraApp(source, play, onExit = { exits++ }, setup = flowOf(SetupUiState("http://192.168.1.42:8080", "482716")), playback = playback)
       }
     }
     settle()

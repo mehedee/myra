@@ -14,6 +14,7 @@ import com.mehedee.myra.tv.core.PlaybackRecord
 import com.mehedee.myra.tv.core.PlayerPersonalState
 import com.mehedee.myra.tv.core.PortableIds
 import com.mehedee.myra.tv.core.RecommendationFeedback
+import com.mehedee.myra.tv.core.SkipMarkers
 import com.mehedee.myra.tv.core.Title
 import com.mehedee.myra.tv.data.LibraryWriter
 import com.mehedee.myra.tv.data.PersonalStore
@@ -94,6 +95,8 @@ internal class ArchiveService(
     return added
   }
 
+  suspend fun skipMarkers(): Map<String, SkipMarkers> = playerState()?.markers.orEmpty()
+
   suspend fun export(): ByteArray {
     val archive = db.withTransaction { current(personal.loadWithHistory()) }
     val data = archive.personal
@@ -107,12 +110,24 @@ internal class ArchiveService(
       matchCorrections = PortableIds.portableMap(data.matchCorrections),
       ratings = data.ratings?.let { PortableIds.portableMap(it) },
       notes = data.notes?.let { PortableIds.portableMap(it) },
+      // The Mac leaves these as they are, but they are keyed by the same ids, which can hold a URL.
+      titleQualities = data.titleQualities?.let { PortableIds.portableMap(it) },
+      recommendationFeedback = data.recommendationFeedback?.let {
+        RecommendationFeedback(
+          PortableIds.portableIds(it.liked), PortableIds.portableIds(it.disliked), PortableIds.portableMap(it.dismissed),
+        )
+      },
     )
     val bytes = ArchiveReader.write(
       archive.copy(
         personal = cleaned,
         sources = archive.sources.map { it.copy(url = PortableIds.portableId(it.url)) },
-        playerState = archive.playerState?.let { it.copy(markers = PortableIds.portableMap(it.markers)) },
+        playerState = archive.playerState?.let { state ->
+          state.copy(
+            markers = PortableIds.portableMap(state.markers),
+            subtitleSync = state.subtitleSync?.let { PortableIds.portableMap(it) },
+          )
+        },
       )
     )
     ArchiveReader.read(bytes)

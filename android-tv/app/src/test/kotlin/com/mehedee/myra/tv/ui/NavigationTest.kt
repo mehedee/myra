@@ -2,11 +2,19 @@
 
 package com.mehedee.myra.tv.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import com.mehedee.myra.tv.ui.shell.PlaybackHost
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,6 +42,27 @@ class NavigationTest : TvTest() {
     back()
     assertFocused(tag)
     assertEquals(left, rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.left, 1f)
+  }
+
+  @Test
+  fun thePlayerCoversThePageAndReturnsFocus() {
+    val player = object : PlaybackHost {
+      override var active by mutableStateOf(false)
+      override val titleRequest = null
+      override fun titleShown() = Unit
+      @Composable override fun Screen() = Box(Modifier.testTag("player"))
+    }
+    launch(playback = player)
+    press(Key.DirectionDown, 3)
+    press(Key.DirectionRight, 2)
+    val tag = focusedTag()
+    rule.runOnUiThread { player.active = true }
+    settle()
+    rule.onNodeWithTag("player").assertExists()
+    rule.runOnUiThread { player.active = false }
+    settle()
+    rule.onNodeWithTag("player").assertDoesNotExist()
+    assertFocused(tag)
   }
 
   @Test

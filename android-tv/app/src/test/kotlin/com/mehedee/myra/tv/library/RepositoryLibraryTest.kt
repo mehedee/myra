@@ -192,4 +192,22 @@ class RepositoryLibraryTest {
     assertFalse(saved.autoSwitchToVlc)
     assertEquals("EXTRA_LARGE", saved.subtitleSize.name)
   }
+
+  @Test fun weekendSettingIsSavedAndOverridesTheCalendar() = runTest {
+    val data = FakeData()
+    assertEquals(WeekendChoice.AUTOMATIC, library(data).weekendChoice())
+    library(data).saveWeekendChoice(WeekendChoice.SATURDAY_SUNDAY)
+    assertEquals("SATURDAY_SUNDAY", data.settings["weekend"])
+    assertEquals(WeekendChoice.SATURDAY_SUNDAY, library(data).weekendChoice())
+  }
+
+  @Test fun savedQualityDecidesWhatTheScreensPlay() = runTest {
+    val film = Title("movie|dune|2021", "Dune", "2021", Kind.MOVIE, listOf(version("Dune.2160p.mkv"), version("Dune.1080p.mkv")))
+    val data = FakeData(listOf(film))
+    data.data.value = data.data.value.copy(titleQualities = mapOf(film.id to "1080p"))
+    assertEquals(film.versions[1].id, library(data).versions(film.id).first().id)
+    val details = record(library(data).title(film.id))
+    settle()
+    assertEquals(film.versions[1].id, details.last()!!.versions.first().id)
+  }
 }

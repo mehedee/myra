@@ -1,0 +1,197 @@
+package com.mehedee.myra.tv.playback
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.SavedStateHandle
+import com.mehedee.myra.tv.core.BestVersionPicker
+import com.mehedee.myra.tv.core.Kind
+import com.mehedee.myra.tv.library.LibraryData
+import com.mehedee.myra.tv.player.PlaybackRequest
+import com.mehedee.myra.tv.player.PlaybackResult
+import com.mehedee.myra.tv.player.PlayerEngine
+import com.mehedee.myra.tv.player.PlayerPreferences
+import com.mehedee.myra.tv.player.PlayerScreen
+import com.mehedee.myra.tv.player.VersionOption
+import com.mehedee.myra.tv.ui.model.TitleKind
+import com.mehedee.myra.tv.ui.shell.PlaybackHost
+import com.mehedee.myra.tv.ui.shell.TitleLink
+import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+internal data class PlayerSession(
+  val id: Int,
+  val titleId: String,
+  val request: PlaybackRequest,
+  val preferences: PlayerPreferences,
+  val quality: String? = null,
+)
+
+/**
+ * Owns what is playing. The item is kept in [state], so a result from VLC still has a screen to
+ * arrive at when Android stopped Myra while VLC played.
+ */
+internal class PlaybackController(
+  /** Null in demo mode, which has no files. */
+  private val data: LibraryData?,
+  private val recorder: PlaybackRecorder?,
+  private val watchNext: WatchNextSink?,
+  private val preferences: suspend () -> PlayerPreferences,
+  private val scope: CoroutineScope,
+  private val state: SavedStateHandle,
+  private val message: (String) -> Unit,
+  private val today: () -> String = { LocalDate.now().toString() },
+) : PlaybackHost {
+  var session by mutableStateOf<PlayerSession?>(null)
+    private set
+  private var restoring by mutableStateOf(false)
+  override var titleRequest by mutableStateOf<TitleLink?>(null)
+    private set
+  override val active: Boolean get() = session != null || restoring
+  private var pending: Job? = null
+  private var counter = state.get<Int>(ID) ?: 0
+
+  init {
+    val titleId = state.get<String>(TITLE)
+    val url = state.get<String>(URL)
+    if (titleId != null && url != null) {
+      restoring = true
+      start(
+        titleId, url, state.get<Boolean>(VLC) == true, state.get<Long>(POSITION), state.get<String>(QUALITY),
+        restoredId = counter,
+      )
+    }
+  }
+
+  fun play(titleId: String, versionId: String?, vlc: Boolean = false) = start(titleId, versionId, vlc)
+
+  private fun start(
+    titleId: String,
+    versionId: String?,
+    vlc: Boolean?,
+    positionMs: Long? = null,
+    quality: String? = null,
+    restoredId: Int? = null,
+    unknownFileResumes: Boolean = false,
+  ) {
+    val data = data ?: return message("Sample titles cannot be played.")
+    pending?.cancel()
+    pending = scope.launch {
+      try {
+        // The position to resume from may still be on its way to the database.
+        recorder?.flush()
+        val title = data.title(titleId)?.title
+        if (title == null) {
+          watchNext?.remove(titleId)
+          fail("This title is no longer in the library.")
+          return@launch
+        }
+        val file = versionId?.takeIf { id -> !unknownFileResumes || title.versions.any { it.id == id } }
+        val request = PlaybackPlanner(title, data.personal.first(), data.skipMarkers(), today(), quality)
+          .plan(file, positionMs)
+        if (request == null) {
+          fail("This file is no longer in the library.")
+          return@launch
+        }
+        var player = preferences()
+        if (vlc == true) player = player.copy(defaultEngine = PlayerEngine.VLC)
+        // A version chosen inside the Myra player stays in it.
+        if (vlc == null) player = player.copy(defaultEngine = PlayerEngine.MYRA)
+        val id = restoredId ?: ++counter
+        state[ID] = id
+        state[TITLE] = titleId
+        state[URL] = request.url
+        state[VLC] = player.defaultEngine == PlayerEngine.VLC
+        state[POSITION] = positionMs
+        state[QUALITY] = quality
+        session = PlayerSession(id, titleId, request, player, quality)
+        restoring = false
+      } catch (error: CancellationException) {
+        throw error
+      } catch (error: Exception) {
+        fail(error.message ?: "Playback could not start.")
+      }
+    }
+  }
+
+  private fun fail(text: String) {
+    restoring = false
+    message(text)
+  }
+
+  /** A link from the launcher or another app. An unknown file is ignored and the title resumes. */
+  fun open(link: DeepLink) {
+    if (link.play) return start(link.titleId, link.fileUrl, false, unknownFileResumes = true)
+    val data = data ?: return message("Sample titles cannot be played.")
+    pending?.cancel()
+    pending = scope.launch {
+      val title = data.title(link.titleId)?.title ?: return@launch fail("This title is no longer in the library.")
+      session?.let { close(it.id) }
+      titleRequest = TitleLink(title.id, if (title.kind == Kind.SERIES) TitleKind.Series else TitleKind.Movie)
+    }
+  }
+
+  override fun titleShown() {
+    titleRequest = null
+  }
+
+  fun onResult(from: PlayerSession, result: PlaybackResult) {
+    recorder?.record(from.titleId, result)
+  }
+
+  fun switchVersion(version: VersionOption, positionMs: Long) {
+    val current = session ?: return
+    val height = height(version)
+    start(current.titleId, version.url, null, positionMs, if (height > 0) "${height}p" else current.quality)
+  }
+
+  private fun height(version: VersionOption): Int =
+    listOf("2160p" to 2160, "4K" to 2160, "1080p" to 1080, "720p" to 720, "480p" to 480)
+      .firstOrNull { version.label.contains(it.first, ignoreCase = true) }?.second ?: 0
+
+  fun close(id: Int) {
+    if (session?.id != id) return
+    session = null
+    listOf(TITLE, URL, VLC, POSITION, QUALITY).forEach { state.remove<Any>(it) }
+  }
+
+  @Composable
+  override fun Screen() {
+    // The last item stays drawn while the route fades out.
+    val shown = remember { arrayOfNulls<PlayerSession>(1) }
+    session?.let { shown[0] = it }
+    val item = shown[0]
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+      if (item != null) key(item.id) {
+        PlayerScreen(
+          request = item.request,
+          preferences = item.preferences,
+          onResult = { onResult(item, it) },
+          onExit = { close(item.id) },
+          onSwitchVersion = ::switchVersion,
+        )
+      }
+    }
+  }
+
+  private companion object {
+    const val ID = "play.id"
+    const val TITLE = "play.title"
+    const val URL = "play.url"
+    const val VLC = "play.vlc"
+    const val POSITION = "play.position"
+    const val QUALITY = "play.quality"
+  }
+}
