@@ -1,0 +1,100 @@
+package com.mehedee.myra.tv.core.home
+
+import com.mehedee.myra.tv.core.Kind
+import com.mehedee.myra.tv.core.Title
+import com.mehedee.myra.tv.core.recommend.MyraMood
+import com.mehedee.myra.tv.core.swiftCompare
+import kotlin.math.ceil
+
+/**
+ * Everything Home, the filters and the recommender need from one title, without its files. The
+ * data layer can page titles from the database, turn each into a record and drop the title.
+ * A record holds playback state as it was when built: rebuild it when the title's history changes.
+ */
+data class TitleRecord(
+  val id: String,
+  val kind: Kind,
+  val displayName: String,
+  val traits: TitleTraits,
+  val categories: HomeCategoryAssignment,
+  /** TMDB genres only, lowercased. */
+  val genres: List<String>,
+  /** TMDB language as stored. */
+  val metadataLanguage: String?,
+  /** Null without metadata. */
+  val metadataRating: Double?,
+  val voteCount: Int,
+  /** Which mood keywords the overview contains; see [MyraMood.keywordBits]. */
+  val moodKeywords: Int,
+  val hasPoster: Boolean,
+  val latestReleaseDate: String?,
+  val latestDiscovered: Long,
+  /** Minutes of the file that would play, else the TMDB runtime. Used by the recommender. */
+  val runtimeMinutes: Int?,
+  /** Minutes left of an unfinished file, else the TMDB runtime. Used by the Tonight line. */
+  val minutesNeeded: Int?,
+  /** The last time any file of the title was played. */
+  val lastPlayed: Long?,
+  /** When the resumable file was played; null when there is nothing to resume. */
+  val resumePlayed: Long?,
+) {
+  val isResumable: Boolean get() = resumePlayed != null
+  /** TMDB rating only when TMDB knows the title, else 0, as shelves sort it. */
+  val shelfRating: Double get() = metadataRating ?: 0.0
+}
+
+/** Builds records and shares equal lists and folder facts between them. Not thread-safe. */
+class TitleRecordFactory {
+  private val folders = HashMap<String, FolderFacts>()
+  private val shared = HashMap<Any, Any>()
+
+  @Suppress("UNCHECKED_CAST")
+  private fun <T : Any> share(value: T): T = shared.getOrPut(value) { value } as T
+
+  fun record(title: Title, movie: OmdbEvidence? = null): TitleRecord {
+    val metadata = title.metadata
+    val traits = TitleFacetDerivation.traits(title, folders)
+    val categories = HomeCategoryClassifier.classify(title, movie, traits.folder)
+    val resume = title.resumeVersion
+    val planned =
+      resume ?: title.versions.minWithOrNull { a, b ->
+        var result = (a.season ?: 0).compareTo(b.season ?: 0)
+        if (result == 0) result = (a.episode ?: 0).compareTo(b.episode ?: 0)
+        if (result == 0) result = swiftCompare(a.id, b.id)
+        result
+      }
+    val known = metadata?.runtimeMinutes?.takeIf { it > 0 }
+    val runtime = planned?.duration?.takeIf { it > 0 }?.let { ceil(it / 60).toInt() } ?: known
+    val needed =
+      if (resume != null && resume.duration > 0) {
+        maxOf(1, ceil((resume.duration - resume.progressSeconds) / 60).toInt())
+      } else {
+        known
+      }
+    return TitleRecord(
+      id = title.id,
+      kind = title.kind,
+      displayName = title.displayName,
+      traits = traits.copy(
+        genres = share(traits.genres),
+        years = share(traits.years),
+        qualities = share(traits.qualities),
+        sources = share(traits.sources),
+        folder = share(traits.folder),
+      ),
+      categories = share(categories),
+      genres = share(metadata?.genres.orEmpty().map { it.lowercase() }.distinct()),
+      metadataLanguage = metadata?.language?.let { share(it) },
+      metadataRating = metadata?.rating,
+      voteCount = metadata?.voteCount ?: 0,
+      moodKeywords = MyraMood.keywordBits(metadata?.overview.orEmpty()),
+      hasPoster = title.posterUrl != null,
+      latestReleaseDate = title.latestReleaseDate,
+      latestDiscovered = title.latestDiscovered,
+      runtimeMinutes = runtime,
+      minutesNeeded = needed,
+      lastPlayed = title.versions.mapNotNull { it.lastPlayed }.maxOrNull(),
+      resumePlayed = resume?.lastPlayed,
+    )
+  }
+}
