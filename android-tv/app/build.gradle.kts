@@ -27,6 +27,13 @@ android {
     targetCompatibility = JavaVersion.VERSION_17
   }
   buildFeatures { compose = true }
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      // Unit tests also record the design-review screenshots in app/screenshots.
+      all { it.systemProperty("roborazzi.test.record", "true") }
+    }
+  }
 }
 kotlin { jvmToolchain(17) }
 dependencies {
@@ -48,4 +55,11 @@ dependencies {
   implementation(libs.zxing.core)
   implementation(libs.profileinstaller)
   implementation(libs.coroutines.android)
+  testImplementation(libs.junit)
+  testImplementation(libs.robolectric)
+  testImplementation(libs.roborazzi)
+  testImplementation(libs.roborazzi.compose)
+  testImplementation(platform(libs.compose.bom))
+  testImplementation(libs.compose.ui.test.junit4)
+  debugImplementation(libs.compose.ui.test.manifest)
 }

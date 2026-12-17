@@ -1,0 +1,125 @@
+package com.mehedee.myra.tv.ui.model
+
+import androidx.compose.runtime.Immutable
+
+/** Plain UI models. They carry display-ready values only; no Room, core or network types. */
+
+/**
+ * Artwork reference. [url] is loaded by Coil. When it is null (no metadata match, or sample mode)
+ * the UI draws a gradient from [startColor] to [endColor] (ARGB).
+ */
+@Immutable
+data class Art(val url: String? = null, val startColor: Long, val endColor: Long)
+
+enum class TitleKind { Movie, Series }
+
+/** One title in a row or grid. */
+@Immutable
+data class TitleCard(
+  /** Stable title ID (the grouping key, for example `movie|dune|2021`). */
+  val id: String,
+  val kind: TitleKind,
+  val title: String,
+  val poster: Art,
+  val backdrop: Art,
+  val year: Int? = null,
+  /** Already formatted: "2 h 14 min" for a film, "S2 · E5" for a series. */
+  val lengthLabel: String? = null,
+  /** Age or audience rating, for example "PG-13". */
+  val rating: String? = null,
+  /** Best quality token, for example "4K" or "1080p". */
+  val quality: String? = null,
+  val synopsis: String = "",
+  val watchlisted: Boolean = false,
+  val watched: Boolean = false,
+  /** Set when playback of this title is in progress. */
+  val resume: ResumeInfo? = null,
+)
+
+/** The "Now" hero: the best next action. */
+@Immutable
+data class HeroItem(
+  val card: TitleCard,
+  /** Short reason shown above the title, for example "Continue watching" or "Tonight's pick". */
+  val eyebrow: String,
+)
+
+/** In-progress state of a film or of the next episode of a series. */
+@Immutable
+data class ResumeInfo(
+  /** Version (file) to play. */
+  val versionId: String,
+  /** 0..1. */
+  val progress: Float,
+  val remainingMinutes: Int,
+  /** "S2 · E5" for an episode; null for a film. */
+  val episodeLabel: String? = null,
+)
+
+enum class RowStyle { Poster, Landscape, Moods }
+
+@Immutable
+data class Mood(val id: String, val label: String, val selected: Boolean = false)
+
+/** One Home row. [items] is used by Poster and Landscape rows, [moods] by the Moods row. */
+@Immutable
+data class HomeRow(
+  val id: String,
+  val title: String,
+  val style: RowStyle,
+  val items: List<TitleCard> = emptyList(),
+  val moods: List<Mood> = emptyList(),
+)
+
+/** Home content: hero (null when the library is empty) and rows in Customise Home order. */
+@Immutable
+data class HomeFeed(val hero: HeroItem?, val rows: List<HomeRow>)
+
+/** One release (file) of a title or episode. */
+@Immutable
+data class VersionInfo(
+  /** File URL string; the playback history key. */
+  val id: String,
+  /** "4K · HDR · WEB-DL". */
+  val label: String,
+  /** "14.2 GB · Living room server". */
+  val detail: String,
+)
+
+@Immutable
+data class TitleDetail(
+  val card: TitleCard,
+  val genres: List<String>,
+  val cast: List<String>,
+  /** The user's own rating, 0 (none) to 5. */
+  val userStars: Int,
+  val hasNote: Boolean,
+  val hasTrailer: Boolean,
+  /** Best release first. For a series this is empty; releases belong to episodes. */
+  val versions: List<VersionInfo>,
+  val moreLikeThis: List<TitleCard>,
+  /** Series only: files that did not map to an episode. */
+  val otherFiles: List<VersionInfo> = emptyList(),
+  /** Series only: the in-progress or next unwatched episode. */
+  val nextEpisode: EpisodeItem? = null,
+)
+
+@Immutable
+data class SeasonInfo(val number: Int, val episodeCount: Int, val watchedCount: Int)
+
+@Immutable
+data class EpisodeItem(
+  val id: String,
+  val season: Int,
+  val number: Int,
+  val title: String,
+  val runtimeMinutes: Int? = null,
+  val synopsis: String = "",
+  val still: Art? = null,
+  /** 0..1; 0 when not started. */
+  val progress: Float = 0f,
+  val watched: Boolean = false,
+  /** A gap in the numbering: shown dim, cannot be played. [versionId] is null. */
+  val missing: Boolean = false,
+  val versionId: String? = null,
+)

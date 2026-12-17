@@ -3,11 +3,11 @@ package com.mehedee.myra.tv.core
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
+import java.time.DateTimeException
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeFormatterBuilder
-import java.time.format.DateTimeParseException
 import java.time.format.ResolverStyle
 import java.util.Locale
 import org.jsoup.Jsoup
@@ -98,9 +98,13 @@ object DirectoryListingParser {
       }
     }
 
-    return entries.sortedWith(
-      compareBy<DirectoryEntry> { it.kind != EntryKind.FOLDER }.thenBy(NaturalOrder) { it.name }
-    )
+    return entries
+      .map { it to NaturalOrder.key(it.name) }
+      .sortedWith(
+        compareBy<Pair<DirectoryEntry, NaturalOrder.Key>> { it.first.kind != EntryKind.FOLDER }
+          .thenBy { it.second }
+      )
+      .map { it.first }
   }
 
   private fun cleanName(text: String, url: MediaUrl): String {
@@ -135,7 +139,11 @@ object DirectoryListingParser {
     for (format in dateFormats) {
       try {
         return LocalDateTime.parse(value, format).atZone(zone).toInstant().toEpochMilli()
-      } catch (_: DateTimeParseException) {
+      } catch (_: DateTimeException) {
+        // Not this format, or a date outside the supported range.
+        continue
+      } catch (_: ArithmeticException) {
+        // A year too large for epoch milliseconds: the date is unknown.
         continue
       }
     }

@@ -1,0 +1,79 @@
+@file:OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+
+package com.mehedee.myra.tv.ui
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.test.platform.app.InstrumentationRegistry
+import com.github.takahirom.roborazzi.captureRoboImage
+import com.mehedee.myra.tv.ui.model.LibraryUiSource
+import com.mehedee.myra.tv.ui.sample.SampleLibrary
+import com.mehedee.myra.tv.ui.shell.MyraApp
+import com.mehedee.myra.tv.ui.shell.PlayActions
+import org.junit.Before
+import org.junit.Rule
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** A 1080p TV (960 x 540 dp at xhdpi) driven only by remote keys. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w960dp-h540dp-land-television-xhdpi-keyshidden-dpad", application = android.app.Application::class)
+abstract class TvTest {
+  @get:Rule
+  val rule = createAndroidComposeRule<ComponentActivity>()
+
+  protected val played = mutableListOf<Pair<String, String?>>()
+  protected var exits = 0
+
+  @Before
+  fun leaveTouchMode() {
+    InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+  }
+
+  protected fun launch(source: LibraryUiSource = SampleLibrary()) {
+    val play = PlayActions(
+      onPlay = { id, version -> played += id to version },
+      onPlayInVlc = { id, version -> played += id to version },
+      onTrailer = {},
+    )
+    rule.setContent { MyraApp(source, play, onExit = { exits++ }) }
+    settle()
+  }
+
+  /** Lets focus requests, scrolls and the delayed backdrop crossfade finish. */
+  protected fun settle() {
+    repeat(3) {
+      rule.mainClock.advanceTimeBy(500)
+      rule.waitForIdle()
+    }
+  }
+
+  protected fun press(key: Key, times: Int = 1) {
+    repeat(times) {
+      rule.onRoot().performKeyInput { pressKey(key) }
+      settle()
+    }
+  }
+
+  protected fun longPressOk() {
+    rule.onRoot().performKeyInput {
+      keyDown(Key.DirectionCenter)
+      advanceEventTime(800)
+      keyUp(Key.DirectionCenter)
+    }
+    settle()
+  }
+
+  protected fun assertFocused(tag: String) = rule.onNodeWithTag(tag).assertIsFocused()
+
+  protected fun shot(name: String) = rule.onRoot().captureRoboImage("screenshots/$name.png")
+}

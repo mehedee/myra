@@ -1,5 +1,6 @@
 package com.mehedee.myra.tv.core
 
+import java.text.CollationKey
 import java.text.Collator
 import java.util.Locale
 
@@ -43,11 +44,18 @@ object NaturalOrder : Comparator<String> {
   private val digits = Regex("[0-9]+")
   private val collator = ThreadLocal.withInitial { Collator.getInstance(Locale.US) }
 
-  override fun compare(a: String, b: String): Int {
-    val pad = { s: String -> digits.replace(s) { it.value.padStart(20, '0') } }
-    val result = collator.get()!!.compare(pad(a), pad(b))
-    return if (result != 0) result else a.compareTo(b)
+  /** A precomputed sort key: build one per name, then compare keys. */
+  internal class Key(private val collation: CollationKey, private val name: String) : Comparable<Key> {
+    override fun compareTo(other: Key): Int {
+      val result = collation.compareTo(other.collation)
+      return if (result != 0) result else name.compareTo(other.name)
+    }
   }
+
+  internal fun key(name: String): Key =
+    Key(collator.get()!!.getCollationKey(digits.replace(name) { it.value.padStart(20, '0') }), name)
+
+  override fun compare(a: String, b: String): Int = key(a).compareTo(key(b))
 }
 
 enum class DirectorySortField { NAME, DATE }
@@ -59,9 +67,9 @@ object DirectoryEntrySorter {
     by: DirectorySortField,
     ascending: Boolean,
   ): List<DirectoryEntry> =
-    entries.sortedWith { left, right ->
+    entries.map { it to NaturalOrder.key(it.name) }.sortedWith { (left, leftKey), (right, rightKey) ->
       if (left.kind != right.kind) return@sortedWith if (left.kind == EntryKind.FOLDER) -1 else 1
-      val names = NaturalOrder.compare(left.name, right.name)
+      val names = leftKey.compareTo(rightKey)
       val comparison =
         when (by) {
           DirectorySortField.NAME -> names
@@ -77,5 +85,5 @@ object DirectoryEntrySorter {
           }
         }
       if (comparison == 0) names else if (ascending) comparison else -comparison
-    }
+    }.map { it.first }
 }

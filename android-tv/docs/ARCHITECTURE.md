@@ -79,9 +79,11 @@ FuzzySearch, MyraRecommender, DirectoryService) as JUnit tests.
 
 ## player
 
-- `PlaybackRequest(url, title, subtitle?, startPositionMs, durationHintMs?, nextUp?,
-  externalSubtitleUrls, introRange?, chapterMarks)` and a `PlaybackResult(positionMs,
-  durationMs, completed)` callback.
+- `PlaybackRequest(url, title, subtitle?, startPositionMs, durationHintMs?, httpHeaders,
+  externalSubtitleUrls, introRange?, chapterMarks, nextUp?, creditsStartMs?, versions)` and a
+  `PlaybackResult(url, positionMs, durationMs, completed, playedNext)` callback. `onResult` can
+  fire more than once per URL; the latest value wins. Switching version means the app starts a
+  new request with the chosen URL and position.
 - Media3 ExoPlayer with hardware decoding, tunnelled playback where the device supports
   it, `VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS` frame-rate matching, and audio
   passthrough where the TV reports support.

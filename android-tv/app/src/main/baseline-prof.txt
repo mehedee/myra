@@ -1,0 +1,3 @@
+# Compile the app's own screens ahead of time. Replace with a measured profile later.
+HSPLcom/mehedee/myra/tv/**->**(**)**
+Lcom/mehedee/myra/tv/**;

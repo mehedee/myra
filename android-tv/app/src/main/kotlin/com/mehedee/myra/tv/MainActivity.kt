@@ -1,23 +1,25 @@
 package com.mehedee.myra.tv
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.tv.material3.Text
+import com.mehedee.myra.tv.ui.sample.SampleLibrary
+import com.mehedee.myra.tv.ui.shell.MyraApp
+import com.mehedee.myra.tv.ui.shell.PlayActions
 
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    setContent {
-      Box(Modifier.fillMaxSize().background(Color(0xFF0E0F11)), contentAlignment = Alignment.Center) {
-        Text("Myra", color = Color(0xFFF4F4F3))
-      }
-    }
+    val source = (application as MyraApplication).library
+    // Stubs until the player module is wired in.
+    val play = PlayActions(
+      onPlay = { id, version -> toast("Play ${version ?: id}") },
+      onPlayInVlc = { id, version -> toast("Play in VLC ${version ?: id}") },
+      onTrailer = { toast("Trailer is not available yet") },
+    )
+    setContent { MyraApp(source, play, onExit = ::finish) }
   }
+
+  private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 }

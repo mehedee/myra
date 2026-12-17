@@ -72,7 +72,8 @@ private fun isMark(c: Int) =
 /**
  * `folding(options: [.caseInsensitive, .diacriticInsensitive], locale: en_US_POSIX)`.
  * Like CoreFoundation, marks are removed only from Latin, Greek and Cyrillic bases (below U+0510),
- * so Bengali, Hindi and other vowel signs survive.
+ * so Bengali, Hindi and other vowel signs survive. Surviving marks are then reordered as
+ * CoreFoundation does, see [reorderMarks].
  */
 internal fun foldName(name: String): String {
   val result = StringBuilder(name.length)
@@ -102,11 +103,54 @@ internal fun foldName(name: String): String {
         }
       }
     }
-    // Upper then lower approximates full case folding ("ß" becomes "ss").
-    result.append(kept.uppercase().lowercase().replace('ς', 'σ').replace("\u0307", ""))
+    // Foundation folds the dotless i to itself, but its uppercase form is a plain "I".
+    if (c == 0x131) {
+      result.append(kept)
+      continue
+    }
+    // Lower, upper, lower approximates full case folding ("ß" and "ẞ" both become "ss").
+    result.append(kept.lowercase().uppercase().lowercase().replace('ς', 'σ').replace("\u0307", ""))
   }
-  return result.toString()
+  return reorderMarks(result.toString())
 }
+
+/**
+ * `CFUniCharPrioritySort`: a stable sort of each run of marks by combining class. Unlike Unicode
+ * canonical ordering, class 0 marks (most vowel signs) also move, ahead of marks such as the
+ * Bengali nukta: "য়া" (ya, nukta, aa) folds to ya, aa, nukta.
+ */
+private fun reorderMarks(text: String): String {
+  if (text.all { it.code < 0x80 }) return text
+  val points = text.codePoints().toArray()
+  var changed = false
+  for (i in 1 until points.size) {
+    var j = i
+    while (j > 0 && isMark(points[j]) && isMark(points[j - 1]) && sortsBefore(points[j], points[j - 1])) {
+      points[j] = points[j - 1].also { points[j - 1] = points[j] }
+      changed = true
+      j--
+    }
+  }
+  return if (changed) String(points, 0, points.size) else text
+}
+
+private fun sortsBefore(mark: Int, previous: Int): Boolean {
+  val a = firstDecomposed(previous)
+  val b = firstDecomposed(mark)
+  if (!hasCombiningClass(a)) return false
+  if (!hasCombiningClass(b)) return true
+  // Both classes are above 0, so canonical ordering swaps the pair exactly when a's is higher.
+  return Normalizer.normalize(a + b, Normalizer.Form.NFD) == b + a
+}
+
+private fun firstDecomposed(mark: Int): String {
+  val parts = Normalizer.normalize(String(Character.toChars(mark)), Normalizer.Form.NFD)
+  return String(Character.toChars(parts.codePointAt(0)))
+}
+
+/** The JDK exposes no combining classes. U+0345 has the highest one, so any other class moves past it. */
+private fun hasCombiningClass(mark: String): Boolean =
+  mark == "\u0345" || Normalizer.normalize("\u0345$mark", Normalizer.Form.NFD) != "\u0345$mark"
 
 /** Swift `String` ordering: scalar order of the canonical (NFC) forms. */
 internal fun swiftCompare(left: String, right: String): Int {

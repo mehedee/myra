@@ -1,0 +1,49 @@
+package com.mehedee.myra.tv.player
+
+/** One playable item. The app maps its catalogue types to this. */
+data class PlaybackRequest(
+  val url: String,
+  val title: String,
+  /** Second line, for example "S2 · E5 · The Bear". */
+  val subtitle: String? = null,
+  val startPositionMs: Long = 0,
+  /** Used until the player knows the real duration, and when VLC reports none. */
+  val durationHintMs: Long? = null,
+  /** Sent by the Myra player only. The VLC intent cannot carry headers. */
+  val httpHeaders: Map<String, String> = emptyMap(),
+  /** The Myra player loads all of them. VLC receives the first one. */
+  val externalSubtitleUrls: List<String> = emptyList(),
+  val introRange: LongRange? = null,
+  val chapterMarks: List<Long> = emptyList(),
+  val nextUp: NextUp? = null,
+  /** Where the end credits start. The Up Next card shows from here when it is set. */
+  val creditsStartMs: Long? = null,
+  /** The releases of this item, including this one. The player offers a choice when there are two or more. */
+  val versions: List<VersionOption> = emptyList(),
+)
+
+/** One release of an item, for example label "2160p · HDR · 14.2 GB". */
+data class VersionOption(val id: String, val label: String, val url: String)
+
+data class NextUp(val title: String, val request: PlaybackRequest)
+
+data class PlaybackResult(
+  /** The [PlaybackRequest.url] that this result belongs to. */
+  val url: String,
+  val positionMs: Long,
+  /** 0 when unknown. */
+  val durationMs: Long,
+  val completed: Boolean,
+  /** True when playback went on to [PlaybackRequest.nextUp]. It does not imply [completed]. */
+  val playedNext: Boolean = false,
+)
+
+enum class PlayerEngine { MYRA, VLC }
+
+enum class SubtitleSize(val scale: Float) { SMALL(0.8f), MEDIUM(1f), LARGE(1.3f), EXTRA_LARGE(1.6f) }
+
+data class PlayerPreferences(
+  val defaultEngine: PlayerEngine = PlayerEngine.MYRA,
+  val autoSwitchToVlc: Boolean = true,
+  val subtitleSize: SubtitleSize = SubtitleSize.MEDIUM,
+)

@@ -13,6 +13,7 @@
   </queries>
 
   <application
+    android:name=".MyraApplication"
     android:allowBackup="false"
     android:banner="@drawable/banner"
     android:icon="@drawable/banner"
