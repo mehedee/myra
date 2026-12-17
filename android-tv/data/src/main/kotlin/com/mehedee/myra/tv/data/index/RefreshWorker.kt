@@ -1,6 +1,7 @@
 package com.mehedee.myra.tv.data.index
 
 import android.content.Context
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -10,14 +11,17 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.mehedee.myra.tv.data.MyraRepository
+import java.util.concurrent.TimeUnit
 
 /** One source's refresh. It is unique per source, so the same source is never queued twice. */
 class RefreshWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
   override suspend fun doWork(): Result {
     val sourceId = inputData.getString(SOURCE_ID) ?: return Result.failure()
+    val repository = MyraRepository.get(applicationContext)
     // A failed scan is recorded on the source; WorkManager does not repeat it on its own.
-    MyraRepository.get(applicationContext).scanNow(sourceId)
-    return Result.success()
+    repository.scanNow(sourceId)
+    // Work that stopped for playback comes back after a delay.
+    return if (repository.isDeferred(sourceId)) Result.retry() else Result.success()
   }
 
   internal class Scheduler(private val context: Context) : RefreshScheduler {
@@ -28,6 +32,7 @@ class RefreshWorker(context: Context, parameters: WorkerParameters) : CoroutineW
         OneTimeWorkRequestBuilder<RefreshWorker>()
           .setInputData(workDataOf(SOURCE_ID to sourceId))
           .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+          .setBackoffCriteria(BackoffPolicy.LINEAR, RETRY_SECONDS, TimeUnit.SECONDS)
           .addTag(TAG)
           .build()
       val policy = if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
@@ -42,6 +47,8 @@ class RefreshWorker(context: Context, parameters: WorkerParameters) : CoroutineW
   private companion object {
     const val SOURCE_ID = "sourceId"
     const val TAG = "myra-index"
+    /** The delay grows by this much each time, so a long film is not polled every few seconds. */
+    const val RETRY_SECONDS = 30L
   }
 }
 

@@ -21,7 +21,7 @@ import org.junit.Test
 
 /** Focus rules from DESIGN.md: focus is never lost and Back returns to where it was. */
 class NavigationTest : TvTest() {
-  private val recommended = "recommended:movie|the last orbit|2025"
+  private val firstPoster = "recent:movie|the last orbit|2025"
 
   private fun focusedTag(): String = rule.onNode(isFocused()).fetchSemanticsNode().config[SemanticsProperties.TestTag]
 
@@ -33,7 +33,7 @@ class NavigationTest : TvTest() {
   @Test
   fun backFromTitlePageRestoresTheCardAndRowScroll() {
     launch()
-    press(Key.DirectionDown, 3)
+    press(Key.DirectionDown, 2)
     press(Key.DirectionRight, 6)
     val tag = focusedTag()
     val left = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.left
@@ -53,7 +53,7 @@ class NavigationTest : TvTest() {
       @Composable override fun Screen() = Box(Modifier.testTag("player"))
     }
     launch(playback = player)
-    press(Key.DirectionDown, 3)
+    press(Key.DirectionDown, 2)
     press(Key.DirectionRight, 2)
     val tag = focusedTag()
     rule.runOnUiThread { player.active = true }
@@ -68,12 +68,12 @@ class NavigationTest : TvTest() {
   @Test
   fun rowsRememberTheirOwnPosition() {
     launch()
-    press(Key.DirectionDown, 3)
+    press(Key.DirectionDown, 2)
     press(Key.DirectionRight, 2)
     press(Key.DirectionDown)
     press(Key.DirectionUp)
     press(Key.DirectionLeft, 2)
-    assertFocused(recommended)
+    assertFocused(firstPoster)
   }
 
   @Test
@@ -109,23 +109,23 @@ class NavigationTest : TvTest() {
   @Test
   fun longOkOpensTheMenuWithoutChoosingAndReturnsFocus() {
     launch()
-    press(Key.DirectionDown, 3)
+    press(Key.DirectionDown, 2)
     longPressOk()
     rule.onNodeWithText("Add to Watchlist").assertExists()
     assertFocused("menu:0")
     back()
-    assertFocused(recommended)
+    assertFocused(firstPoster)
     assertTrue(played.isEmpty())
   }
 
   @Test
   fun leftFromTheFirstCardOpensTheRailAndRightReturns() {
     launch()
-    press(Key.DirectionDown, 3)
+    press(Key.DirectionDown, 2)
     press(Key.DirectionLeft)
     assertFocused("rail:home")
     press(Key.DirectionRight)
-    assertFocused(recommended)
+    assertFocused(firstPoster)
   }
 
   @Test
@@ -161,7 +161,8 @@ class NavigationTest : TvTest() {
   @Test
   fun removingTheFocusedCardKeepsFocusInItsRow() {
     launch()
-    press(Key.DirectionDown, 5)
+    // The watchlist follows the library and genre rows.
+    press(Key.DirectionDown, 17)
     press(Key.DirectionRight, 4)
     val removed = focusedTag()
     longPressOk()
@@ -184,7 +185,7 @@ class NavigationTest : TvTest() {
   @Test
   fun versionsIsAChildMenuAndRestoresThePoster() {
     launch()
-    press(Key.DirectionDown, 3)
+    press(Key.DirectionDown, 2)
     longPressOk()
     press(Key.DirectionDown, 2)
     press(Key.DirectionRight)
@@ -196,7 +197,7 @@ class NavigationTest : TvTest() {
     back()
     assertFocused("menu:2")
     back()
-    assertFocused(recommended)
+    assertFocused(firstPoster)
     assertTrue(played.isEmpty())
   }
 
@@ -218,7 +219,7 @@ class NavigationTest : TvTest() {
   @Test
   fun titleRatingAndNoteReturnToTheOpeningControl() {
     launch()
-    press(Key.DirectionDown, 3)
+    press(Key.DirectionDown, 2)
     press(Key.DirectionCenter)
     press(Key.DirectionUp)
     assertFocused("rating")

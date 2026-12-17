@@ -23,6 +23,8 @@ data class SourceEntity(
   val scanStarted: Long? = null,
   /** When every folder was last read. [lastScan] also counts scans with failed folders. */
   val lastCompleteScan: Long? = null,
+  /** The Home library this source belongs to; null takes it from the name and address. */
+  val library: String? = null,
 )
 
 /** One video file. Times are epoch milliseconds. */

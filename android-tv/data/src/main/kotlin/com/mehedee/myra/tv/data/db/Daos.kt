@@ -63,6 +63,13 @@ interface TitleDao {
   )
   suspend fun needingMetadata(now: Long, limit: Int): List<String>
 
+  /** Those of [ids] that a lookup is due for. */
+  @Query(
+    """SELECT t.id FROM titles t LEFT JOIN metadata m ON m.titleId = t.id
+    WHERE t.id IN (:ids) AND (m.titleId IS NULL OR (m.retryAt IS NOT NULL AND m.retryAt <= :now))"""
+  )
+  suspend fun stillNeedingMetadata(ids: List<String>, now: Long): List<String>
+
   @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(titles: List<TitleEntity>)
   @Upsert suspend fun upsert(titles: List<TitleEntity>)
 
@@ -88,8 +95,15 @@ interface FileDao {
   @Query("SELECT * FROM files WHERE url IN (:urls)") suspend fun get(urls: List<String>): List<FileEntity>
   @Query("SELECT * FROM files WHERE titleId = :titleId") suspend fun forTitle(titleId: String): List<FileEntity>
 
-  @Query("UPDATE files SET generation = :generation WHERE sourceId = :sourceId AND folderUrl = :folderUrl")
-  suspend fun keepFolder(sourceId: String, folderUrl: String, generation: Long)
+  /**
+   * Keeps the files of a folder's last listing, read at generation [from] or later. Older rows had
+   * already left that listing and stay stale, also when the scan that saw them go did not finish.
+   */
+  @Query(
+    """UPDATE files SET generation = :generation
+    WHERE sourceId = :sourceId AND folderUrl = :folderUrl AND generation >= :from"""
+  )
+  suspend fun keepFolder(sourceId: String, folderUrl: String, from: Long, generation: Long)
 
   @Query(
     """SELECT * FROM files WHERE sourceId = :sourceId AND generation != :generation AND url > :after

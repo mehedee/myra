@@ -1,5 +1,36 @@
 # Myra TV changelog
 
+## 0.2.0
+
+Home is reorganised around your own servers, and three remote-control faults are fixed.
+
+Home, top to bottom:
+
+- Continue Watching, New on your servers and Top rated (TMDB 7.5 or more, from at least 500 votes).
+- A row for each library: English 1080p, Hindi, Bangla, South Indian, Korean, Animation and IMDb Top 250. Any other source has a row with its own name.
+- Rows for Action, Thriller, Comedy, Drama, Science Fiction, Horror and Family.
+- Each film or show appears once, in its best release, and unwatched titles come first. Only the same TMDB title is merged.
+- "New on your servers" lists titles by when they first appeared. New episodes are in New Episodes.
+- Home hides releases below 720p. They stay in Movies, Series and Search.
+- Classic films stay on Home. To hide titles from before 2000, use Settings, Home.
+- Tonight's pick at the top now stays the same all evening, until 5 am. Press "Not tonight" for another one.
+- Titles that exist only in 3D are never suggested, wherever their source is filed.
+- Settings, Home, Customise Home arranges, hides and pins the new rows.
+
+Movies and Series:
+
+- New chips choose a library or a genre.
+- Sort by Recently added, Rating, Year or Name. Each page remembers your choice.
+
+Fixed:
+
+- Films no longer compete with indexing: it pauses while Myra or VLC plays, and continues afterwards.
+- Home rows you arrange on the TV keep the category order and hidden sections from your Mac.
+- Back in the player works at the first press, also while a film is loading.
+- Left from Play, or from the first item of a row, opens the menu at the first press.
+
+To move a source to another Home row, open Settings, Sources, the source, then Home row.
+
 ## 0.1.0
 
 The first Myra TV release for Google TV.

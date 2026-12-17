@@ -159,10 +159,15 @@ val pickMoods = listOf(
 
 data class Pick(val card: TitleCard, val reason: String, val minutes: Int?)
 
-enum class Facet { Genre, Language, Year, Quality, Source }
+enum class Facet { Library, Genre, Language, Year, Quality, Source }
+
+/** The order of a browse page. */
+enum class BrowseSort(val label: String) { RECENT("Recently added"), RATING("Rating"), YEAR("Year"), NAME("Name") }
 
 data class BrowseFilter(
+  /** A genre chip, or "All". */
   val category: String = "All",
   val values: Map<Facet, String> = emptyMap(),
   val unwatchedOnly: Boolean = false,
+  val sort: BrowseSort = BrowseSort.RECENT,
 )

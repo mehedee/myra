@@ -40,6 +40,10 @@ interface LibraryUiSource {
   fun facets(kind: TitleKind): Flow<Map<Facet, List<String>>>
   fun browse(kind: TitleKind, filter: BrowseFilter): Flow<PagingData<TitleCard>>
 
+  /** The saved order of one browse page. */
+  suspend fun browseSort(kind: TitleKind): BrowseSort = BrowseSort.RECENT
+  suspend fun saveBrowseSort(kind: TitleKind, sort: BrowseSort) {}
+
   /** Short indexing status ("Indexing 1,240 files"), or null when idle. */
   fun indexingStatus(): Flow<String?>
 

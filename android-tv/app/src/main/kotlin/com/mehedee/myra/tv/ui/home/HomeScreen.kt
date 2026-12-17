@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -31,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -63,6 +65,7 @@ import com.mehedee.myra.tv.ui.model.HomeRow
 import com.mehedee.myra.tv.ui.model.RowStyle
 import com.mehedee.myra.tv.ui.model.TitleCard
 import com.mehedee.myra.tv.ui.shell.FocusMemory
+import com.mehedee.myra.tv.ui.shell.leftOpensRail
 import com.mehedee.myra.tv.ui.shell.LocalShell
 import com.mehedee.myra.tv.ui.shell.Load
 import com.mehedee.myra.tv.ui.shell.PageFocus
@@ -85,6 +88,8 @@ private fun cardKey(row: String, id: String) = "$row:$id"
 
 private fun HomeRow.keys(): List<String> =
   if (style == RowStyle.Moods) moods.map { cardKey(id, it.id) } else items.map { cardKey(id, it.id) }
+
+private fun HomeFeed.firstRowKey(): String = rows.firstOrNull()?.keys()?.firstOrNull() ?: HERO_KEY
 
 @Composable
 fun HomeScreen() {
@@ -117,7 +122,7 @@ fun HomeScreen() {
 @Composable
 private fun HomeContent(feed: HomeFeed) {
   val shell = LocalShell.current
-  val memory = rememberFocusMemory(if (feed.hero != null) HERO_KEY else feed.rows.first().keys().first())
+  val memory = rememberFocusMemory(if (feed.hero != null) HERO_KEY else feed.firstRowKey())
   val list = rememberLazyListState()
   val scope = rememberCoroutineScope()
   val cards = remember(feed) {
@@ -140,23 +145,42 @@ private fun HomeContent(feed: HomeFeed) {
 
   // Focus is never lost: when the focused card leaves its row, move to a neighbour.
   val order = remember(memory) { HashMap<String, List<String>>() }
+  // The last focused key of each row, for a Home without a hero.
+  val lastInRow = remember(memory) { HashMap<String, String>() }
+  LaunchedEffect(memory) { snapshotFlow { memory.key }.collect { lastInRow[it.substringBefore(':')] = it } }
   LaunchedEffect(feed) {
     val key = memory.key
     val rowId = key.substringBefore(':')
     val now = feed.rows.firstOrNull { it.id == rowId }?.keys().orEmpty()
-    if (rowId != "hero" && key !in now) {
-      val index = order[rowId]?.indexOf(key) ?: 0
-      memory.key = now.getOrNull(index.coerceIn(0, maxOf(0, now.lastIndex))) ?: HERO_KEY
-      if (shell.menu == null) memory.restore()
+    val hero = feed.hero
+    val moved = when {
+      rowId == "hero" && hero == null -> feed.firstRowKey()
+      // A resume card has no "Not tonight".
+      key == "hero:dismiss" && hero?.card?.resume != null -> HERO_KEY
+      rowId == "hero" || key in now -> null
+      else -> {
+        val index = order[rowId]?.indexOf(key) ?: 0
+        now.getOrNull(index.coerceIn(0, maxOf(0, now.lastIndex)))
+          ?: if (hero != null) HERO_KEY else feed.firstRowKey()
+      }
     }
     feed.rows.forEach { order[it.id] = it.keys() }
+    if (moved != null) {
+      memory.key = moved
+      if (rowId == "hero" && hero == null) list.scrollToItem(0)
+      if (shell.menu == null && !shell.railFocused) memory.restore()
+    }
   }
 
   DisposableEffect(memory) {
     val back: () -> Boolean = {
-      val wasInRows = inRows.value
+      // Up to the hero, or without one to the first row; from there Back leaves the page.
+      val first = currentFeed.rows.firstOrNull()
+      val hero = currentFeed.hero != null
+      val wasInRows = if (hero) inRows.value else first != null && memory.key.substringBefore(':') != first.id
       if (wasInRows) {
-        memory.key = HERO_KEY
+        memory.key = if (hero) HERO_KEY
+        else lastInRow[first!!.id]?.takeIf { it in first.keys() } ?: currentFeed.firstRowKey()
         scope.launch {
           list.scrollToItem(0)
           memory.restore()
@@ -284,7 +308,7 @@ private fun HeroButtons(card: TitleCard, memory: FocusMemory) {
       if (card.resume != null) "Resume" else "Play",
       onClick = { shell.playCard(card) },
       icon = MyraIcons.play,
-      modifier = Modifier.focusRequester(play).remembersFocus(memory, HERO_KEY).testTag("hero:play"),
+      modifier = Modifier.leftOpensRail().focusRequester(play).remembersFocus(memory, HERO_KEY).testTag("hero:play"),
     )
     PillButton("Details", { shell.open(card) }, Modifier.remembersFocus(memory, "hero:details"), MyraIcons.info)
     val scope = rememberCoroutineScope()
@@ -294,6 +318,20 @@ private fun HeroButtons(card: TitleCard, memory: FocusMemory) {
       modifier = Modifier.remembersFocus(memory, "hero:watchlist"),
       icon = if (card.watchlisted) MyraIcons.bookmarkFilled else MyraIcons.plus,
     )
+    // Only a suggestion can be turned down; what is half watched stays.
+    if (card.resume == null) {
+      PillButton(
+        "Not tonight",
+        onClick = {
+          scope.launch {
+            // The button may go with the hero, so focus returns to Play first.
+            runCatching { play.requestFocus() }
+            shell.source.deferPick(card.id)
+          }
+        },
+        modifier = Modifier.remembersFocus(memory, "hero:dismiss").testTag("hero:dismiss"),
+      )
+    }
   }
 }
 
@@ -333,19 +371,20 @@ private fun RowSection(row: HomeRow, page: FocusMemory) {
         }),
       ) {
         if (row.style == RowStyle.Moods) {
-          items(row.moods, key = { it.id }) { mood ->
+          itemsIndexed(row.moods, key = { _, mood -> mood.id }) { index, mood ->
             val key = cardKey(row.id, mood.id)
             Chip(
               mood.label,
               mood.selected,
               onClick = { shell.showPick(mood.id) },
-              modifier = Modifier.remembersFocus(page, key).remembersFocus(inRow, key).testTag(key),
+              modifier = Modifier.leftOpensRail(index == 0).remembersFocus(page, key).remembersFocus(inRow, key)
+                .testTag(key),
             )
           }
         } else {
-          items(row.items, key = { it.id }) { card ->
+          itemsIndexed(row.items, key = { _, card -> card.id }) { index, card ->
             val key = cardKey(row.id, card.id)
-            val modifier = Modifier.remembersFocus(page, key).remembersFocus(inRow, key).testTag(key)
+            val modifier = Modifier.leftOpensRail(index == 0).remembersFocus(page, key).remembersFocus(inRow, key).testTag(key)
             if (row.style == RowStyle.Landscape) {
               LandscapeTile(
                 card,

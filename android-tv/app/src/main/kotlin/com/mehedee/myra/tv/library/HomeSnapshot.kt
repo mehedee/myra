@@ -1,6 +1,7 @@
 package com.mehedee.myra.tv.library
 
 import com.mehedee.myra.tv.core.HomeCategoryPreferences
+import com.mehedee.myra.tv.core.home.HomeFilters
 import com.mehedee.myra.tv.ui.model.RowStyle
 import java.io.File
 import org.json.JSONArray
@@ -13,13 +14,15 @@ internal data class HomeSnapshot(
   val rows: List<Row>,
   /** [stamp] of the Home choices these rows follow. */
   val choices: String = "",
+  /** The evening the hero was picked for. */
+  val evening: String = "",
 ) {
   data class Row(val id: String, val title: String, val style: RowStyle, val ids: List<String>)
 
   val titleIds: List<String> get() = (listOfNotNull(hero) + rows.flatMap { it.ids }).distinct()
 
   fun write(file: File) {
-    val json = JSONObject().put("hero", hero).put("eyebrow", eyebrow).put("choices", choices).put("rows", JSONArray(rows.map {
+    val json = JSONObject().put("hero", hero).put("eyebrow", eyebrow).put("choices", choices).put("evening", evening).put("rows", JSONArray(rows.map {
       JSONObject().put("id", it.id).put("title", it.title).put("style", it.style.name).put("ids", JSONArray(it.ids))
     }))
     val temporary = File(file.path + ".tmp")
@@ -29,11 +32,12 @@ internal data class HomeSnapshot(
 
   companion object {
     /** Changes when any Home choice does, also after an import. */
-    fun stamp(preferences: HomeCategoryPreferences?): String {
+    fun stamp(preferences: HomeCategoryPreferences?, filters: HomeFilters = HomeFilters()): String {
       val value = preferences ?: HomeCategoryPreferences()
       return listOf(
         value.order.joinToString(), value.hidden.sorted().joinToString(), value.pinned.sorted().joinToString(),
         value.hiddenSections.orEmpty().sorted().joinToString(), value.sectionOrder.orEmpty().joinToString(),
+        filters.hideBelow720p.toString(), filters.hideBefore2000.toString(),
       ).joinToString("|")
     }
 
@@ -51,6 +55,7 @@ internal data class HomeSnapshot(
             (0 until ids.length()).map(ids::getString))
         },
         json.optString("choices"),
+        json.optString("evening"),
       )
     }.getOrNull()
   }

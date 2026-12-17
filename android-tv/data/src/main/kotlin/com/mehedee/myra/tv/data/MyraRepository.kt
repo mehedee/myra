@@ -19,6 +19,7 @@ import com.mehedee.myra.tv.core.SeriesOutline
 import com.mehedee.myra.tv.core.SkipMarkers
 import com.mehedee.myra.tv.core.Title
 import com.mehedee.myra.tv.core.UrlBoundary
+import com.mehedee.myra.tv.core.home.SourceLibraries
 import com.mehedee.myra.tv.data.archive.ArchiveService
 import com.mehedee.myra.tv.data.archive.ImportMode
 import com.mehedee.myra.tv.data.archive.ImportPreview
@@ -31,6 +32,7 @@ import com.mehedee.myra.tv.data.index.DirectoryFetcher
 import com.mehedee.myra.tv.data.index.Fetched
 import com.mehedee.myra.tv.data.index.IndexProgress
 import com.mehedee.myra.tv.data.index.LibraryIndexer
+import com.mehedee.myra.tv.data.index.PlaybackGate
 import com.mehedee.myra.tv.data.index.RefreshScheduler
 import com.mehedee.myra.tv.data.index.RefreshWorker
 import com.mehedee.myra.tv.data.setup.SetupActions
@@ -46,11 +48,14 @@ import com.mehedee.myra.tv.data.tmdb.TokenStore
 import com.mehedee.myra.tv.data.tmdb.toMetadata
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
@@ -75,13 +80,18 @@ class MyraRepository internal constructor(
   private val fetcher: DirectoryFetcher = DirectoryFetcher(),
   tmdb: TmdbClient = TmdbClient(),
   private val clock: () -> Long = System::currentTimeMillis,
+  /** Closed while something plays. */
+  val playback: PlaybackGate = PlaybackGate(),
 ) {
   private val personal = PersonalStore(db)
   private val writer = LibraryWriter(db, personal)
-  private val indexer = LibraryIndexer(db, writer, fetcher, clock)
+  private val indexer = LibraryIndexer(db, writer, fetcher, clock, gate = playback)
   private val archives = ArchiveService(db, personal, writer, backups, clock)
   private val metadata = MetadataService(tmdb, db.metadata(), clock)
   private val enriching = Mutex()
+  private val lookingUp = MutableStateFlow(false)
+  /** True while a batch of TMDB lookups runs. */
+  val enrichingBatch: StateFlow<Boolean> = lookingUp.asStateFlow()
 
   // Sources and refresh
 
@@ -117,7 +127,7 @@ class MyraRepository internal constructor(
       require(db.sources().all().none { it.url == address && it.id != id }) { "This source was already added." }
       if (old.url != address) {
         val overlapping = dropIndex(old, address)
-        db.sources().update(SourceEntity(id, name.trim(), address, old.position))
+        db.sources().update(SourceEntity(id, name.trim(), address, old.position, library = old.library))
         overlapping + id
       } else {
         db.sources().update(old.copy(name = name.trim()))
@@ -125,6 +135,13 @@ class MyraRepository internal constructor(
       }
     }
     rescan.forEach(::restart)
+  }
+
+  /** Puts a source in another Home library; null goes back to the one its name says. */
+  suspend fun setSourceLibrary(id: String, library: String?) = withContext(Dispatchers.IO) {
+    val label = library?.trim()?.takeIf { it.isNotEmpty() && it.length <= 300 }
+    db.withTransaction { db.sources().get(id)?.let { db.sources().update(it.copy(library = label)) } }
+    Unit
   }
 
   /** Removes a source and its indexed files. Watchlist, history and ratings stay. */
@@ -136,6 +153,7 @@ class MyraRepository internal constructor(
       db.sources().delete(id)
       others
     }
+    owed.remove(id)
     indexer.forget(id)
     overlapping.forEach(::restart)
   }
@@ -171,14 +189,18 @@ class MyraRepository internal constructor(
 
   /** Cancels running work for a source and queues a fresh scan. */
   private fun restart(sourceId: String) {
+    owed.remove(sourceId)
     indexer.forget(sourceId)
     indexer.queued(sourceId)
     scheduler.enqueue(sourceId, replace = true)
   }
 
   fun refresh(sourceId: String) {
+    // Work that waits out a retry delay is replaced, so that a refresh asked for starts now.
+    val waiting = isDeferred(sourceId)
+    owed.remove(sourceId)
     indexer.queued(sourceId)
-    scheduler.enqueue(sourceId)
+    scheduler.enqueue(sourceId, replace = waiting)
   }
 
   suspend fun refreshAll() = withContext(Dispatchers.IO) { db.sources().all().forEach { refresh(it.id) } }
@@ -191,12 +213,27 @@ class MyraRepository internal constructor(
         db.sources().update(it.copy(scanGeneration = null, scanStarted = null))
       }
     }
+    owed.remove(sourceId)
     indexer.forget(sourceId)
   }
 
-  /** The work of one refresh: scan, then follow-ups that need a fresh catalogue. */
+  /** Sources that are scanned but whose follow-ups wait for playback to end. */
+  private val owed: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+  /** True when the last [scanNow] of [sourceId] left work behind because something plays. */
+  internal fun isDeferred(sourceId: String) = indexer.isPaused(sourceId) || sourceId in owed
+
+  /**
+   * The work of one refresh: scan, then follow-ups that need a fresh catalogue. It never waits for
+   * playback to end; [isDeferred] says that it has to run again.
+   */
   internal suspend fun scanNow(sourceId: String): Boolean {
-    val ok = indexer.scan(sourceId)
+    val ok = owed.remove(sourceId) || indexer.scan(sourceId)
+    if (indexer.isPaused(sourceId)) return false
+    if (playback.isPlaying) {
+      owed.add(sourceId)
+      return ok
+    }
     quietly { archives.migrateIdentities() }
     // Once for a whole Refresh All: after its last source.
     if (!progress.value.isRunning) quietly { archives.autoBackup() }
@@ -424,26 +461,46 @@ class MyraRepository internal constructor(
     metadata.lookup(detail.title, correction(detail.title), token, refresh)
   }
 
-  /** Looks up a bounded number of new titles. Stops at the first token, quota or network problem. */
-  suspend fun enrichPending(limit: Int = 50): Int = withContext(Dispatchers.IO) {
+  /**
+   * Looks up a bounded number of new titles, those of [priority] first. Stops at the first token,
+   * quota or network problem, and when playback starts.
+   */
+  suspend fun enrichPending(limit: Int = 50, priority: List<String> = emptyList()): Int = withContext(Dispatchers.IO) {
     enriching.withLock {
       val token = tokens.read()
-      if (token.isEmpty()) return@withLock 0
-      var found = 0
-      for (id in db.titles().needingMetadata(clock(), limit)) {
-        val title = title(id)?.title ?: continue
-        try {
-          if (metadata.lookup(title, correction(title), token) != null) found++
-        } catch (_: AmbiguousMatchException) {
-          // Recorded with a retry time; Correct Match settles it.
-        } catch (error: TmdbException) {
-          if (error.status != 404) break
-        } catch (_: IOException) {
-          break
+      if (token.isEmpty() || playback.isPlaying) return@withLock 0
+      lookingUp.value = true
+      try {
+        var found = 0
+        for (id in pendingLookups(limit, priority)) {
+          if (playback.isPlaying) break
+          val title = title(id)?.title ?: continue
+          try {
+            if (metadata.lookup(title, correction(title), token) != null) found++
+          } catch (_: AmbiguousMatchException) {
+            // Recorded with a retry time; Correct Match settles it.
+          } catch (error: TmdbException) {
+            if (error.status != 404) break
+          } catch (_: IOException) {
+            break
+          }
         }
+        found
+      } finally {
+        lookingUp.value = false
       }
-      found
     }
+  }
+
+  private suspend fun pendingLookups(limit: Int, priority: List<String>): List<String> {
+    val now = clock()
+    val first = ArrayList<String>()
+    for (chunk in priority.chunked(SQL_CHUNK)) {
+      if (first.size >= limit) break
+      val due = db.titles().stillNeedingMetadata(chunk, now).toHashSet()
+      chunk.filterTo(first) { it in due }
+    }
+    return (first + db.titles().needingMetadata(now, limit)).distinct().take(limit)
   }
 
   /**
@@ -573,8 +630,10 @@ class MyraRepository internal constructor(
     preferredQuality = data.titleQualities?.get(id),
   )
 
-  private fun SourceEntity.source() =
-    Source(id, name, url, lastScan, lastProblem, lastError, failedFolders, consecutiveFailures)
+  private fun SourceEntity.source() = Source(
+    id, name, url, lastScan, lastProblem, lastError, failedFolders, consecutiveFailures,
+    library ?: SourceLibraries.defaultFor(name, url),
+  )
 
   private fun TitleRow.summary() = TitleSummary(
     id, name, year, if (kind == Kind.SERIES.id) Kind.SERIES else Kind.MOVIE,
@@ -596,7 +655,7 @@ class MyraRepository internal constructor(
         instance ?: context.applicationContext.let { app ->
           MyraRepository(
             app, MyraDatabase.open(app), EncryptedTokenStore(app), RefreshWorker.Scheduler(app),
-            File(app.filesDir, "backups"),
+            File(app.filesDir, "backups"), playback = PlaybackGate.shared,
           ).also { instance = it }
         }
       }

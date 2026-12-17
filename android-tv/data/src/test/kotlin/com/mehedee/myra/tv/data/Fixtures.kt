@@ -26,12 +26,15 @@ class FixtureServer : AutoCloseable {
   val requests = ConcurrentHashMap<String, AtomicInteger>()
   val active = AtomicInteger()
   val peak = AtomicInteger()
+  /** Runs for each request, with its path. */
+  @Volatile var onRequest: (String) -> Unit = {}
 
   init {
     server.dispatcher = object : Dispatcher() {
       override fun dispatch(request: RecordedRequest): MockResponse {
         val path = request.path.orEmpty()
         requests.getOrPut(path) { AtomicInteger() }.incrementAndGet()
+        onRequest(path)
         val now = active.incrementAndGet()
         peak.accumulateAndGet(now, ::maxOf)
         Thread.sleep(20)

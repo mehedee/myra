@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.runtime.CompositionLocalProvider
+import com.mehedee.myra.tv.data.index.PlaybackGate
 import com.mehedee.myra.tv.library.RepositoryLibrary
 import com.mehedee.myra.tv.playback.DeepLinks
 import com.mehedee.myra.tv.playback.LocalVlcStarter
@@ -67,6 +68,8 @@ class MainActivity : ComponentActivity() {
 
   override fun onResume() {
     super.onResume()
+    // Myra in front means VLC is not; a result it never sent must not hold indexing.
+    PlaybackGate.shared.external(false)
     // An install question that arrived while Myra was in the background opens now.
     (application as MyraApplication).updater.resumed()
   }

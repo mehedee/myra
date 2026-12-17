@@ -7,6 +7,8 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import coil3.SingletonImageLoader
 import com.mehedee.myra.tv.data.MyraRepository
+import com.mehedee.myra.tv.data.index.PlaybackGate
+import com.mehedee.myra.tv.playback.PreferencesVlcStore
 import com.mehedee.myra.tv.library.LibraryData
 import com.mehedee.myra.tv.playback.PlaybackRecorder
 import com.mehedee.myra.tv.playback.WatchNextSink
@@ -68,6 +70,8 @@ class MyraApplication : Application() {
   override fun onCreate() {
     super.onCreate()
     SingletonImageLoader.setSafe { myraImageLoader(this) }
+    // A worker may start this process again while VLC still plays.
+    PreferencesVlcStore(this).peek()?.let { PlaybackGate.shared.external(true, since = it.session) }
     ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
       override fun onStart(owner: LifecycleOwner) = repository.setForeground(true)
       override fun onStop(owner: LifecycleOwner) = repository.setForeground(false)

@@ -3,6 +3,7 @@
 package com.mehedee.myra.tv.playback
 
 import androidx.lifecycle.SavedStateHandle
+import com.mehedee.myra.tv.data.index.PlaybackGate
 import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.EntertainmentPreferences
 import com.mehedee.myra.tv.core.Kind
@@ -28,6 +29,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -163,10 +165,11 @@ class PlaybackTest {
     rows: Rows = Rows(),
     store: PendingVlcStore = MemoryVlcStore(),
     data2: LibraryData? = null,
+    gate: PlaybackGate = PlaybackGate(),
   ) = PlaybackController(
     data2 ?: data, (data2 ?: data)?.let { PlaybackRecorder(it, rows, backgroundScope) }, rows, { PlayerPreferences() },
     kotlinx.coroutines.CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)),
-    state, { messages.add(it) }, { TODAY }, store, { 1_000 },
+    state, { messages.add(it) }, { TODAY }, store, { 1_000 }, gate,
   )
 
   @Test fun linksPlayOrOpenAndIgnoreUnknownFiles() = runTest {
@@ -209,6 +212,21 @@ class PlaybackTest {
     assertEquals(PlayerEngine.MYRA, switched.preferences.defaultEngine)
     restored.close(switched.id)
     assertNull(controller(data, state).session)
+  }
+
+  @Test fun backgroundWorkWaitsWhileVlcPlays() = runTest {
+    val gate = PlaybackGate { 1_000 }
+    val controller = controller(FakeData(listOf(dune(hd))), gate = gate)
+    controller.play("movie|dune|2021", null, vlc = true)
+    testScheduler.runCurrent()
+    val session = controller.session!!
+    assertFalse(gate.isPlaying)
+    controller.launchVlc(session, session.request) { false }
+    assertFalse(gate.isPlaying)
+    controller.launchVlc(session, session.request) { true }
+    assertTrue(gate.isPlaying)
+    controller.onVlcResult(VlcReturn(60_000, 6_000_000))
+    assertFalse(gate.isPlaying)
   }
 
   @Test fun demoTitlesDoNotPlay() = runTest {

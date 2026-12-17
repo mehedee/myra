@@ -3,6 +3,7 @@ package com.mehedee.myra.tv.library
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.Title
 import com.mehedee.myra.tv.core.home.HomeCatalogueIndex
+import com.mehedee.myra.tv.core.home.SourceLibraries
 import com.mehedee.myra.tv.core.home.TitleRecord
 import com.mehedee.myra.tv.core.home.TitleRecordFactory
 import com.mehedee.myra.tv.core.search.FuzzySearchIndex
@@ -14,9 +15,16 @@ internal class Catalogue private constructor(
   private val keys: Keys,
   /** Season counts of series. */
   val seasons: Map<String, Int>,
+  /** The library of each source id the records were built with. */
+  val libraries: Map<String, String>,
 ) {
-  constructor(index: HomeCatalogueIndex, search: FuzzySearchIndex, seasons: Map<String, Int>) :
-    this(index, Keys(search), seasons)
+  constructor(
+    index: HomeCatalogueIndex, search: FuzzySearchIndex, seasons: Map<String, Int>,
+    libraries: Map<String, String> = emptyMap(),
+  ) : this(index, Keys(search), seasons, libraries)
+
+  /** A record factory that files titles as this catalogue does. */
+  fun factory() = factory(libraries)
 
   /** Shared by every patched copy, so that one release frees the keys for all of them. */
   private class Keys(@Volatile var search: FuzzySearchIndex?)
@@ -36,15 +44,15 @@ internal class Catalogue private constructor(
   fun patched(changed: Collection<TitleRecord>): Catalogue {
     var replaced = false
     for (record in changed) replaced = index.replace(record) || replaced
-    return if (replaced) Catalogue(index, keys, seasons) else this
+    return if (replaced) Catalogue(index, keys, seasons, libraries) else this
   }
 
   /**
    * Records that did not change since [previous] are taken from it, so a rebuild holds one copy of
    * them, not two.
    */
-  class Builder(private var previous: Catalogue? = null) {
-    private val factory = TitleRecordFactory()
+  class Builder(private var previous: Catalogue? = null, private val libraries: Map<String, String> = emptyMap()) {
+    private val factory = factory(libraries)
     private val records = ArrayList<TitleRecord>()
     private val documents = ArrayList<SearchDocument?>()
     private val seasons = HashMap<String, Int>()
@@ -67,7 +75,7 @@ internal class Catalogue private constructor(
      */
     fun build(probe: () -> Unit = {}): Catalogue {
       previous = null
-      return Catalogue(HomeCatalogueIndex(records), FuzzySearchIndex(consumed(probe)), seasons)
+      return Catalogue(HomeCatalogueIndex(records), FuzzySearchIndex(consumed(probe)), seasons, libraries)
     }
 
     private fun consumed(probe: () -> Unit) = Iterable {
@@ -96,6 +104,9 @@ internal class Catalogue private constructor(
   }
 
   companion object {
+    private fun factory(libraries: Map<String, String>) =
+      TitleRecordFactory { libraries[it.sourceId] ?: SourceLibraries.of(it) }
+
     /** Display name, parsed names and about two dozen file names per title. */
     const val SEARCH_NAMES = 27
     /** The display name, the parsed name and the name with its year. */

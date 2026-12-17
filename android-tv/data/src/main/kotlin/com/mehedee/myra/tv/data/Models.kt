@@ -12,6 +12,8 @@ data class Source(
   val lastError: String?,
   val failedFolders: Int,
   val consecutiveFailures: Int,
+  /** The Home library of its titles. */
+  val library: String = name,
 )
 
 enum class TitleSort { NAME, RECENTLY_ADDED, YEAR, RATING }
