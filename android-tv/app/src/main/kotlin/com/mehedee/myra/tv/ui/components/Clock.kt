@@ -2,7 +2,10 @@ package com.mehedee.myra.tv.ui.components
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.tv.material3.Text
@@ -18,11 +21,12 @@ private val hhmm = DateTimeFormatter.ofPattern("HH:mm")
 @Composable
 fun TvClock(modifier: Modifier = Modifier, remaining: Int? = null) {
   val fixed = LocalFixedTime.current
-  val time by produceState(fixed ?: LocalTime.now(), fixed) {
+  var time by remember(fixed) { mutableStateOf(fixed ?: LocalTime.now()) }
+  LaunchedEffect(fixed) {
     if (fixed == null) {
       while (true) {
         delay(60_000L - System.currentTimeMillis() % 60_000L)
-        value = LocalTime.now()
+        time = LocalTime.now()
       }
     }
   }

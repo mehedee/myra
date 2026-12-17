@@ -86,7 +86,7 @@ import com.mehedee.myra.tv.ui.theme.Spacing
 import kotlinx.coroutines.launch
 
 private val stillSize = DpSize(112.dp, 63.dp)
-private val episodeHeight = 76.dp
+private val episodeHeight = 78.dp
 
 @Composable
 fun SeriesScreen(titleId: String) {
@@ -255,7 +255,7 @@ private fun Episodes(
 
   val view = LocalView.current
   var previous by remember { mutableIntStateOf(-1) }
-  Pivot(episodeHeight + 18.dp) {
+  Pivot(episodeHeight + 21.dp) {
     LazyColumn(
       modifier
         .fillMaxWidth()

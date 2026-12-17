@@ -240,7 +240,7 @@ private fun Buttons(detail: TitleDetail, memory: FocusMemory, play: FocusRequest
       .padding(horizontal = Layout.safeX)
       .horizontalScroll(rememberScrollState())
       .padding(6.dp)
-      .focusProperties { enter = { if (it == FocusDirection.Up) play else FocusRequester.Default } }
+      .focusProperties { enter = { play } }
       .focusGroup(),
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
