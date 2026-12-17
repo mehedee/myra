@@ -2,6 +2,7 @@ package com.mehedee.myra.tv.core.recommend
 
 import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.home.TitleRecord
+import java.time.DayOfWeek
 import java.time.ZoneId
 import kotlin.random.Random
 
@@ -50,8 +51,9 @@ data class PickSession(
       zone: ZoneId = ZoneId.systemDefault(),
       mood: MyraMood? = null,
       random: Random = Random.Default,
+      weekend: Set<DayOfWeek> = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY),
     ): PickSession {
-      val context = MyraViewingContext.of(personal, now, zone, mood, random.nextLong())
+      val context = MyraViewingContext.of(personal, now, zone, mood, random.nextLong(), weekend)
       return PickSession(scope, MyraRecommender.recommend(records, personal, context, LIMIT))
     }
   }

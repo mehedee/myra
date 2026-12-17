@@ -2,6 +2,7 @@ package com.mehedee.myra.tv.core.recommend
 
 import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.home.TitleRecord
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -62,12 +63,13 @@ object TonightPlanner {
     var unknown = 0
     var shortest: TonightPlan.Block? = null
     for ((record, reasons) in candidates) {
-      val minutes = record.minutesNeeded
+      // A corrupt duration must neither fit the budget nor wrap the cursor round.
+      val minutes = record.minutesNeeded?.takeIf { it > 0 }?.coerceAtMost(TitleRecord.MAXIMUM_MINUTES)
       if (minutes == null) {
         unknown++
         continue
       }
-      if (blocks.size < MAXIMUM_BLOCKS && cursor + minutes <= limit) {
+      if (blocks.size < MAXIMUM_BLOCKS && minutes <= limit - cursor) {
         blocks.add(TonightPlan.Block(record.id, minutes, cursor, record.isResumable, reasons))
         cursor += minutes
       } else if (shortest == null || minutes < shortest.minutes) {
@@ -89,10 +91,11 @@ object TonightPlanner {
     mood: MyraMood? = null,
     finishBy: Long? = null,
     shuffle: Long = 0,
+    weekend: Set<DayOfWeek> = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY),
   ): TonightRanking {
     val day = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toEpochDay() + ERA_OFFSET
-    val context = MyraViewingContext.of(personal, now, zone, mood, day + shuffle)
-    val limit = if (finishBy == null) LINE_MINUTES else maxOf(1L, (finishBy - now) / 60_000).toInt()
+    val context = MyraViewingContext.of(personal, now, zone, mood, day + shuffle, weekend)
+    val limit = if (finishBy == null) LINE_MINUTES else ((finishBy - now) / 60_000).coerceIn(1L, LINE_MINUTES.toLong()).toInt()
     val moodLimit = mood?.maximumMinutes ?: LINE_MINUTES
     var fitting =
       MyraRecommender.recommend(records, personal, context.copy(availableMinutes = minOf(limit, moodLimit)), RANKED)

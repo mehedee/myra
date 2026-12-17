@@ -210,3 +210,12 @@ class HomeCategoryPreferencesTest {
     assertNull(preferences.settingSectionHidden(HomeSection.RECENT, false).hiddenSections)
   }
 }
+
+class HomeCategoryOrderTest {
+  /** Swift orders by scalar value; UTF-16 order would put the surrogate pair first. */
+  @Test fun equalRatingsSortAsSwiftStrings() {
+    val assignment = HomeCategoryAssignment(HomeCategoryKind.ENGLISH_MOVIES, HomeCategorySource.TMDB, emptySet())
+    val candidates = listOf("\uD835\uDC1A", "\uFF41").map { CategoryCandidate(it, it, 7.0, assignment) }
+    assertEquals(listOf("\uFF41", "\uD835\uDC1A"), HomeCategoryBuilder.categories(candidates, 1).single().titleIds)
+  }
+}

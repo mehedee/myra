@@ -41,7 +41,15 @@ data class TitleRecord(
   val isResumable: Boolean get() = resumePlayed != null
   /** TMDB rating only when TMDB knows the title, else 0, as shelves sort it. */
   val shelfRating: Double get() = metadataRating ?: 0.0
+
+  companion object {
+    /** Longer running times are corrupt. This still exceeds every time budget. */
+    const val MAXIMUM_MINUTES = 100_000
+  }
 }
+
+/** Whole minutes, rounded up and kept within 1 to [TitleRecord.MAXIMUM_MINUTES]. */
+private fun minutes(seconds: Double): Int = ceil(seconds / 60).toInt().coerceIn(1, TitleRecord.MAXIMUM_MINUTES)
 
 /** Builds records and shares equal lists and folder facts between them. Not thread-safe. */
 class TitleRecordFactory {
@@ -63,11 +71,11 @@ class TitleRecordFactory {
         if (result == 0) result = swiftCompare(a.id, b.id)
         result
       }
-    val known = metadata?.runtimeMinutes?.takeIf { it > 0 }
-    val runtime = planned?.duration?.takeIf { it > 0 }?.let { ceil(it / 60).toInt() } ?: known
+    val known = metadata?.runtimeMinutes?.takeIf { it > 0 }?.coerceAtMost(TitleRecord.MAXIMUM_MINUTES)
+    val runtime = planned?.duration?.takeIf { it > 0 }?.let(::minutes) ?: known
     val needed =
       if (resume != null && resume.duration > 0) {
-        maxOf(1, ceil((resume.duration - resume.progressSeconds) / 60).toInt())
+        minutes(resume.duration - resume.progressSeconds)
       } else {
         known
       }

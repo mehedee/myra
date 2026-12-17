@@ -3,6 +3,7 @@ package com.mehedee.myra.tv.core.home
 import com.mehedee.myra.tv.core.HomeCategoryPreferences
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.Title
+import com.mehedee.myra.tv.core.swiftCompare
 
 /** Built-in automatic Home shelves. [id] is the stable category id stored in preferences. */
 enum class HomeCategoryKind(val id: String, val displayName: String, val rule: String) {
@@ -239,9 +240,9 @@ object HomeCategoryBuilder {
 
   private val order = Comparator<Keyed> { a, b ->
     var result = b.rating.compareTo(a.rating)
-    if (result == 0) result = a.folded.compareTo(b.folded)
-    if (result == 0) result = a.name.compareTo(b.name)
-    if (result == 0) result = a.id.compareTo(b.id)
+    if (result == 0) result = swiftCompare(a.folded, b.folded)
+    if (result == 0) result = swiftCompare(a.name, b.name)
+    if (result == 0) result = swiftCompare(a.id, b.id)
     result
   }
 

@@ -60,6 +60,37 @@ private fun recommend(context: MyraViewingContext, personal: EntertainmentPerson
   MyraRecommender.recommend(library, personal, context, limit)
 
 class MyraRecommenderTest {
+  @Test fun fridayNightFollowsTheDevicesWeekend() {
+    val friday = date(23, day = 23)
+    val bangladesh = setOf(DayOfWeek.FRIDAY, DayOfWeek.SATURDAY)
+    val personal = EntertainmentPersonalData()
+    assertEquals(TimeBudget(110, false), MyraViewingContext.of(personal, friday, utc).effectiveMinutes)
+    assertEquals(TimeBudget(160, false), MyraViewingContext.of(personal, friday, utc, weekend = bangladesh).effectiveMinutes)
+    // "hereditary" runs 127 minutes: too long for a weeknight, fine on a weekend.
+    fun picks(weekend: Set<DayOfWeek>) =
+      PickSession.begin(library, personal, "x", friday, utc, random = Random(1), weekend = weekend).picks.map { it.id }
+    assertFalse("hereditary" in picks(setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)))
+    assertTrue("hereditary" in picks(bangladesh))
+    assertFalse("hereditary" in TonightPlanner.rank(library, personal, friday, utc).recommended.map { it.id })
+    assertTrue("hereditary" in TonightPlanner.rank(library, personal, friday, utc, weekend = bangladesh).recommended.map { it.id })
+  }
+
+  @Test fun corruptDurationsNeverFitTheBudget() {
+    val huge = record("huge", listOf("Drama"), null, duration = 1e300, progress = 30.0, played = date(12))
+    val endless = record("endless", listOf("Drama"), Int.MAX_VALUE)
+    assertEquals(TitleRecord.MAXIMUM_MINUTES, huge.runtimeMinutes)
+    assertEquals(TitleRecord.MAXIMUM_MINUTES, huge.minutesNeeded)
+    assertEquals(TitleRecord.MAXIMUM_MINUTES, endless.minutesNeeded)
+    // A record built elsewhere can still hold any Int.
+    val corrupt = endless.copy(id = "corrupt", minutesNeeded = Int.MAX_VALUE)
+    val short = record("short", listOf("Drama"), 30)
+    val now = date(20)
+    val ranked = listOf(short, corrupt, huge, endless).map { MyraRecommendation(it, 1.0, emptyList()) }
+    val plan = TonightPlanner.plan(null, ranked, now, null)
+    assertEquals(listOf("short"), plan.blocks.map { it.titleId })
+    assertEquals(30, plan.endMinute)
+  }
+
   @Test fun excludesWatchedDislikedAndDismissed() {
     val results = recommend(
       context(15).copy(disliked = setOf("hereditary"), dismissed = setOf("amelie")),

@@ -121,11 +121,13 @@ data class MyraViewingContext(
       zone: ZoneId = ZoneId.systemDefault(),
       mood: MyraMood? = null,
       seed: Long = 0,
+      weekend: Set<DayOfWeek> = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY),
     ): MyraViewingContext {
       val feedback = personal.recommendationFeedback
       return MyraViewingContext(
         now = now,
         zone = zone,
+        weekend = weekend,
         mood = mood,
         liked = feedback?.liked.orEmpty(),
         disliked = feedback?.disliked.orEmpty(),
