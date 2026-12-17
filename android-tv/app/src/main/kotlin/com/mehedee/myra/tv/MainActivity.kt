@@ -65,6 +65,17 @@ class MainActivity : ComponentActivity() {
     }
   }
 
+  override fun onResume() {
+    super.onResume()
+    // An install question that arrived while Myra was in the background opens now.
+    (application as MyraApplication).updater.resumed()
+  }
+
+  override fun onPause() {
+    (application as MyraApplication).updater.paused()
+    super.onPause()
+  }
+
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)

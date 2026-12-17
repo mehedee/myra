@@ -19,6 +19,7 @@ import com.mehedee.myra.tv.update.Updater
 @Composable
 fun UpdatesScreen(updater: Updater, onBack: () -> Unit) {
   val state by updater.state.collectAsStateWithLifecycle()
+  val busy by updater.busy.collectAsStateWithLifecycle()
   val button = remember { FocusRequester() }
   fun leave() {
     updater.cancel()
@@ -36,6 +37,7 @@ fun UpdatesScreen(updater: Updater, onBack: () -> Unit) {
     is UpdateState.NeedsPermission -> "Myra ${now.version.versionName} is available"
     is UpdateState.Downloading -> "Downloading Myra ${now.version.versionName}"
     is UpdateState.Installing -> "Installing Myra ${now.version.versionName}"
+    is UpdateState.AwaitingConfirmation -> "Waiting for confirmation"
     is UpdateState.Failed -> "Update"
   }
   val message = when (val now = state) {
@@ -43,14 +45,17 @@ fun UpdatesScreen(updater: Updater, onBack: () -> Unit) {
     is UpdateState.NeedsPermission -> now.message
     is UpdateState.Downloading -> "${(now.progress * 100).toInt()}%"
     is UpdateState.Installing -> "Confirm the install when Android asks."
+    is UpdateState.AwaitingConfirmation -> "Choose Continue to answer Android's install question."
     is UpdateState.Failed -> now.message
     else -> ""
   }
+  // While a try is still ending, nothing may start another one.
   val actions: List<Pair<String, () -> Unit>> = when (state) {
-    is UpdateState.Available -> listOf("Install" to updater::install)
+    is UpdateState.Available -> if (busy) emptyList() else listOf("Install" to updater::install)
     is UpdateState.NeedsPermission -> listOf("Open settings" to updater::openInstallSettings, "Install" to updater::install)
-    is UpdateState.Installing -> listOf("Try again" to updater::install)
-    is UpdateState.Failed -> listOf("Try again" to updater::check)
+    is UpdateState.Installing -> if (busy) emptyList() else listOf("Try again" to updater::install)
+    is UpdateState.AwaitingConfirmation -> listOf("Continue" to updater::confirm)
+    is UpdateState.Failed -> if (busy) emptyList() else listOf("Try again" to updater::check)
     else -> emptyList()
   } + ("Back" to ::leave)
 

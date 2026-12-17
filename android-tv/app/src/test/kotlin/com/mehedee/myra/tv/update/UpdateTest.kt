@@ -1,9 +1,16 @@
 package com.mehedee.myra.tv.update
 
+import android.content.Intent
 import android.content.pm.PackageInstaller
+import androidx.test.core.app.ApplicationProvider
+import com.mehedee.myra.tv.MyraApplication
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -19,6 +26,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 
 /** Any well-formed checksum. */
 private const val SHA = "0a5f8cd6b1d07b91e2a4a4a1b0a3c6f0c9a59f3a5f1c6f9b0d2e7a1c5b6d7e8f"
@@ -91,11 +99,17 @@ class UpdateTest {
 
   private class FakePlatform(var allowed: Boolean = true) : UpdatePlatform {
     var installed: String? = null
+    val files = mutableListOf<File>()
+    /** While set, the copy into the session does not finish. */
+    @Volatile var copying: CountDownLatch? = null
     override val versionCode = 100L
     override val versionName = "0.1.0"
     override fun canInstall() = allowed
     override fun openInstallSettings() = true
-    override fun install(apk: File) {
+    override fun install(apk: File, onSession: (Int) -> Unit) {
+      files += apk
+      onSession(files.size)
+      copying?.await(10, TimeUnit.SECONDS)
       installed = apk.readText()
     }
   }
@@ -111,10 +125,25 @@ class UpdateTest {
     server.enqueue(MockResponse().setBody("new myra"))
   }
 
-  private fun updater(platform: UpdatePlatform) = Updater(
+  private fun updater(platform: UpdatePlatform, io: CoroutineDispatcher = Dispatchers.Unconfined) = Updater(
     UpdateClient(server.url("/release").toString()) { true }, platform, folder.root,
-    CoroutineScope(Dispatchers.Unconfined), Dispatchers.Unconfined,
+    CoroutineScope(Dispatchers.Unconfined), io,
   )
+
+  private fun waitUntil(condition: () -> Boolean) = runBlocking {
+    withTimeout(10_000) { while (!condition()) delay(10) }
+  }
+
+  private fun downloads() = folder.root.listFiles().orEmpty().filter { it.name.startsWith("update-") }
+
+  /** An updater that has checked and is ready to install. */
+  private fun ready(platform: FakePlatform, io: CoroutineDispatcher = Dispatchers.Unconfined): Updater {
+    publish(sha256(folder.newFile().apply { writeText("new myra") }))
+    return updater(platform, io).apply {
+      check()
+      await { it is UpdateState.Available }
+    }
+  }
 
   private fun Updater.await(match: (UpdateState) -> Boolean) = runBlocking {
     withTimeout(10_000) { state.first(match) }
@@ -134,9 +163,10 @@ class UpdateTest {
     platform.allowed = true
     updater.install()
     updater.await { it is UpdateState.Installing }
-    runBlocking { withTimeout(10_000) { while (File(folder.root, APK_NAME).exists()) kotlinx.coroutines.delay(10) } }
+    waitUntil { !updater.busy.value }
+    assertEquals(emptyList<File>(), downloads())
     assertEquals("new myra", platform.installed)
-    updater.installFailed(installMessage(PackageInstaller.STATUS_FAILURE_CONFLICT, null))
+    updater.installFailed(installMessage(PackageInstaller.STATUS_FAILURE_CONFLICT, "INSTALL_FAILED_UPDATE_INCOMPATIBLE"))
     assertTrue((updater.state.value as UpdateState.Available).message!!.contains("different key"))
   }
 
@@ -149,6 +179,112 @@ class UpdateTest {
     updater.install()
     updater.await { it is UpdateState.Failed }
     assertEquals(null, platform.installed)
-    assertFalse(File(folder.root, APK_NAME).exists())
+    waitUntil { !updater.busy.value }
+    assertEquals(emptyList<File>(), downloads())
+  }
+
+  @Test fun noSecondTryStartsWhileTheSessionCopyRuns() {
+    val platform = FakePlatform()
+    val copy = CountDownLatch(1).also { platform.copying = it }
+    val updater = ready(platform, Dispatchers.IO)
+    updater.install()
+    updater.await { it is UpdateState.Installing }
+    waitUntil { platform.files.size == 1 }
+    assertTrue(updater.busy.value)
+    updater.install()
+    assertTrue(updater.state.value is UpdateState.Installing)
+    assertEquals(1, platform.files.size)
+
+    // Leaving and checking again waits for the copy, and leaves its file alone.
+    updater.cancel()
+    publish("0".repeat(64))
+    updater.check()
+    assertEquals(UpdateState.Checking, updater.state.value)
+    assertTrue(platform.files[0].exists())
+
+    copy.countDown()
+    updater.await { it is UpdateState.Available }
+    assertEquals("new myra", platform.installed)
+    assertFalse(platform.files[0].exists())
+    assertFalse(updater.busy.value)
+  }
+
+  @Test fun everyTryHasItsOwnFile() {
+    val platform = FakePlatform()
+    val updater = ready(platform)
+    updater.install()
+    waitUntil { !updater.busy.value }
+    val other = File(folder.root, "update-other.apk").apply { writeText("another try's file") }
+    server.enqueue(MockResponse().setBody("new myra"))
+    updater.install()
+    waitUntil { platform.files.size == 2 && !updater.busy.value }
+    assertTrue(platform.files[0].name != platform.files[1].name)
+    assertTrue(other.exists())
+  }
+
+  @Test fun aQuestionThatArrivesInTheBackgroundWaitsForMyra() {
+    val platform = FakePlatform()
+    val updater = ready(platform)
+    updater.install()
+    waitUntil { !updater.busy.value }
+    var shown = 0
+    updater.paused()
+    updater.confirmationNeeded(1) { shown++; true }
+    assertTrue(updater.state.value is UpdateState.AwaitingConfirmation)
+    assertEquals(0, shown)
+    updater.resumed()
+    assertEquals(1, shown)
+    // Closing the question resumes Myra again: only Continue opens it a second time.
+    updater.paused()
+    updater.resumed()
+    assertEquals(1, shown)
+    updater.confirm()
+    assertEquals(2, shown)
+    // A late result of an older session changes nothing.
+    updater.installFailed("old", sessionId = 99)
+    assertTrue(updater.state.value is UpdateState.AwaitingConfirmation)
+    updater.installFailed("The install was cancelled.", sessionId = 1)
+    assertEquals("The install was cancelled.", (updater.state.value as UpdateState.Available).message)
+    updater.confirm()
+    assertEquals(2, shown)
+  }
+
+  @Test fun aQuestionInFrontOpensAtOnceAndAFailureToOpenItIsReported() {
+    val updater = updater(FakePlatform())
+    updater.resumed()
+    var shown = 0
+    updater.confirmationNeeded(7) { shown++; true }
+    assertEquals(1, shown)
+    updater.confirmationNeeded(8) { false }
+    assertTrue(updater.state.value is UpdateState.Failed)
+  }
+
+  @Test fun theReceiverStartsNoActivityWhileMyraIsInTheBackground() {
+    val app = ApplicationProvider.getApplicationContext<MyraApplication>()
+    InstallReceiver().onReceive(
+      app,
+      Intent()
+        .putExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_PENDING_USER_ACTION)
+        .putExtra(Intent.EXTRA_INTENT, Intent("test.CONFIRM")),
+    )
+    assertTrue(app.updater.state.value is UpdateState.AwaitingConfirmation)
+    assertEquals(null, shadowOf(app).nextStartedActivity)
+    app.updater.resumed()
+    assertEquals("test.CONFIRM", shadowOf(app).nextStartedActivity.action)
+  }
+
+  @Test fun onlyASignatureMismatchAdvisesRemovingMyra() {
+    val conflict = PackageInstaller.STATUS_FAILURE_CONFLICT
+    for (detail in listOf(
+      "INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package signatures do not match newer version; ignoring!",
+      "INSTALL_PARSE_FAILED_INCONSISTENT_CERTIFICATES",
+    )) assertTrue(detail, installMessage(conflict, detail).contains("different key"))
+    val other = installMessage(conflict, "INSTALL_FAILED_DUPLICATE_PERMISSION")
+    assertEquals("Android refused the update: INSTALL_FAILED_DUPLICATE_PERMISSION", other)
+    assertEquals("Android refused the update.", installMessage(conflict, null))
+    assertEquals(
+      "Android refused the update: INSTALL_PARSE_FAILED_NO_CERTIFICATES",
+      installMessage(PackageInstaller.STATUS_FAILURE_INVALID, "INSTALL_PARSE_FAILED_NO_CERTIFICATES"),
+    )
   }
 }

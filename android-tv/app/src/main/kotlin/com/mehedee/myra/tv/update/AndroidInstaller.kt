@@ -34,14 +34,15 @@ class AndroidInstaller(private val context: Context) : UpdatePlatform {
     false
   }
 
-  override fun install(apk: File) {
+  override fun install(apk: File, onSession: (Int) -> Unit) {
     val installer = context.packageManager.packageInstaller
-    // Sessions left by an earlier try would pile up.
-    installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
     val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
     params.setAppPackageName(context.packageName)
     params.setSize(apk.length())
     val id = installer.createSession(params)
+    onSession(id)
+    // Sessions left by an earlier try would pile up.
+    installer.mySessions.filter { it.sessionId != id }.forEach { runCatching { installer.abandonSession(it.sessionId) } }
     try {
       installer.openSession(id).use { session ->
         session.openWrite(APK_NAME, 0, apk.length()).use { output ->
@@ -61,30 +62,42 @@ class AndroidInstaller(private val context: Context) : UpdatePlatform {
   }
 }
 
+/** Android's words for "the new APK is signed with another key than the installed one". */
+private val SIGNATURE_MISMATCH = Regex(
+  "UPDATE_INCOMPATIBLE|INCONSISTENT_CERTIFICATES|signatures? (do|does) not match|(signature|certificate) mismatch",
+  RegexOption.IGNORE_CASE,
+)
+
 /** What to tell the viewer about a [PackageInstaller] status. */
 fun installMessage(status: Int, detail: String?): String = when {
   status == PackageInstaller.STATUS_FAILURE_ABORTED -> "The install was cancelled."
-  status == PackageInstaller.STATUS_FAILURE_CONFLICT ||
-    detail.orEmpty().contains("UPDATE_INCOMPATIBLE") || detail.orEmpty().contains("signatures do not match") ->
+  SIGNATURE_MISMATCH.containsMatchIn(detail.orEmpty()) ->
     "Android refused the update because it is signed with a different key than the installed Myra. " +
       "Back up to your phone, remove Myra, then install the new version."
   status == PackageInstaller.STATUS_FAILURE_STORAGE -> "The TV does not have enough free space for the update."
-  else -> "Android could not install the update" + if (detail.isNullOrBlank()) "." else ": $detail"
+  else -> "Android refused the update" + if (detail.isNullOrBlank()) "." else ": $detail"
 }
 
 /** Gets the result of an install session. */
 class InstallReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     val updater = (context.applicationContext as? MyraApplication)?.updater ?: return
+    val session = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
     when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
       PackageInstaller.STATUS_SUCCESS -> Unit
       PackageInstaller.STATUS_PENDING_USER_ACTION -> {
         @Suppress("DEPRECATION")
         val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
-        if (confirm == null) updater.installFailed(installMessage(PackageInstaller.STATUS_FAILURE, null))
-        else context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        if (confirm == null) {
+          updater.installFailed(installMessage(PackageInstaller.STATUS_FAILURE, null), session)
+          return
+        }
+        val app = context.applicationContext
+        updater.confirmationNeeded(session) {
+          runCatching { app.startActivity(Intent(confirm).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+        }
       }
-      else -> updater.installFailed(installMessage(status, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)))
+      else -> updater.installFailed(installMessage(status, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)), session)
     }
   }
 }
