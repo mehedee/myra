@@ -277,6 +277,7 @@ publish_release() {
     -F body=@"$body" "${not_latest[@]}" --silent
 }
 
+! "$dry_run" || printf 'A dry run asks GitHub nothing. A real run reuses a release that exists instead of creating it.\n'
 publish_release "$tag" "Myra TV $version" dist-tv/notes.md
 printf 'The newest Myra TV, currently %s. Myra on the TV updates from this release.\n' "$version" \
   >dist-tv/rolling-notes.md
