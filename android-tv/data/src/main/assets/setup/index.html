@@ -55,6 +55,12 @@ const $ = id => document.getElementById(id);
 const say = text => { $('message').textContent = text; };
 $('code').value = location.hash.slice(1, 7);
 
+// Hiding the app also stops the polling, until a code is accepted again.
+function askForCode(status) {
+  $('app').hidden = true;
+  if (status === 401) { $('code').value = ''; $('code').focus(); }
+}
+
 async function call(path, form, raw) {
   const headers = { 'X-Myra-Code': $('code').value.trim() };
   const options = { headers };
@@ -62,6 +68,7 @@ async function call(path, form, raw) {
   else if (form) { options.method = 'POST'; options.body = new URLSearchParams(form); }
   const response = await fetch(path, options);
   const value = await response.json();
+  if (response.status === 401 || response.status === 429) askForCode(response.status);
   if (!value.ok) throw new Error(value.error);
   return value;
 }
@@ -120,13 +127,16 @@ $('file').onchange = () => run(async () => {
   const file = $('file').files[0];
   if (!file) return;
   if (file.size > 20000000) throw new Error('The file is larger than 20 MB.');
-  const p = (await call('/api/import/preview', null, file)).preview;
+  const uploaded = await call('/api/import/preview', null, file);
+  uploadToken = uploaded.token;
+  const p = uploaded.preview;
   $('preview').textContent = `Watchlist ${p.watchlist}, watched ${p.watched}, history ${p.history}, ` +
     `ratings ${p.ratings}, notes ${p.notes}, collections ${p.collections}, sources ${p.sources}`;
   $('choose').hidden = false;
 });
+let uploadToken = '';
 async function apply(mode) {
-  const value = await call('/api/import/apply', { mode });
+  const value = await call('/api/import/apply', { mode, token: uploadToken });
   $('choose').hidden = true;
   return value;
 }

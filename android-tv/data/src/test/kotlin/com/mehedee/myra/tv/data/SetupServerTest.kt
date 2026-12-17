@@ -19,6 +19,8 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.Socket
+import java.net.URI
 
 class SetupServerTest {
   private var time = 0L
@@ -52,18 +54,18 @@ class SetupServerTest {
 
   @Test
   fun wrongOrMissingCodeIsRejected() {
-    assertEquals(403, call("api/token", wrong(), token).first)
-    assertEquals(403, call("api/token", null, token).first)
-    assertEquals(403, call("api/state", wrong()).first)
-    assertEquals(403, call("api/import/preview", wrong(), "{}".toRequestBody()).first)
+    assertEquals(401, call("api/token", wrong(), token).first)
+    assertEquals(401, call("api/token", null, token).first)
+    assertEquals(401, call("api/state", wrong()).first)
+    assertEquals(401, call("api/import/preview", wrong(), "{}".toRequestBody()).first)
     assertTrue(calls.isEmpty())
   }
 
   @Test
   fun codeInHeaderOrFormRunsActions() {
     assertEquals(200, call("api/token", started.code, token).first)
-    val form = FormBody.Builder().add("code", started.code).add("name", "A & B").add("url", "http://x/y/").build()
-    assertEquals(200, call("api/sources", null, form).first)
+    val form = FormBody.Builder().add("name", "A & B").add("url", "http://x/y/").build()
+    assertEquals(200, call("api/sources?code=${started.code}", null, form).first)
     assertEquals(listOf("token abc", "add A & B http://x/y/"), calls)
     assertEquals("Added source A & B", server.state.value!!.lastAction)
     assertTrue(call("api/state", started.code).second.contains("\"tokenSet\":false"))
@@ -71,18 +73,68 @@ class SetupServerTest {
     assertEquals("${started.url}#${started.code}", server.qrUrl())
   }
 
+  private val export = """{"schemaVersion":1,"sources":[],"personal":{"schemaVersion":1,"watchlist":[],"watched":[],
+    "collections":[],"followed":[],"knownEpisodeIDs":[],"matchCorrections":{},"preferences":{"notifications":false},
+    "history":{}}}"""
+
+  private fun upload(): String {
+    val preview = call("api/import/preview", started.code, export.toRequestBody("application/json".toMediaType()))
+    assertTrue(preview.second, preview.second.contains("\"history\":3"))
+    return Regex("\"token\":\"([0-9a-f]+)\"").find(preview.second)!!.groupValues[1]
+  }
+
+  private fun apply(token: String?): Int {
+    val form = FormBody.Builder().add("mode", "merge")
+    token?.let { form.add("token", it) }
+    return call("api/import/apply", started.code, form.build()).first
+  }
+
   @Test
   fun previewThenApply() {
-    val export = """{"schemaVersion":1,"sources":[],"personal":{"schemaVersion":1,"watchlist":[],"watched":[],
-      "collections":[],"followed":[],"knownEpisodeIDs":[],"matchCorrections":{},"preferences":{"notifications":false},
-      "history":{}}}""".toRequestBody("application/json".toMediaType())
-    val apply = FormBody.Builder().add("mode", "merge").build()
-    assertEquals(400, call("api/import/apply", started.code, apply).first)
-    val preview = call("api/import/preview", started.code, export)
-    assertTrue(preview.second, preview.second.contains("\"history\":3"))
+    assertEquals(400, apply(null))
+    val token = upload()
     assertTrue(calls.isEmpty())
-    assertEquals(200, call("api/import/apply", started.code, apply).first)
+    assertEquals(400, apply(null))
+    assertEquals(200, apply(token))
     assertEquals(listOf("import MERGE"), calls)
+  }
+
+  @Test
+  fun applyOnlyTakesTheLatestPreview() {
+    val first = upload()
+    val second = upload()
+    assertNotEquals(first, second)
+    assertEquals(400, apply(first))
+    assertTrue(calls.isEmpty())
+    assertEquals(200, apply(second))
+  }
+
+  /** Sends only the headers, so the answer must come without the server waiting for a body. */
+  private fun headersOnly(code: String, length: Long): String =
+    Socket("127.0.0.1", URI(started.url).port).use { socket ->
+      socket.soTimeout = 3_000
+      socket.getOutputStream().write(
+        ("POST /api/import/preview HTTP/1.1\r\nHost: 127.0.0.1:${socket.port}\r\nX-Myra-Code: $code\r\n" +
+          "Content-Type: application/json\r\nContent-Length: $length\r\n\r\n").toByteArray()
+      )
+      socket.getInputStream().readBytes().decodeToString()
+    }
+
+  @Test
+  fun refusalsAnswerAndCloseWithoutReadingTheBody() {
+    assertTrue(headersOnly(wrong(), 19_000_000).startsWith("HTTP/1.1 401"))
+    assertTrue(headersOnly(started.code, Long.MAX_VALUE).startsWith("HTTP/1.1 413"))
+    assertTrue(calls.isEmpty())
+  }
+
+  @Test
+  fun requestsWithoutACodeAreNotCountedAsGuesses() {
+    repeat(10) {
+      assertEquals(404, call("favicon.ico", null).first)
+      assertEquals(401, call("api/state", null).first)
+    }
+    assertEquals(started.code, server.state.value!!.code)
+    assertEquals(200, call("api/state", started.code).first)
   }
 
   @Test
