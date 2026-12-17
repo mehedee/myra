@@ -123,11 +123,13 @@ class ArchiveServiceTest {
     repository.setWatched("movie|heat|1995", true)
     repository.setWatched("movie|heat|1995", true)
     val out = repository.exportArchive().decodeToString().replace("\\/", "/")
-    for (leak in listOf("hunter2", "user:", "token=secret", "#part")) assertTrue(leak, leak !in out)
+    // Credentials never leave the TV. A query in text the user wrote (names, notes) is kept, as on the Mac.
+    for (leak in listOf("hunter2", "user:")) assertTrue(leak, leak !in out)
     val exported = ArchiveReader.read(out.toByteArray()).personal
     val id = exported.collections.single().id
     assertEquals(id, java.util.UUID.fromString(id).toString().uppercase())
-    assertEquals("Fav http://library.test/list", exported.collections.single().name)
+    assertTrue(secret !in exported.collections.single().id)
+    assertEquals("Fav http://library.test/list?token=secret#part", exported.collections.single().name)
     assertEquals(setOf("movie|heat|1995"), exported.watched)
   }
 

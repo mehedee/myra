@@ -141,16 +141,18 @@ object PortableIds {
     }
 
   /**
-   * [portableId] for free text such as names and notes: only URLs that carry credentials, a query
-   * or a fragment change, and one that cannot be read is removed rather than exported.
+   * The safety pass for free text such as names and notes: only URL credentials are removed, so a
+   * link the user wrote keeps its query and fragment (the Mac exports notes unchanged). Identities
+   * go through [portableId] in their typed fields before this pass. A URL that cannot be read is
+   * removed only when it may hold credentials.
    */
   fun portableText(value: String): String =
     urls.replace(value) { match ->
       val url = MediaUrl.parse(match.value)
       when {
-        url == null -> "[link removed]"
-        url.userInfo == null && url.query == null && url.fragment == null -> match.value
-        else -> url.copy(userInfo = null, query = null, fragment = null).toString()
+        url == null -> if (match.value.substringAfter("://").substringBefore('/').contains('@')) "[link removed]" else match.value
+        url.userInfo == null -> match.value
+        else -> url.copy(userInfo = null).toString()
       }
     }
 

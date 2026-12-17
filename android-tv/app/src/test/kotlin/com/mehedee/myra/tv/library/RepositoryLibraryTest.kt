@@ -154,8 +154,8 @@ class RepositoryLibraryTest {
     assertEquals(listOf(SeasonInfo(1, 4, 1)), library.seasons("series|show|").first())
     val details = record(library.title("series|show|"))
     settle()
-    // Episode 2 is missing, so episode 3 is not offered as the next one.
-    assertNull(details.last()!!.nextEpisode)
+    // Episode 2 is missing. Play still offers episode 3; only automatic continuation stops at the gap.
+    assertEquals("1|3", details.last()!!.nextEpisode!!.id)
 
     library.setWatched("series|show|", true, "1|3")
     assertEquals(3_000.0, data.saved.single().second, 0.0)

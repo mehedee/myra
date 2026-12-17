@@ -146,7 +146,9 @@ class ArchiveTest {
 
   @Test fun textKeepsPlainLinksAndLosesSecrets() {
     assertEquals("see https://example.invalid/a b", PortableIds.portableText("see https://example.invalid/a b"))
-    assertEquals("see http://h/a now", PortableIds.portableText("see http://u:p@h/a?t=1 now"))
-    assertEquals("[link removed]", PortableIds.portableText("http://[bad/path"))
+    assertEquals("see http://h/a?t=1 now", PortableIds.portableText("see http://u:p@h/a?t=1 now"))
+    assertEquals("https://youtube.com/watch?v=abc#t=1", PortableIds.portableText("https://youtube.com/watch?v=abc#t=1"))
+    assertEquals("http://[bad/path", PortableIds.portableText("http://[bad/path"))
+    assertEquals("[link removed]", PortableIds.portableText("http://u:p@[bad/path"))
   }
 }

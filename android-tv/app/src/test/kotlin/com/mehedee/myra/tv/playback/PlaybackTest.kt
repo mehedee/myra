@@ -301,19 +301,20 @@ class PlaybackTest {
     assertEquals(TitleLink("movie|dune|2021", TitleKind.Movie), controller.titleRequest)
   }
 
-  @Test fun playbackNeverSkipsAMissingEpisode() {
+  @Test fun onlyAutomaticPlaybackStopsAtAMissingEpisode() {
     fun done(number: Int) = episode(1, number, 3_000.0, 3_000.0)
     val gap = show(done(1), done(2), episode(1, 4))
-    assertEquals("S1 · E2", plan(gap)!!.subtitle)
+    // Play pressed by the user goes on to the next available episode; E3 is missing.
+    assertEquals("S1 · E4", plan(gap)!!.subtitle)
     assertNull(plan(gap)!!.nextUp)
     val finished = PlaybackResult(done(2).id, 3_000_000, 3_000_000, true)
     assertEquals(
       WatchNextAction.Remove("series|show|"),
       watchNextAction(gap, finished, EntertainmentPersonalData(), TODAY, 7),
     )
-    // Across seasons: the next season must start at its first episode.
+    // Across seasons with the first episodes missing: Play goes on, Watch Next does not.
     val late = show(done(1), episode(2, 3))
-    assertEquals("S1 · E1", plan(late)!!.subtitle)
+    assertEquals("S2 · E3", plan(late)!!.subtitle)
   }
 
   @Test fun goingBackToTheStartClearsContinueWatching() = runTest {
