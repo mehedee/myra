@@ -1,43 +1,36 @@
 package com.mehedee.myra.tv.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.mehedee.myra.tv.ui.model.TitleCard
 import com.mehedee.myra.tv.ui.theme.MyraColors
 import com.mehedee.myra.tv.ui.theme.MyraShapes
 import com.mehedee.myra.tv.ui.theme.MyraType
-import com.mehedee.myra.tv.ui.theme.Spacing
 
-val PosterSize = DpSize(100.dp, 150.dp)
-val TileSize = DpSize(196.dp, 110.dp)
+val PosterSize = DpSize(120.dp, 180.dp)
+val TileSize = DpSize(188.dp, 106.dp)
+private val similarSize = DpSize(160.dp, 82.dp)
+private val tileShade = Brush.verticalGradient(.64f to Color.Transparent, 1f to Color(0xC9020711))
+private val similarShade = Brush.verticalGradient(.3f to Color.Transparent, .82f to Color(0xEA02070C))
 
-private val textShade = Brush.verticalGradient(0.25f to Color.Transparent, 1f to Color(0xE6000000))
-private val badgeBack = Color(0xB3000000)
+private fun TitleCard.description() = listOfNotNull(
+  title, year, language, resume?.episodeLabel, resume?.let { "${it.remainingMinutes} minutes left" },
+  "watched".takeIf { watched },
+).joinToString(", ")
 
-private fun TitleCard.description() = buildString {
-  append(title)
-  year?.let { append(", $it") }
-  resume?.let { append(", ${it.remainingMinutes} minutes left") }
-  if (watched) append(", watched")
-}
-
-/** 2:3 poster. Without artwork the title is set on the gradient. */
 @Composable
 fun PosterCard(
   card: TitleCard,
@@ -46,31 +39,31 @@ fun PosterCard(
   onLongClick: (() -> Unit)? = null,
   onPlayKey: (() -> Unit)? = null,
 ) {
-  FocusSurface(
-    onClick = onClick,
-    onLongClick = onLongClick,
-    onPlayKey = onPlayKey,
-    description = card.description(),
-    shape = MyraShapes.card,
-    modifier = modifier.size(PosterSize),
-  ) {
-    CardArt(card.poster, PosterSize, Modifier.fillMaxSize())
-    if (card.poster.url == null) {
-      Box(Modifier.fillMaxSize().background(textShade))
-      Text(
-        card.title,
-        Modifier.align(Alignment.BottomStart).padding(Spacing.s),
-        style = MyraType.label,
-        maxLines = 3,
-        overflow = TextOverflow.Ellipsis,
-      )
+  Column(Modifier.width(PosterSize.width)) {
+    FocusSurface(onClick, card.description(), MyraShapes.card, modifier.size(PosterSize), onLongClick, onPlayKey) {
+      CardArt(card.poster, PosterSize, Modifier.fillMaxSize())
+      if (card.poster.url == null && card.poster.drawable == null) {
+        Text(
+          card.title, Modifier.align(Alignment.BottomStart).padding(12.dp),
+          style = MyraType.title.copy(fontSize = 22.5.sp, letterSpacing = (-1).sp, fontWeight = FontWeight.Bold),
+          maxLines = 5, overflow = TextOverflow.Ellipsis,
+        )
+      }
+      if (card.watched) WatchedBadge(Modifier.align(Alignment.TopEnd).padding(6.dp))
     }
-    if (card.watched) WatchedBadge(Modifier.align(Alignment.TopEnd).padding(6.dp))
-    card.resume?.let { ProgressBar(it.progress, Modifier.align(Alignment.BottomCenter).fillMaxWidth(), height = 3) }
+    Text(card.title, Modifier.padding(top = 9.dp), style = MyraType.poster, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Caption(listOfNotNull(card.year, card.language))
   }
 }
 
-/** 16:9 tile with title, time left and progress. */
+@Composable
+private fun Caption(parts: List<Any>) {
+  Text(
+    parts.joinToString("  ·  "), Modifier.padding(top = 2.dp), style = MyraType.caption,
+    color = MyraColors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis,
+  )
+}
+
 @Composable
 fun LandscapeTile(
   card: TitleCard,
@@ -78,35 +71,38 @@ fun LandscapeTile(
   modifier: Modifier = Modifier,
   onLongClick: (() -> Unit)? = null,
   onPlayKey: (() -> Unit)? = null,
+  similar: Boolean = false,
 ) {
-  FocusSurface(
-    onClick = onClick,
-    onLongClick = onLongClick,
-    onPlayKey = onPlayKey,
-    description = card.description(),
-    shape = MyraShapes.card,
-    modifier = modifier.size(TileSize),
-  ) {
-    CardArt(card.backdrop, TileSize, Modifier.fillMaxSize())
-    Box(Modifier.fillMaxSize().background(textShade))
-    Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 10.dp, vertical = 8.dp)) {
-      Text(card.title, style = MyraType.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-      card.resume?.let { resume ->
+  val size = if (similar) similarSize else TileSize
+  Column(Modifier.width(size.width)) {
+    FocusSurface(
+      onClick, card.description(), if (similar) MyraShapes.still else MyraShapes.card,
+      modifier.size(size), onLongClick, onPlayKey,
+    ) {
+      CardArt(card.tile ?: card.backdrop, size, Modifier.fillMaxSize())
+      Box(Modifier.fillMaxSize().background(if (similar) similarShade else tileShade))
+      if (similar) {
         Text(
-          listOfNotNull(resume.episodeLabel, "${resume.remainingMinutes} min left").joinToString("  ·  "),
-          style = MyraType.caption,
-          color = MyraColors.text,
-          maxLines = 1,
+          card.title, Modifier.align(Alignment.BottomStart).padding(horizontal = 10.dp, vertical = 8.dp),
+          style = MyraType.similar, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
-        ProgressBar(resume.progress, Modifier.padding(top = 5.dp).fillMaxWidth(), height = 3)
+      } else card.resume?.let {
+        ProgressBar(
+          it.progress, Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp, vertical = 7.dp).fillMaxWidth(),
+          track = Color(0x61FFFFFF),
+        )
       }
+    }
+    if (!similar) {
+      Text(card.title, Modifier.padding(top = 8.dp), style = MyraType.action, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      card.resume?.let { Caption(listOfNotNull(it.episodeLabel, "${it.remainingMinutes} min left")) }
     }
   }
 }
 
 @Composable
 fun WatchedBadge(modifier: Modifier = Modifier) {
-  Box(modifier.clip(MyraShapes.pill).background(badgeBack).padding(3.dp)) {
+  Box(modifier.clip(MyraShapes.pill).background(Color(0xB3000000)).padding(3.dp)) {
     Icon(MyraIcons.check, "Watched", Modifier.size(12.dp), tint = MyraColors.text)
   }
 }

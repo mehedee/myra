@@ -6,10 +6,10 @@ import androidx.compose.runtime.Immutable
 
 /**
  * Artwork reference. [url] is loaded by Coil. When it is null (no metadata match, or sample mode)
- * the UI draws a gradient from [startColor] to [endColor] (ARGB).
+ * the UI uses an optional pre-sized [drawable] or a fallback palette (ARGB).
  */
 @Immutable
-data class Art(val url: String? = null, val startColor: Long, val endColor: Long)
+data class Art(val url: String? = null, val startColor: Long, val endColor: Long, val drawable: Int? = null)
 
 enum class TitleKind { Movie, Series }
 
@@ -34,6 +34,13 @@ data class TitleCard(
   val watched: Boolean = false,
   /** Set when playback of this title is in progress. */
   val resume: ResumeInfo? = null,
+  /** Optional metadata. A score is distinct from an age rating. */
+  val language: String? = null,
+  val genre: String? = null,
+  val score: String? = null,
+  val yearRange: String? = null,
+  /** A landscape crop for shelves. Defaults to the backdrop for remote sources. */
+  val tile: Art? = null,
 )
 
 /** The "Now" hero: the best next action. */
@@ -54,6 +61,7 @@ data class ResumeInfo(
   val remainingMinutes: Int,
   /** "S2 · E5" for an episode; null for a film. */
   val episodeLabel: String? = null,
+  val episodeTitle: String? = null,
 )
 
 enum class RowStyle { Poster, Landscape, Moods }
@@ -102,8 +110,13 @@ data class TitleDetail(
   val otherFiles: List<VersionInfo> = emptyList(),
   /** Series only: the in-progress or next unwatched episode. */
   val nextEpisode: EpisodeItem? = null,
+  /** Optional longer description, private note and series artwork for the detail page. */
+  val description: String? = null,
+  val note: String? = null,
+  val seriesBackdrop: Art? = null,
 )
 
+/** [episodeCount] includes known gaps. Available episodes exclude missing entries. */
 @Immutable
 data class SeasonInfo(val number: Int, val episodeCount: Int, val watchedCount: Int)
 

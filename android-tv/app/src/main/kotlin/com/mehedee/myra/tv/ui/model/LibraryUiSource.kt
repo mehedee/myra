@@ -44,3 +44,8 @@ interface LibraryUiSource {
   /** Selects a Tonight's pick mood, or clears it with null. */
   suspend fun selectMood(moodId: String?)
 }
+
+/** Optional capability for sources that can save personal ratings. Zero clears the rating. */
+interface RatingWriter {
+  suspend fun setRating(titleId: String, stars: Int)
+}

@@ -55,6 +55,8 @@ import com.mehedee.myra.tv.ui.components.PageSkeleton
 import com.mehedee.myra.tv.ui.components.PillButton
 import com.mehedee.myra.tv.ui.components.PosterCard
 import com.mehedee.myra.tv.ui.components.ProgressBar
+import com.mehedee.myra.tv.ui.components.TvClock
+import com.mehedee.myra.tv.ui.theme.Motion
 import com.mehedee.myra.tv.ui.model.HeroItem
 import com.mehedee.myra.tv.ui.model.HomeFeed
 import com.mehedee.myra.tv.ui.model.HomeRow
@@ -77,7 +79,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private const val HERO_KEY = "hero:play"
-private val rowTitleHeight = 34.dp
+private val rowTitleHeight = 39.dp
 
 private fun cardKey(row: String, id: String) = "$row:$id"
 
@@ -167,8 +169,8 @@ private fun HomeContent(feed: HomeFeed) {
   }
 
   val heroFraction = animateFloatAsState(
-    if (inRows.value) 0.4f else 0.6f,
-    if (LocalReducedMotion.current) snap() else tween(200),
+    if (inRows.value) 242.5f / 540f else 334.5f / 540f,
+    if (LocalReducedMotion.current) snap() else tween(Motion.page),
     label = "hero",
   )
 
@@ -179,9 +181,9 @@ private fun HomeContent(feed: HomeFeed) {
       Pivot(rowTitleHeight) {
         LazyColumn(
           state = list,
-          modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds().testTag("rows"),
-          contentPadding = PaddingValues(bottom = 200.dp),
-          verticalArrangement = Arrangement.spacedBy(Spacing.s),
+          modifier = Modifier.weight(1f).fillMaxWidth().padding(bottom = 24.dp).clipToBounds().testTag("rows"),
+          contentPadding = PaddingValues(bottom = 260.dp),
+          verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
           items(feed.rows, key = { it.id }, contentType = { it.style }) { row -> RowSection(row, memory) }
         }
@@ -193,7 +195,7 @@ private fun HomeContent(feed: HomeFeed) {
 
 @Composable
 private fun HomeBackdrop(hero: HeroItem?, inRows: androidx.compose.runtime.State<Boolean>, preview: androidx.compose.runtime.State<TitleCard?>) {
-  Backdrop((if (inRows.value) preview.value else hero?.card)?.backdrop)
+  Backdrop((if (inRows.value) preview.value else hero?.card)?.backdrop, compact = inRows.value)
 }
 
 @Composable
@@ -213,7 +215,7 @@ private fun Header(
         val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
         layout(placeable.width, height) { placeable.place(0, 0) }
       }
-      .padding(start = Layout.contentStart, end = Layout.safeX, bottom = Spacing.m),
+      .padding(start = Layout.contentStart, end = Layout.safeX, bottom = 19.5.dp),
     contentAlignment = Alignment.BottomStart,
   ) {
     if (hero != null) {
@@ -223,35 +225,44 @@ private fun Header(
           .wrapContentHeight(Alignment.Bottom, unbounded = true)
           .graphicsLayer { alpha = if (inRows.value) 0f else 1f },
       ) {
-        Summary(hero.card, eyebrow = hero.eyebrow, synopsisLines = 3)
+        Summary(hero.card, compact = false)
         hero.card.resume?.let { resume ->
-          Spacer(Modifier.height(Spacing.m))
+          Spacer(Modifier.height(16.dp))
           Row(verticalAlignment = Alignment.CenterVertically) {
-            ProgressBar(resume.progress, Modifier.width(240.dp))
-            Text("${resume.remainingMinutes} min left", Modifier.padding(start = Spacing.m), style = MyraType.caption, color = MyraColors.text2)
+            ProgressBar(resume.progress, Modifier.width(128.dp))
+            TvClock(Modifier.padding(start = 11.dp), resume.remainingMinutes)
           }
         }
-        Spacer(Modifier.height(Spacing.l))
+        Spacer(Modifier.height(17.5.dp))
         HeroButtons(hero.card, memory)
       }
     }
-    if (inRows.value) preview.value?.let { Column { Summary(it, eyebrow = null, synopsisLines = 2) } }
+    if (inRows.value) preview.value?.let { Column(Modifier.padding(bottom = 13.dp)) { Summary(it, compact = true) } }
   }
 }
 
 @Composable
-private fun Summary(card: TitleCard, eyebrow: String?, synopsisLines: Int) {
-  if (eyebrow != null) Text(eyebrow.uppercase(), style = MyraType.caption, color = MyraColors.text2)
-  Text(card.title, Modifier.widthIn(max = 640.dp), style = MyraType.display, maxLines = 1, overflow = TextOverflow.Ellipsis)
-  Spacer(Modifier.height(Spacing.xs))
-  MetadataLine(listOfNotNull(card.year?.toString(), card.lengthLabel, card.rating), quality = card.quality)
-  Spacer(Modifier.height(Spacing.s))
+private fun Summary(card: TitleCard, compact: Boolean) {
+  if (!compact) {
+    Text("NOW", style = MyraType.section, color = MyraColors.section)
+    Spacer(Modifier.height(3.dp))
+  }
+  val long = card.title.length > 26
   Text(
-    card.synopsis,
-    Modifier.widthIn(max = 480.dp),
-    style = MyraType.body,
-    color = MyraColors.text2,
-    maxLines = synopsisLines,
+    card.title, Modifier.widthIn(max = 580.dp), style = if (compact || long) MyraType.compact else MyraType.display,
+    maxLines = 2, overflow = TextOverflow.Ellipsis,
+  )
+  Spacer(Modifier.height(if (compact) 9.dp else 8.dp))
+  val episode = card.resume?.episodeLabel
+  MetadataLine(
+    if (episode != null) listOfNotNull(episode, card.resume.episodeTitle, card.rating)
+    else listOfNotNull(card.year?.toString(), card.lengthLabel, card.genre, card.rating),
+    quality = card.quality, score = card.score,
+  )
+  Spacer(Modifier.height(16.dp))
+  Text(
+    card.synopsis, Modifier.widthIn(max = if (compact) 303.dp else 332.dp),
+    style = MyraType.body, color = MyraColors.body, maxLines = if (long) 1 else 2,
     overflow = TextOverflow.Ellipsis,
   )
 }
@@ -267,7 +278,7 @@ private fun HeroButtons(card: TitleCard, memory: FocusMemory) {
         exit = { if (it == FocusDirection.Left) shell.rail else FocusRequester.Default }
       }
       .focusGroup(),
-    horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+    horizontalArrangement = Arrangement.spacedBy(Spacing.gutter),
   ) {
     PillButton(
       if (card.resume != null) "Resume" else "Play",
@@ -281,7 +292,7 @@ private fun HeroButtons(card: TitleCard, memory: FocusMemory) {
       if (card.watchlisted) "In Watchlist" else "Watchlist",
       onClick = { scope.launch { shell.source.toggleWatchlist(card.id) } },
       modifier = Modifier.remembersFocus(memory, "hero:watchlist"),
-      icon = if (card.watchlisted) MyraIcons.bookmarkFilled else MyraIcons.bookmark,
+      icon = if (card.watchlisted) MyraIcons.bookmarkFilled else MyraIcons.plus,
     )
   }
 }
@@ -299,6 +310,7 @@ private fun RowSection(row: HomeRow, page: FocusMemory) {
     Pivot(Layout.contentStart) {
       LazyRow(
         modifier = Modifier
+          .padding(end = Layout.safeX - Layout.ringSpace)
           .fillMaxWidth()
           .focusProperties {
             enter = {
@@ -314,8 +326,12 @@ private fun RowSection(row: HomeRow, page: FocusMemory) {
             }
           }
           .focusGroup(),
-        contentPadding = PaddingValues(start = Layout.contentStart, end = Layout.safeX, top = 8.dp, bottom = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.l),
+        contentPadding = PaddingValues(start = Layout.contentStart, end = Layout.ringSpace * 2, top = if (row.style == RowStyle.Landscape) 8.dp else 16.dp, bottom = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(when (row.style) {
+          RowStyle.Landscape -> 12.dp
+          RowStyle.Poster -> 16.dp
+          RowStyle.Moods -> 7.dp
+        }),
       ) {
         if (row.style == RowStyle.Moods) {
           items(row.moods, key = { it.id }) { mood ->
@@ -342,7 +358,7 @@ private fun RowSection(row: HomeRow, page: FocusMemory) {
             } else {
               PosterCard(
                 card,
-                onClick = { shell.open(card) },
+                onClick = { shell.open(card, row.title) },
                 modifier = modifier,
                 onLongClick = { shell.showCardMenu(card) },
                 onPlayKey = { shell.playCard(card) },

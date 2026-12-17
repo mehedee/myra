@@ -7,6 +7,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import com.mehedee.myra.tv.ui.components.TvClock
+import com.mehedee.myra.tv.ui.theme.Motion
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -60,7 +65,9 @@ fun MyraApp(source: LibraryUiSource, play: PlayActions, onExit: () -> Unit) {
       fun closeMenu() = shell.close(menuFromRail, scope)
       fun openTitle(id: String, kind: TitleKind, showSimilar: Boolean) {
         val encoded = Uri.encode(id)
-        nav.navigate(if (kind == TitleKind.Series) "show/$encoded" else "title/$encoded?similar=$showSimilar")
+        val from = Uri.encode(shell.sourceLabel ?: if (kind == TitleKind.Series) "Series" else "Home")
+        shell.sourceLabel = null
+        nav.navigate(if (kind == TitleKind.Series) "show/$encoded?from=$from" else "title/$encoded?similar=$showSimilar&from=$from")
       }
       fun action(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, run: suspend () -> Unit) =
         MenuItem(label, icon) {
@@ -70,37 +77,40 @@ fun MyraApp(source: LibraryUiSource, play: PlayActions, onExit: () -> Unit) {
           }
         }
       fun cardMenu(card: TitleCard) {
-        val items = listOf(
-          action(
-            if (card.watchlisted) "Remove from Watchlist" else "Add to Watchlist",
-            if (card.watchlisted) MyraIcons.bookmarkFilled else MyraIcons.bookmark,
-          ) { source.toggleWatchlist(card.id) },
-          action(if (card.watched) "Mark unwatched" else "Mark watched", MyraIcons.check) {
-            source.setWatched(card.id, !card.watched)
-          },
-          MenuItem("Versions", MyraIcons.versions) {
-            scope.launch {
-              val versions = source.versions(card.id)
-              showMenu(
-                MenuSpec("Versions", card.title, versions.map { version ->
+        scope.launch {
+          val versions = source.versions(card.id)
+          lateinit var context: MenuSpec
+          val items = buildList {
+            add(action(
+              if (card.watchlisted) "Remove from Watchlist" else "Add to Watchlist",
+              if (card.watchlisted) MyraIcons.bookmarkFilled else MyraIcons.bookmark,
+            ) { source.toggleWatchlist(card.id) })
+            add(action(if (card.watched) "Mark unwatched" else "Mark watched", MyraIcons.check) {
+              source.setWatched(card.id, !card.watched)
+            })
+            if (versions.isNotEmpty()) {
+              add(MenuItem("Versions", MyraIcons.versions, count = versions.size) {
+                showMenu(MenuSpec("Versions", card.title, versions.map { version ->
                   MenuItem(version.label, detail = version.detail) {
                     closeMenu()
                     play.onPlay(card.id, version.id)
                   }
-                })
-              )
+                }, parent = context))
+              })
             }
-          },
-          MenuItem("Play in VLC", MyraIcons.external) {
-            closeMenu()
-            play.onPlayInVlc(card.id, card.resume?.versionId)
-          },
-          MenuItem("More like this", MyraIcons.similar) {
-            shell.menu = null
-            openTitle(card.id, card.kind, true)
-          },
-        )
-        showMenu(MenuSpec(card.title, listOfNotNull(card.year?.toString(), card.lengthLabel).joinToString("  ·  "), items))
+            add(MenuItem("Play in VLC", MyraIcons.external) {
+              closeMenu()
+              play.onPlayInVlc(card.id, card.resume?.versionId)
+            })
+            add(MenuItem("More like this", MyraIcons.similar) {
+              shell.menu = null
+              openTitle(card.id, card.kind, true)
+            })
+          }
+          val summary = listOfNotNull(card.year?.toString(), card.lengthLabel, card.quality).joinToString("   ·   ")
+          context = MenuSpec(card.title, summary, items, section = card.kind.name.uppercase())
+          showMenu(context)
+        }
       }
       shell = Shell(
         source = source,
@@ -118,7 +128,7 @@ fun MyraApp(source: LibraryUiSource, play: PlayActions, onExit: () -> Unit) {
     val route = entry?.destination?.route ?: Destination.Home.route
     val top = Destination.entries.firstOrNull { it.route == route }
     val status by remember(source) { source.indexingStatus() }.collectAsStateWithLifecycle(null)
-    val fade = if (LocalReducedMotion.current) 0 else 200
+    val fade = if (LocalReducedMotion.current) 0 else Motion.page
 
     fun select(destination: Destination) {
       nav.navigate(destination.route) {
@@ -140,7 +150,7 @@ fun MyraApp(source: LibraryUiSource, play: PlayActions, onExit: () -> Unit) {
     CompositionLocalProvider(LocalShell provides shell) {
       Box(
         Modifier.fillMaxSize().background(MyraColors.bg).onKeyEvent {
-          if (it.key != Key.Search || it.type != KeyEventType.KeyUp) return@onKeyEvent false
+          if (shell.menu != null || it.key != Key.Search || it.type != KeyEventType.KeyUp) return@onKeyEvent false
           select(Destination.Search)
           true
         }
@@ -159,8 +169,8 @@ fun MyraApp(source: LibraryUiSource, play: PlayActions, onExit: () -> Unit) {
           composable("series") { ComingPage("Series", MyraIcons.series, "The series grid and filters arrive in a later build.") }
           composable("watchlist") { WatchlistScreen() }
           composable("settings") { ComingPage("Settings", MyraIcons.settings, "Sources, metadata and player settings arrive in a later build.") }
-          composable("title/{id}?similar={similar}") {
-            TitleScreen(it.arguments?.getString("id").orEmpty(), it.arguments?.getString("similar") == "true")
+          composable("title/{id}?similar={similar}&from={from}") {
+            TitleScreen(it.arguments?.getString("id").orEmpty(), it.arguments?.getString("similar") == "true", it.arguments?.getString("from") ?: "Home")
           }
           composable("show/{id}") { SeriesScreen(it.arguments?.getString("id").orEmpty()) }
         }
@@ -179,7 +189,14 @@ fun MyraApp(source: LibraryUiSource, play: PlayActions, onExit: () -> Unit) {
             }
           }
         }
-        shell.menu?.let { SidePanel(it) { shell.close(menuFromRail, scope) } }
+        if (shell.menu == null) TvClock(Modifier.align(Alignment.TopEnd).padding(top = 32.dp, end = 51.dp))
+        shell.menu?.let { menu ->
+          SidePanel(menu) {
+            val parent = menu.parent
+            if (parent == null) shell.close(menuFromRail, scope)
+            else shell.menu = parent
+          }
+        }
       }
     }
   }

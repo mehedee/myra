@@ -1,6 +1,8 @@
 package com.mehedee.myra.tv.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -26,7 +28,7 @@ import com.mehedee.myra.tv.ui.theme.MyraShapes
 import com.mehedee.myra.tv.ui.theme.MyraType
 import com.mehedee.myra.tv.ui.theme.Spacing
 
-private val idleButton = Color(0x26FFFFFF)
+private val idleButton = MyraColors.surfaceRaised
 
 @Composable
 fun PillButton(
@@ -39,19 +41,19 @@ fun PillButton(
     onClick = onClick,
     description = text,
     shape = MyraShapes.pill,
-    modifier = modifier.height(40.dp),
+    modifier = modifier.height(38.dp),
     containerColor = idleButton,
-    focusedContainerColor = MyraColors.text,
-    contentColor = MyraColors.text,
-    focusedContentColor = MyraColors.bg,
+    focusedContainerColor = MyraColors.focusFill,
+    contentColor = MyraColors.action,
+    focusedContentColor = MyraColors.ink,
   ) {
     Row(
-      Modifier.align(Alignment.Center).padding(horizontal = 14.dp),
+      Modifier.align(Alignment.Center).padding(horizontal = 16.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-      if (icon != null) Icon(icon, null, Modifier.size(18.dp))
-      Text(text, style = MyraType.label, maxLines = 1)
+      if (icon != null) Icon(icon, null, Modifier.size(15.dp))
+      Text(text, style = MyraType.action, maxLines = 1)
     }
   }
 }
@@ -69,43 +71,78 @@ fun Chip(
     onClick = onClick,
     description = if (selected) "$text, selected" else text,
     shape = MyraShapes.pill,
-    modifier = modifier.height(36.dp),
-    // A tint of accent, not solid accent, keeps the label above 4.5:1.
-    containerColor = if (selected) MyraColors.accent.copy(alpha = 0.38f) else idleButton,
-    focusedContainerColor = MyraColors.text,
-    focusedContentColor = MyraColors.bg,
+    modifier = modifier.height(if (leading == null) 33.dp else 36.dp),
+    containerColor = when {
+      selected -> MyraColors.selected
+      leading != null -> MyraColors.season
+      else -> MyraColors.mood
+    },
+    contentColor = when {
+      !selected -> MyraColors.text
+      leading != null -> MyraColors.currentSeason
+      else -> MyraColors.selectedText
+    },
+    focusedContainerColor = MyraColors.focusFill,
+    focusedContentColor = MyraColors.ink,
   ) {
     Row(
-      Modifier.align(Alignment.Center).padding(horizontal = 16.dp),
+      Modifier.align(Alignment.Center).padding(horizontal = 10.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(Spacing.s),
     ) {
       leading?.invoke()
-      Text(text, style = MyraType.label, maxLines = 1)
+      Text(text, style = MyraType.action, maxLines = 1)
     }
   }
 }
 
-/** Year · length · rating, then quality as a small badge. */
 @Composable
-fun MetadataLine(parts: List<String>, modifier: Modifier = Modifier, quality: String? = null) {
-  Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-    Text(parts.joinToString("  ·  "), style = MyraType.label, color = MyraColors.text2, maxLines = 1)
-    if (quality != null) {
-      Spacer(Modifier.width(Spacing.m))
-      Box(Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).background(idleButton)) {
-        Text(quality, Modifier.padding(horizontal = 6.dp, vertical = 1.dp), style = MyraType.caption)
+fun MetadataLine(
+  parts: List<String>,
+  modifier: Modifier = Modifier,
+  quality: String? = null,
+  score: String? = null,
+) {
+  Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+    val fields = parts.filter { it.isNotBlank() }
+    fields.forEachIndexed { index, value ->
+      if (index > 0) Dot()
+      Text(value, style = MyraType.label, color = MyraColors.metadata, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    if (score != null) {
+      if (fields.isNotEmpty()) Dot()
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.5.dp)) {
+        Icon(MyraIcons.star, "Rating", Modifier.size(13.dp), tint = MyraColors.gold)
+        Text(score, style = MyraType.label, color = MyraColors.metadata)
       }
     }
+    if (quality != null) {
+      if (fields.isNotEmpty() || score != null) Dot()
+      Text(
+        quality, Modifier.border(1.dp, Color(0x80FFFFFF), MyraShapes.badge).padding(horizontal = 5.dp),
+        style = MyraType.caption, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1,
+      )
+    }
   }
 }
 
 @Composable
-fun ProgressBar(progress: Float, modifier: Modifier = Modifier, height: Int = 4) {
+private fun Dot() = Spacer(Modifier.size(2.5.dp).background(Color(0xFFBBC5D3), MyraShapes.pill))
+
+@Composable
+fun ReturnLabel(source: String, modifier: Modifier = Modifier) {
+  Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Icon(MyraIcons.back, null, Modifier.size(16.dp), tint = MyraColors.text2)
+    Text(source, style = MyraType.label, color = MyraColors.text2, maxLines = 1)
+  }
+}
+
+@Composable
+fun ProgressBar(progress: Float, modifier: Modifier = Modifier, height: Int = 4, track: Color = MyraColors.track) {
   Spacer(
     modifier.height(height.dp).drawBehind {
       val radius = CornerRadius(size.height / 2)
-      drawRoundRect(Color(0x55FFFFFF), cornerRadius = radius)
+      drawRoundRect(track, cornerRadius = radius)
       drawRoundRect(
         MyraColors.accent,
         size = Size(size.width * progress.coerceIn(0f, 1f), size.height),

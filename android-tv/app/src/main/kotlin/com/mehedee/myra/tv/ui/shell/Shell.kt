@@ -22,11 +22,24 @@ class PlayActions(
 )
 
 @Stable
-class MenuItem(val label: String, val icon: ImageVector? = null, val detail: String? = null, val onSelect: () -> Unit)
+class MenuItem(
+  val label: String,
+  val icon: ImageVector? = null,
+  val detail: String? = null,
+  val count: Int? = null,
+  val onSelect: () -> Unit,
+)
 
 /** A side panel: context menu, version picker or confirmation. */
 @Stable
-class MenuSpec(val title: String, val subtitle: String? = null, val items: List<MenuItem>)
+class MenuSpec(
+  val title: String,
+  val subtitle: String? = null,
+  val items: List<MenuItem>,
+  val section: String? = null,
+  val parent: MenuSpec? = null,
+  var initialIndex: Int = 0,
+)
 
 /** What a page can ask of the shell. */
 @Stable
@@ -54,7 +67,13 @@ class Shell(
     }
   }
 
-  fun open(card: TitleCard) = openTitle(card.id, card.kind, false)
+  /** Optional source label for the non-interactive detail breadcrumb. */
+  var sourceLabel: String? = null
+
+  fun open(card: TitleCard, from: String? = null) {
+    sourceLabel = from
+    openTitle(card.id, card.kind, false)
+  }
 
   /** Play or resume from a card. A series without progress opens its page. */
   fun playCard(card: TitleCard) {

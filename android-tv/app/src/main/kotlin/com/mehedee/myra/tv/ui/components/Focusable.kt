@@ -1,11 +1,18 @@
 package com.mehedee.myra.tv.ui.components
 
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import com.mehedee.myra.tv.ui.theme.Layout
+import com.mehedee.myra.tv.ui.theme.Motion
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -20,7 +27,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -30,7 +36,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.tv.material3.LocalContentColor
 import com.mehedee.myra.tv.ui.theme.LocalReducedMotion
@@ -42,13 +47,22 @@ private class Press {
   var long = false
 }
 
-/**
- * The one focus treatment: scale up over 150 ms with a 2 dp white ring and no shadow.
- * OK is [onClick], long OK or Menu is [onLongClick], Play/Pause is [onPlayKey].
- *
- * The scale is drawn inside the focus target, so focus bounds (and with them scroll positions)
- * do not move while it animates.
- */
+/** Paint outside the clipped artwork. Neither layout nor scroll bounds change on focus. */
+private fun Modifier.focusRing(shape: Shape) = drawWithCache {
+  val width = Layout.ring.toPx()
+  val inset = Layout.ringSpace.toPx() - width / 2
+  val outline = shape.createOutline(size, layoutDirection, this)
+  val radius = (outline as? Outline.Rounded)?.roundRect?.topLeftCornerRadius?.x ?: 0f
+  val stroke = Stroke(width)
+  onDrawBehind {
+    drawRoundRect(
+      MyraColors.focusRing, Offset(-inset, -inset),
+      Size(size.width + 2 * inset, size.height + 2 * inset),
+      CornerRadius(radius + inset), style = stroke,
+    )
+  }
+}
+
 @Composable
 fun FocusSurface(
   onClick: () -> Unit,
@@ -57,7 +71,6 @@ fun FocusSurface(
   modifier: Modifier = Modifier,
   onLongClick: (() -> Unit)? = null,
   onPlayKey: (() -> Unit)? = null,
-  focusedScale: Float = 1.08f,
   containerColor: Color = Color.Transparent,
   focusedContainerColor: Color = containerColor,
   contentColor: Color = MyraColors.text,
@@ -66,10 +79,10 @@ fun FocusSurface(
 ) {
   var focused by remember { mutableStateOf(false) }
   val press = remember { Press() }
-  val scale = animateFloatAsState(
-    targetValue = if (focused) focusedScale else 1f,
-    animationSpec = if (LocalReducedMotion.current) snap() else tween(150, easing = FastOutSlowInEasing),
-    label = "focusScale",
+  val fill by animateColorAsState(
+    targetValue = if (focused) focusedContainerColor else containerColor,
+    animationSpec = if (LocalReducedMotion.current) snap() else tween(Motion.focus, easing = FastOutSlowInEasing),
+    label = "focusFill",
   )
   Box(
     modifier
@@ -126,13 +139,9 @@ fun FocusSurface(
   ) {
     Box(
       Modifier
-        .graphicsLayer {
-          scaleX = scale.value
-          scaleY = scale.value
-        }
+        .then(if (focused) Modifier.focusRing(shape) else Modifier)
         .clip(shape)
-        .background(if (focused) focusedContainerColor else containerColor)
-        .then(if (focused) Modifier.border(2.dp, MyraColors.focusRing, shape) else Modifier),
+        .background(fill),
     ) {
       CompositionLocalProvider(LocalContentColor provides if (focused) focusedContentColor else contentColor) {
         content()

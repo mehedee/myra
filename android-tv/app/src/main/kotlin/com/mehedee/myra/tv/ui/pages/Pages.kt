@@ -91,7 +91,7 @@ private fun Grid(cards: List<TitleCard>) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
           PosterCard(
             card,
-            onClick = { shell.open(card) },
+            onClick = { shell.open(card, "Watchlist") },
             modifier = Modifier.remembersFocus(memory, card.id),
             onLongClick = { shell.showCardMenu(card) },
             onPlayKey = { shell.playCard(card) },
