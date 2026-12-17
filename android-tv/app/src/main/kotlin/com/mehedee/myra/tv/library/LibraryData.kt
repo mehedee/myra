@@ -5,6 +5,7 @@ import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.SkipMarkers
 import com.mehedee.myra.tv.core.Title
 import com.mehedee.myra.tv.data.ContinueWatching
+import com.mehedee.myra.tv.data.MatchCandidate
 import com.mehedee.myra.tv.data.MyraRepository
 import com.mehedee.myra.tv.data.Reaction
 import com.mehedee.myra.tv.data.Source
@@ -36,7 +37,8 @@ interface LibraryData {
   suspend fun playbackEnded(fileUrl: String)
   suspend fun playbackPosition(fileUrl: String): Pair<Double, Double>?
   suspend fun skipMarkers(): Map<String, SkipMarkers>
-  suspend fun correctMatch(titleId: String, name: String, year: String?, kind: Kind)
+  suspend fun correctMatch(titleId: String, name: String, year: String?, kind: Kind, providerId: Int?): String?
+  suspend fun searchMatches(name: String, year: String?, kind: Kind): List<MatchCandidate>
 
   suspend fun hasToken(): Boolean
   suspend fun clearToken()
@@ -83,8 +85,10 @@ class RepositoryData(private val repository: MyraRepository) : LibraryData {
   }
   override suspend fun playbackPosition(fileUrl: String) = repository.playbackPosition(fileUrl)
   override suspend fun skipMarkers() = repository.skipMarkers()
-  override suspend fun correctMatch(titleId: String, name: String, year: String?, kind: Kind) =
-    repository.correctMatch(titleId, name, year, kind)
+  override suspend fun correctMatch(titleId: String, name: String, year: String?, kind: Kind, providerId: Int?) =
+    repository.correctMatch(titleId, name, year, kind, providerId)
+  override suspend fun searchMatches(name: String, year: String?, kind: Kind) =
+    repository.searchMatches(name, year, kind)
 
   override suspend fun hasToken() = repository.hasToken()
   override suspend fun clearToken() = repository.clearToken()

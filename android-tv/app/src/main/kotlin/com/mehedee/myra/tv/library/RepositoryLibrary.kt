@@ -56,7 +56,7 @@ class RepositoryLibrary(
   private val zone: () -> ZoneId = ZoneId::systemDefault,
   private val weekend: () -> Set<DayOfWeek> = ::deviceWeekend,
   private val minimumRebuildGap: Long = 2_000,
-) : LibraryUiSource, RatingWriter, LibrarySettings {
+) : LibraryUiSource, RatingWriter, LibrarySettings, MatchFixer {
   private val catalogue = MutableStateFlow<Catalogue?>(null)
   private val mood = MutableStateFlow<String?>(null)
   private val preferences = MutableStateFlow<PlayerChoices?>(null)
@@ -478,12 +478,20 @@ class RepositoryLibrary(
     mood.value = moodId
   }
 
-  /** Refiles a title. Returns the reason when the repository refuses, else null. */
-  suspend fun correctMatch(titleId: String, name: String, year: String?, kind: TitleKind): String? = try {
-    data.correctMatch(titleId, name, year, kindOf(kind))
-    null
+  override suspend fun canSearchMatches(): Boolean = data.hasToken()
+
+  override suspend fun searchMatches(name: String, year: String?, kind: TitleKind): List<MatchOption> =
+    data.searchMatches(name, year, kindOf(kind)).map {
+      MatchOption(it.providerId, it.title, it.year, kind, it.posterUrl)
+    }
+
+  override suspend fun fixMatch(
+    titleId: String, name: String, year: String?, kind: TitleKind, providerId: Int?,
+  ): FixResult = try {
+    data.correctMatch(titleId, name, year, kindOf(kind), providerId)?.let { FixResult.Updated(it, kind) }
+      ?: FixResult.Rejected("This title is no longer in the library.")
   } catch (error: IllegalArgumentException) {
-    error.message ?: "The match could not be corrected."
+    FixResult.Rejected(error.message ?: "The match could not be corrected.")
   }
 
   // Setup

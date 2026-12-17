@@ -171,8 +171,13 @@ class RepositoryLibraryTest {
     val picks = record(library.pick(null, setOf("movie|film 1|2020", "movie|film 2|2020", "series|show|")))
     settle()
     assertEquals("movie|film 3|2020", picks.last()!!.card.id)
-    assertNull(library.correctMatch("movie|film 1|2020", "Dune", null, TitleKind.Movie))
-    assertEquals("Enter a title.", library.correctMatch("movie|film 1|2020", " ", null, TitleKind.Movie))
+    assertEquals(
+      FixResult.Updated("movie|dune|", TitleKind.Movie),
+      library.fixMatch("movie|film 1|2020", "Dune", null, TitleKind.Movie, null),
+    )
+    assertEquals(
+      FixResult.Rejected("Enter a title."), library.fixMatch("movie|film 1|2020", " ", null, TitleKind.Movie, null),
+    )
   }
 
   @Test fun setupServerRunsOnlyWhileCollected() = runTest {

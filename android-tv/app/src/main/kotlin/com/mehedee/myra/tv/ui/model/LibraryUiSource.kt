@@ -60,3 +60,22 @@ interface LibraryUiSource {
 interface RatingWriter {
   suspend fun setRating(titleId: String, stars: Int)
 }
+
+/** A TMDB title offered for a correction. */
+data class MatchOption(val providerId: Int, val title: String, val year: String?, val kind: TitleKind, val posterUrl: String?)
+
+sealed interface FixResult {
+  /** The title is now filed under [titleId], which may be the same as before. */
+  data class Updated(val titleId: String, val kind: TitleKind) : FixResult
+  /** Nothing changed; [message] says why. */
+  data class Rejected(val message: String) : FixResult
+}
+
+/** Optional capability for sources that can refile a wrongly matched title. */
+interface MatchFixer {
+  /** True when a TMDB token is saved. */
+  suspend fun canSearchMatches(): Boolean
+  /** Throws when the search fails. */
+  suspend fun searchMatches(name: String, year: String?, kind: TitleKind): List<MatchOption>
+  suspend fun fixMatch(titleId: String, name: String, year: String?, kind: TitleKind, providerId: Int?): FixResult
+}

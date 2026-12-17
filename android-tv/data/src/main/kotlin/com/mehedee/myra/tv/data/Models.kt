@@ -60,3 +60,12 @@ data class ContinueWatching(
 )
 
 enum class Reaction { LIKE, DISLIKE, NOT_TONIGHT }
+
+/** A TMDB title that a correction can point at. */
+data class MatchCandidate(
+  val providerId: Int,
+  val title: String,
+  val year: String?,
+  val kind: Kind,
+  val posterUrl: String?,
+)

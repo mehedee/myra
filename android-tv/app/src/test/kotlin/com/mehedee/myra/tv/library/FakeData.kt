@@ -2,6 +2,7 @@ package com.mehedee.myra.tv.library
 
 import com.mehedee.myra.tv.core.*
 import com.mehedee.myra.tv.data.ContinueWatching
+import com.mehedee.myra.tv.data.MatchCandidate
 import com.mehedee.myra.tv.data.Source
 import com.mehedee.myra.tv.data.TitleDetail
 import com.mehedee.myra.tv.data.TitleState
@@ -71,9 +72,13 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
   }
   override suspend fun playbackPosition(fileUrl: String) = saved.lastOrNull { it.first == fileUrl }?.let { it.second to it.third }
   override suspend fun skipMarkers() = markers
-  override suspend fun correctMatch(titleId: String, name: String, year: String?, kind: Kind) {
+  override suspend fun correctMatch(titleId: String, name: String, year: String?, kind: Kind, providerId: Int?): String? {
     require(name.isNotBlank()) { "Enter a title." }
+    if (titleId !in library.value) return null
+    return "${kind.id}|${name.lowercase()}|${year.orEmpty()}"
   }
+  override suspend fun searchMatches(name: String, year: String?, kind: Kind) =
+    listOf(MatchCandidate(1, name, year, kind, null))
   override suspend fun hasToken() = false
   override suspend fun clearToken() {}
   override suspend fun loadMetadata(titleId: String) {}

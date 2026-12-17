@@ -73,6 +73,8 @@ class Shell(
   var pageBack: (() -> Boolean)? = null
   val rail = FocusRequester()
   var menu by mutableStateOf<MenuSpec?>(null)
+  /** The title whose Fix match form is open. */
+  var fix by mutableStateOf<TitleCard?>(null)
 
   /** Closes the side panel and returns focus to where it was. */
   fun close(toRail: Boolean, scope: CoroutineScope) {

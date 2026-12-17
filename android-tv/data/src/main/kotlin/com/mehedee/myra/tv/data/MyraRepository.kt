@@ -437,6 +437,18 @@ class MyraRepository internal constructor(
     }
   }
 
+  /**
+   * TMDB titles for a name, best first. Empty without a token. Throws [TmdbException] or
+   * [IOException] when the search fails.
+   */
+  suspend fun searchMatches(name: String, year: String?, kind: Kind, limit: Int = 6): List<MatchCandidate> =
+    withContext(Dispatchers.IO) {
+      val cleaned = name.trim()
+      val token = tokens.read()
+      if (token.isEmpty() || cleaned.isEmpty() || cleaned.length > 300) return@withContext emptyList()
+      metadata.candidates(cleaned, year?.takeIf(yearPattern::matches), kind, limit.coerceIn(1, 20), token)
+    }
+
   private suspend fun correction(title: Title): MatchCorrection? {
     val corrections = personal.load().matchCorrections
     return title.versions.firstNotNullOfOrNull { corrections[it.id] }
@@ -445,8 +457,9 @@ class MyraRepository internal constructor(
   /**
    * Files a title under another name, year or kind, and moves its personal data with it. Throws
    * [IllegalArgumentException], changing nothing, when the files would not all land in one title.
+   * Returns the title's id afterwards, or null when it has no files.
    */
-  suspend fun correctMatch(titleId: String, name: String, year: String?, kind: Kind, providerId: Int? = null) =
+  suspend fun correctMatch(titleId: String, name: String, year: String?, kind: Kind, providerId: Int? = null): String? =
     withContext(Dispatchers.IO) {
       val cleaned = name.trim()
       require(
@@ -455,7 +468,7 @@ class MyraRepository internal constructor(
       ) { "Enter a title, an optional four-digit year, and a positive TMDB ID." }
       db.withTransaction {
         val urls = db.files().forTitle(titleId).map { it.url }
-        if (urls.isEmpty()) return@withTransaction
+        if (urls.isEmpty()) return@withTransaction null
         val correction = MatchCorrection(cleaned, year, kind, providerId)
         archives.backupBeforeCorrection()
         personal.update {
@@ -468,6 +481,7 @@ class MyraRepository internal constructor(
           "These files would split into ${next.size} titles. Enter a year, or correct them one title at a time."
         }
         personal.update { it.moveTitle(titleId, next.single()) }
+        next.single()
       }
     }
 
