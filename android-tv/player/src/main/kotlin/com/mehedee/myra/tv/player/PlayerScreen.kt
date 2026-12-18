@@ -174,6 +174,8 @@ fun PlayerScreen(
             notice = VLC_REQUIRED
           }
         },
+        vlcInstalled = { vlc.isInstalled },
+        onNotice = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() },
         onSeek = { target ->
           // Seeking back out of the window offers Up Next again.
           val duration = controller?.durationMs ?: 0

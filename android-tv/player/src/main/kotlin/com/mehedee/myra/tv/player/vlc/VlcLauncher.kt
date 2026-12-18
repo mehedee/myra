@@ -44,6 +44,7 @@ class VlcContract : ActivityResultContract<PlaybackRequest, VlcReturn>() {
     positionMs = intent.longExtra("extra_position"), // Verify on device.
     durationMs = intent.longExtra("extra_duration"), // Verify on device.
     success = resultCode == Activity.RESULT_OK,
+    resultCode = resultCode,
   )
 
   private fun canOpen(context: Context, player: ComponentName): Boolean = try {

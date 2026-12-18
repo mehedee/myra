@@ -5,6 +5,7 @@ package com.mehedee.myra.tv.player.engine
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -18,6 +19,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.session.MediaSession
+import com.mehedee.myra.tv.player.ResumeAction
+import com.mehedee.myra.tv.player.ResumeGuard
 import com.mehedee.myra.tv.player.PlaybackRequest
 import com.mehedee.myra.tv.player.PlaybackResult
 import com.mehedee.myra.tv.player.PlayerPreferences
@@ -41,6 +44,10 @@ internal class PlayerController(
   private val onHandOff: () -> Unit,
   /** Any seek, also one from the media session. */
   private val onSeek: (positionMs: Long) -> Unit = {},
+  /** Whether VLC can take over. Read when a resume fails. */
+  private val vlcInstalled: () -> Boolean = { false },
+  /** A short message that does not block playback. */
+  private val onNotice: (String) -> Unit = {},
 ) {
   private val offset = SubtitleOffset()
   val player = PlayerEngineFactory.create(context, request, offset)
@@ -50,6 +57,12 @@ internal class PlayerController(
   private var released = false
   private val main = Handler(Looper.getMainLooper())
   private var handOffRequested = false
+  /** The start position that the next ready state must confirm; null when nothing is pending. */
+  private var resumeCheckMs: Long? = startPositionMs
+  /** Set when the start position was ignored. The saved position stays what it was. */
+  private var resumeFailedAt: Long? = null
+  private var firstReadyMs: Long? = null
+  private var progressed = false
 
   /** Posted, because the hand-off releases the player and this runs inside a player callback. */
   private fun requestHandOff() {
@@ -91,6 +104,7 @@ internal class PlayerController(
     override fun onPlaybackStateChanged(state: Int) {
       isBuffering = state == Player.STATE_BUFFERING
       ended = state == Player.STATE_ENDED
+      if (state == Player.STATE_READY) onFirstReady()
       update()
     }
 
@@ -99,7 +113,11 @@ internal class PlayerController(
       newPosition: Player.PositionInfo,
       reason: Int,
     ) {
-      if (reason == Player.DISCONTINUITY_REASON_SEEK) onSeek(newPosition.positionMs)
+      if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+        // Progress counts from the new place, so a rewind that then plays still saves.
+        if (firstReadyMs != null) firstReadyMs = newPosition.positionMs
+        onSeek(newPosition.positionMs)
+      }
     }
 
     override fun onTracksChanged(tracks: Tracks) {
@@ -122,6 +140,32 @@ internal class PlayerController(
     player.setMediaItem(PlayerEngineFactory.mediaItem(request, withSubtitles), startPositionMs)
     player.playWhenReady = playWhenReady
     player.prepare()
+  }
+
+  /** After a prepare, the file must have honoured the start position. See [ResumeGuard]. */
+  private fun onFirstReady() {
+    val wanted = resumeCheckMs ?: return
+    resumeCheckMs = null
+    val seekable = player.isCurrentMediaItemSeekable
+    val position = player.currentPosition
+    firstReadyMs = position
+    Log.i(
+      "MyraResume",
+      "ready: seekable=$seekable container=${player.videoFormat?.containerMimeType} " +
+        "start=${wanted}ms position=${position}ms",
+    )
+    when (ResumeGuard.check(wanted, seekable, position, vlcInstalled(), preferences.autoSwitchToVlc)) {
+      ResumeAction.NONE -> Unit
+      ResumeAction.HAND_OFF_TO_VLC -> {
+        resumeFailedAt = wanted
+        player.pause()
+        requestHandOff()
+      }
+      ResumeAction.PLAY_FROM_START -> {
+        resumeFailedAt = wanted
+        onNotice(ResumeGuard.CANNOT_RESUME)
+      }
+    }
   }
 
   private fun recover(error: PlaybackException) {
@@ -150,6 +194,7 @@ internal class PlayerController(
 
   private fun restart(subtitles: Boolean) {
     val position = player.currentPosition.takeIf { it > 0 } ?: positionMs
+    if (resumeFailedAt == null) resumeCheckMs = position
     player.setMediaItem(PlayerEngineFactory.mediaItem(request, subtitles), position)
     player.prepare()
   }
@@ -173,6 +218,7 @@ internal class PlayerController(
     if (released) return
     // An idle player after an error reports 0; keep the last good position.
     if (player.playbackState != Player.STATE_IDLE) positionMs = player.currentPosition.coerceAtLeast(0)
+    firstReadyMs?.let { if (positionMs > it + 1_000) progressed = true }
     player.duration.takeIf { it != C.TIME_UNSET && it > 0 }?.let { durationMs = it }
   }
 
@@ -259,8 +305,12 @@ internal class PlayerController(
 
   fun result(playedNext: Boolean = false, countdownFinished: Boolean = false): PlaybackResult {
     update()
+    // After a failed resume the old position stays, whatever played from the start.
+    resumeFailedAt?.let {
+      return PlaybackResult(request.url, it, durationMs, completed = false, playedNext = playedNext, advanced = false)
+    }
     val completed = PlayerTime.marksCompleted(positionMs, durationMs, ended, countdownFinished)
-    return PlaybackResult(request.url, positionMs, durationMs, completed, playedNext)
+    return PlaybackResult(request.url, positionMs, durationMs, completed, playedNext, advanced = progressed)
   }
 
   fun release() {

@@ -348,6 +348,37 @@ class PlaybackTest {
     assertEquals(listOf("movie|dune|2021"), rows.removed)
   }
 
+  @Test fun aFailedOrEmptyResultNeverLowersSavedProgress() = runTest {
+    val data = FakeData(listOf(dune(hd)))
+    val recorder = PlaybackRecorder(data, Rows(), backgroundScope, { 1 }, { TODAY })
+    val id = "movie|dune|2021"
+    recorder.record(id, PlaybackResult(hd.id, 3_000_000, 6_000_000, false))
+    // A failed resume seek in the Myra player, an empty VLC result and an unknown duration.
+    recorder.record(id, PlaybackResult(hd.id, 4_000, 6_000_000, false, advanced = false), 1)
+    recorder.record(id, PlaybackResult(hd.id, 4_000, 0, false), 2)
+    recorder.flush()
+    assertEquals(listOf(3_000.0), data.saved.map { it.second })
+    // Real playback below the saved position, as when the user starts over, is saved.
+    recorder.record(id, PlaybackResult(hd.id, 600_000, 6_000_000, false), 3)
+    recorder.flush()
+    assertEquals(listOf(3_000.0, 600.0), data.saved.map { it.second })
+  }
+
+  @Test fun aVlcResultThatFailedLeavesTheSavedPositionAlone() = runTest {
+    val data = FakeData(listOf(dune(hd)))
+    val store = MemoryVlcStore()
+    val controller = controller(data, store = store)
+    data.saveProgress(hd.id, 1_800.0, 6_000.0)
+    val saved = data.saved.size
+    controller.play("movie|dune|2021", null, vlc = true)
+    testScheduler.runCurrent()
+    val launched = controller.session!!
+    assertTrue(controller.launchVlc(launched, launched.request) { true })
+    controller.onVlcResult(VlcReturn(0, 0, success = true))
+    testScheduler.runCurrent()
+    assertTrue(data.saved.drop(saved).all { it.second >= 1_800.0 })
+  }
+
   /** The fake with resume positions in the titles it returns, and a gate on lookups. */
   private class StoredData(titles: List<Title>, val fake: FakeData = FakeData(titles)) : LibraryData by fake {
     var gate: CompletableDeferred<Unit>? = null

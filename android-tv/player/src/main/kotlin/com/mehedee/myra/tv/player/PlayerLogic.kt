@@ -100,3 +100,47 @@ internal object Buffers {
   /** A quarter of the app heap, between 24 MB and 64 MB. */
   fun targetBytes(heapClassMb: Int): Int = (heapClassMb / 4).coerceIn(24, 64) * MB
 }
+
+/** What to do when a film should start part way in. */
+enum class ResumeAction { NONE, HAND_OFF_TO_VLC, PLAY_FROM_START }
+
+object ResumeGuard {
+  /** A start under this is not worth a hand-off: playing from the start loses little. */
+  const val MIN_RESUME_MS = 5_000L
+
+  /** How far below the requested start the first position may be before the seek counts as missed. */
+  const val MISSED_BY_MS = 30_000L
+
+  /**
+   * Decides after the first ready state. Media3 1.5.1 marks some large MKV files unseekable when it
+   * cannot use their Cues (androidx/media#2780, #3377), and then ignores the start position.
+   */
+  fun check(
+    startMs: Long,
+    seekable: Boolean,
+    positionMs: Long,
+    vlcInstalled: Boolean,
+    autoSwitchToVlc: Boolean,
+  ): ResumeAction {
+    if (startMs <= MIN_RESUME_MS) return ResumeAction.NONE
+    val missed = !seekable || positionMs < startMs - MISSED_BY_MS
+    if (!missed) return ResumeAction.NONE
+    return if (vlcInstalled && autoSwitchToVlc) ResumeAction.HAND_OFF_TO_VLC else ResumeAction.PLAY_FROM_START
+  }
+
+  const val CANNOT_RESUME = "This file can't jump to where you left off"
+}
+
+/** Keeps a failed or empty result from replacing the progress already saved. */
+object SavedProgress {
+  /**
+   * [savedMs] is the saved position, or null when there is none. A result at or above it is always
+   * kept, and so is one that completed the title. A lower one is kept only when playback really
+   * advanced and the duration is known.
+   */
+  fun shouldSave(savedMs: Long?, result: PlaybackResult): Boolean {
+    if (result.completed) return true
+    if (savedMs == null || result.positionMs >= savedMs) return true
+    return result.advanced && result.durationMs > 0
+  }
+}

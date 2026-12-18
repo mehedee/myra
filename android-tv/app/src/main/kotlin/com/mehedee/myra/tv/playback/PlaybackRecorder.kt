@@ -2,6 +2,7 @@ package com.mehedee.myra.tv.playback
 
 import com.mehedee.myra.tv.library.LibraryData
 import com.mehedee.myra.tv.player.PlaybackResult
+import com.mehedee.myra.tv.player.SavedProgress
 import com.mehedee.myra.tv.player.watchnext.WatchNextEntry
 import com.mehedee.myra.tv.player.watchnext.WatchNextPublisher
 import java.time.LocalDate
@@ -79,8 +80,10 @@ internal class PlaybackRecorder(
     // Nothing was played, for example when a file could not be opened.
     if (result.positionMs <= 0 && result.durationMs <= 0 && !result.completed) return
     if (session < (newest[result.url] ?: 0)) return
-    newest[result.url] = session
     val before = data.playbackPosition(result.url)
+    // A failed or empty result must not replace the progress already saved.
+    if (!SavedProgress.shouldSave(before?.first?.let { (it * 1000).toLong() }, result)) return
+    newest[result.url] = session
     val duration = if (result.durationMs > 0) result.durationMs / 1000.0 else before?.second ?: 0.0
     data.saveProgress(result.url, result.positionMs.coerceAtLeast(0) / 1000.0, duration)
     if (result.completed) data.playbackEnded(result.url)

@@ -36,6 +36,11 @@ data class PlaybackResult(
   val completed: Boolean,
   /** True when playback went on to [PlaybackRequest.nextUp]. It does not imply [completed]. */
   val playedNext: Boolean = false,
+  /**
+   * False when [positionMs] may not come from real playback: a seek that was ignored, a VLC
+   * failure or an empty VLC result. Such a result never lowers saved progress.
+   */
+  val advanced: Boolean = true,
 )
 
 enum class PlayerEngine { MYRA, VLC }

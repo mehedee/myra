@@ -6,6 +6,9 @@
 - A number in a title, such as Blade Runner 2049, is no longer shown as the year. Myra uses the TMDB date, the year in brackets or the year folder.
 - A World tab lists only the libraries its own titles are in, and hides the row when there is one or none.
 - The Home hero and the Continue Watching titles are looked up on TMDB first and at once. A title without a backdrop shows its poster, blurred.
+- Myra opens VLC's player screen directly and starts from the saved position, or from the start when there is none. Films from an HTTP server that failed in VLC's start screen now play.
+- Resuming a film that the Myra player cannot jump into (some large MKV files) no longer starts near 0. Myra opens it in VLC at the saved position when VLC is installed and "switch to VLC" is on. Otherwise it says "This file can't jump to where you left off" and plays from the start.
+- A failed or empty result from VLC or the Myra player no longer replaces your saved position. Only a result from real playback can set it lower.
 
 ## 0.2.1
 
