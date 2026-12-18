@@ -1,6 +1,8 @@
 # Myra TV changelog
 
-## Unreleased
+## 0.3.1
+
+Franchises: Marvel, DC, Harry Potter, Star Wars, the YRF Spy Universe and 70 more film series and universes, on Home and in Movies.
 
 Franchises: films and series that belong together, in one place.
 
