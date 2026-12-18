@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     SourceEntity::class, FileEntity::class, FolderEntity::class, TitleEntity::class,
     MetadataEntity::class, HistoryEntity::class, PersonalEntity::class, CatalogueStateEntity::class,
   ],
-  version = 4,
+  version = 5,
   exportSchema = true,
 )
 abstract class MyraDatabase : RoomDatabase() {
@@ -59,7 +59,19 @@ abstract class MyraDatabase : RoomDatabase() {
         }
       }
 
-    val MIGRATIONS = arrayOf<Migration>(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+    /**
+     * The year and language rules changed (for example "Blade Runner 2049" is no longer looked up as
+     * the year 2049), so failed matches made under the old rules get another try once. Their retry
+     * time becomes 0, which is due; the rows and any metadata they carry stay.
+     */
+    private val MIGRATION_4_5 =
+      object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL("UPDATE `metadata` SET `retryAt` = 0 WHERE `retryAt` IS NOT NULL")
+        }
+      }
+
+    val MIGRATIONS = arrayOf<Migration>(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
 
     /**
      * The tables whose changes make a saved catalogue out of date, and the columns of each that

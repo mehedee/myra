@@ -93,7 +93,7 @@ class MigrationTest {
         val expected = before.getValue(table).map { if (table == "sources") it + ("library" to null) else it }
         assertEquals(table, expected, rows(db.query("SELECT * FROM $table ORDER BY rowid", null)))
       }
-      assertEquals(4, db.openHelper.readableDatabase.version)
+      assertEquals(5, db.openHelper.readableDatabase.version)
     } finally {
       db.close()
     }
@@ -143,7 +143,7 @@ class MigrationTest {
     val db = MyraDatabase.open(context)
     try {
       for (table in tables) assertEquals(table, before.getValue(table), rows(db.query("SELECT * FROM $table ORDER BY rowid", null)))
-      assertEquals(4, db.openHelper.readableDatabase.version)
+      assertEquals(5, db.openHelper.readableDatabase.version)
       val start = generation(db)!!
       // Every change to what the catalogue holds moves the number; playback and personal data do not.
       db.titles().upsert(listOf(TitleEntity("movie|heat|1995", "Heat", "1995", "movie", "heat", 0)))
@@ -158,6 +158,35 @@ class MigrationTest {
       db.history().put(listOf(HistoryEntity("http://x/a/Dune.2021.mkv", 5.0, 100.0, 9)))
       db.personal().put(PersonalEntity("notes", "{}"))
       assertEquals(afterMetadata, generation(db))
+    } finally {
+      db.close()
+    }
+  }
+
+  @Test
+  fun version4RetriesFailedMatchesOnceAndKeepsGoodMetadata() = runBlocking<Unit> {
+    val context: Context = ApplicationProvider.getApplicationContext()
+    val file = context.getDatabasePath("myra.db").apply { parentFile!!.mkdirs() }
+    val later = 9_000_000_000_000L
+    create(file, version = 4) { db ->
+      db.execSQL("INSERT INTO titles VALUES ('movie|blade runner|2049', 'Blade Runner', '2049', 'movie', 'blade runner', 1)")
+      db.execSQL("INSERT INTO titles VALUES ('movie|dune|2021', 'Dune', '2021', 'movie', 'dune', 2)")
+      db.execSQL("INSERT INTO titles VALUES ('movie|heat|1995', 'Heat', '1995', 'movie', 'heat', 3)")
+      db.execSQL("INSERT INTO metadata (titleId, rating, voteCount, cacheKey, fetchedAt, retryAt) VALUES ('movie|blade runner|2049', 0, 0, 'k', 1, $later)")
+      db.execSQL("INSERT INTO metadata (titleId, rating, voteCount, cacheKey, fetchedAt, providerId, title, retryAt) VALUES ('movie|dune|2021', 0, 0, 'k', 1, 7, 'Dune', $later)")
+      db.execSQL("INSERT INTO metadata (titleId, rating, voteCount, cacheKey, fetchedAt, providerId, title) VALUES ('movie|heat|1995', 0, 0, 'k', 1, 5, 'Heat')")
+    }
+
+    val db = MyraDatabase.open(context)
+    try {
+      assertEquals(5, db.openHelper.readableDatabase.version)
+      // The failed match is due now, ahead of its old retry time; a row that never failed (Heat) is not queued.
+      assertEquals(listOf("movie|blade runner|2049", "movie|dune|2021"), db.titles().needingMetadata(1_000, 10).sorted())
+      assertEquals(7, db.metadata().get("movie|dune|2021")!!.providerId)
+      assertNull(db.metadata().get("movie|heat|1995")!!.retryAt)
+      // A failure after the migration keeps its new retry time.
+      db.metadata().put(MetadataEntity(titleId = "movie|blade runner|2049", cacheKey = "k", fetchedAt = 2, retryAt = later))
+      assertEquals(listOf("movie|dune|2021"), db.titles().needingMetadata(1_000, 10))
     } finally {
       db.close()
     }

@@ -21,11 +21,13 @@ class TmdbTest {
   private var time = 1_000_000_000_000L
   private var status = 200
   private val requests = ArrayList<String>()
+  private var onRequest: (String) -> Unit = {}
   private val tmdb = MockWebServer().apply {
     dispatcher = object : Dispatcher() {
       override fun dispatch(request: RecordedRequest): MockResponse {
         val path = request.path!!
         requests.add(path)
+        onRequest(path)
         assertEquals("Bearer read-token", request.getHeader("Authorization"))
         if (status != 200) return MockResponse().setResponseCode(status)
         val body = when {
@@ -151,6 +153,34 @@ class TmdbTest {
     requests.clear()
     repository.enrichPending(1, listOf("movie|heat|1995"))
     assertTrue(requests.first().contains("query=Dune"))
+  }
+
+  @Test
+  fun playbackStartingMidBatchStopsBeforeTheNextRequest() = runBlocking<Unit> {
+    scan("Dune.2021.mkv", "Heat.1995.mkv")
+    repository.setToken("read-token")
+    requests.clear()
+    // Playback starts while Dune's search is answered: its movie request and Heat must not follow.
+    onRequest = { if (it.startsWith("/3/search/movie?query=Dune")) repository.playback.player(true) }
+    assertEquals(0, repository.enrichPending(10, listOf("movie|dune|2021", "movie|heat|1995")))
+    assertEquals(1, requests.size)
+    // Nothing was stored, not even a failure time: both titles are still due.
+    assertEquals(2, library.db.titles().needingMetadata(time, 10).size)
+    repository.playback.player(false)
+    onRequest = {}
+    assertEquals(1, repository.enrichPending(10, listOf("movie|dune|2021")))
+  }
+
+  @Test
+  fun playbackStartingBetweenSeasonRequestsStopsTheSeriesLookup() = runBlocking<Unit> {
+    scan("Show/Season 1/Show.S01E01.mkv", "Show/Season 2/Show.S02E01.mkv")
+    repository.setToken("read-token")
+    requests.clear()
+    onRequest = { if (it.startsWith("/3/tv/9/season/1")) repository.playback.player(true) }
+    assertEquals(0, repository.enrichPending(10, listOf("series|show|")))
+    assertTrue(requests.none { it.startsWith("/3/tv/9/season/2") })
+    assertNull(library.db.metadata().get("series|show|"))
+    assertEquals(1, library.db.titles().needingMetadata(time, 10).size)
   }
 
   @Test

@@ -42,6 +42,7 @@ import com.mehedee.myra.tv.data.setup.SetupSource
 import com.mehedee.myra.tv.data.tmdb.AmbiguousMatchException
 import com.mehedee.myra.tv.data.tmdb.EncryptedTokenStore
 import com.mehedee.myra.tv.data.tmdb.MetadataService
+import com.mehedee.myra.tv.data.tmdb.NotIdleException
 import com.mehedee.myra.tv.data.tmdb.TmdbClient
 import com.mehedee.myra.tv.data.tmdb.TmdbException
 import com.mehedee.myra.tv.data.tmdb.TokenStore
@@ -460,7 +461,8 @@ class MyraRepository internal constructor(
 
   /**
    * Looks up a bounded number of new titles, those of [priority] first. Stops at the first token,
-   * quota or network problem, and when playback starts.
+   * quota or network problem, and as soon as playback or indexing starts: that is checked before
+   * every TMDB request, not only between titles.
    */
   suspend fun enrichPending(limit: Int = 50, priority: List<String> = emptyList()): Int = withContext(Dispatchers.IO) {
     enriching.withLock {
@@ -470,10 +472,12 @@ class MyraRepository internal constructor(
       try {
         var found = 0
         for (id in pendingLookups(limit, priority)) {
-          if (playback.isPlaying) break
+          if (!isIdle()) break
           val title = title(id)?.title ?: continue
           try {
-            if (metadata.lookup(title, correction(title), token) != null) found++
+            if (metadata.lookup(title, correction(title), token, idle = ::isIdle) != null) found++
+          } catch (_: NotIdleException) {
+            break
           } catch (_: AmbiguousMatchException) {
             // Recorded with a retry time; Correct Match settles it.
           } catch (error: TmdbException) {
@@ -488,6 +492,9 @@ class MyraRepository internal constructor(
       }
     }
   }
+
+  /** Nothing plays and no source is queued or scanning. */
+  private fun isIdle(): Boolean = !playback.isPlaying && !progress.value.isRunning
 
   private suspend fun pendingLookups(limit: Int, priority: List<String>): List<String> {
     val now = clock()

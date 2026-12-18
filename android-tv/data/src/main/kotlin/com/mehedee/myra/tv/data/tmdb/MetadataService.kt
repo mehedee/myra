@@ -30,6 +30,9 @@ import kotlinx.serialization.json.put
 class AmbiguousMatchException :
   Exception("No confident metadata match. Correct the match with the title and year.")
 
+/** A background lookup stopped before a TMDB request because playback or indexing started. Nothing was stored. */
+internal class NotIdleException : Exception("Playback or indexing started.")
+
 /** TMDB lookup and matching, ported from Swift `DiscoveryService`. Results live in Room. */
 internal class MetadataService(
   private val client: TmdbClient,
@@ -38,9 +41,17 @@ internal class MetadataService(
 ) {
   /**
    * The cached answer, or a new lookup. Returns null when a recent failure says to wait.
-   * [refresh] asks again even for a cached title.
+   * [refresh] asks again even for a cached title. [idle] is asked before every TMDB request, a
+   * search and each season of a series included; when it says no, this throws [NotIdleException]
+   * and stores nothing, not even a failure time.
    */
-  suspend fun lookup(title: Title, correction: MatchCorrection?, token: String, refresh: Boolean = false): Metadata? {
+  suspend fun lookup(
+    title: Title,
+    correction: MatchCorrection?,
+    token: String,
+    refresh: Boolean = false,
+    idle: () -> Boolean = { true },
+  ): Metadata? {
     val key = title.metadataCacheKey(correction?.providerID)
     val row = dao.get(title.id)
     val now = clock()
@@ -52,7 +63,7 @@ internal class MetadataService(
     }
     if (token.isEmpty()) return row?.toMetadata()
     return try {
-      val metadata = fetch(title, correction, token, row?.providerId)
+      val metadata = fetch(title, correction, token, row?.providerId, idle)
       dao.put(entity(title.id, key, metadata, now))
       metadata
     } catch (error: AmbiguousMatchException) {
@@ -69,9 +80,16 @@ internal class MetadataService(
     row?.copy(cacheKey = key, fetchedAt = now, retryAt = retryAt)
       ?: MetadataEntity(id, cacheKey = key, fetchedAt = now, retryAt = retryAt)
 
-  private suspend fun fetch(title: Title, correction: MatchCorrection?, token: String, known: Int?): Metadata {
+  private suspend fun fetch(
+    title: Title,
+    correction: MatchCorrection?,
+    token: String,
+    known: Int?,
+    idle: () -> Boolean,
+  ): Metadata {
     val category = if (title.kind == Kind.MOVIE) "movie" else "tv"
-    val id = correction?.providerID ?: known ?: search(title, category, token)
+    val id = correction?.providerID ?: known ?: search(title, category, token, idle)
+    if (!idle()) throw NotIdleException()
     val item = client.get(
       "$category/$id", token, Item.serializer(), mapOf("append_to_response" to "videos,credits"),
     )
@@ -99,6 +117,7 @@ internal class MetadataService(
       if (number != null && count != null && count > 0) "$number" to count else null
     }.toMap()
     for (season in title.versions.mapNotNull { it.season }.toSortedSet().take(50)) {
+      if (!idle()) throw NotIdleException()
       val payload = try {
         client.get("tv/$id/season/$season", token, SeasonResponse.serializer())
       } catch (error: TmdbException) {
@@ -137,11 +156,12 @@ internal class MetadataService(
     return query
   }
 
-  private suspend fun search(title: Title, category: String, token: String): Int {
+  private suspend fun search(title: Title, category: String, token: String, idle: () -> Boolean): Int {
     // A number in the title ("Blade Runner 2049") is not the release year.
     val (name, year) = TitleYears.lookup(title)
     val query = searchQuery(name, year, title.kind)
     val wanted = comparable(name)
+    if (!idle()) throw NotIdleException()
     val exact = client.get("search/$category", token, SearchResponse.serializer(), query).results.filter {
       comparable(it.title ?: it.name ?: "") == wanted &&
         (year == null || (it.releaseDate ?: it.firstAirDate ?: "").startsWith(year))
