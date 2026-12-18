@@ -221,3 +221,10 @@ interface PersonalDao {
   @Upsert suspend fun put(entry: PersonalEntity)
   @Query("DELETE FROM personal WHERE `key` = :key") suspend fun delete(key: String)
 }
+
+@Dao
+interface TrackChoiceDao {
+  @Query("SELECT * FROM track_choices WHERE titleId = :titleId") suspend fun forTitle(titleId: String): List<TrackChoiceEntity>
+  @Upsert suspend fun put(choice: TrackChoiceEntity)
+  @Query("DELETE FROM track_choices WHERE titleId = :titleId") suspend fun clear(titleId: String)
+}

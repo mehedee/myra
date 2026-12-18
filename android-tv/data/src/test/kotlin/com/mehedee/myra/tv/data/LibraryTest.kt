@@ -61,6 +61,27 @@ class LibraryTest {
   }
 
   @Test
+  fun trackChoicesAreKeptPerTitleAndKindAndStayOutOfTheExport() = runBlocking<Unit> {
+    val show = "series|show|"
+    assertTrue(repository.trackChoices(show).isEmpty())
+    repository.saveTrackChoice(show, SavedTrackChoice(subtitle = false, language = "hi", codec = "Dolby Digital", channels = 6))
+    repository.saveTrackChoice(show, SavedTrackChoice(subtitle = true, off = true))
+    // A later pick of the same kind replaces the earlier one.
+    repository.saveTrackChoice(show, SavedTrackChoice(subtitle = false, language = "en", label = "Main"))
+    repository.saveTrackChoice("movie|dune|2021", SavedTrackChoice(subtitle = true, language = "en", forced = true))
+    val saved = repository.trackChoices(show)
+    assertEquals(listOf("en", null), saved.sortedBy { it.subtitle }.map { it.language })
+    assertTrue(saved.single { it.subtitle }.off)
+    assertEquals("Main", saved.single { !it.subtitle }.label)
+    assertEquals(1, repository.trackChoices("movie|dune|2021").size)
+    // Personal data and the export do not carry them.
+    assertTrue("track_choices" !in String(repository.exportArchive()))
+    repository.clearTrackChoices(show)
+    assertTrue(repository.trackChoices(show).isEmpty())
+    assertEquals(1, repository.trackChoices("movie|dune|2021").size)
+  }
+
+  @Test
   fun lastPlayedByTitleFollowsHistoryButNotTheGeneration() = runBlocking<Unit> {
     assertEquals(emptyMap<String, Long>(), repository.lastPlayedByTitle())
     val generation = repository.catalogueGeneration()

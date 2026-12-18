@@ -15,8 +15,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
   entities = [
     SourceEntity::class, FileEntity::class, FolderEntity::class, TitleEntity::class,
     MetadataEntity::class, HistoryEntity::class, PersonalEntity::class, CatalogueStateEntity::class,
+    TrackChoiceEntity::class,
   ],
-  version = 5,
+  version = 6,
   exportSchema = true,
 )
 abstract class MyraDatabase : RoomDatabase() {
@@ -28,6 +29,7 @@ abstract class MyraDatabase : RoomDatabase() {
   abstract fun history(): HistoryDao
   abstract fun personal(): PersonalDao
   abstract fun catalogueState(): CatalogueStateDao
+  abstract fun trackChoices(): TrackChoiceDao
 
   companion object {
     private val MIGRATION_1_2 =
@@ -71,7 +73,19 @@ abstract class MyraDatabase : RoomDatabase() {
         }
       }
 
-    val MIGRATIONS = arrayOf<Migration>(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+    /** The remembered audio and subtitle picks of each title. A new table; nothing else changes. */
+    private val MIGRATION_5_6 =
+      object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `track_choices` (`titleId` TEXT NOT NULL, `kind` INTEGER NOT NULL, " +
+              "`off` INTEGER NOT NULL, `language` TEXT, `label` TEXT, `codec` TEXT, `channels` INTEGER, " +
+              "`forced` INTEGER NOT NULL, `updated` INTEGER NOT NULL, PRIMARY KEY(`titleId`, `kind`))"
+          )
+        }
+      }
+
+    val MIGRATIONS = arrayOf<Migration>(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
 
     /**
      * The tables whose changes make a saved catalogue out of date, and the columns of each that

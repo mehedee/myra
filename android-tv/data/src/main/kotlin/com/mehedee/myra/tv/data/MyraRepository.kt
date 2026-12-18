@@ -28,6 +28,7 @@ import com.mehedee.myra.tv.data.db.MyraDatabase
 import com.mehedee.myra.tv.data.db.SQL_CHUNK
 import com.mehedee.myra.tv.data.db.SourceEntity
 import com.mehedee.myra.tv.data.db.TitleRow
+import com.mehedee.myra.tv.data.db.TrackChoiceEntity
 import com.mehedee.myra.tv.data.index.DirectoryFetcher
 import com.mehedee.myra.tv.data.index.Fetched
 import com.mehedee.myra.tv.data.index.IndexProgress
@@ -340,6 +341,26 @@ class MyraRepository internal constructor(
   suspend fun titleSummaries(ids: List<String>): Map<String, TitleSummary> =
     withContext(Dispatchers.IO) { summaries(ids) }
 
+  // Remembered audio and subtitle picks of this device. They are not part of an export: the Mac's archive
+  // has no place for them (its player state holds one audio and one subtitle language only).
+
+  suspend fun trackChoices(titleId: String): List<SavedTrackChoice> = withContext(Dispatchers.IO) {
+    db.trackChoices().forTitle(titleId).map {
+      SavedTrackChoice(it.kind == SUBTITLE_KIND, it.off, it.language, it.label, it.codec, it.channels, it.forced)
+    }
+  }
+
+  suspend fun saveTrackChoice(titleId: String, choice: SavedTrackChoice) = withContext(Dispatchers.IO) {
+    db.trackChoices().put(
+      TrackChoiceEntity(
+        titleId, if (choice.subtitle) SUBTITLE_KIND else AUDIO_KIND, choice.off, choice.language, choice.label,
+        choice.codec, choice.channels, choice.forced, clock(),
+      ),
+    )
+  }
+
+  suspend fun clearTrackChoices(titleId: String) = withContext(Dispatchers.IO) { db.trackChoices().clear(titleId) }
+
   // App settings of this device. They are not part of an export.
 
   suspend fun appSetting(name: String): String? = withContext(Dispatchers.IO) { personal.extra("tv.$name") }
@@ -650,6 +671,8 @@ class MyraRepository internal constructor(
   companion object {
     private const val MAXIMUM_NOTE = 5_000
     private const val HISTORY_WINDOW = 500
+    private const val AUDIO_KIND = 0
+    private const val SUBTITLE_KIND = 1
     private val yearPattern = Regex("(19|20)[0-9]{2}")
 
     @Volatile private var instance: MyraRepository? = null

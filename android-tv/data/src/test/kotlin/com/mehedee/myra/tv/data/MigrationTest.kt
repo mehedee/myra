@@ -9,6 +9,7 @@ import com.mehedee.myra.tv.data.db.MetadataEntity
 import com.mehedee.myra.tv.data.db.MyraDatabase
 import com.mehedee.myra.tv.data.db.PersonalEntity
 import com.mehedee.myra.tv.data.db.TitleEntity
+import com.mehedee.myra.tv.data.db.TrackChoiceEntity
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -93,7 +94,7 @@ class MigrationTest {
         val expected = before.getValue(table).map { if (table == "sources") it + ("library" to null) else it }
         assertEquals(table, expected, rows(db.query("SELECT * FROM $table ORDER BY rowid", null)))
       }
-      assertEquals(5, db.openHelper.readableDatabase.version)
+      assertEquals(6, db.openHelper.readableDatabase.version)
     } finally {
       db.close()
     }
@@ -143,7 +144,7 @@ class MigrationTest {
     val db = MyraDatabase.open(context)
     try {
       for (table in tables) assertEquals(table, before.getValue(table), rows(db.query("SELECT * FROM $table ORDER BY rowid", null)))
-      assertEquals(5, db.openHelper.readableDatabase.version)
+      assertEquals(6, db.openHelper.readableDatabase.version)
       val start = generation(db)!!
       // Every change to what the catalogue holds moves the number; playback and personal data do not.
       db.titles().upsert(listOf(TitleEntity("movie|heat|1995", "Heat", "1995", "movie", "heat", 0)))
@@ -179,7 +180,7 @@ class MigrationTest {
 
     val db = MyraDatabase.open(context)
     try {
-      assertEquals(5, db.openHelper.readableDatabase.version)
+      assertEquals(6, db.openHelper.readableDatabase.version)
       // The failed match is due now, ahead of its old retry time; a row that never failed (Heat) is not queued.
       assertEquals(listOf("movie|blade runner|2049", "movie|dune|2021"), db.titles().needingMetadata(1_000, 10).sorted())
       assertEquals(7, db.metadata().get("movie|dune|2021")!!.providerId)
@@ -187,6 +188,41 @@ class MigrationTest {
       // A failure after the migration keeps its new retry time.
       db.metadata().put(MetadataEntity(titleId = "movie|blade runner|2049", cacheKey = "k", fetchedAt = 2, retryAt = later))
       assertEquals(listOf("movie|dune|2021"), db.titles().needingMetadata(1_000, 10))
+    } finally {
+      db.close()
+    }
+  }
+
+  @Test
+  fun version5GainsTheTrackChoicesTableAndKeepsEverything() = runBlocking<Unit> {
+    val context: Context = ApplicationProvider.getApplicationContext()
+    val file = context.getDatabasePath("myra.db").apply { parentFile!!.mkdirs() }
+    var before = emptyMap<String, List<Map<String, String?>>>()
+    create(file, version = 5) { db ->
+      db.execSQL(
+        "INSERT INTO sources (id, name, url, position, failedFolders, consecutiveFailures, library) " +
+          "VALUES ('s', 'Media', 'http://x/', 0, 0, 0, 'Hindi')"
+      )
+      db.execSQL("INSERT INTO titles VALUES ('series|show|', 'Show', NULL, 'series', 'show', 4)")
+      db.execSQL("INSERT INTO history VALUES ('http://x/a/Show.S01E01.mkv', 61.5, 9000, 12)")
+      db.execSQL("INSERT INTO personal VALUES ('watchlist', '[\"series|show|\"]'), ('extra:tv.player.vlc', 'true')")
+      before = tables.associateWith { rows(db.rawQuery("SELECT * FROM $it ORDER BY rowid", null)) }
+    }
+
+    val db = MyraDatabase.open(context)
+    try {
+      assertEquals(6, db.openHelper.readableDatabase.version)
+      for (table in tables) assertEquals(table, before.getValue(table), rows(db.query("SELECT * FROM $table ORDER BY rowid", null)))
+      // The new table starts empty and works.
+      assertTrue(db.trackChoices().forTitle("series|show|").isEmpty())
+      db.trackChoices().put(TrackChoiceEntity("series|show|", 0, false, "hi", "Hindi", "Dolby Digital", 6, false, 5))
+      db.trackChoices().put(TrackChoiceEntity("series|show|", 1, true, null, null, null, null, false, 6))
+      db.trackChoices().put(TrackChoiceEntity("series|show|", 0, false, "en", null, "AAC", 2, false, 7))
+      val saved = db.trackChoices().forTitle("series|show|").sortedBy { it.kind }
+      assertEquals(listOf("en", null), saved.map { it.language })
+      assertTrue(saved[1].off)
+      db.trackChoices().clear("series|show|")
+      assertTrue(db.trackChoices().forTitle("series|show|").isEmpty())
     } finally {
       db.close()
     }

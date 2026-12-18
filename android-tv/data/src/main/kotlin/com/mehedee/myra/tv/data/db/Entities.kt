@@ -157,6 +157,25 @@ data class HistoryFileRow(
 
 data class FileDiscovered(val url: String, val firstDiscovered: Long, val titleId: String)
 
+/**
+ * The audio or subtitle track that the user last picked for a title, so that other files of it (the next
+ * episodes) get the same pick. [kind] 0 is audio, 1 is subtitles; [off] means "no subtitles".
+ * Tracks are described, not numbered, because track numbers differ between files. This is personal
+ * data on this device: updates keep it and the library scan never touches it.
+ */
+@Entity(tableName = "track_choices", primaryKeys = ["titleId", "kind"])
+data class TrackChoiceEntity(
+  val titleId: String,
+  val kind: Int,
+  val off: Boolean,
+  val language: String?,
+  val label: String?,
+  val codec: String?,
+  val channels: Int?,
+  val forced: Boolean,
+  val updated: Long,
+)
+
 /** A title with the TMDB columns the catalogue needs and none of the large JSON ones. */
 data class CatalogueRow(
   val id: String,

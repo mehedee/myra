@@ -71,3 +71,18 @@ data class MatchCandidate(
   val kind: Kind,
   val posterUrl: String?,
 )
+
+/**
+ * A remembered audio or subtitle pick for one title. [subtitle] false is audio. A track is described
+ * by language, title, codec, channel count and forced flag, not by number.
+ */
+data class SavedTrackChoice(
+  val subtitle: Boolean,
+  /** Subtitles only: the user chose "off". */
+  val off: Boolean = false,
+  val language: String? = null,
+  val label: String? = null,
+  val codec: String? = null,
+  val channels: Int? = null,
+  val forced: Boolean = false,
+)
