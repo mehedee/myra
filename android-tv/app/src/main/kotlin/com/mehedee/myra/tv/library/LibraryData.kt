@@ -5,6 +5,8 @@ import com.mehedee.myra.tv.core.HomeCategoryPreferences
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.SkipMarkers
 import com.mehedee.myra.tv.core.Title
+import com.mehedee.myra.tv.core.franchise.FranchiseCatalogue
+import com.mehedee.myra.tv.core.franchise.FranchiseSet
 import com.mehedee.myra.tv.data.ContinueWatching
 import com.mehedee.myra.tv.data.MatchCandidate
 import com.mehedee.myra.tv.data.MyraRepository
@@ -20,6 +22,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 
 /** The part of [MyraRepository] the screens need, so that tests can stand in for it. */
 interface LibraryData {
@@ -67,6 +70,10 @@ interface LibraryData {
   /** True while something plays; background work then waits. */
   val isPlaying: Boolean get() = false
   suspend fun awaitIdle() {}
+  /** The franchises of [catalogue], derived again after changes and never while something plays. */
+  fun franchises(catalogue: FranchiseCatalogue): Flow<FranchiseSet> = flowOf(FranchiseSet.EMPTY)
+  /** One low-priority backfill step of franchise facts: the number of TMDB requests that stored something. */
+  suspend fun backfillFranchises(catalogue: FranchiseCatalogue, limit: Int): Int = 0
   suspend fun setSourceLibrary(id: String, library: String?) {}
 
   fun refresh(sourceId: String)
@@ -138,6 +145,9 @@ class RepositoryData(private val repository: MyraRepository) : LibraryData {
   override val isPlaying get() = repository.playback.isPlaying
   override suspend fun awaitIdle() = repository.playback.awaitIdle()
   override suspend fun setSourceLibrary(id: String, library: String?) = repository.setSourceLibrary(id, library)
+  override fun franchises(catalogue: FranchiseCatalogue) = repository.franchises(catalogue)
+  override suspend fun backfillFranchises(catalogue: FranchiseCatalogue, limit: Int) =
+    repository.backfillFranchises(catalogue, limit)
 
   override fun refresh(sourceId: String) = repository.refresh(sourceId)
   override suspend fun refreshAll() = repository.refreshAll()

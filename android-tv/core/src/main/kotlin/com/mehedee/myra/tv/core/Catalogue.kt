@@ -43,6 +43,8 @@ data class Metadata(
   val seasonCounts: Map<String, Int>? = null,
   /** Keyed "season|episode". */
   val episodes: Map<String, EpisodeInfo>? = null,
+  /** Collection, companies and keywords from TMDB, for franchises. Null before they were fetched. */
+  val franchise: com.mehedee.myra.tv.core.franchise.FranchiseFacts? = null,
 ) {
   val openableTrailerUrl: String?
     get() = trailerUrl?.takeIf { MediaUrl.parse(it)?.scheme?.lowercase() in listOf("http", "https") }

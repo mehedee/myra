@@ -67,6 +67,22 @@ interface LibraryUiSource {
 
   /** Selects a Tonight's pick mood, or clears it with null. */
   suspend fun selectMood(moodId: String?)
+
+  /**
+   * The franchises with two or more titles on the servers that the user has not hidden: the one watched
+   * last first, then by titles on the servers. A film series that a listed universe holds whole is left out
+   * (it is still reachable by [franchise] and in [titleFranchises]). Empty without a TMDB token or catalogue.
+   */
+  fun franchises(): Flow<List<FranchiseCard>> = flowOf(emptyList())
+
+  /** One franchise with all its entries, also a hidden one. Emits null when it does not exist. */
+  fun franchise(id: String): Flow<FranchiseDetail?> = flowOf(null)
+
+  /** The franchises a title belongs to, a universe first, then the largest series. Empty: no pill. */
+  fun titleFranchises(titleId: String): Flow<List<FranchiseLink>> = flowOf(emptyList())
+
+  /** Hides a franchise from [franchises], or shows it again. Stored as a personal setting on this device. */
+  suspend fun hideFranchise(id: String, hidden: Boolean) {}
 }
 
 /** Optional capability for sources that can save personal ratings. Zero clears the rating. */

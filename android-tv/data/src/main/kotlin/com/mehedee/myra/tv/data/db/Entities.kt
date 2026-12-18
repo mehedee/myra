@@ -79,7 +79,7 @@ data class TitleEntity(
  * TMDB data for one title. A failed lookup is a row with [retryAt]; it keeps the data of an
  * earlier success, if there is one. Structured fields are JSON.
  */
-@Entity(tableName = "metadata")
+@Entity(tableName = "metadata", indices = [Index("collectionId")])
 data class MetadataEntity(
   @PrimaryKey val titleId: String,
   val providerId: Int? = null,
@@ -101,6 +101,71 @@ data class MetadataEntity(
   val cacheKey: String,
   val fetchedAt: Long,
   val retryAt: Long? = null,
+  /** TMDB collection of a movie, for franchises. */
+  val collectionId: Int? = null,
+  val collectionName: String? = null,
+  val collectionPoster: String? = null,
+  val collectionBackdrop: String? = null,
+  /** Production company and keyword ids as "1,2,3"; null when there are none. */
+  val companyIds: String? = null,
+  val keywordIds: String? = null,
+  /** When the franchise facts were stored; null until a lookup or the backfill read them. */
+  val franchiseAt: Long? = null,
+)
+
+/** A TMDB collection and when its part list was fetched. A failed fetch keeps [retryAt] and the old parts. */
+@Entity(tableName = "collections")
+data class CollectionEntity(
+  @PrimaryKey val id: Int,
+  val name: String,
+  val overview: String? = null,
+  val posterPath: String? = null,
+  val backdropPath: String? = null,
+  val fetchedAt: Long,
+  val retryAt: Long? = null,
+)
+
+/** One part of a collection, in TMDB's order. Includes films that are not on the servers. */
+@Entity(tableName = "collection_parts", primaryKeys = ["collectionId", "tmdbId"], indices = [Index("tmdbId")])
+data class CollectionPartEntity(
+  val collectionId: Int,
+  val tmdbId: Int,
+  val title: String,
+  val releaseDate: String? = null,
+  val language: String? = null,
+  val posterPath: String? = null,
+  val position: Int,
+)
+
+/** A title with the facts that membership needs and none of the large JSON columns. */
+data class FranchiseFactRow(
+  val id: String,
+  val kind: String,
+  val providerId: Int,
+  val collectionId: Int?,
+  val collectionName: String?,
+  val companyIds: String?,
+  val keywordIds: String?,
+  val releaseDate: String?,
+  val runtimeMinutes: Int?,
+  val language: String?,
+  val title: String?,
+  val year: String?,
+  val posterPath: String?,
+  val backdropPath: String?,
+)
+
+/** A matched movie that still lacks franchise facts. */
+data class FranchiseDue(val titleId: String, val providerId: Int)
+
+/** A file with its playback row, for the watched state of franchise titles. */
+data class FranchisePlayRow(
+  val titleId: String,
+  val season: Int?,
+  val episode: Int?,
+  val seconds: Double?,
+  val duration: Double?,
+  val updated: Long?,
 )
 
 /**

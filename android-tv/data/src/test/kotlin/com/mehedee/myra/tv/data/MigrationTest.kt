@@ -95,7 +95,7 @@ class MigrationTest {
         val expected = before.getValue(table).map { if (table == "sources") it + ("library" to null) else it }
         assertEquals(table, expected, rows(db.query("SELECT * FROM $table ORDER BY rowid", null)))
       }
-      assertEquals(7, db.openHelper.readableDatabase.version)
+      assertEquals(8, db.openHelper.readableDatabase.version)
     } finally {
       db.close()
     }
@@ -145,7 +145,7 @@ class MigrationTest {
     val db = MyraDatabase.open(context)
     try {
       for (table in tables) assertEquals(table, before.getValue(table), rows(db.query("SELECT * FROM $table ORDER BY rowid", null)))
-      assertEquals(7, db.openHelper.readableDatabase.version)
+      assertEquals(8, db.openHelper.readableDatabase.version)
       val start = generation(db)!!
       // Every change to what the catalogue holds moves the number; playback and personal data do not.
       db.titles().upsert(listOf(TitleEntity("movie|heat|1995", "Heat", "1995", "movie", "heat", 0)))
@@ -181,7 +181,7 @@ class MigrationTest {
 
     val db = MyraDatabase.open(context)
     try {
-      assertEquals(7, db.openHelper.readableDatabase.version)
+      assertEquals(8, db.openHelper.readableDatabase.version)
       // The failed match is due now, ahead of its old retry time; a row that never failed (Heat) is not queued.
       assertEquals(listOf("movie|blade runner|2049", "movie|dune|2021"), db.titles().needingMetadata(1_000, 10).sorted())
       assertEquals(7, db.metadata().get("movie|dune|2021")!!.providerId)
@@ -212,7 +212,7 @@ class MigrationTest {
 
     val db = MyraDatabase.open(context)
     try {
-      assertEquals(7, db.openHelper.readableDatabase.version)
+      assertEquals(8, db.openHelper.readableDatabase.version)
       for (table in tables) assertEquals(table, before.getValue(table), rows(db.query("SELECT * FROM $table ORDER BY rowid", null)))
       // The new table starts empty and works.
       assertTrue(db.trackChoices().forTitle("series|show|").isEmpty())
@@ -250,7 +250,7 @@ class MigrationTest {
 
     val db = MyraDatabase.open(context)
     try {
-      assertEquals(7, db.openHelper.readableDatabase.version)
+      assertEquals(8, db.openHelper.readableDatabase.version)
       for (table in tables) assertEquals(table, before.getValue(table), rows(db.query("SELECT * FROM $table ORDER BY rowid", null)))
       assertEquals(picks, rows(db.query("SELECT * FROM track_choices", null)))
       // The new table starts empty and works; saving languages does not make the catalogue out of date.
@@ -261,6 +261,60 @@ class MigrationTest {
       val saved = db.releaseTracks().all().single()
       assertEquals("en,hi", saved.audio)
       assertEquals("en", saved.subtitles)
+      assertEquals(generation, generation(db))
+    } finally {
+      db.close()
+    }
+  }
+
+  @Test
+  fun version7GainsFranchiseColumnsAndTablesAndKeepsEverything() = runBlocking<Unit> {
+    val context: Context = ApplicationProvider.getApplicationContext()
+    val file = context.getDatabasePath("myra.db").apply { parentFile!!.mkdirs() }
+    var before = emptyMap<String, List<Map<String, String?>>>()
+    create(file, version = 7) { db ->
+      db.execSQL(
+        "INSERT INTO sources (id, name, url, position, failedFolders, consecutiveFailures, library) " +
+          "VALUES ('s', 'Media', 'http://x/', 0, 0, 0, 'Hindi')"
+      )
+      db.execSQL("INSERT INTO titles VALUES ('movie|dune|2021', 'Dune', '2021', 'movie', 'dune', 4)")
+      db.execSQL("INSERT INTO titles VALUES ('movie|heat|1995', 'Heat', '1995', 'movie', 'heat', 3)")
+      db.execSQL(
+        "INSERT INTO metadata (titleId, providerId, title, rating, voteCount, cacheKey, fetchedAt) " +
+          "VALUES ('movie|dune|2021', 7, 'Dune', 7.8, 10, 'k', 5)"
+      )
+      db.execSQL("INSERT INTO history VALUES ('http://x/a/Dune.2021.mkv', 61.5, 9000, 12)")
+      db.execSQL("INSERT INTO personal VALUES ('watchlist', '[\"movie|dune|2021\"]')")
+      before = (tables + "metadata").associateWith { rows(db.rawQuery("SELECT * FROM $it ORDER BY rowid", null)) }
+    }
+
+    val db = MyraDatabase.open(context)
+    try {
+      assertEquals(8, db.openHelper.readableDatabase.version)
+      // Old rows are as they were; the new metadata columns are null, so every matched movie is due.
+      for (table in tables) assertEquals(table, before.getValue(table), rows(db.query("SELECT * FROM $table ORDER BY rowid", null)))
+      val old = rows(db.query("SELECT * FROM metadata", null)).single()
+      for ((column, value) in before.getValue("metadata").single()) assertEquals(column, value, old[column])
+      for (column in listOf("collectionId", "collectionName", "collectionPoster", "collectionBackdrop", "companyIds", "keywordIds", "franchiseAt")) {
+        assertTrue(column, old.containsKey(column))
+        assertNull(column, old[column])
+      }
+      assertEquals(listOf("movie|dune|2021"), db.franchises().due(10).map { it.titleId })
+      assertEquals(1, db.franchises().dueCount())
+      // The new tables start empty and work; the catalogue generation does not move.
+      val generation = generation(db)
+      assertTrue(db.franchises().collections().isEmpty())
+      db.franchises().setFacts("movie|dune|2021", 726871, "Dune Collection", "/p.jpg", "/b.jpg", "1,2", "3", 9)
+      db.franchises().putCollection(com.mehedee.myra.tv.data.db.CollectionEntity(726871, "Dune Collection", fetchedAt = 9))
+      db.franchises().putParts(
+        listOf(
+          com.mehedee.myra.tv.data.db.CollectionPartEntity(726871, 438631, "Dune", "2021-09-15", "en", "/d.jpg", 0),
+          com.mehedee.myra.tv.data.db.CollectionPartEntity(726871, 693134, "Dune: Part Two", "2024-02-27", "en", null, 1),
+        ),
+      )
+      assertEquals(listOf("Dune", "Dune: Part Two"), db.franchises().parts().map { it.title })
+      assertEquals(0, db.franchises().dueCount())
+      assertEquals(726871, db.metadata().get("movie|dune|2021")!!.collectionId)
       assertEquals(generation, generation(db))
     } finally {
       db.close()

@@ -7,6 +7,8 @@ import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.MatchCorrection
 import com.mehedee.myra.tv.core.Metadata
 import com.mehedee.myra.tv.core.Title
+import com.mehedee.myra.tv.core.franchise.CollectionRef
+import com.mehedee.myra.tv.core.franchise.FranchiseFacts
 import com.mehedee.myra.tv.core.home.TitleYears
 import com.mehedee.myra.tv.data.MatchCandidate
 import com.mehedee.myra.tv.data.dataJson
@@ -91,7 +93,7 @@ internal class MetadataService(
     val id = correction?.providerID ?: known ?: search(title, category, token, idle)
     if (!idle()) throw NotIdleException()
     val item = client.get(
-      "$category/$id", token, Item.serializer(), mapOf("append_to_response" to "videos,credits"),
+      "$category/$id", token, Item.serializer(), mapOf("append_to_response" to "videos,credits,keywords"),
     )
     var result = Metadata(
       providerId = item.id,
@@ -107,6 +109,7 @@ internal class MetadataService(
       backdropUrl = image("w1280", item.backdropPath),
       credits = people(item.credits),
       trailerUrl = trailer(item.videos?.results.orEmpty()),
+      franchise = facts(item),
     )
     if (title.kind != Kind.SERIES) return result
     val dates = LinkedHashMap<String, String>()
@@ -133,6 +136,22 @@ internal class MetadataService(
     }
     result = result.copy(episodeReleaseDates = dates, episodes = details.ifEmpty { null }, seasonCounts = counts)
     return result
+  }
+
+  /**
+   * The franchise facts of a matched title without the rest of its details: one request. [idle] is asked
+   * first; when it says no, this throws [NotIdleException] and nothing was sent.
+   */
+  suspend fun franchiseFacts(providerId: Int, series: Boolean, token: String, idle: () -> Boolean): FranchiseFacts {
+    if (!idle()) throw NotIdleException()
+    val category = if (series) "tv" else "movie"
+    return facts(client.get("$category/$providerId", token, Item.serializer(), mapOf("append_to_response" to "keywords")))
+  }
+
+  /** A collection with its parts: one request. Throws [NotIdleException] before it when not idle. */
+  suspend fun collection(id: Int, token: String, idle: () -> Boolean): CollectionResponse {
+    if (!idle()) throw NotIdleException()
+    return client.get("collection/$id", token, CollectionResponse.serializer())
   }
 
   /** What TMDB lists for a name, for the user to choose from. Nothing is cached. */
@@ -229,6 +248,16 @@ internal class MetadataService(
     private val counts = MapSerializer(String.serializer(), Int.serializer())
     private val texts = MapSerializer(String.serializer(), String.serializer())
 
+    private fun facts(item: Item) = FranchiseFacts(
+      collection = item.collection?.let { CollectionRef(it.id, it.name.orEmpty(), imagePathOf(image("w342", it.posterPath)), imagePathOf(image("w1280", it.backdropPath))) },
+      companyIds = item.companies.orEmpty().map { it.id }.distinct(),
+      keywordIds = item.keywords?.let { (it.keywords ?: it.results).orEmpty() }.orEmpty().map { it.id }.distinct(),
+    )
+
+    fun ids(list: List<Int>): String? = list.takeIf { it.isNotEmpty() }?.joinToString(",")
+
+    fun idList(text: String?): List<Int> = text.orEmpty().split(',').mapNotNull { it.trim().toIntOrNull() }
+
     private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
 
     fun entity(titleId: String, key: String, metadata: Metadata, now: Long) = MetadataEntity(
@@ -266,6 +295,13 @@ internal class MetadataService(
       episodeReleaseDates = metadata.episodeReleaseDates?.let { dataJson.encodeToString(texts, it) },
       cacheKey = key,
       fetchedAt = now,
+      collectionId = metadata.franchise?.collection?.id,
+      collectionName = metadata.franchise?.collection?.name,
+      collectionPoster = metadata.franchise?.collection?.posterPath,
+      collectionBackdrop = metadata.franchise?.collection?.backdropPath,
+      companyIds = metadata.franchise?.let { ids(it.companyIds) },
+      keywordIds = metadata.franchise?.let { ids(it.keywordIds) },
+      franchiseAt = if (metadata.franchise != null) now else null,
     )
   }
 }
@@ -288,6 +324,11 @@ internal fun MetadataEntity.toMetadata(): Metadata? {
       dataJson.decodeFromString(MapSerializer(String.serializer(), String.serializer()), it)
     },
     backdropUrl = MetadataService.image("w1280", backdropPath),
+    franchise = if (franchiseAt == null) null else FranchiseFacts(
+      collection = collectionId?.let { CollectionRef(it, collectionName.orEmpty(), collectionPoster, collectionBackdrop) },
+      companyIds = MetadataService.idList(companyIds),
+      keywordIds = MetadataService.idList(keywordIds),
+    ),
     credits = cast?.let { text ->
       (dataJson.parseToJsonElement(text) as JsonArray).map {
         val o = it.jsonObject

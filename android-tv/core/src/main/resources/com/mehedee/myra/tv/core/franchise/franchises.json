@@ -1,0 +1,883 @@
+{
+ "version": 1,
+ "franchises": [
+  {
+   "id": "mcu",
+   "name": "Marvel Cinematic Universe",
+   "kind": "universe",
+   "collections": [
+    131292,
+    86311,
+    131295,
+    131296,
+    284433,
+    422834,
+    529892,
+    531241,
+    618529
+   ],
+   "companies": [
+    420
+   ],
+   "keywords": [
+    180547
+   ],
+   "artCollection": 86311,
+   "series": [
+    {
+     "tmdb": 84958,
+     "title": "Loki",
+     "releaseDate": "2021-06-09",
+     "year": 2021
+    },
+    {
+     "tmdb": 85271,
+     "title": "WandaVision",
+     "releaseDate": "2021-01-15",
+     "year": 2021
+    }
+   ],
+   "story": [
+    {
+     "title": "Captain America: The First Avenger",
+     "year": 2011
+    },
+    {
+     "title": "Captain Marvel",
+     "year": 2019
+    },
+    {
+     "title": "Iron Man",
+     "year": 2008
+    },
+    {
+     "title": "Iron Man 2",
+     "year": 2010
+    },
+    {
+     "title": "The Incredible Hulk",
+     "year": 2008
+    },
+    {
+     "title": "Thor",
+     "year": 2011
+    },
+    {
+     "title": "The Avengers",
+     "year": 2012
+    },
+    {
+     "title": "Thor: The Dark World",
+     "year": 2013
+    },
+    {
+     "title": "Iron Man 3",
+     "year": 2013
+    },
+    {
+     "title": "Captain America: The Winter Soldier",
+     "year": 2014
+    },
+    {
+     "title": "Guardians of the Galaxy",
+     "year": 2014
+    },
+    {
+     "title": "Guardians of the Galaxy Vol. 2",
+     "year": 2017
+    },
+    {
+     "title": "Avengers: Age of Ultron",
+     "year": 2015
+    },
+    {
+     "title": "Ant-Man",
+     "year": 2015
+    },
+    {
+     "title": "Captain America: Civil War",
+     "year": 2016
+    },
+    {
+     "title": "Black Widow",
+     "year": 2021
+    },
+    {
+     "title": "Black Panther",
+     "year": 2018
+    },
+    {
+     "title": "Spider-Man: Homecoming",
+     "year": 2017
+    },
+    {
+     "title": "Doctor Strange",
+     "year": 2016
+    },
+    {
+     "title": "Thor: Ragnarok",
+     "year": 2017
+    },
+    {
+     "title": "Ant-Man and the Wasp",
+     "year": 2018
+    },
+    {
+     "title": "Avengers: Infinity War",
+     "year": 2018
+    },
+    {
+     "title": "Avengers: Endgame",
+     "year": 2019
+    },
+    {
+     "title": "Spider-Man: Far From Home",
+     "year": 2019
+    }
+   ]
+  },
+  {
+   "id": "xmen",
+   "name": "X-Men",
+   "kind": "universe",
+   "collections": [
+    748,
+    453993
+   ],
+   "artCollection": 748
+  },
+  {
+   "id": "ssu",
+   "name": "Sony's Spider-Man Universe",
+   "kind": "universe",
+   "collections": [
+    558216
+   ]
+  },
+  {
+   "id": "dceu",
+   "name": "DC Extended Universe",
+   "kind": "universe",
+   "collections": [
+    468552,
+    573693
+   ],
+   "companies": [
+    9993,
+    429
+   ],
+   "keywords": [
+    229266
+   ]
+  },
+  {
+   "id": "dcu",
+   "name": "DC Universe (DC Studios)",
+   "kind": "universe",
+   "collections": [
+    1540907
+   ],
+   "companies": [
+    184898
+   ],
+   "keywords": [
+    312528
+   ],
+   "series": [
+    {
+     "tmdb": 110492,
+     "title": "Peacemaker",
+     "releaseDate": "2022-01-13",
+     "year": 2022
+    }
+   ]
+  },
+  {
+   "id": "wizarding",
+   "name": "Wizarding World",
+   "kind": "universe",
+   "collections": [
+    1241,
+    435259
+   ],
+   "artCollection": 1241
+  },
+  {
+   "id": "starwars",
+   "name": "Star Wars",
+   "kind": "universe",
+   "collections": [
+    10
+   ],
+   "artCollection": 10,
+   "series": [
+    {
+     "tmdb": 82856,
+     "title": "The Mandalorian",
+     "releaseDate": "2019-11-12",
+     "year": 2019
+    },
+    {
+     "tmdb": 83867,
+     "title": "Andor",
+     "releaseDate": "2022-09-21",
+     "year": 2022
+    }
+   ],
+   "story": [
+    {
+     "title": "Star Wars: Episode I - The Phantom Menace",
+     "year": 1999
+    },
+    {
+     "title": "Star Wars: Episode II - Attack of the Clones",
+     "year": 2002
+    },
+    {
+     "title": "Star Wars: Episode III - Revenge of the Sith",
+     "year": 2005
+    },
+    {
+     "title": "Star Wars",
+     "year": 1977
+    },
+    {
+     "title": "The Empire Strikes Back",
+     "year": 1980
+    },
+    {
+     "title": "Return of the Jedi",
+     "year": 1983
+    },
+    {
+     "title": "Star Wars: The Force Awakens",
+     "year": 2015
+    },
+    {
+     "title": "Star Wars: The Last Jedi",
+     "year": 2017
+    },
+    {
+     "title": "Star Wars: The Rise of Skywalker",
+     "year": 2019
+    }
+   ]
+  },
+  {
+   "id": "middleearth",
+   "name": "Middle-earth",
+   "kind": "universe",
+   "collections": [
+    119,
+    121938
+   ],
+   "story": [
+    {
+     "collection": 121938
+    },
+    {
+     "collection": 119
+    }
+   ]
+  },
+  {
+   "id": "monsterverse",
+   "name": "MonsterVerse",
+   "kind": "universe",
+   "collections": [
+    535313,
+    1539140
+   ],
+   "films": [
+    {
+     "tmdb": 293167,
+     "title": "Kong: Skull Island",
+     "year": 2017
+    }
+   ],
+   "series": [
+    {
+     "tmdb": 202411,
+     "title": "Monarch: Legacy of Monsters",
+     "releaseDate": "2023-11-15",
+     "year": 2023
+    }
+   ]
+  },
+  {
+   "id": "conjuring",
+   "name": "The Conjuring Universe",
+   "kind": "universe",
+   "collections": [
+    313086,
+    402074,
+    968052
+   ],
+   "keywords": [
+    323566
+   ],
+   "keywordAlone": true
+  },
+  {
+   "id": "fast",
+   "name": "Fast & Furious",
+   "kind": "universe",
+   "collections": [
+    9485
+   ]
+  },
+  {
+   "id": "yrfspy",
+   "name": "YRF Spy Universe",
+   "kind": "universe",
+   "collections": [
+    485645
+   ],
+   "companies": [
+    1569
+   ],
+   "keywords": [
+    311962
+   ],
+   "language": "hi"
+  },
+  {
+   "id": "copuniverse",
+   "name": "Rohit Shetty Cop Universe",
+   "kind": "universe",
+   "collections": [
+    286951,
+    1793488
+   ],
+   "language": "hi"
+  },
+  {
+   "id": "lcu",
+   "name": "Lokesh Cinematic Universe",
+   "kind": "universe",
+   "collections": [
+    1539122
+   ],
+   "keywords": [
+    352123
+   ],
+   "keywordAlone": true,
+   "language": "ta"
+  },
+  {
+   "id": "byomkesh",
+   "name": "Byomkesh Bakshi",
+   "kind": "universe",
+   "collections": [
+    1320767,
+    1320769
+   ],
+   "language": "bn"
+  },
+  {
+   "id": "feluda",
+   "name": "Feluda",
+   "kind": "series",
+   "collections": [
+    245198
+   ],
+   "language": "bn"
+  },
+  {
+   "id": "spiderman-raimi",
+   "name": "Spider-Man (Raimi)",
+   "kind": "series",
+   "collections": [
+    556
+   ]
+  },
+  {
+   "id": "amazing-spiderman",
+   "name": "The Amazing Spider-Man",
+   "kind": "series",
+   "collections": [
+    125574
+   ]
+  },
+  {
+   "id": "spiderverse",
+   "name": "Spider-Verse",
+   "kind": "series",
+   "collections": [
+    573436
+   ]
+  },
+  {
+   "id": "deadpool",
+   "name": "Deadpool",
+   "kind": "series",
+   "collections": [
+    448150
+   ]
+  },
+  {
+   "id": "dark-knight",
+   "name": "The Dark Knight Trilogy",
+   "kind": "series",
+   "collections": [
+    263
+   ]
+  },
+  {
+   "id": "the-batman",
+   "name": "The Batman",
+   "kind": "series",
+   "collections": [
+    948485
+   ]
+  },
+  {
+   "id": "mission-impossible",
+   "name": "Mission: Impossible",
+   "kind": "series",
+   "collections": [
+    87359
+   ]
+  },
+  {
+   "id": "bond",
+   "name": "James Bond",
+   "kind": "series",
+   "collections": [
+    645
+   ]
+  },
+  {
+   "id": "john-wick",
+   "name": "John Wick",
+   "kind": "series",
+   "collections": [
+    404609
+   ]
+  },
+  {
+   "id": "jurassic",
+   "name": "Jurassic Park",
+   "kind": "series",
+   "collections": [
+    328
+   ]
+  },
+  {
+   "id": "transformers",
+   "name": "Transformers",
+   "kind": "series",
+   "collections": [
+    8650
+   ]
+  },
+  {
+   "id": "toy-story",
+   "name": "Toy Story",
+   "kind": "series",
+   "collections": [
+    10194
+   ]
+  },
+  {
+   "id": "cars",
+   "name": "Cars",
+   "kind": "series",
+   "collections": [
+    87118
+   ]
+  },
+  {
+   "id": "incredibles",
+   "name": "The Incredibles",
+   "kind": "series",
+   "collections": [
+    468222
+   ]
+  },
+  {
+   "id": "nemo",
+   "name": "Finding Nemo",
+   "kind": "series",
+   "collections": [
+    137697
+   ]
+  },
+  {
+   "id": "despicable-me",
+   "name": "Despicable Me",
+   "kind": "series",
+   "collections": [
+    86066
+   ]
+  },
+  {
+   "id": "apes",
+   "name": "Planet of the Apes (Reboot)",
+   "kind": "series",
+   "collections": [
+    173710
+   ]
+  },
+  {
+   "id": "avatar",
+   "name": "Avatar",
+   "kind": "series",
+   "collections": [
+    87096
+   ]
+  },
+  {
+   "id": "dune",
+   "name": "Dune",
+   "kind": "series",
+   "collections": [
+    726871
+   ]
+  },
+  {
+   "id": "pirates",
+   "name": "Pirates of the Caribbean",
+   "kind": "series",
+   "collections": [
+    295
+   ]
+  },
+  {
+   "id": "indiana-jones",
+   "name": "Indiana Jones",
+   "kind": "series",
+   "collections": [
+    84
+   ]
+  },
+  {
+   "id": "bourne",
+   "name": "The Bourne Series",
+   "kind": "series",
+   "collections": [
+    31562
+   ]
+  },
+  {
+   "id": "hunger-games",
+   "name": "The Hunger Games",
+   "kind": "series",
+   "collections": [
+    131635
+   ]
+  },
+  {
+   "id": "terminator",
+   "name": "The Terminator",
+   "kind": "series",
+   "collections": [
+    528
+   ]
+  },
+  {
+   "id": "matrix",
+   "name": "The Matrix",
+   "kind": "series",
+   "collections": [
+    2344
+   ]
+  },
+  {
+   "id": "alien",
+   "name": "Alien",
+   "kind": "series",
+   "collections": [
+    8091
+   ]
+  },
+  {
+   "id": "predator",
+   "name": "Predator",
+   "kind": "series",
+   "collections": [
+    399
+   ]
+  },
+  {
+   "id": "rocky",
+   "name": "Rocky",
+   "kind": "series",
+   "collections": [
+    1575
+   ]
+  },
+  {
+   "id": "ice-age",
+   "name": "Ice Age",
+   "kind": "series",
+   "collections": [
+    8354
+   ]
+  },
+  {
+   "id": "shrek",
+   "name": "Shrek",
+   "kind": "series",
+   "collections": [
+    2150
+   ]
+  },
+  {
+   "id": "kung-fu-panda",
+   "name": "Kung Fu Panda",
+   "kind": "series",
+   "collections": [
+    77816
+   ]
+  },
+  {
+   "id": "httyd",
+   "name": "How to Train Your Dragon",
+   "kind": "series",
+   "collections": [
+    89137
+   ]
+  },
+  {
+   "id": "men-in-black",
+   "name": "Men in Black",
+   "kind": "series",
+   "collections": [
+    86055
+   ]
+  },
+  {
+   "id": "die-hard",
+   "name": "Die Hard",
+   "kind": "series",
+   "collections": [
+    1570
+   ]
+  },
+  {
+   "id": "scream",
+   "name": "Scream",
+   "kind": "series",
+   "collections": [
+    2602
+   ]
+  },
+  {
+   "id": "dhoom",
+   "name": "Dhoom",
+   "kind": "series",
+   "collections": [
+    44976
+   ],
+   "language": "hi"
+  },
+  {
+   "id": "golmaal",
+   "name": "Golmaal",
+   "kind": "series",
+   "collections": [
+    483464
+   ],
+   "language": "hi"
+  },
+  {
+   "id": "krrish",
+   "name": "Krrish",
+   "kind": "series",
+   "collections": [
+    246091
+   ],
+   "language": "hi"
+  },
+  {
+   "id": "housefull",
+   "name": "Housefull",
+   "kind": "series",
+   "collections": [
+    142015
+   ],
+   "language": "hi"
+  },
+  {
+   "id": "don",
+   "name": "Don",
+   "kind": "series",
+   "collections": [
+    44724
+   ],
+   "language": "hi"
+  },
+  {
+   "id": "munna-bhai",
+   "name": "Munna Bhai",
+   "kind": "series",
+   "collections": [
+    44722
+   ],
+   "language": "hi"
+  },
+  {
+   "id": "bhool-bhulaiyaa",
+   "name": "Bhool Bhulaiyaa",
+   "kind": "series",
+   "collections": [
+    977824
+   ],
+   "language": "hi"
+  },
+  {
+   "id": "dabangg",
+   "name": "Dabangg",
+   "kind": "series",
+   "collections": [
+    256433
+   ],
+   "language": "hi"
+  },
+  {
+   "id": "dhamaal",
+   "name": "Dhamaal",
+   "kind": "series",
+   "collections": [
+    142021
+   ],
+   "language": "hi"
+  },
+  {
+   "id": "welcome",
+   "name": "Welcome",
+   "kind": "series",
+   "collections": [
+    401655
+   ],
+   "language": "hi"
+  },
+  {
+   "id": "baahubali",
+   "name": "Baahubali",
+   "kind": "series",
+   "collections": [
+    350309
+   ],
+   "language": "te"
+  },
+  {
+   "id": "kgf",
+   "name": "K.G.F",
+   "kind": "series",
+   "collections": [
+    657153
+   ],
+   "language": "kn"
+  },
+  {
+   "id": "pushpa",
+   "name": "Pushpa",
+   "kind": "series",
+   "collections": [
+    921781
+   ],
+   "language": "te"
+  },
+  {
+   "id": "singam",
+   "name": "Singam",
+   "kind": "series",
+   "collections": [
+    343944
+   ],
+   "language": "ta"
+  },
+  {
+   "id": "kanchana",
+   "name": "Kanchana",
+   "kind": "series",
+   "collections": [
+    498578
+   ],
+   "language": "ta"
+  },
+  {
+   "id": "drishyam-ml",
+   "name": "Drishyam (Malayalam)",
+   "kind": "series",
+   "collections": [
+    787649
+   ],
+   "language": "ml"
+  },
+  {
+   "id": "drishyam-hi",
+   "name": "Drishyam (Hindi)",
+   "kind": "series",
+   "collections": [
+    1029834
+   ],
+   "language": "hi"
+  },
+  {
+   "id": "drushyam-te",
+   "name": "Drushyam (Telugu)",
+   "kind": "series",
+   "collections": [
+    847769
+   ],
+   "language": "te"
+  },
+  {
+   "id": "train-to-busan",
+   "name": "Train to Busan",
+   "kind": "series",
+   "collections": [
+    619537
+   ],
+   "language": "ko"
+  },
+  {
+   "id": "along-with-the-gods",
+   "name": "Along with the Gods",
+   "kind": "series",
+   "collections": [
+    531566
+   ],
+   "language": "ko"
+  },
+  {
+   "id": "the-roundup",
+   "name": "The Outlaws / The Roundup",
+   "kind": "series",
+   "collections": [
+    619802
+   ],
+   "language": "ko"
+  },
+  {
+   "id": "confidential-assignment",
+   "name": "Confidential Assignment",
+   "kind": "series",
+   "collections": [
+    736824
+   ],
+   "language": "ko"
+  },
+  {
+   "id": "detective-conan",
+   "name": "Detective Conan (films)",
+   "kind": "series",
+   "collections": [
+    39199
+   ],
+   "language": "ja"
+  },
+  {
+   "id": "doraemon",
+   "name": "Doraemon (films)",
+   "kind": "series",
+   "collections": [
+    148065
+   ],
+   "language": "ja"
+  }
+ ]
+}

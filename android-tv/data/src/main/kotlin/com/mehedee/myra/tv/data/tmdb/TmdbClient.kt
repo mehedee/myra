@@ -43,6 +43,39 @@ internal data class SeasonSummary(
   @SerialName("episode_count") val episodeCount: Int? = null,
 )
 
+@Serializable internal data class Named(val id: Int)
+
+@Serializable
+internal data class CollectionSummary(
+  val id: Int,
+  val name: String? = null,
+  @SerialName("poster_path") val posterPath: String? = null,
+  @SerialName("backdrop_path") val backdropPath: String? = null,
+)
+
+/** A movie answers with "keywords", a series with "results". */
+@Serializable internal data class Keywords(val keywords: List<Named>? = null, val results: List<Named>? = null)
+
+@Serializable
+internal data class CollectionPartItem(
+  val id: Int,
+  val title: String? = null,
+  val name: String? = null,
+  @SerialName("release_date") val releaseDate: String? = null,
+  @SerialName("original_language") val originalLanguage: String? = null,
+  @SerialName("poster_path") val posterPath: String? = null,
+)
+
+@Serializable
+internal data class CollectionResponse(
+  val id: Int,
+  val name: String? = null,
+  val overview: String? = null,
+  @SerialName("poster_path") val posterPath: String? = null,
+  @SerialName("backdrop_path") val backdropPath: String? = null,
+  val parts: List<CollectionPartItem> = emptyList(),
+)
+
 @Serializable
 internal data class Item(
   val id: Int,
@@ -62,6 +95,9 @@ internal data class Item(
   val videos: Videos? = null,
   val credits: Credits? = null,
   val seasons: List<SeasonSummary>? = null,
+  @SerialName("belongs_to_collection") val collection: CollectionSummary? = null,
+  @SerialName("production_companies") val companies: List<Named>? = null,
+  val keywords: Keywords? = null,
 )
 
 @Serializable

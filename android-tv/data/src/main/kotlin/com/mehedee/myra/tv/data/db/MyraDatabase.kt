@@ -15,9 +15,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
   entities = [
     SourceEntity::class, FileEntity::class, FolderEntity::class, TitleEntity::class,
     MetadataEntity::class, HistoryEntity::class, PersonalEntity::class, CatalogueStateEntity::class,
-    TrackChoiceEntity::class, ReleaseTracksEntity::class,
+    TrackChoiceEntity::class, ReleaseTracksEntity::class, CollectionEntity::class, CollectionPartEntity::class,
   ],
-  version = 7,
+  version = 8,
   exportSchema = true,
 )
 abstract class MyraDatabase : RoomDatabase() {
@@ -31,6 +31,7 @@ abstract class MyraDatabase : RoomDatabase() {
   abstract fun catalogueState(): CatalogueStateDao
   abstract fun trackChoices(): TrackChoiceDao
   abstract fun releaseTracks(): ReleaseTracksDao
+  abstract fun franchises(): FranchiseDao
 
   companion object {
     private val MIGRATION_1_2 =
@@ -100,8 +101,34 @@ abstract class MyraDatabase : RoomDatabase() {
         }
       }
 
+    /**
+     * Franchises: the collection, company and keyword facts of each matched title (all null until a lookup
+     * or the background backfill reads them), and the collections with their parts. Nothing existing
+     * changes, and the catalogue generation stays: these columns do not feed the catalogue.
+     */
+    private val MIGRATION_7_8 =
+      object : Migration(7, 8) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          for (column in listOf(
+            "collectionId INTEGER", "collectionName TEXT", "collectionPoster TEXT", "collectionBackdrop TEXT",
+            "companyIds TEXT", "keywordIds TEXT", "franchiseAt INTEGER",
+          )) db.execSQL("ALTER TABLE `metadata` ADD COLUMN $column")
+          db.execSQL("CREATE INDEX IF NOT EXISTS `index_metadata_collectionId` ON `metadata` (`collectionId`)")
+          db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `collections` (`id` INTEGER NOT NULL, `name` TEXT NOT NULL, `overview` TEXT, " +
+              "`posterPath` TEXT, `backdropPath` TEXT, `fetchedAt` INTEGER NOT NULL, `retryAt` INTEGER, PRIMARY KEY(`id`))"
+          )
+          db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `collection_parts` (`collectionId` INTEGER NOT NULL, `tmdbId` INTEGER NOT NULL, " +
+              "`title` TEXT NOT NULL, `releaseDate` TEXT, `language` TEXT, `posterPath` TEXT, `position` INTEGER NOT NULL, " +
+              "PRIMARY KEY(`collectionId`, `tmdbId`))"
+          )
+          db.execSQL("CREATE INDEX IF NOT EXISTS `index_collection_parts_tmdbId` ON `collection_parts` (`tmdbId`)")
+        }
+      }
+
     val MIGRATIONS = arrayOf<Migration>(
-      MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
+      MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
     )
 
     /**

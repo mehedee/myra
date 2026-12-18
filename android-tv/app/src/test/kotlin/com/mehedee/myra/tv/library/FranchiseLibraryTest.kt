@@ -1,0 +1,213 @@
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+
+package com.mehedee.myra.tv.library
+
+import com.mehedee.myra.tv.core.franchise.CollectionInfo
+import com.mehedee.myra.tv.core.franchise.CollectionPart
+import com.mehedee.myra.tv.core.franchise.FranchiseCatalogue
+import com.mehedee.myra.tv.core.franchise.FranchiseDef
+import com.mehedee.myra.tv.core.franchise.FranchiseDefKind
+import com.mehedee.myra.tv.core.franchise.FranchiseEngine
+import com.mehedee.myra.tv.core.franchise.FranchiseTitle
+import com.mehedee.myra.tv.core.franchise.TitleState
+import com.mehedee.myra.tv.ui.model.FranchiseKind
+import com.mehedee.myra.tv.ui.model.FranchiseStatus
+import java.io.File
+import java.nio.file.Files
+import java.time.DayOfWeek
+import java.time.ZoneId
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = android.app.Application::class)
+class FranchiseLibraryTest {
+  private val folder: File = Files.createTempDirectory("franchise").toFile()
+
+  private fun TestScope.library(data: FakeData): RepositoryLibrary {
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    return RepositoryLibrary(
+      data, File(folder, "home.json"), File(folder, "exports"),
+      scope = backgroundScope, io = dispatcher, compute = dispatcher,
+      clock = { 1_700_000_000_000 }, zone = { ZoneId.of("UTC") }, weekend = { setOf(DayOfWeek.FRIDAY) },
+    )
+  }
+
+  private fun <T> TestScope.record(flow: Flow<T>): List<T> {
+    val seen = ArrayList<T>()
+    backgroundScope.launch(StandardTestDispatcher(testScheduler)) { flow.collect { seen.add(it) } }
+    runCurrent()
+    return seen
+  }
+
+  private fun TestScope.settle() {
+    advanceTimeBy(1_000)
+    runCurrent()
+  }
+
+  private val catalogue = FranchiseCatalogue(
+    1,
+    listOf(
+      FranchiseDef("orbit", "Orbital Universe", FranchiseDefKind.UNIVERSE, collections = listOf(1), language = "en"),
+      FranchiseDef("cops", "Harbour Cops", FranchiseDefKind.SERIES, collections = listOf(2), language = "hi"),
+    ),
+  )
+
+  /** Four Orbital films (one on a missing part), two Harbour films. */
+  private fun fixture(): Pair<FakeData, com.mehedee.myra.tv.core.franchise.FranchiseSet> {
+    val orbit = listOf(movie("Orbit One", "2008"), movie("Orbit Two", "2010"), movie("Orbit Three", "2013"))
+    val cops = listOf(movie("Cop One", "2011"), movie("Cop Two", "2014"))
+    val all = orbit + cops
+    val data = FakeData(all)
+    fun title(t: com.mehedee.myra.tv.core.Title, provider: Int, collection: Int, language: String) = FranchiseTitle(
+      t.id, false, provider, collection, runtimeMinutes = 120, language = language, title = t.name, year = t.year?.toInt(),
+      releaseDate = "${t.year}-01-01", backdropPath = "/b$provider.jpg",
+    )
+    val titles = orbit.mapIndexed { i, t -> title(t, 10 + i, 1, "en") } + cops.mapIndexed { i, t -> title(t, 20 + i, 2, "hi") }
+    val collections = mapOf(
+      1 to CollectionInfo(1, "Orbit Collection", parts = listOf(
+        CollectionPart(10, "Orbit One", "2008-01-01"), CollectionPart(15, "Orbit Missing", "2009-01-01"),
+        CollectionPart(11, "Orbit Two", "2010-01-01"), CollectionPart(12, "Orbit Three", "2013-01-01"), CollectionPart(16, "Orbit Soon", "2030-01-01"),
+      )),
+    )
+    val states = mapOf(
+      orbit[0].id to TitleState(watched = true, progress = 1f, lastPlayed = 100),
+      orbit[1].id to TitleState(progress = 0.4f, lastPlayed = 200),
+      cops[0].id to TitleState(lastPlayed = null),
+    )
+    val set = FranchiseEngine.derive(catalogue, titles, collections, states, "2026-12-18")
+    data.franchiseSet.value = set
+    return data to set
+  }
+
+  @Test fun franchisesAreCardsOrderedByLastWatched() = runTest {
+    val (data, _) = fixture()
+    val cards = record(library(data).franchises())
+    settle()
+    val list = cards.last()
+    assertEquals(listOf("orbit", "cops"), list.map { it.id })
+    val orbit = list.first()
+    assertEquals("Orbital Universe", orbit.name)
+    assertEquals(FranchiseKind.UNIVERSE, orbit.kind)
+    assertEquals("English", orbit.languageLabel)
+    assertEquals(3, orbit.onServer)
+    assertEquals(1, orbit.watched)
+    // 5 entries: three on the servers, one missing, one upcoming.
+    assertEquals(5, orbit.total)
+    assertEquals("Orbit Two", orbit.nextLabel)
+    assertEquals(data.library.value.values.first { it.name == "Orbit Two" }.id, orbit.nextTitleId)
+    assertEquals("https://image.tmdb.org/t/p/w1280/b10.jpg", orbit.art.url)
+    assertEquals("Hindi", list[1].languageLabel)
+    assertEquals(FranchiseKind.SERIES, list[1].kind)
+    assertEquals(0, list[1].watched)
+  }
+
+  @Test fun aFranchiseWithOneTitleIsNotListedAndNoLinkIsMade() = runTest {
+    val data = FakeData(listOf(movie("Solo", "2000")))
+    val title = FranchiseTitle("movie|solo|2000", false, 1, 2, runtimeMinutes = 100)
+    data.franchiseSet.value = FranchiseEngine.derive(catalogue, listOf(title), emptyMap(), emptyMap(), "2026-12-18")
+    val library = library(data)
+    assertTrue(record(library.franchises()).last().isEmpty())
+    assertTrue(record(library.titleFranchises("movie|solo|2000")).last().isEmpty())
+  }
+
+  @Test fun hidingStoresAPersonalSettingAndKeepsTheDetailPage() = runTest {
+    val (data, _) = fixture()
+    val library = library(data)
+    val cards = record(library.franchises())
+    settle()
+    library.hideFranchise("orbit", true)
+    settle()
+    assertEquals(listOf("cops"), cards.last().map { it.id })
+    assertEquals("orbit", data.settings["franchises.hidden"])
+    // The page and the title links are still there for a hidden franchise.
+    assertEquals("orbit", record(library.franchise("orbit")).last()!!.id)
+    library.hideFranchise("cops", true)
+    assertEquals("cops,orbit", data.settings["franchises.hidden"])
+    library.hideFranchise("orbit", false)
+    library.hideFranchise("cops", false)
+    settle()
+    assertNull(data.settings["franchises.hidden"])
+    assertEquals(listOf("orbit", "cops"), cards.last().map { it.id })
+    // A new library reads the saved setting.
+    data.settings["franchises.hidden"] = "cops"
+    val next = record(library(data).franchises())
+    settle()
+    assertEquals(listOf("orbit"), next.last().map { it.id })
+  }
+
+  @Test fun detailHasEntriesInReleaseOrderWithStatesAndCards() = runTest {
+    val (data, _) = fixture()
+    val details = record(library(data).franchise("orbit"))
+    settle()
+    val detail = details.last()!!
+    assertEquals(listOf("Orbit One", "Orbit Missing", "Orbit Two", "Orbit Three", "Orbit Soon"), detail.entries.map { it.title })
+    assertEquals(listOf(1, 2, 3, 4, 5), detail.entries.map { it.position })
+    assertEquals(
+      listOf(FranchiseStatus.WATCHED, FranchiseStatus.NOT_ON_SERVERS, FranchiseStatus.IN_PROGRESS, FranchiseStatus.UNWATCHED, FranchiseStatus.UPCOMING),
+      detail.entries.map { it.status },
+    )
+    assertEquals(0.4f, detail.entries[2].progress!!, 0.001f)
+    assertNull(detail.entries[0].progress)
+    assertTrue(detail.entries.all { it.storyPosition == null })
+    assertFalse(detail.hasStoryOrder)
+    // Titles on the servers have cards, missing ones do not.
+    assertEquals(listOf(true, false, true, true, false), detail.entries.map { it.card != null })
+    assertEquals("Orbit One", detail.entries[0].card!!.title)
+    assertEquals("2008 \u2013 2013", detail.years)
+    assertEquals(detail.card.id, "orbit")
+    assertEquals(5, detail.total)
+    assertNull(record(library(data).franchise("nope")).last())
+  }
+
+  @Test fun titleLinksCarryPositionAndTotal() = runTest {
+    val (data, _) = fixture()
+    val id = data.library.value.values.first { it.name == "Orbit Three" }.id
+    val links = record(library(data).titleFranchises(id)).last()
+    // The universe first; the collection's own series follows (hidden from lists, but linked).
+    assertEquals(listOf("orbit", "c1"), links.map { it.franchiseId })
+    assertEquals("Orbital Universe", links[0].name)
+    assertEquals(4, links[0].position)
+    assertEquals(5, links[0].total)
+  }
+
+  @Test fun theBackfillRunsOnlyWithATokenAndNothingPlayingAndPendingWorkFirst() = runTest {
+    val data = FakeData(listOf(movie("A", "2001"), movie("B", "2002")))
+    record(library(data).home())
+    advanceTimeBy(40_000)
+    runCurrent()
+    // No token: neither lookups nor a backfill.
+    assertTrue(data.backfills.isEmpty())
+    data.token = true
+    data.playing = true
+    advanceTimeBy(40_000)
+    runCurrent()
+    assertTrue(data.backfills.isEmpty())
+    data.playing = false
+    data.backfillResult = 3
+    advanceTimeBy(40_000)
+    runCurrent()
+    assertTrue(data.backfills.isNotEmpty())
+    assertTrue(data.backfills.all { it == 20 })
+    // The lookups of new titles came first: the enrich step ran before every backfill step.
+    assertTrue(data.enrichCalls.isNotEmpty())
+  }
+
+  @Test fun theBundledCatalogueIsTheDefault() = runTest {
+    val data = FakeData()
+    val library = library(data)
+    assertEquals(emptyList<Any>(), record(library.franchises()).last())
+    assertTrue(FranchiseCatalogue.bundled().franchises.isNotEmpty())
+  }
+}
