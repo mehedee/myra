@@ -259,6 +259,12 @@ interface FranchiseDao {
   )
   suspend fun playRows(titleIds: List<String>): List<FranchisePlayRow>
 
+  /**
+   * A number that grows with every change to the franchise facts of a title (collection, companies, keywords)
+   * and to the collections and their parts. Null when the database has no such counter.
+   */
+  @Query("SELECT generation FROM catalogue_state WHERE id = 1") suspend fun factsVersion(): Long?
+
   @Query("SELECT * FROM collections") suspend fun collections(): List<CollectionEntity>
   @Query("SELECT * FROM collections WHERE id IN (:ids)") suspend fun collections(ids: List<Int>): List<CollectionEntity>
   @Query("SELECT * FROM collection_parts ORDER BY collectionId, position") suspend fun parts(): List<CollectionPartEntity>
@@ -267,13 +273,15 @@ interface FranchiseDao {
   @Query("DELETE FROM collection_parts WHERE collectionId = :id") suspend fun clearParts(id: Int)
   @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putParts(parts: List<CollectionPartEntity>)
 
-  /** Matched movies without franchise facts, newest first. */
+  /** Matched movies without franchise facts whose retry time has passed, newest first. */
   @Query(
-    """SELECT t.id AS titleId, m.providerId AS providerId FROM titles t JOIN metadata m ON m.titleId = t.id
+    """SELECT t.id AS titleId, m.providerId AS providerId, m.franchiseFailures AS failures
+    FROM titles t JOIN metadata m ON m.titleId = t.id
     WHERE t.kind = 'movie' AND m.providerId IS NOT NULL AND m.franchiseAt IS NULL
+      AND (m.franchiseRetryAt IS NULL OR m.franchiseRetryAt <= :now)
     ORDER BY t.latestAdded DESC, t.id LIMIT :limit"""
   )
-  suspend fun due(limit: Int): List<FranchiseDue>
+  suspend fun due(now: Long, limit: Int): List<FranchiseDue>
 
   @Query(
     "SELECT COUNT(*) FROM titles t JOIN metadata m ON m.titleId = t.id " +
@@ -281,13 +289,25 @@ interface FranchiseDao {
   )
   suspend fun dueCount(): Int
 
+  /**
+   * Stores the facts read for TMDB id [providerId], only while the row still has that id: a correction
+   * that changed the match in the meantime keeps its own facts. Returns the rows changed.
+   */
   @Query(
     """UPDATE metadata SET collectionId = :collectionId, collectionName = :collectionName,
     collectionPoster = :poster, collectionBackdrop = :backdrop, companyIds = :companies,
-    keywordIds = :keywords, franchiseAt = :now WHERE titleId = :titleId"""
+    keywordIds = :keywords, franchiseAt = :now, franchiseFailures = 0, franchiseRetryAt = NULL
+    WHERE titleId = :titleId AND providerId = :providerId"""
   )
   suspend fun setFacts(
-    titleId: String, collectionId: Int?, collectionName: String?, poster: String?, backdrop: String?,
+    titleId: String, providerId: Int, collectionId: Int?, collectionName: String?, poster: String?, backdrop: String?,
     companies: String?, keywords: String?, now: Long,
+  ): Int
+
+  /** Records a failed read of the facts of TMDB id [providerId]: the title is due again at [retryAt]. */
+  @Query(
+    """UPDATE metadata SET franchiseFailures = :failures, franchiseRetryAt = :retryAt
+    WHERE titleId = :titleId AND providerId = :providerId"""
   )
+  suspend fun setFactsFailure(titleId: String, providerId: Int, failures: Int, retryAt: Long): Int
 }

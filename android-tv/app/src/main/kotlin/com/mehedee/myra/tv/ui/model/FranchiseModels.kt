@@ -61,6 +61,8 @@ data class FranchiseEntry(
   val progress: Float?,
   val isSeries: Boolean,
   val card: TitleCard?,
+  /** The user turned the title down: "Play next unwatched" skips it, as the card's "next" does. */
+  val declined: Boolean = false,
 )
 
 /** A franchise page: the card fields, then the extras. [entries] are in release order. */

@@ -112,7 +112,7 @@ class Library(tmdbServer: MockWebServer? = null, val clock: () -> Long = System:
   val backups = File(context.cacheDir, "backups-${System.nanoTime()}")
   val repository = MyraRepository(
     context, db, tokens, scheduler, backups, DirectoryFetcher(),
-    if (tmdbServer == null) TmdbClient() else TmdbClient(tmdbServer.url("/3/"), OkHttpClient(), 0),
+    if (tmdbServer == null) TmdbClient() else TmdbClient(tmdbServer.url("/3/"), OkHttpClient(), 0, clock),
     clock,
   )
 

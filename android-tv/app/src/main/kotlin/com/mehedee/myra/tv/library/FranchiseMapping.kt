@@ -46,6 +46,25 @@ internal fun Franchise.card() = FranchiseCard(
   lastYear = entries.mapNotNull { it.year }.maxOrNull(),
 )
 
+/**
+ * The card for the Home row, which shows no World title: null when the franchise's titles on the servers are
+ * mostly World titles (more than half), or when none is left after leaving them out. Otherwise the counts, "next"
+ * and Play follow the non-World titles only; when all of those are watched, Play starts the first of them again.
+ * [isWorld] says whether a title id is a World title.
+ */
+internal fun Franchise.homeCard(isWorld: (String) -> Boolean): FranchiseCard? {
+  val onServers = entries.filter { it.titleId != null }
+  val own = onServers.filter { !isWorld(it.titleId!!) }
+  if (own.isEmpty() || (onServers.size - own.size) * 2 > onServers.size) return null
+  val next = own.firstOrNull { it.status != EntryStatus.WATCHED && !it.declined }
+  return card().copy(
+    onServer = own.size,
+    watched = own.count { it.status == EntryStatus.WATCHED },
+    nextTitleId = (next ?: own.first()).titleId,
+    nextLabel = next?.title,
+  )
+}
+
 private fun EntryStatus.ui() = when (this) {
   EntryStatus.WATCHED -> FranchiseStatus.WATCHED
   EntryStatus.IN_PROGRESS -> FranchiseStatus.IN_PROGRESS
@@ -82,6 +101,7 @@ internal fun Franchise.detail(cards: Map<String, TitleCard>): FranchiseDetail {
         progress = entry.progress?.takeIf { entry.status == EntryStatus.IN_PROGRESS },
         isSeries = entry.series,
         card = entry.titleId?.let(cards::get),
+        declined = entry.declined,
       )
     },
     total = total,

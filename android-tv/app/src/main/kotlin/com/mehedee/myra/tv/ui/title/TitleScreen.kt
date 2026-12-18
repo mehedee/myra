@@ -246,20 +246,23 @@ private fun Content(detail: TitleDetail, showSimilar: Boolean, from: String) {
 
 private const val NEXT_IN_FRANCHISE = 8
 
-/** "Part of Orbital Universe · #23", a link to the franchise page, and the other franchises of the title. */
+/**
+ * "Part of Orbital Universe · #23", a link to the franchise page, and the other franchises of the title.
+ * Down moves focus to [below], the first control under the row. A film page and a series page share it.
+ */
 @Composable
-private fun FranchiseLinkRow(
+internal fun FranchiseLinkRow(
   link: FranchiseLink,
   others: List<FranchiseLink>,
   onOpen: () -> Unit,
-  play: FocusRequester,
+  below: FocusRequester,
   memory: FocusMemory,
 ) {
   Row(Modifier.padding(start = 1.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
     FocusSurface(
       onOpen, "Part of ${link.name}${link.position?.let { ", number $it" }.orEmpty()}", MyraShapes.pill,
       Modifier.height(34.dp)
-        .focusProperties { down = play }
+        .focusProperties { down = below }
         .remembersFocus(memory, "franchise:link").testTag("franchise:link"),
       containerColor = MyraColors.surfaceRaised, focusedContainerColor = MyraColors.focusFill,
       contentColor = MyraColors.action, focusedContentColor = MyraColors.ink,

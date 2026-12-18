@@ -49,7 +49,9 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.Text
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mehedee.myra.tv.ui.components.Backdrop
+import com.mehedee.myra.tv.ui.title.FranchiseLinkRow
 import com.mehedee.myra.tv.ui.components.CardArt
 import com.mehedee.myra.tv.ui.components.Chip
 import com.mehedee.myra.tv.ui.components.ErrorState
@@ -127,6 +129,9 @@ private fun Content(detail: TitleDetail, seasons: List<SeasonInfo>) {
   val fix = remember { FocusRequester() }
   val fixable = shell.source is MatchFixer
   val (episodes, retry) = rememberLoad("episodes:${card.id}:$season") { shell.source.episodes(card.id, season) }
+  // The franchise this series is part of (a series joins one only through the curated list).
+  val links by remember(card.id) { shell.source.titleFranchises(card.id) }.collectAsStateWithLifecycle(emptyList())
+  val link = links.firstOrNull()
 
   val selected = seasons.firstOrNull { it.number == season } ?: seasons.first()
   LaunchedEffect(selected.number) {
@@ -147,6 +152,10 @@ private fun Content(detail: TitleDetail, seasons: List<SeasonInfo>) {
           ),
           quality = card.quality, score = card.score,
         )
+        if (link != null) {
+          Spacer(Modifier.height(10.dp))
+          FranchiseLinkRow(link, links.drop(1), onOpen = { shell.openFranchise(link.franchiseId, card.id) }, tab, memory)
+        }
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
           Text("Season $season", style = MyraType.title)

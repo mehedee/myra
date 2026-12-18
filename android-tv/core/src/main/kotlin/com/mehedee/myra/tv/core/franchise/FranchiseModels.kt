@@ -45,6 +45,8 @@ data class CollectionPart(
   val releaseDate: String? = null,
   val language: String? = null,
   val posterPath: String? = null,
+  /** Known only when a source gives it; TMDB's collection answer does not. A known runtime under 40 minutes marks a short. */
+  val runtimeMinutes: Int? = null,
 )
 
 /** A fetched TMDB collection. [parts] is null until its part list was fetched. */
@@ -73,6 +75,8 @@ data class FranchiseEntry(
   val status: EntryStatus,
   val progress: Float?,
   val declined: Boolean = false,
+  /** Other local copies of the same TMDB id, merged into this entry; [titleId] is the first. */
+  val otherTitleIds: List<String> = emptyList(),
 )
 
 data class Franchise(

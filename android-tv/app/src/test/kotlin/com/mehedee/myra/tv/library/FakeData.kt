@@ -121,10 +121,20 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
   override suspend fun clearToken() {}
   override suspend fun loadMetadata(titleId: String) {}
   val enrichCalls = ArrayList<Pair<Int, List<String>>>()
+  /** What each lookup batch reports, and what happens inside one (a test may start a TMDB pause there). */
+  var enrichFound = 0
+  var onEnrich: () -> Unit = {}
+  /** Whether a title that Home wants still waits for its details. */
+  var wantedPending = false
+  /** The TMDB pause (HTTP 429) the data reports, in milliseconds. */
+  var pausedFor = 0L
   override suspend fun enrichPending(limit: Int, priority: List<String>): Int {
     enrichCalls.add(limit to priority)
-    return 0
+    onEnrich()
+    return enrichFound
   }
+  override suspend fun anyNeedingMetadata(ids: List<String>) = wantedPending
+  override fun tmdbPausedForMillis() = pausedFor
   /** The franchises the data derived; tests set them. */
   val franchiseSet = MutableStateFlow(FranchiseSet.EMPTY)
   val backfills = ArrayList<Int>()

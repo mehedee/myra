@@ -385,4 +385,112 @@ class FranchiseEngineTest {
     assertTrue(FranchiseProgress.of(true, true, episodes).watched)
     assertEquals(9L, partway.lastPlayed)
   }
+
+  @Test
+  fun copiesOfOneFilmMergeTheirFactsAndShareOneEntry() {
+    // Folder a has no collection facts yet (not backfilled); folder b has them. Both are the same film.
+    val a = movie(1, "One", date = "1996-05-22").copy(id = "movie|a")
+    val b = movie(1, "One", 87359, date = "1996-05-22").copy(id = "movie|b")
+    val two = movie(2, "Two", 87359, date = "2000-05-24")
+    val set = derive(listOf(a, b, two))
+    val f = set.get("mission-impossible")!!
+    assertEquals(2, f.onServer)
+    val one = f.entries.first { it.tmdbId == 1 }
+    // The first copy by id is the entry; the other is kept for links and state.
+    assertEquals("movie|a", one.titleId)
+    assertEquals(listOf("movie|b"), one.otherTitleIds)
+    // Every local copy gets its links, the one without facts included.
+    assertEquals(listOf("mission-impossible"), set.links.getValue("movie|a").map { it.franchiseId })
+    assertEquals(listOf("mission-impossible"), set.links.getValue("movie|b").map { it.franchiseId })
+    assertEquals(1, set.links.getValue("movie|a").single().position)
+    assertEquals(1, set.links.getValue("movie|b").single().position)
+  }
+
+  @Test
+  fun watchedAndProgressAreTheBestOfTheCopies() {
+    val a = movie(1, "One", 87359, date = "1996-05-22").copy(id = "movie|a")
+    val b = movie(1, "One", 87359, date = "1996-05-22").copy(id = "movie|b")
+    val two = movie(2, "Two", 87359, date = "2000-05-24")
+    // Watched on the copy that is not the entry.
+    var f = derive(listOf(a, b, two), states = mapOf("movie|b" to TitleState(watched = true, progress = 1f, lastPlayed = 4)))
+      .get("mission-impossible")!!
+    assertEquals(EntryStatus.WATCHED, f.entries.first { it.tmdbId == 1 }.status)
+    assertEquals(1, f.watched)
+    assertEquals("movie|2", f.nextTitleId)
+    assertEquals(4L, f.lastPlayed)
+    // Part-way on one copy and further on the other: the further one counts.
+    f = derive(
+      listOf(a, b, two),
+      states = mapOf("movie|a" to TitleState(progress = 0.2f), "movie|b" to TitleState(progress = 0.7f)),
+    ).get("mission-impossible")!!
+    assertEquals(0.7f, f.entries.first { it.tmdbId == 1 }.progress!!, 0.001f)
+    assertEquals(EntryStatus.IN_PROGRESS, f.entries.first { it.tmdbId == 1 }.status)
+  }
+
+  @Test
+  fun everyCopyOfAClaimedTitleHasItsStateRead() {
+    val a = movie(1, "One", 87359).copy(id = "movie|a")
+    val b = movie(1, "One").copy(id = "movie|b")
+    val two = movie(2, "Two", 87359)
+    assertEquals(setOf("movie|a", "movie|b", "movie|2"), FranchiseEngine.relevant(catalogue, listOf(a, b, two)))
+    assertEquals(listOf(87359), FranchiseEngine.wantedCollections(catalogue, listOf(a, b, two)))
+  }
+
+  @Test
+  fun collectionPartsThatAreExcludedShortsNeverReturnAsMissingEntries() {
+    val collection = CollectionInfo(
+      2150, "Shrek Collection",
+      parts = listOf(
+        part(1, "Shrek", "2001-05-18"), part(2, "Shrek 2", "2004-05-19"), part(3, "Scared Shrekless", "2010-10-28"),
+        // A part with a known short runtime is left out even when the short is not on the servers.
+        CollectionPart(4, "Shrek Short", "2007-12-01", "en", runtimeMinutes = 21),
+        CollectionPart(5, "Shrek 3", "2007-05-18", "en", runtimeMinutes = 93),
+      ),
+    )
+    val titles = listOf(
+      movie(1, "Shrek", 2150, minutes = 90, date = "2001-05-18"), movie(2, "Shrek 2", 2150, minutes = 93, date = "2004-05-19"),
+      movie(3, "Scared Shrekless", 2150, minutes = 25, date = "2010-10-28"),
+    )
+    val set = derive(titles, mapOf(2150 to collection))
+    val shrek = set.get("shrek")!!
+    // The on-server short is matched by TMDB id, so the part list does not add it back as "missing".
+    assertEquals(listOf("Shrek", "Shrek 2", "Shrek 3"), shrek.entries.map { it.title })
+    assertEquals(3, shrek.total)
+    assertEquals(2, shrek.onServer)
+    assertEquals(listOf(1, 2, 3), shrek.entries.map { it.position })
+    assertEquals(EntryStatus.NOT_ON_SERVERS, shrek.entries.last().status)
+    assertEquals(3, set.links.getValue("movie|1").single().total)
+  }
+
+  @Test
+  fun aCatalogueFilmThatIsAShortOnTheServersIsNotAMissingEntryEither() {
+    val custom = FranchiseCatalogue(
+      1, listOf(FranchiseDef("x", "X", FranchiseDefKind.SERIES, films = listOf(TitleRef(1, "One"), TitleRef(2, "Two"), TitleRef(3, "Short")))),
+    )
+    val set = derive(listOf(movie(1, "One"), movie(2, "Two"), movie(3, "Short", minutes = 15)), catalogue = custom)
+    assertEquals(listOf("One", "Two"), set.get("x")!!.entries.map { it.title })
+  }
+
+  @Test
+  fun aKeptMembershipTakesNewPersonalStateWithoutRebuilding() {
+    val titles = (1..3).map { movie(it, "Part $it", 87359, date = "200$it-01-01") }
+    val membership = FranchiseEngine.membership(catalogue, titles, emptyMap())
+    assertEquals(setOf("movie|1", "movie|2", "movie|3"), membership.relevant.keys)
+    assertEquals(listOf(87359), membership.wantedCollections)
+    val fresh = membership.apply(emptyMap(), today).get("mission-impossible")!!
+    assertEquals("movie|1", fresh.nextTitleId)
+    val later = membership.apply(
+      mapOf("movie|1" to TitleState(watched = true, progress = 1f, lastPlayed = 3), "movie|2" to TitleState(declined = true)), today,
+    ).get("mission-impossible")!!
+    assertEquals(1, later.watched)
+    assertEquals("movie|3", later.nextTitleId)
+    // The same inputs through the one-step call give the same answer.
+    assertEquals(
+      later,
+      FranchiseEngine.derive(
+        catalogue, titles, emptyMap(),
+        mapOf("movie|1" to TitleState(watched = true, progress = 1f, lastPlayed = 3), "movie|2" to TitleState(declined = true)), today,
+      ).get("mission-impossible"),
+    )
+  }
 }

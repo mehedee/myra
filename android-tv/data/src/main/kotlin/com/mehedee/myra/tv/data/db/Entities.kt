@@ -1,5 +1,6 @@
 package com.mehedee.myra.tv.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -111,6 +112,9 @@ data class MetadataEntity(
   val keywordIds: String? = null,
   /** When the franchise facts were stored; null until a lookup or the backfill read them. */
   val franchiseAt: Long? = null,
+  /** The backfill failed to read the facts this many times in a row, and waits until [franchiseRetryAt]. */
+  @ColumnInfo(defaultValue = "0") val franchiseFailures: Int = 0,
+  val franchiseRetryAt: Long? = null,
 )
 
 /** A TMDB collection and when its part list was fetched. A failed fetch keeps [retryAt] and the old parts. */
@@ -123,6 +127,8 @@ data class CollectionEntity(
   val backdropPath: String? = null,
   val fetchedAt: Long,
   val retryAt: Long? = null,
+  /** Fetches that failed in a row; the retry time grows with it. */
+  @ColumnInfo(defaultValue = "0") val failures: Int = 0,
 )
 
 /** One part of a collection, in TMDB's order. Includes films that are not on the servers. */
@@ -156,7 +162,7 @@ data class FranchiseFactRow(
 )
 
 /** A matched movie that still lacks franchise facts. */
-data class FranchiseDue(val titleId: String, val providerId: Int)
+data class FranchiseDue(val titleId: String, val providerId: Int, val failures: Int = 0)
 
 /** A file with its playback row, for the watched state of franchise titles. */
 data class FranchisePlayRow(

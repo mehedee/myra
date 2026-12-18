@@ -25,12 +25,15 @@ class FranchiseBackfillTest {
   private val requests = ArrayList<String>()
   private var onRequest: (String) -> Unit = {}
   private var failCollections = 0
+  /** Path prefix to the answer that replaces the normal one; tests set and clear it. */
+  private val faults = HashMap<String, () -> MockResponse>()
   private val tmdb = MockWebServer().apply {
     dispatcher = object : Dispatcher() {
       override fun dispatch(request: RecordedRequest): MockResponse {
         val path = request.path!!
         requests.add(path)
         onRequest(path)
+        faults.entries.firstOrNull { path.startsWith(it.key) }?.let { return it.value() }
         val body = when {
           path.startsWith("/3/search/movie?query=Dune") ->
             """{"results":[{"id":1,"title":"Dune","release_date":"2021-09-15"}]}"""
@@ -214,7 +217,8 @@ class FranchiseBackfillTest {
     repository.backfillFranchises(catalogue, limit = 5)
     failCollections = 1
     requests.clear()
-    assertEquals(1, repository.backfillFranchises(catalogue, limit = 5))
+    // The failed request stored no part list: it is not counted, but it was sent once and got a retry time.
+    assertEquals(0, repository.backfillFranchises(catalogue, limit = 5))
     assertEquals(1, requests.size)
     assertTrue(library.db.franchises().parts().isEmpty())
     requests.clear()
@@ -238,5 +242,171 @@ class FranchiseBackfillTest {
     assertFalse(dune.listed)
     assertEquals(listOf("Dune", "Dune: Part Two", "Dune: Part Three"), dune.entries.map { it.title })
     assertEquals(listOf("movie|dune|2021", null, null), dune.entries.map { it.titleId })
+  }
+
+  private suspend fun step(limit: Int = 5) = repository.backfillFranchises(catalogue, limit)
+
+  /** After the first failure a title waits 1 hour, then 6 hours, 1 day and 7 days; the last holds. */
+  private suspend fun assertMovieBackoff(fault: () -> MockResponse) {
+    matchedWithoutFacts()
+    faults["/3/movie/1"] = fault
+    // Dune fails, Heat behind it is read: the failure does not block the queue.
+    assertEquals(1, step())
+    assertNotNull(library.db.metadata().get("movie|heat|1995")!!.franchiseAt)
+    suspend fun dune() = library.db.metadata().get("movie|dune|2021")!!
+    assertNull(dune().franchiseAt)
+    assertEquals(1, dune().franchiseFailures)
+    assertEquals(time + 3_600_000L, dune().franchiseRetryAt)
+    // Not asked again before its time.
+    requests.clear()
+    assertEquals(0, step())
+    assertTrue(requests.isEmpty())
+    val hour = 3_600_000L
+    for ((failures, wait) in listOf(1 to hour, 2 to 6 * hour, 3 to 24 * hour, 4 to 7 * 24 * hour, 5 to 7 * 24 * hour)) {
+      time = dune().franchiseRetryAt!! + 1
+      requests.clear()
+      assertEquals(0, step())
+      assertEquals(1, requests.size)
+      assertEquals(failures + 1, dune().franchiseFailures)
+      assertEquals(time + listOf(6 * hour, 24 * hour, 7 * 24 * hour, 7 * 24 * hour, 7 * 24 * hour)[failures - 1], dune().franchiseRetryAt)
+      assertTrue(wait > 0)
+    }
+    // When TMDB answers again the title is read and the failure state is cleared.
+    faults.clear()
+    time = dune().franchiseRetryAt!! + 1
+    assertEquals(1, step())
+    assertNotNull(dune().franchiseAt)
+    assertEquals(0, dune().franchiseFailures)
+    assertNull(dune().franchiseRetryAt)
+    assertEquals(10, dune().collectionId)
+  }
+
+  @Test
+  fun aMovieThatKeepsReturningAServerErrorBacksOffAndDoesNotBlockTheQueue() = runBlocking<Unit> {
+    assertMovieBackoff { MockResponse().setResponseCode(500) }
+  }
+
+  @Test
+  fun aMovieAnswerThatCannotBeReadBacksOffAndDoesNotBlockTheQueue() = runBlocking<Unit> {
+    assertMovieBackoff { MockResponse().setBody("not json") }
+  }
+
+  private suspend fun assertCollectionBackoff(fault: () -> MockResponse) {
+    matchedWithoutFacts()
+    // Dune's facts first, so that its collection becomes due.
+    assertEquals(1, step(limit = 1))
+    faults["/3/collection/10"] = fault
+    requests.clear()
+    // The collection fails; Heat behind it is still read.
+    assertEquals(1, step())
+    assertEquals(0, repository.franchiseBackfillRemaining())
+    suspend fun row() = library.db.franchises().collections(listOf(10)).single()
+    assertEquals(1, row().failures)
+    assertEquals(time + 3_600_000L, row().retryAt)
+    assertTrue(library.db.franchises().parts().isEmpty())
+    requests.clear()
+    assertEquals(0, step())
+    assertTrue(requests.isEmpty())
+    time = row().retryAt!! + 1
+    assertEquals(0, step())
+    assertEquals(listOf("/3/collection/10"), requests)
+    assertEquals(2, row().failures)
+    assertEquals(time + 6 * 3_600_000L, row().retryAt)
+    faults.clear()
+    time = row().retryAt!! + 1
+    assertEquals(1, step())
+    assertEquals(3, library.db.franchises().parts().size)
+    assertEquals(0, row().failures)
+    assertNull(row().retryAt)
+  }
+
+  @Test
+  fun aCollectionThatReturnsAServerErrorBacksOffAndDoesNotBlockTheMovies() = runBlocking<Unit> {
+    assertCollectionBackoff { MockResponse().setResponseCode(500) }
+  }
+
+  @Test
+  fun aCollectionAnswerThatCannotBeReadBacksOffAndDoesNotBlockTheMovies() = runBlocking<Unit> {
+    assertCollectionBackoff { MockResponse().setBody("{") }
+  }
+
+  @Test
+  fun threeFailuresInARowEndTheStepSoADownServerIsNotHammered() = runBlocking<Unit> {
+    matchedWithoutFacts()
+    assertEquals(1, step(limit = 1))
+    // Three more films without facts, behind Heat.
+    for (n in 3..5) {
+      library.db.titles().upsert(listOf(com.mehedee.myra.tv.data.db.TitleEntity("movie|x$n|2000", "X$n", "2000", "movie", "x$n", 0)))
+      library.db.metadata().put(com.mehedee.myra.tv.data.db.MetadataEntity("movie|x$n|2000", providerId = n, cacheKey = "k", fetchedAt = 0))
+    }
+    faults["/3/"] = { MockResponse().setResponseCode(503) }
+    requests.clear()
+    assertEquals(0, step(limit = 20))
+    // The collection, Heat and one more: the third failure ended the step.
+    assertEquals(3, requests.size)
+  }
+
+  @Test
+  fun factsReadForAMatchThatWasCorrectedMeanwhileAreNotStored() = runBlocking<Unit> {
+    matchedWithoutFacts()
+    onRequest = { path ->
+      if (path.startsWith("/3/movie/1")) {
+        onRequest = {}
+        // The user corrects the match while the answer is on its way.
+        library.db.openHelper.writableDatabase.execSQL(
+          "UPDATE metadata SET providerId = 99, collectionId = 555, collectionName = 'Corrected' WHERE titleId = 'movie|dune|2021'",
+        )
+      }
+    }
+    assertEquals(0, step(limit = 1))
+    val row = library.db.metadata().get("movie|dune|2021")!!
+    assertEquals(99, row.providerId)
+    assertEquals(555, row.collectionId)
+    assertEquals("Corrected", row.collectionName)
+    assertNull(row.franchiseAt)
+    assertNull(row.companyIds)
+  }
+
+  @Test
+  fun tooManyRequestsPausesTheBackfillAndTheLookupsUntilRetryAfter() = runBlocking<Unit> {
+    matchedWithoutFacts()
+    faults["/3/movie/1"] = { MockResponse().setResponseCode(429).setHeader("Retry-After", "120") }
+    assertEquals(0, step())
+    // It stopped at once: Heat was not tried, and nothing was marked as failed.
+    assertEquals(1, requests.size)
+    assertEquals(0, library.db.metadata().get("movie|dune|2021")!!.franchiseFailures)
+    assertEquals(120_000L, repository.tmdbPausedForMillis())
+    // New titles to look up wait too: backfill and enrichment share the pause.
+    files.publish("/m/", listOf("Dune.2021.mkv", "Heat.1995.mkv", "Brand.New.2024.mkv"))
+    repository.scanNow(library.db.sources().all().first().id)
+    requests.clear()
+    assertEquals(0, step())
+    assertEquals(0, repository.enrichPending())
+    assertTrue(requests.isEmpty())
+    time += 119_000
+    assertEquals(0, step())
+    assertTrue(requests.isEmpty())
+    // Retry-After passed: the films are read.
+    faults.clear()
+    time += 2_000
+    assertEquals(0L, repository.tmdbPausedForMillis())
+    assertEquals(2, step())
+    assertEquals(0, repository.franchiseBackfillRemaining())
+  }
+
+  @Test
+  fun tooManyRequestsDuringALookupStopsTheLookups() = runBlocking<Unit> {
+    scan("Dune.2021.mkv", "Heat.1995.mkv")
+    repository.setToken("read-token")
+    faults["/3/search/"] = { MockResponse().setResponseCode(429).setHeader("Retry-After", "60") }
+    assertEquals(0, repository.enrichPending())
+    assertEquals(1, requests.size)
+    assertEquals(60_000L, repository.tmdbPausedForMillis())
+    faults.clear()
+    requests.clear()
+    assertEquals(0, repository.enrichPending())
+    assertTrue(requests.isEmpty())
+    time += 61_000
+    assertEquals(2, repository.enrichPending())
   }
 }

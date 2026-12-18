@@ -27,6 +27,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
@@ -88,14 +91,16 @@ internal fun regionOf(label: String?): String? = when (label?.trim()?.lowercase(
 private val regionOrder = listOf("English", "Hindi", "Bangla", "South Indian", "Korean", "Anime")
 
 /**
- * Movies. With franchises on the servers it has two tabs, All films and Franchises; without any it is
- * the plain Movies page. A tab changes on OK, and focus stays on its chip.
+ * Movies. With franchises on the servers, hidden ones included, it has two tabs, All films and Franchises;
+ * without any it is the plain Movies page. Hiding every franchise keeps the tabs: the Franchises tab is the way
+ * back to the hidden ones. A tab changes on OK, and focus stays on its chip.
  */
 @Composable
 fun MoviesScreen() {
   val shell = LocalShell.current
   val (load) = rememberLoad("franchises") { shell.source.franchises() }
   val cards = (load as? Load.Ready)?.value.orEmpty()
+  val hidden = (rememberLoad("hiddenFranchises") { shell.source.hiddenFranchises() }.first as? Load.Ready)?.value.orEmpty()
   var tab by rememberSaveable { mutableStateOf(shell.moviesTab ?: FILMS) }
   // Set when focus must land on the tab chip, after OK or Back, and not on the page's first element.
   var onTab by rememberSaveable { mutableStateOf(false) }
@@ -107,7 +112,7 @@ fun MoviesScreen() {
       shell.moviesTab = null
     }
   }
-  if (cards.isEmpty()) {
+  if (cards.isEmpty() && hidden.isEmpty()) {
     BrowseScreen(TitleKind.Movie)
     return
   }
@@ -122,7 +127,7 @@ fun MoviesScreen() {
     )
   }
   if (tab == FRANCHISES) {
-    FranchisesPage(cards, tabs, firstTab = onTab, backToFilms = { tab = FILMS; onTab = true })
+    FranchisesPage(cards, hidden, tabs, firstTab = onTab, backToFilms = { tab = FILMS; onTab = true })
   } else {
     BrowseContent(TitleKind.Movie, null, "Movies", tabs, initialFocus = if (onTab) "tab:$FILMS" else "All")
   }
@@ -132,6 +137,7 @@ fun MoviesScreen() {
 @Composable
 private fun FranchisesPage(
   all: List<FranchiseCard>,
+  hidden: List<FranchiseCard>,
   tabs: @Composable (FocusMemory) -> Unit,
   firstTab: Boolean,
   backToFilms: () -> Unit,
@@ -142,13 +148,14 @@ private fun FranchisesPage(
   var sortName by rememberSaveable { mutableStateOf(FranchiseSort.RECENT.name) }
   var unwatchedOnly by rememberSaveable { mutableStateOf(false) }
   val sort = FranchiseSort.valueOf(sortName)
-  val hidden = (rememberLoad("hiddenFranchises") { shell.source.hiddenFranchises() }.first as? Load.Ready)?.value.orEmpty()
   val regions = remember(all) {
     val present = all.mapNotNull { regionOf(it.languageLabel) }.toSet()
     listOf(ALL_REGIONS) + regionOrder.filter { it in present } + (present - regionOrder.toSet()).sorted()
   }
   // A region whose last franchise went away shows everything again.
   val chosen = region.takeIf { it in regions } ?: ALL_REGIONS
+  // The empty-state button sits below the chips, away from them: Down on a chip reaches it.
+  val emptyButton = remember { FocusRequester() }
   val shown = remember(all, chosen, sort, unwatchedOnly) {
     sort.order(all.filter { card ->
       (chosen == ALL_REGIONS || regionOf(card.languageLabel) == chosen) && !(unwatchedOnly && card.complete)
@@ -212,15 +219,23 @@ private fun FranchisesPage(
         val key = "region:$name"
         Chip(
           name, chosen == name, { region = name; scope.launch { grid.scrollToItem(0) } },
-          Modifier.leftOpensRail(name == ALL_REGIONS).remembersFocus(memory, key).testTag(key),
+          Modifier.leftOpensRail(name == ALL_REGIONS).focusProperties { if (shown.isEmpty()) down = emptyButton }
+            .remembersFocus(memory, key).testTag(key),
         )
       }
     }
-    if (shown.isEmpty()) {
+    if (all.isEmpty()) {
+      // Every franchise is hidden: the button brings the list of hidden ones up.
+      EmptyState(
+        MyraIcons.franchise, "All franchises are hidden", "OK on a hidden franchise shows it again.", "Hidden franchises",
+        { shell.showHiddenFranchises(hidden, scope) },
+        buttonModifier = Modifier.focusRequester(emptyButton).remembersFocus(memory, "reset").testTag("reset"),
+      )
+    } else if (shown.isEmpty()) {
       EmptyState(
         MyraIcons.franchise, "No franchises", "Try another region, or turn off Unwatched only.", "Reset filters",
         { region = ALL_REGIONS; unwatchedOnly = false },
-        buttonModifier = Modifier.remembersFocus(memory, "reset").testTag("reset"),
+        buttonModifier = Modifier.focusRequester(emptyButton).remembersFocus(memory, "reset").testTag("reset"),
       )
     } else {
       Pivot(20.dp) {

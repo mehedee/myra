@@ -569,11 +569,19 @@ class RepositoryLibrary(
     }
   }
 
-  /** Small TMDB batches while Home is open, nothing is indexing and a token exists. */
+  /**
+   * Small TMDB batches while Home is open, nothing is indexing and a token exists. The franchise backfill
+   * has the lowest priority but a fair share: when nothing new needs looking up it runs, and while general
+   * lookups keep finding titles it still runs every [BACKFILL_SHARE]th cycle once the titles Home wants are
+   * done. After TMDB asks to slow down (HTTP 429) nothing is sent, lookups and backfill alike, until it ends.
+   */
   private suspend fun enrichWhileIdle() {
+    var cycle = 0
     while (true) {
       delay(ENRICH_PAUSE)
       if (data.progress.value.isRunning || data.isPlaying || !data.hasToken()) continue
+      if (waitOutPause()) continue
+      cycle++
       val found = try {
         data.enrichPending(ENRICH_BATCH, wanted)
       } catch (error: CancellationException) {
@@ -581,8 +589,9 @@ class RepositoryLibrary(
       } catch (_: Exception) {
         0
       }
-      if (found > 0) continue
-      // Nothing new to look up: the franchise facts of titles looked up before get their turn, the lowest priority.
+      // A 429 in this batch ends the cycle: the backfill does not start right after it.
+      if (waitOutPause()) continue
+      if (!backfillTurn(found, cycle, found > 0 && data.anyNeedingMetadata(wanted), BACKFILL_SHARE)) continue
       val filled = try {
         data.backfillFranchises(franchiseCatalogue, FRANCHISE_BATCH)
       } catch (error: CancellationException) {
@@ -590,8 +599,16 @@ class RepositoryLibrary(
       } catch (_: Exception) {
         0
       }
-      if (filled == 0) delay(ENRICH_REST)
+      if (filled == 0 && found == 0) delay(ENRICH_REST)
     }
+  }
+
+  /** Waits for the end of a TMDB pause; true when there was one. */
+  private suspend fun waitOutPause(): Boolean {
+    val left = data.tmdbPausedForMillis()
+    if (left <= 0) return false
+    delay(left)
+    return true
   }
 
   // Franchises
@@ -607,6 +624,20 @@ class RepositoryLibrary(
 
   override fun franchises(): Flow<List<FranchiseCard>> = combine(franchiseSet, hiddenFlow) { set, hidden ->
     set.listed.filter { it.id !in hidden }.sortedWith(franchiseOrder).map { it.card() }
+  }.distinctUntilChanged().flowOn(compute)
+
+  /**
+   * The Home row: World titles (Hindi, South Indian, Bangla, Korean) belong on their own pages, so a
+   * franchise whose titles on the servers are mostly World titles is left out, and the others play and
+   * count their non-World titles only. Nothing shows before the catalogue is known.
+   */
+  override fun homeFranchises(): Flow<List<FranchiseCard>> = channelFlow {
+    indexer.start()
+    combine(franchiseSet, hiddenFlow, catalogue) { set, hidden, current ->
+      val index = current?.index ?: return@combine emptyList()
+      set.listed.filter { it.id !in hidden }.sortedWith(franchiseOrder)
+        .mapNotNull { it.homeCard { id -> index.record(id)?.isWorld == true } }
+    }.collect { send(it) }
   }.distinctUntilChanged().flowOn(compute)
 
   override fun hiddenFranchises(): Flow<List<FranchiseCard>> = combine(franchiseSet, hiddenFlow) { set, hidden ->
@@ -1215,6 +1246,8 @@ class RepositoryLibrary(
     const val SEARCH_DEBOUNCE = 150L
     const val MAXIMUM_GAP = 60_000L
     const val ENRICH_BATCH = 25
+    /** While lookups keep finding titles, every this many cycles one backfill step runs too. */
+    const val BACKFILL_SHARE = 4
     /** TMDB requests per step of the franchise backfill (0.3 s apart at the least). */
     const val FRANCHISE_BATCH = 20
     const val HEAD_BATCH = 12
@@ -1230,6 +1263,13 @@ class RepositoryLibrary(
     val EXPORT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmmss", Locale.US)
   }
 }
+
+/**
+ * Whether a cycle of the idle loop gives the franchise backfill its turn. It does when the lookups found
+ * nothing, and otherwise on every [share]th cycle, as long as no title that Home wants still waits.
+ */
+internal fun backfillTurn(found: Int, cycle: Int, wantedPending: Boolean, share: Int = 4): Boolean =
+  found == 0 || (cycle % share == 0 && !wantedPending)
 
 /** The catalogue inside the app; an unreadable one means no franchises, never a crash. */
 private val bundledFranchises: FranchiseCatalogue by lazy { runCatching { FranchiseCatalogue.bundled() }.getOrDefault(FranchiseCatalogue.EMPTY) }

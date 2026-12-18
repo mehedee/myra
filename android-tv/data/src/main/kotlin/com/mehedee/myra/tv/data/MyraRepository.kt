@@ -89,7 +89,7 @@ class MyraRepository internal constructor(
   private val scheduler: RefreshScheduler,
   private val backups: File,
   private val fetcher: DirectoryFetcher = DirectoryFetcher(),
-  tmdb: TmdbClient = TmdbClient(),
+  private val tmdb: TmdbClient = TmdbClient(),
   private val clock: () -> Long = System::currentTimeMillis,
   /** Closed while something plays. */
   val playback: PlaybackGate = PlaybackGate(),
@@ -380,10 +380,16 @@ class MyraRepository internal constructor(
   suspend fun backfillFranchises(catalogue: FranchiseCatalogue, limit: Int = 20): Int = withContext(Dispatchers.IO) {
     backfilling.withLock {
       val token = tokens.read()
-      if (token.isEmpty() || !isIdle()) return@withLock 0
+      if (token.isEmpty() || !isIdle() || tmdb.pausedForMillis() > 0) return@withLock 0
       franchiseStore.backfill(catalogue, token, limit, ::isIdle)
     }
   }
+
+  /**
+   * How long TMDB asked for no requests (HTTP 429), in milliseconds; 0 when it did not. The pause covers
+   * every TMDB request of this repository, lookups and the franchise backfill alike.
+   */
+  fun tmdbPausedForMillis(): Long = tmdb.pausedForMillis()
 
   /** Matched movies that still wait for their franchise facts. */
   suspend fun franchiseBackfillRemaining(): Int = withContext(Dispatchers.IO) { franchiseStore.remaining() }
@@ -554,7 +560,7 @@ class MyraRepository internal constructor(
   suspend fun enrichPending(limit: Int = 50, priority: List<String> = emptyList()): Int = withContext(Dispatchers.IO) {
     enriching.withLock {
       val token = tokens.read()
-      if (token.isEmpty() || playback.isPlaying) return@withLock 0
+      if (token.isEmpty() || playback.isPlaying || tmdb.pausedForMillis() > 0) return@withLock 0
       lookingUp.value = true
       try {
         var found = 0
@@ -578,6 +584,12 @@ class MyraRepository internal constructor(
         lookingUp.value = false
       }
     }
+  }
+
+  /** True when at least one of [ids] still waits for its TMDB details (not looked up, or its retry time passed). */
+  suspend fun anyNeedingMetadata(ids: List<String>): Boolean = withContext(Dispatchers.IO) {
+    val now = clock()
+    ids.chunked(SQL_CHUNK).any { db.titles().stillNeedingMetadata(it, now).isNotEmpty() }
   }
 
   /** Nothing plays and no source is queued or scanning. */

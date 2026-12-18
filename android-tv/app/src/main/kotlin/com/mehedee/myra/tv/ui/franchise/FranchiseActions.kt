@@ -27,11 +27,12 @@ internal val FranchiseEntry.onServers: Boolean get() = titleId != null && !greye
 private val FranchiseEntry.greyedOut: Boolean get() = status == FranchiseStatus.NOT_ON_SERVERS || status == FranchiseStatus.UPCOMING
 
 /**
- * The entry "Play next unwatched" starts: the first in [order] that is on the servers and not
- * watched. A part-way entry counts, so it resumes. Missing and upcoming entries are skipped.
+ * The entry "Play next unwatched" starts: the first in [order] that is on the servers, not watched and not
+ * turned down (the card's "next" skips those too). A part-way entry counts, so it resumes. Missing and
+ * upcoming entries are skipped.
  */
 internal fun nextEntry(order: List<FranchiseEntry>): FranchiseEntry? =
-  order.firstOrNull { it.onServers && it.status != FranchiseStatus.WATCHED }
+  order.firstOrNull { it.onServers && it.status != FranchiseStatus.WATCHED && !it.declined }
 
 /** What the main button of a franchise page starts: the next entry, or the first one again when all are watched. */
 internal fun playTarget(order: List<FranchiseEntry>): FranchiseEntry? =

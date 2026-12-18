@@ -75,6 +75,13 @@ interface LibraryUiSource {
    */
   fun franchises(): Flow<List<FranchiseCard>> = flowOf(emptyList())
 
+  /**
+   * The franchises for the Home row. Home shows no World title (Hindi, South Indian, Bangla, Korean) outside
+   * Continue Watching and the Watchlist, so a source that knows them leaves out the franchises that are mostly
+   * World titles and plays and counts the others by their non-World titles. Defaults to [franchises].
+   */
+  fun homeFranchises(): Flow<List<FranchiseCard>> = franchises()
+
   /** The franchises the user hid, so that the Franchises page can bring one back. Same order as [franchises]. */
   fun hiddenFranchises(): Flow<List<FranchiseCard>> = flowOf(emptyList())
 

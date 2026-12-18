@@ -17,7 +17,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     MetadataEntity::class, HistoryEntity::class, PersonalEntity::class, CatalogueStateEntity::class,
     TrackChoiceEntity::class, ReleaseTracksEntity::class, CollectionEntity::class, CollectionPartEntity::class,
   ],
-  version = 8,
+  version = 9,
   exportSchema = true,
 )
 abstract class MyraDatabase : RoomDatabase() {
@@ -127,8 +127,23 @@ abstract class MyraDatabase : RoomDatabase() {
         }
       }
 
+    /**
+     * Franchise backfill failures: a title or collection that fails to load waits longer after each failure
+     * and no longer blocks the ones behind it. These columns do not feed the catalogue.
+     */
+    private val MIGRATION_8_9 =
+      object : Migration(8, 9) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL("ALTER TABLE `metadata` ADD COLUMN `franchiseFailures` INTEGER NOT NULL DEFAULT 0")
+          db.execSQL("ALTER TABLE `metadata` ADD COLUMN `franchiseRetryAt` INTEGER")
+          db.execSQL("ALTER TABLE `collections` ADD COLUMN `failures` INTEGER NOT NULL DEFAULT 0")
+          addFactsGeneration(db)
+        }
+      }
+
     val MIGRATIONS = arrayOf<Migration>(
       MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
+      MIGRATION_8_9,
     )
 
     /**
@@ -148,7 +163,32 @@ abstract class MyraDatabase : RoomDatabase() {
       ),
     )
 
-    private const val ADVANCE = "UPDATE `catalogue_state` SET `generation` = `generation` + 1;"
+    private const val ADVANCE = "UPDATE `catalogue_state` SET `generation` = `generation` + 1 WHERE `id` = 0;"
+    private const val ADVANCE_FACTS = "UPDATE `catalogue_state` SET `generation` = `generation` + 1 WHERE `id` = 1;"
+
+    /**
+     * The franchise facts counter (row 1 of `catalogue_state`) and its triggers: it advances with the
+     * collection, company and keyword facts of a title, and with collections and their parts, and with
+     * nothing else, so a saved membership stays valid through history and personal changes.
+     */
+    internal fun addFactsGeneration(db: SupportSQLiteDatabase) {
+      db.execSQL("INSERT OR IGNORE INTO `catalogue_state` (`id`, `generation`) VALUES (1, 1)")
+      fun trigger(name: String, event: String, table: String, condition: String = "") = db.execSQL(
+        "CREATE TRIGGER IF NOT EXISTS `franchise_generation_$name` AFTER $event ON `$table` $condition BEGIN $ADVANCE_FACTS END"
+      )
+      val facts = listOf("collectionId", "collectionName", "companyIds", "keywordIds")
+      trigger("metadata_insert", "INSERT", "metadata")
+      trigger("metadata_delete", "DELETE", "metadata")
+      trigger("metadata_update", "UPDATE", "metadata", "WHEN " + facts.joinToString(" OR ") { "OLD.`$it` IS NOT NEW.`$it`" })
+      trigger("collections_insert", "INSERT", "collections")
+      trigger("collections_delete", "DELETE", "collections")
+      trigger(
+        "collections_update", "UPDATE", "collections",
+        "WHEN " + listOf("name", "overview", "posterPath", "backdropPath", "fetchedAt").joinToString(" OR ") { "OLD.`$it` IS NOT NEW.`$it`" },
+      )
+      trigger("collection_parts_insert", "INSERT", "collection_parts")
+      trigger("collection_parts_delete", "DELETE", "collection_parts")
+    }
 
     /**
      * The generation row and the triggers that advance it. Room does not know triggers, so a new
@@ -174,7 +214,10 @@ abstract class MyraDatabase : RoomDatabase() {
     /** Adds the generation row and triggers to a new database; add it to any builder of this database. */
     val generationTriggers: Callback =
       object : Callback() {
-        override fun onCreate(db: SupportSQLiteDatabase) = addGeneration(db)
+        override fun onCreate(db: SupportSQLiteDatabase) {
+          addGeneration(db)
+          addFactsGeneration(db)
+        }
       }
 
     fun open(context: Context): MyraDatabase =

@@ -127,7 +127,7 @@ fun HomeScreen() {
       PageFocus(memory)
     } else {
       // The Franchises row joins when its data and the Customise Home layout are known. Neither blocks Home.
-      val (franchises) = rememberLoad("franchises") { shell.source.franchises() }
+      val (franchises) = rememberLoad("homeFranchises") { shell.source.homeFranchises() }
       val customiser = shell.source as? HomeCustomiser
       val layout = if (customiser != null) rememberLoad("homeChoices") { customiser.homeChoices() }.first else null
       val ready = customiser == null || layout is Load.Ready

@@ -242,6 +242,189 @@ class FranchiseLibraryTest {
     assertTrue(data.enrichCalls.isNotEmpty())
   }
 
+  @Test fun lookupsThatKeepFindingTitlesStillLeaveEveryFourthCycleToTheBackfill() = runTest {
+    val data = FakeData(listOf(movie("A", "2001"), movie("B", "2002")))
+    data.token = true
+    data.enrichFound = 5
+    record(library(data).home())
+    // Eight cycles of ten seconds: the backfill gets the 4th and the 8th, because Home wants nothing more.
+    advanceTimeBy(85_000)
+    runCurrent()
+    assertEquals(8, data.enrichCalls.size)
+    assertEquals(2, data.backfills.size)
+  }
+
+  @Test fun theBackfillWaitsWhileHomeStillWantsTitlesLookedUp() = runTest {
+    val data = FakeData(listOf(movie("A", "2001"), movie("B", "2002")))
+    data.token = true
+    data.enrichFound = 5
+    data.wantedPending = true
+    record(library(data).home())
+    advanceTimeBy(85_000)
+    runCurrent()
+    assertTrue(data.enrichCalls.size >= 8)
+    assertTrue(data.backfills.isEmpty())
+    data.wantedPending = false
+    advanceTimeBy(45_000)
+    runCurrent()
+    assertTrue(data.backfills.isNotEmpty())
+  }
+
+  @Test fun theTurnRuleIsPure() {
+    assertTrue(backfillTurn(found = 0, cycle = 1, wantedPending = false))
+    assertTrue(backfillTurn(found = 0, cycle = 2, wantedPending = true))
+    assertFalse(backfillTurn(found = 3, cycle = 3, wantedPending = false))
+    assertTrue(backfillTurn(found = 3, cycle = 4, wantedPending = false))
+    assertFalse(backfillTurn(found = 3, cycle = 4, wantedPending = true))
+    assertTrue(backfillTurn(found = 3, cycle = 8, wantedPending = false))
+  }
+
+  @Test fun afterTooManyRequestsNothingIsSentUntilTheEndAndTheBackfillDoesNotStartRightAfter() = runTest {
+    val data = FakeData(listOf(movie("A", "2001"), movie("B", "2002")))
+    data.token = true
+    // The first lookup batch is answered with HTTP 429: the pause starts inside it.
+    data.onEnrich = { if (data.pausedFor == 0L && data.enrichCalls.size == 1) data.pausedFor = 120_000 }
+    record(library(data).home())
+    advanceTimeBy(10_001)
+    runCurrent()
+    assertEquals(1, data.enrichCalls.size)
+    // The cycle that met the 429 does not go on to the backfill.
+    assertTrue(data.backfills.isEmpty())
+    // While TMDB asks to wait, neither lookups nor the backfill are tried again.
+    advanceTimeBy(100_000)
+    runCurrent()
+    assertEquals(1, data.enrichCalls.size)
+    assertTrue(data.backfills.isEmpty())
+    // The pause ends: work goes on.
+    data.pausedFor = 0
+    advanceTimeBy(150_000)
+    runCurrent()
+    assertTrue(data.enrichCalls.size > 1)
+    assertTrue(data.backfills.isNotEmpty())
+  }
+
+  // The Home row shows no World title.
+
+  private fun world(title: com.mehedee.myra.tv.core.Title, language: String) = title.copy(
+    metadata = com.mehedee.myra.tv.core.Metadata(providerId = title.name.length, title = title.name, overview = "", language = language),
+  )
+
+  /** Franchises of Hindi and English films in the proportions that the Home rule looks at. */
+  private fun worldFixture(watched: Set<String> = emptySet()): Pair<FakeData, com.mehedee.myra.tv.core.franchise.FranchiseSet> {
+    // orbit: English, English, Hindi in the middle. cops: all Hindi. mix: one English, two Hindi. half: one each.
+    val orbit = listOf(movie("Orbit One", "2008"), world(movie("Orbit Two", "2010"), "hi"), movie("Orbit Three", "2013"))
+    val cops = listOf(world(movie("Cop One", "2011"), "hi"), world(movie("Cop Two", "2014"), "hi"))
+    val mix = listOf(movie("Mix One", "2001"), world(movie("Mix Two", "2002"), "hi"), world(movie("Mix Three", "2003"), "hi"))
+    val half = listOf(movie("Half One", "2005"), world(movie("Half Two", "2006"), "hi"))
+    val all = orbit + cops + mix + half
+    val data = FakeData(all)
+    fun titles(list: List<com.mehedee.myra.tv.core.Title>, collection: Int, base: Int) = list.mapIndexed { i, t ->
+      FranchiseTitle(
+        t.id, false, base + i, collection, runtimeMinutes = 120, language = t.metadata?.language ?: "en", title = t.name,
+        year = t.year?.toInt(), releaseDate = "${t.year}-01-01",
+      )
+    }
+    val custom = FranchiseCatalogue(
+      1,
+      listOf(
+        FranchiseDef("orbit", "Orbital", FranchiseDefKind.SERIES, collections = listOf(1)),
+        FranchiseDef("cops", "Cops", FranchiseDefKind.SERIES, collections = listOf(2)),
+        FranchiseDef("mix", "Mix", FranchiseDefKind.SERIES, collections = listOf(3)),
+        FranchiseDef("half", "Half", FranchiseDefKind.SERIES, collections = listOf(4)),
+      ),
+    )
+    val states = watched.associateWith { TitleState(watched = true, progress = 1f) }
+    data.franchiseSet.value = FranchiseEngine.derive(
+      custom, titles(orbit, 1, 10) + titles(cops, 2, 20) + titles(mix, 3, 30) + titles(half, 4, 40), emptyMap(), states, "2026-12-18",
+    )
+    return data to data.franchiseSet.value
+  }
+
+  @Test fun homeLeavesOutFranchisesThatAreMostlyWorldTitles() = runTest {
+    val (data, _) = worldFixture()
+    val library = library(data)
+    val home = record(library.homeFranchises())
+    val page = record(library.franchises())
+    settle()
+    // cops (all Hindi) and mix (two of three Hindi) stay off Home; half (one of two) stays.
+    assertEquals(setOf("orbit", "half"), home.last().map { it.id }.toSet())
+    // The Franchises page and the detail pages keep everything.
+    assertEquals(setOf("orbit", "cops", "mix", "half"), page.last().map { it.id }.toSet())
+    assertEquals(3, record(library.franchise("mix")).last()!!.entries.count { it.titleId != null })
+    assertEquals(3, record(library.franchise("orbit")).last()!!.onServer)
+  }
+
+  @Test fun homeCountsAndPlaysTheNonWorldTitlesOnly() = runTest {
+    val (data, _) = worldFixture()
+    val library = library(data)
+    val home = record(library.homeFranchises())
+    settle()
+    val orbit = home.last().first { it.id == "orbit" }
+    // Orbit Two is Hindi: two titles count, and it is never next.
+    assertEquals(2, orbit.onServer)
+    assertEquals("Orbit One", orbit.nextLabel)
+    val half = home.last().first { it.id == "half" }
+    assertEquals(1, half.onServer)
+    assertEquals("Half One", half.nextLabel)
+  }
+
+  @Test fun homeNextSkipsAWorldTitleThatComesNext() = runTest {
+    val (data, _) = worldFixture(watched = setOf("movie|orbit one|2008"))
+    val library = library(data)
+    val home = record(library.homeFranchises())
+    settle()
+    val orbit = home.last().first { it.id == "orbit" }
+    // The page's next is Orbit Two (Hindi); Home plays Orbit Three.
+    assertEquals("Orbit Two", record(library.franchise("orbit")).last()!!.nextLabel)
+    assertEquals("Orbit Three", orbit.nextLabel)
+    assertEquals("movie|orbit three|2013", orbit.nextTitleId)
+    assertEquals(1, orbit.watched)
+  }
+
+  @Test fun aFranchiseWithEveryNonWorldTitleWatchedStaysAndPlaysFromItsFirstNonWorldTitle() = runTest {
+    val (data, _) = worldFixture(watched = setOf("movie|orbit one|2008", "movie|orbit three|2013"))
+    val library = library(data)
+    val home = record(library.homeFranchises())
+    settle()
+    val orbit = home.last().first { it.id == "orbit" }
+    assertEquals(2, orbit.watched)
+    assertEquals(2, orbit.onServer)
+    assertNull(orbit.nextLabel)
+    // Play starts it again, never at the Hindi title in between.
+    assertEquals("movie|orbit one|2008", orbit.nextTitleId)
+  }
+
+  @Test fun hiddenFranchisesStayOffTheHomeRow() = runTest {
+    val (data, _) = worldFixture()
+    val library = library(data)
+    val home = record(library.homeFranchises())
+    settle()
+    library.hideFranchise("orbit", true)
+    settle()
+    assertEquals(listOf("half"), home.last().map { it.id })
+  }
+
+  @Test fun theDeclinedFlagReachesTheDetailEntries() = runTest {
+    val (data, _) = fixture()
+    val orbit = data.library.value.values.first { it.name == "Orbit Two" }
+    // Rebuild the set with the title declined, as the data layer would.
+    val titles = data.library.value.values.map { t ->
+      FranchiseTitle(
+        t.id, false, t.name.hashCode(), if (t.name.startsWith("Orbit")) 1 else 2, runtimeMinutes = 120,
+        title = t.name, year = t.year?.toInt(), releaseDate = "${t.year}-01-01",
+      )
+    }
+    data.franchiseSet.value = FranchiseEngine.derive(
+      catalogue, titles, emptyMap(), mapOf(orbit.id to TitleState(declined = true)), "2026-12-18",
+    )
+    val detail = record(library(data).franchise("orbit")).last()!!
+    assertTrue(detail.entries.first { it.titleId == orbit.id }.declined)
+    assertFalse(detail.entries.first { it.title == "Orbit One" }.declined)
+    // The card and the page agree: neither offers the declined title as next.
+    assertNotEquals("Orbit Two", detail.nextLabel)
+    assertEquals(detail.nextTitleId, com.mehedee.myra.tv.ui.franchise.nextEntry(detail.entries)?.titleId)
+  }
+
   @Test fun theBundledCatalogueIsTheDefault() = runTest {
     val data = FakeData()
     val library = library(data)

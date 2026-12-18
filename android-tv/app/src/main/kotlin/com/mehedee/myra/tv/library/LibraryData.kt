@@ -74,6 +74,10 @@ interface LibraryData {
   fun franchises(catalogue: FranchiseCatalogue): Flow<FranchiseSet> = flowOf(FranchiseSet.EMPTY)
   /** One low-priority backfill step of franchise facts: the number of TMDB requests that stored something. */
   suspend fun backfillFranchises(catalogue: FranchiseCatalogue, limit: Int): Int = 0
+  /** How long TMDB asked for no requests (HTTP 429), in milliseconds; 0 when it did not. Lookups and the backfill share it. */
+  fun tmdbPausedForMillis(): Long = 0
+  /** True when at least one of [ids] still waits for its TMDB details. */
+  suspend fun anyNeedingMetadata(ids: List<String>): Boolean = false
   suspend fun setSourceLibrary(id: String, library: String?) {}
 
   fun refresh(sourceId: String)
@@ -148,6 +152,8 @@ class RepositoryData(private val repository: MyraRepository) : LibraryData {
   override fun franchises(catalogue: FranchiseCatalogue) = repository.franchises(catalogue)
   override suspend fun backfillFranchises(catalogue: FranchiseCatalogue, limit: Int) =
     repository.backfillFranchises(catalogue, limit)
+  override fun tmdbPausedForMillis() = repository.tmdbPausedForMillis()
+  override suspend fun anyNeedingMetadata(ids: List<String>) = repository.anyNeedingMetadata(ids)
 
   override fun refresh(sourceId: String) = repository.refresh(sourceId)
   override suspend fun refreshAll() = repository.refreshAll()

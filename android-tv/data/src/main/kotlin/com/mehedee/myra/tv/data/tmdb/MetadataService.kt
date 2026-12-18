@@ -32,7 +32,10 @@ import kotlinx.serialization.json.put
 class AmbiguousMatchException :
   Exception("No confident metadata match. Correct the match with the title and year.")
 
-/** A background lookup stopped before a TMDB request because playback or indexing started. Nothing was stored. */
+/**
+ * A background lookup stopped before a TMDB request because playback or indexing started. Nothing was
+ * stored, and nothing was sent: the client asks again right before it sends.
+ */
 internal class NotIdleException : Exception("Playback or indexing started.")
 
 /** TMDB lookup and matching, ported from Swift `DiscoveryService`. Results live in Room. */
@@ -93,7 +96,7 @@ internal class MetadataService(
     val id = correction?.providerID ?: known ?: search(title, category, token, idle)
     if (!idle()) throw NotIdleException()
     val item = client.get(
-      "$category/$id", token, Item.serializer(), mapOf("append_to_response" to "videos,credits,keywords"),
+      "$category/$id", token, Item.serializer(), mapOf("append_to_response" to "videos,credits,keywords"), idle,
     )
     var result = Metadata(
       providerId = item.id,
@@ -122,7 +125,7 @@ internal class MetadataService(
     for (season in title.versions.mapNotNull { it.season }.toSortedSet().take(50)) {
       if (!idle()) throw NotIdleException()
       val payload = try {
-        client.get("tv/$id/season/$season", token, SeasonResponse.serializer())
+        client.get("tv/$id/season/$season", token, SeasonResponse.serializer(), idle = idle)
       } catch (error: TmdbException) {
         // A season in the library that TMDB does not list keeps its file names.
         if (error.status == 404) continue else throw error
@@ -145,13 +148,13 @@ internal class MetadataService(
   suspend fun franchiseFacts(providerId: Int, series: Boolean, token: String, idle: () -> Boolean): FranchiseFacts {
     if (!idle()) throw NotIdleException()
     val category = if (series) "tv" else "movie"
-    return facts(client.get("$category/$providerId", token, Item.serializer(), mapOf("append_to_response" to "keywords")))
+    return facts(client.get("$category/$providerId", token, Item.serializer(), mapOf("append_to_response" to "keywords"), idle))
   }
 
   /** A collection with its parts: one request. Throws [NotIdleException] before it when not idle. */
   suspend fun collection(id: Int, token: String, idle: () -> Boolean): CollectionResponse {
     if (!idle()) throw NotIdleException()
-    return client.get("collection/$id", token, CollectionResponse.serializer())
+    return client.get("collection/$id", token, CollectionResponse.serializer(), idle = idle)
   }
 
   /** What TMDB lists for a name, for the user to choose from. Nothing is cached. */
@@ -181,7 +184,7 @@ internal class MetadataService(
     val query = searchQuery(name, year, title.kind)
     val wanted = comparable(name)
     if (!idle()) throw NotIdleException()
-    val exact = client.get("search/$category", token, SearchResponse.serializer(), query).results.filter {
+    val exact = client.get("search/$category", token, SearchResponse.serializer(), query, idle).results.filter {
       comparable(it.title ?: it.name ?: "") == wanted &&
         (year == null || (it.releaseDate ?: it.firstAirDate ?: "").startsWith(year))
     }

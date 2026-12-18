@@ -4,11 +4,14 @@
 
 Franchises: films and series that belong together, in one place.
 
-- A "Franchises" row on Home after "New on your servers" (move or hide it in Customise Home) and a Franchises tab in Movies, with region chips, Universes and Film series, "Unwatched only" and a sort by most recent, most titles, release year or name. Movies has the tabs only when at least one franchise exists. Customise Home lists the Franchises row only when at least one franchise exists.
+- A "Franchises" row on Home after "New on your servers" (move or hide it in Customise Home) and a Franchises tab in Movies, with region chips, Universes and Film series, "Unwatched only" and a sort by most recent, most titles, release year or name. Movies has the tabs only when at least one franchise exists, hidden ones included, so hiding every franchise never takes away the way back to them. Customise Home lists the Franchises row only when at least one franchise exists.
 - A franchise page lists every entry in release order, or in story order when the franchise has one. It shows how many titles on your servers you watched, greys what is not on your servers or not out yet, and "Play next unwatched" skips the missing ones. Cards say how many films the franchise has in all.
-- A film's page says "Part of <franchise> · #n" and shows what comes next.
+- A film's page and a series' page say "Part of <franchise> · #n"; a film's page also shows what comes next.
+- The Home row shows no World title (Hindi, South Indian, Bangla, Korean): a franchise whose titles on your servers are mostly World titles stays off Home, and the others count, play and pick "next" from their other titles only. The Franchises tab and a franchise page still list everything.
+- Two copies of one film on your servers count once: either copy's TMDB facts put it in a franchise, watching either copy marks it watched, and both copies get the "Part of" link. Shorts that a TMDB collection or the curated list names are never counted as missing films. "Play next unwatched" skips a title you turned down, as the card does.
 - Hold OK on a franchise card for Mark all watched or Hide this franchise. Hidden franchises are listed under Filters on the Franchises tab and in Customise Home; OK on one shows it again.
 - Franchises come from a curated list and from TMDB collections, and need a TMDB token. The facts are looked up in the background and kept on this device.
+- A title or collection that TMDB fails to answer is retried after 1 hour, then 6 hours, 1 day and 7 days, and no longer holds up the others. When TMDB asks Myra to slow down (HTTP 429), Myra waits for its Retry-After time before any TMDB request, and a request is never sent once playback has started. The franchise backfill gets a share of the TMDB requests while new titles are still being looked up. Franchises are no longer worked out again after each play or personal change.
 
 ## 0.3.0
 

@@ -258,6 +258,58 @@ class FranchiseTest : TvTest() {
   }
 
   @Test
+  fun hidingEveryFranchiseKeepsTheTabAndTheWayToTheHiddenOnes() {
+    val gone = card("gone")
+    launch(object : LibraryUiSource by franchiseSource() {
+      override fun franchises() = flowOf(emptyList<FranchiseCard>())
+      override fun hiddenFranchises() = flowOf(listOf(gone))
+    })
+    press(Key.DirectionLeft)
+    press(Key.DirectionDown)
+    press(Key.DirectionCenter)
+    assertFocused("category:All")
+    // Without the tabs there would be no Franchises page at all.
+    rule.onNodeWithTag("tab:franchises").assertExists()
+    press(Key.DirectionUp, 2)
+    press(Key.DirectionRight)
+    press(Key.DirectionCenter)
+    assertFocused("tab:franchises")
+    rule.onNodeWithText("All franchises are hidden").assertExists()
+    var steps = 0
+    while (focusedTag() != "reset" && steps++ < 4) press(Key.DirectionDown)
+    assertFocused("reset")
+    press(Key.DirectionCenter)
+    rule.onNodeWithText("OK shows a franchise again").assertExists()
+    rule.onNodeWithText("gone").assertExists()
+  }
+
+  @Test
+  fun moviesStaysPlainWhenNoFranchiseExistsHiddenOrNot() {
+    launch(object : LibraryUiSource by franchiseSource() {
+      override fun franchises() = flowOf(emptyList<FranchiseCard>())
+      override fun hiddenFranchises() = flowOf(emptyList<FranchiseCard>())
+    })
+    press(Key.DirectionLeft)
+    press(Key.DirectionDown)
+    press(Key.DirectionCenter)
+    rule.onNodeWithTag("tab:franchises").assertDoesNotExist()
+  }
+
+  @Test
+  fun aTitleTurnedDownIsNotWhatPlayNextUnwatchedStarts() {
+    val entries = listOf(
+      entry(1, FranchiseStatus.WATCHED), entry(2, FranchiseStatus.UNWATCHED).copy(declined = true), entry(3, FranchiseStatus.UNWATCHED),
+    )
+    // The card's "next" skips it, so the page's button does too: they agree.
+    assertEquals(3, nextEntry(entries)?.position)
+    assertEquals(3, playTarget(entries)?.position)
+    // Everything left was turned down: nothing is next, and the button starts the first one on the servers again.
+    val all = listOf(entry(1, FranchiseStatus.WATCHED), entry(2, FranchiseStatus.UNWATCHED).copy(declined = true))
+    assertNull(nextEntry(all))
+    assertEquals(1, playTarget(all)?.position)
+  }
+
+  @Test
   fun franchisesTabOpensOnOkAndKeepsFocusOnItsChip() {
     toFranchisesTab()
     press(Key.DirectionUp, 2)
@@ -383,6 +435,7 @@ class FranchiseTest : TvTest() {
     )
     launch(object : LibraryUiSource by franchiseSource() {
       override fun franchises() = flowOf(listOf(detail.card))
+      override fun homeFranchises() = flowOf(listOf(detail.card))
       override fun franchise(id: String) = flowOf(detail.takeIf { id == "gaps" })
     })
     press(Key.DirectionDown, 3)
@@ -506,6 +559,25 @@ class FranchiseTest : TvTest() {
     // More like this follows, and focus has left the franchise row.
     val tag = rule.onNode(isFocused()).fetchSemanticsNode().config.getOrNull(SemanticsProperties.TestTag)
     assertFalse(tag.orEmpty(), tag.orEmpty().startsWith("next:"))
+  }
+
+  @Test
+  fun aSeriesPageNamesTheFranchiseToo() {
+    toOrbitalPage()
+    // Entry 5 is a film; entry 6 is the series.
+    press(Key.DirectionDown)
+    press(Key.DirectionRight)
+    assertFocused("entry:${"orbital6".hashCode()}")
+    press(Key.DirectionCenter)
+    rule.onNodeWithTag("franchise:link").assertExists()
+    rule.onNodeWithText("Part of Orbital Universe · #6").assertExists()
+    var ups = 0
+    while (focusedTag() != "franchise:link" && ups++ < 14) press(Key.DirectionUp)
+    assertFocused("franchise:link")
+    shot("series_page_franchise")
+    press(Key.DirectionCenter)
+    // The franchise page opens on this series' tile.
+    assertFocused("entry:${"orbital6".hashCode()}")
   }
 
   @Test

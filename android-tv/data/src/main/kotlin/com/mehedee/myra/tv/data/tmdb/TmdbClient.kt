@@ -16,7 +16,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-class TmdbException(message: String, val status: Int) : IOException(message)
+/**
+ * A TMDB request failed. [status] is the HTTP status (200 for an answer that could not be read).
+ * [retryAfterMillis] is how long TMDB asked to wait (HTTP 429), else 0.
+ */
+class TmdbException(message: String, val status: Int, val retryAfterMillis: Long = 0) : IOException(message)
 
 @Serializable internal data class SearchResponse(val results: List<Item> = emptyList())
 
@@ -119,6 +123,7 @@ class TmdbClient internal constructor(
   private val baseUrl: HttpUrl,
   base: OkHttpClient,
   private val intervalMillis: Long,
+  private val clock: () -> Long = System::currentTimeMillis,
 ) {
   constructor() : this("https://api.themoviedb.org/3/".toHttpUrl(), OkHttpClient(), 300)
 
@@ -132,11 +137,24 @@ class TmdbClient internal constructor(
   private val gate = Mutex()
   private var last = 0L
 
+  /** Wall-clock time until which TMDB asked for no requests (HTTP 429); 0 when it did not. */
+  @Volatile private var pausedUntil = 0L
+
+  /** How long every request waits, in milliseconds: the time left of a 429 pause, else 0. */
+  fun pausedForMillis(): Long = (pausedUntil - clock()).coerceAtLeast(0)
+
+  /**
+   * One request. [idle] is asked again inside the pacing gate, after the wait and just before the
+   * request is sent, so playback that starts during the wait stops it: this throws [NotIdleException]
+   * and nothing is sent. While TMDB asked for a pause (HTTP 429) every request fails at once with
+   * status 429, and nothing is sent.
+   */
   internal suspend fun <T> get(
     path: String,
     token: String,
     type: DeserializationStrategy<T>,
     query: Map<String, String> = emptyMap(),
+    idle: () -> Boolean = { true },
   ): T {
     if (token.isEmpty()) throw TmdbException("Add a TMDB API Read Access Token first.", 401)
     val url = baseUrl.newBuilder().addPathSegments(path)
@@ -149,11 +167,19 @@ class TmdbClient internal constructor(
         .header("Accept", "application/json")
         .build()
     return gate.withLock {
+      pausedError()?.let { throw it }
       val wait = intervalMillis - (System.nanoTime() / 1_000_000 - last)
       if (wait in 1..intervalMillis) delay(wait)
+      pausedError()?.let { throw it }
+      if (!idle()) throw NotIdleException()
       try {
         runInterruptible(Dispatchers.IO) {
           client.newCall(request).execute().use { response ->
+            if (response.code == 429) {
+              val pause = retryAfter(response.header("Retry-After"), response.headers.getDate("Retry-After"))
+              pausedUntil = clock() + pause
+              throw TmdbException("TMDB asked to slow down (HTTP 429).", 429, pause)
+            }
             if (!response.isSuccessful) throw unavailable(response.code)
             val source = response.body?.source() ?: throw unavailable(response.code)
             if (source.request(MAXIMUM_BYTES + 1L)) throw unavailable(response.code)
@@ -170,10 +196,23 @@ class TmdbClient internal constructor(
     }
   }
 
+  private fun pausedError(): TmdbException? {
+    val left = pausedForMillis()
+    return if (left > 0) TmdbException("TMDB asked to slow down (HTTP 429).", 429, left) else null
+  }
+
+  /** Seconds or an HTTP date; 30 seconds without a usable value, and never more than an hour. */
+  private fun retryAfter(text: String?, date: java.util.Date?): Long {
+    val millis = text?.trim()?.toLongOrNull()?.times(1000) ?: date?.let { it.time - clock() } ?: DEFAULT_PAUSE
+    return millis.coerceIn(1_000, MAXIMUM_PAUSE)
+  }
+
   private fun unavailable(status: Int) =
     TmdbException("TMDB is unavailable or returned an invalid response (HTTP $status).", status)
 
   private companion object {
     const val MAXIMUM_BYTES = 3_000_000
+    const val DEFAULT_PAUSE = 30_000L
+    const val MAXIMUM_PAUSE = 3_600_000L
   }
 }
