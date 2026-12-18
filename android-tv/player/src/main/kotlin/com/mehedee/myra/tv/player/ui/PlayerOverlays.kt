@@ -26,89 +26,17 @@ import com.mehedee.myra.tv.player.PlaybackRequest
 import com.mehedee.myra.tv.player.PlayerTime
 import com.mehedee.myra.tv.player.UpNext
 
-private val BubbleWidth = 96.dp
 private val episodePrefix = Regex("""^S(\d+)\s*(?:·\s*)?(E\d+)\s*(?:·\s*)?""", RegexOption.IGNORE_CASE)
 
-@Composable
-internal fun ControlsOverlay(
-  request: PlaybackRequest,
-  positionMs: () -> Long,
-  durationMs: Long,
-  speed: Float,
-  paused: Boolean,
-  scrubbing: Boolean,
-  nowMs: Long = System.currentTimeMillis(),
-) {
-  val position = positionMs()
-  Box(Modifier.fillMaxSize().filmShade()) {
-    Column(Modifier.padding(start = 50.dp, top = 32.dp, end = 50.dp)) {
-      Heading(request.title)
-      request.subtitle?.let { Text(it, Modifier.padding(top = 5.dp), color = Tokens.text2, fontSize = 14.sp, maxLines = 1) }
-    }
-    Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 50.dp).padding(bottom = 55.dp)) {
-      SeekBar(position, durationMs, request.chapterMarks, scrubbing)
-      Row(Modifier.fillMaxWidth().padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(if (paused) "▶" else "❚❚", color = Tokens.text, fontSize = 15.sp)
-        val elapsed = PlayerTime.duration(position).padStart(5, '0')
-        val total = if (durationMs > 0) "   /   ${PlayerTime.duration(durationMs)}" else ""
-        Text(elapsed + total, Modifier.padding(start = 13.dp).weight(1f), color = Tokens.text, fontSize = 16.sp)
-        val tail = listOf(
-          PlayerTime.remaining(position, durationMs),
-          PlayerTime.endsAt(nowMs, position, durationMs, speed),
-        ).filter { it.isNotEmpty() }.joinToString("   ·   ")
-        Text(tail, color = Tokens.text, fontSize = 16.sp)
-      }
-    }
-  }
-}
-
-private fun Modifier.filmShade() = background(Brush.verticalGradient(
+internal fun Modifier.filmShade() = background(Brush.verticalGradient(
   0f to Color(0xCF020717), .35f to Color.Transparent, .48f to Color.Transparent,
   .81f to Color(0xDC060D19), 1f to Color(0xF7050911),
 )).background(Brush.horizontalGradient(0f to Color(0x78060916), .46f to Color.Transparent))
 
 @Composable
-private fun Heading(title: String) {
+internal fun Heading(title: String) {
   Text(title, color = Tokens.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
     maxLines = 1, overflow = TextOverflow.Ellipsis)
-}
-
-@Composable
-private fun SeekBar(positionMs: Long, durationMs: Long, chapters: List<Long>, scrubbing: Boolean) {
-  val fraction = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-  BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val x = (maxWidth * fraction - BubbleWidth / 2).coerceIn(0.dp, maxWidth - BubbleWidth)
-    Column {
-      Box(Modifier.height(32.dp)) {
-        if (scrubbing) {
-          Box(
-            Modifier.offset(x = x).width(BubbleWidth)
-              .background(Tokens.surfaceRaised, RoundedCornerShape(999.dp))
-              .padding(vertical = 4.dp),
-            contentAlignment = Alignment.Center,
-          ) {
-            Text(PlayerTime.duration(positionMs), color = Tokens.text, fontSize = 14.sp)
-          }
-        }
-      }
-      Canvas(Modifier.fillMaxWidth().height(16.dp)) {
-        val bar = 5.dp.toPx()
-        val top = (size.height - bar) / 2
-        val radius = CornerRadius(bar / 2)
-        drawRoundRect(Color.White.copy(alpha = 0.38f), Offset(0f, top), Size(size.width, bar), radius)
-        drawRoundRect(Tokens.accent, Offset(0f, top), Size(size.width * fraction, bar), radius)
-        if (durationMs > 0) {
-          chapters.forEach { mark ->
-            if (mark > 0 && mark < durationMs) {
-              val tick = size.width * mark / durationMs
-              drawRect(Color.White, Offset(tick - 1.dp.toPx(), top - bar / 2), Size(2.dp.toPx(), bar * 2))
-            }
-          }
-        }
-        drawCircle(Color.White, 7.dp.toPx(), Offset(size.width * fraction, size.height / 2))
-      }
-    }
-  }
 }
 
 @Composable

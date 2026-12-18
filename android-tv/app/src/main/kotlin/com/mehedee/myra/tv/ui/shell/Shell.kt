@@ -68,6 +68,8 @@ class Shell(
   val checkForUpdates: (() -> Unit)?,
   val showCardMenu: (TitleCard) -> Unit,
   val showMenu: (MenuSpec) -> Unit,
+  /** Opens Settings → Subtitles, a page without the rail. */
+  val showSubtitleSettings: () -> Unit = {},
 ) {
   var recent by mutableStateOf(listOf<String>())
   var page: FocusMemory? = null

@@ -27,6 +27,7 @@ import com.mehedee.myra.tv.player.PlayerProgress
 import com.mehedee.myra.tv.player.PlayerScreen
 import com.mehedee.myra.tv.player.VersionOption
 import com.mehedee.myra.tv.player.subtitles.SubtitleStyle
+import com.mehedee.myra.tv.player.tracks.PreferredLanguages
 import com.mehedee.myra.tv.player.tracks.TrackChoices
 import com.mehedee.myra.tv.player.vlc.VlcResults
 import com.mehedee.myra.tv.player.vlc.VlcReturn
@@ -76,6 +77,8 @@ internal class PlaybackController(
   private val gate: PlaybackGate = PlaybackGate(),
   /** Saves a subtitle style that the user changed in the player. */
   private val saveSubtitleStyle: suspend (SubtitleStyle) -> Unit = {},
+  /** Saves the "Prefer English audio" switch from the player's Audio menu. */
+  private val saveLanguages: suspend (PreferredLanguages) -> Unit = {},
 ) : PlaybackHost {
   var session by mutableStateOf<PlayerSession?>(null)
     private set
@@ -285,6 +288,7 @@ internal class PlaybackController(
           onSwitchVersion = ::switchVersion,
           onHoldingMedia = gate::player,
           viewing = item.viewing,
+          onLanguagesChange = { languages -> scope.launch { runCatching { saveLanguages(languages) } } },
         )
       }
     }

@@ -44,8 +44,6 @@ import kotlinx.coroutines.flow.asStateFlow
 
 private const val SUBTITLE_DEBOUNCE_MS = 400L
 
-internal data class TrackChoice(val label: String, val selected: Boolean, val select: () -> Unit)
-
 /** Owns one ExoPlayer for one item. All calls run on the main thread. */
 internal class PlayerController(
   context: Context,
@@ -300,17 +298,6 @@ internal class PlayerController(
     }
   }
 
-  fun audioChoices(): List<TrackChoice> =
-    tracks.value.audio.map { track -> TrackChoice(track.summary.ifEmpty { "Track" }, track.selected) { select(track) } }
-
-  fun subtitleChoices(): List<TrackChoice> {
-    val list = tracks.value
-    val none = TrackChoice("Off", list.subtitlesOff) { selectSubtitlesOff() }
-    return listOf(none) + list.subtitles.map { track ->
-      TrackChoice(track.summary.ifEmpty { "Track" }, track.selected) { select(track) }
-    }
-  }
-
   /** The user picks [track]. It is remembered for this title, and for a series for its next episodes. */
   fun select(track: PlayerTrack) {
     val slot = slots[track.id] ?: return
@@ -378,6 +365,7 @@ internal class PlayerController(
           default = format.selectionFlags and C.SELECTION_FLAG_DEFAULT != 0,
           commentary = format.roleFlags and C.ROLE_FLAG_COMMENTARY != 0,
           selected = group.isTrackSelected(index),
+          external = format.id?.startsWith(PlayerEngineFactory.EXTERNAL_ID) == true,
         )
       }
     }

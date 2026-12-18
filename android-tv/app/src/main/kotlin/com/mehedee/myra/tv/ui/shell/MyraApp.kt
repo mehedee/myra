@@ -142,6 +142,7 @@ fun MyraApp(
         showSettings = { nav.navigate("settings") },
         showSetup = { nav.navigate("setup") },
         showCustomiseHome = { nav.navigate("customise") },
+        showSubtitleSettings = { nav.navigate("subtitles") },
         checkForUpdates = updater?.let {
           {
             it.check()
@@ -215,6 +216,7 @@ fun MyraApp(
           composable("settings") { SettingsScreen() }
           composable("update") { updater?.let { UpdatesScreen(it) { nav.popBackStack() } } }
           composable("customise") { CustomiseHomeScreen() }
+          composable("subtitles") { SubtitleSettingsScreen() }
           composable("title/{id}?similar={similar}&from={from}") {
             TitleScreen(it.arguments?.getString("id").orEmpty(), it.arguments?.getString("similar") == "true", it.arguments?.getString("from") ?: "Home")
           }

@@ -35,6 +35,10 @@ internal object Tokens {
   val text2 = Color(0xFFCDD6E2)
   val accent = Color(0xFF309AFF)
   val line = Color(0x14FFFFFF)
+  val selected = Color(0xFF193857)
+  val selectedText = Color(0xFFBAE0FF)
+  val sheet = Color(0xF7121822)
+  val section = Color(0xFF92CBFF)
 }
 
 @Composable
@@ -54,6 +58,8 @@ internal fun PlayerAction(
   modifier: Modifier,
   pill: Boolean = false,
   chosen: Boolean = false,
+  /** Draws the button as the one whose menu is open. */
+  open: Boolean = false,
   content: @Composable (Color) -> Unit,
 ) {
   var focused by remember { mutableStateOf(false) }
@@ -61,6 +67,7 @@ internal fun PlayerAction(
   val fill by animateColorAsState(
     when {
       focused -> Color(0xFFF8FBFF)
+      open -> Tokens.selected
       pill -> Tokens.surfaceRaised
       else -> Color.Transparent
     }, tween(120), label = "player focus",

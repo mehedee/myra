@@ -13,6 +13,7 @@ enum class SubtitleSizeStep(val label: String, val scale: Float) {
 enum class SubtitleColor(val label: String, val argb: Int) {
   WHITE("White", 0xFFFFFFFF.toInt()),
   YELLOW("Yellow", 0xFFFFE000.toInt()),
+  LIGHT_GREY("Light grey", 0xFFCDD3DB.toInt()),
   CYAN("Cyan", 0xFF00E5FF.toInt()),
 }
 
@@ -25,7 +26,7 @@ enum class SubtitleEdge(val label: String, val edgeType: Int) {
 
 /** The share of the box behind the text that shows. 0 is no box. */
 enum class SubtitleBackground(val percent: Int) {
-  NONE(0), HALF(50), MOST(75);
+  NONE(0), QUARTER(25), HALF(50), MOST(75), FULL(100);
 
   val argb: Int get() = (percent * 255 / 100 shl 24) // Black, with this alpha.
 }

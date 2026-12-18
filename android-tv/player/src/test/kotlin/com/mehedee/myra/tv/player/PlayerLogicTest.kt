@@ -93,3 +93,17 @@ class PlayerLogicTest {
     assertEquals(64 * 1024 * 1024, Buffers.targetBytes(512))
   }
 }
+
+class SeekLabelsTest {
+  @Test fun jumpShowsDirectionAndSize() {
+    assertEquals("+4:28", PlayerTime.jump(1_302_000, 1_570_000))
+    assertEquals("\u22121:05", PlayerTime.jump(100_000, 35_000))
+  }
+
+  @Test fun chapterNumberCountsTheMarksPassed() {
+    val marks = listOf(100L, 200, 300)
+    assertEquals(1, PlayerTime.chapterAt(50, marks))
+    assertEquals(2, PlayerTime.chapterAt(100, marks))
+    assertEquals(4, PlayerTime.chapterAt(999, marks))
+  }
+}

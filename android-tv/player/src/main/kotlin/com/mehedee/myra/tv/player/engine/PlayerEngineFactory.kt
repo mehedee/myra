@@ -106,8 +106,9 @@ internal object PlayerEngineFactory {
     val subtitles = if (!withSubtitles) emptyList() else {
       request.externalSubtitleUrls.mapNotNull { url ->
         ExternalSubtitle.mimeType(url)?.let { mime -> url to mime }
-      }.map { (url, mime) ->
+      }.mapIndexed { index, (url, mime) ->
         MediaItem.SubtitleConfiguration.Builder(Uri.parse(url))
+          .setId("$EXTERNAL_ID$index")
           .setMimeType(mime)
           .setLabel(ExternalSubtitle.name(url))
           .setLanguage(ExternalSubtitle.language(url))
@@ -118,4 +119,7 @@ internal object PlayerEngineFactory {
     }
     return MediaItem.Builder().setUri(request.url).setSubtitleConfigurations(subtitles).build()
   }
+
+  /** The id prefix of a subtitle file next to the film, so the track list can say where a track came from. */
+  const val EXTERNAL_ID = "myra-external:"
 }

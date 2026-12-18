@@ -18,6 +18,9 @@ import com.mehedee.myra.tv.ui.model.HomeCustomiser
 import com.mehedee.myra.tv.ui.model.HomeHiding
 import com.mehedee.myra.tv.ui.model.LibrarySettings
 import com.mehedee.myra.tv.player.subtitles.SubtitleSizeStep
+import com.mehedee.myra.tv.player.subtitles.SubtitleStyle
+import com.mehedee.myra.tv.player.subtitles.SubtitleStyleOptions
+import com.mehedee.myra.tv.player.tracks.PreferredLanguages
 import com.mehedee.myra.tv.ui.model.PlayerChoices
 import com.mehedee.myra.tv.ui.model.SourceStatus
 import com.mehedee.myra.tv.ui.model.WeekendChoice
@@ -145,6 +148,10 @@ fun SettingsScreen() {
     )))
   }
   val engine = if (vlc) "VLC" else "Myra"
+  val savedStyle = library?.subtitleStyle?.collectAsState()?.value ?: SubtitleStyle.DEFAULT
+  val savedLanguages = library?.languagePreferences?.collectAsState()?.value ?: PreferredLanguages()
+  val style = SubtitleStyleOptions.summary(savedStyle)
+  val languageLine = languageName(savedLanguages.subtitles, "Off")
   val problems = sources.count { !it.healthy }
   val rows = listOfNotNull(
     if (library == null) MenuItem("Sources", MyraIcons.series, "Add a source from your phone", onSelect = shell.showSetup)
@@ -191,6 +198,7 @@ fun SettingsScreen() {
         option("Subtitle size", sizes[size]) { player { size = (size + 1) % sizes.size } },
       )))
     },
+    MenuItem("Subtitles", MyraIcons.info, "$style   ·   $languageLine", onSelect = shell.showSubtitleSettings),
     MenuItem("Home", MyraIcons.home, "Customise Home", onSelect = ::homePanel),
     MenuItem("About", MyraIcons.info, "Myra for Google TV") {
       scope.launch {

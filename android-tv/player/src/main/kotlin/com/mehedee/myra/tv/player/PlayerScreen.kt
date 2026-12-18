@@ -40,14 +40,29 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Text
+import androidx.compose.ui.platform.testTag
 import com.mehedee.myra.tv.player.engine.PlayerController
 import com.mehedee.myra.tv.player.subtitles.applyStyle
 import com.mehedee.myra.tv.player.viewing.SleepTimerState
 import com.mehedee.myra.tv.player.viewing.StillWatchingState
 import com.mehedee.myra.tv.player.viewing.ViewingSession
+import com.mehedee.myra.tv.player.tracks.PreferredLanguages
 import com.mehedee.myra.tv.player.ui.ControlsOverlay
+import com.mehedee.myra.tv.player.ui.DefaultInfoSheet
+import com.mehedee.myra.tv.player.ui.InfoContext
 import com.mehedee.myra.tv.player.ui.MessagePanel
-import com.mehedee.myra.tv.player.ui.OptionsPanel
+import com.mehedee.myra.tv.player.ui.OverlayState
+import com.mehedee.myra.tv.player.ui.QuickValues
+import com.mehedee.myra.tv.player.ui.Scrub
+import com.mehedee.myra.tv.player.ui.Sheet
+import com.mehedee.myra.tv.player.ui.SheetActions
+import com.mehedee.myra.tv.player.ui.SheetHost
+import com.mehedee.myra.tv.player.ui.StillWatchingPrompt
+import com.mehedee.myra.tv.player.ui.Zone
+import com.mehedee.myra.tv.player.ui.sleepValue
+import com.mehedee.myra.tv.player.ui.speedLabel
+import com.mehedee.myra.tv.player.ui.trackTitle
+import com.mehedee.myra.tv.player.viewing.SleepOption
 import com.mehedee.myra.tv.player.ui.PlayerTheme
 import com.mehedee.myra.tv.player.ui.SkipIntroButton
 import com.mehedee.myra.tv.player.ui.UpNextCard
@@ -66,11 +81,15 @@ private const val VLC_REFUSED = "VLC could not open this file."
  *
  * [onHoldingMedia] is true while the player holds its decoder and network stream.
  *
- * [onSwitchVersion] reports a choice on the Version tab. The caller then passes a new request
+ * [onSwitchVersion] reports a choice of version in the Info panel. The caller then passes a new request
  * with that URL, starting at the given position.
  *
  * [viewing] holds what outlives one episode: the sleep timer, the "Still watching?" prompt, the
  * remembered track choices and the subtitle style. The caller keeps it for the whole session.
+ *
+ * [onLanguagesChange] reports the "Prefer English audio" switch in the Audio menu. The caller saves
+ * it; it applies to the next title that starts. [info] draws the Info button's panel; the default
+ * lists the versions and "Play in VLC" until the Info panel replaces it.
  */
 @Composable
 fun PlayerScreen(
@@ -84,6 +103,8 @@ fun PlayerScreen(
   onSwitchVersion: (VersionOption, positionMs: Long) -> Unit = { _, _ -> },
   onHoldingMedia: (Boolean) -> Unit = {},
   viewing: ViewingSession = remember { ViewingSession(initialStyle = preferences.subtitleStyle) },
+  onLanguagesChange: (PreferredLanguages) -> Unit = {},
+  info: @Composable (InfoContext) -> Unit = { DefaultInfoSheet(it) },
 ) {
   val context = LocalContext.current
   val view = LocalView.current
@@ -112,10 +133,11 @@ fun PlayerScreen(
   var vlcFirst by rememberSaveable(request.url) { mutableStateOf(preferences.defaultEngine == PlayerEngine.VLC) }
   var controller by remember { mutableStateOf<PlayerController?>(null) }
 
-  var controlsVisible by remember { mutableStateOf(true) }
-  var panelOpen by remember(current.url) { mutableStateOf(false) }
-  var interaction by remember { mutableIntStateOf(0) }
+  val overlay = remember(current.url) { OverlayState() }
+  var languages by remember { mutableStateOf(preferences.languages) }
+  var lastSleep by remember { mutableStateOf<SleepOption?>(null) }
   var scrubMs by remember(current.url) { mutableStateOf<Long?>(null) }
+  var scrubFromMs by remember(current.url) { mutableStateOf<Long?>(null) }
   // Saved, so it stays when Myra goes to the background and the player is released.
   var upNextCancelled by rememberSaveable(current.url) { mutableStateOf(false) }
   var upNextElapsed by remember(current.url) { mutableLongStateOf(0) }
@@ -150,7 +172,6 @@ fun PlayerScreen(
     if (next == null || controller == null) return
     if (countdownFinished) viewing.stillWatching.onAutoPlayed()
     closePlayer(playedNext = true, countdownFinished = countdownFinished)
-    controlsVisible = true
     depth++
   }
 
@@ -240,8 +261,12 @@ fun PlayerScreen(
       active != null && UpNext.inWindow(active.positionMs, active.durationMs, creditsStart)
     }
   }
-  val showUpNext = next != null && active != null && !upNextCancelled && !panelOpen &&
-    message == null && (inUpNextWindow || ended)
+  val tracks by (active?.tracks ?: remember { kotlinx.coroutines.flow.MutableStateFlow(com.mehedee.myra.tv.player.tracks.TrackList.EMPTY) }).collectAsState()
+  // "Still watching?" waits for the end of the episode: it never stops a scene.
+  val betweenEpisodes = next != null && active != null && !upNextCancelled && message == null &&
+    overlay.sheet == null && (inUpNextWindow || ended)
+  val showStillWatching = betweenEpisodes && stillWatching == StillWatchingState.PROMPT
+  val showUpNext = betweenEpisodes && !showStillWatching
   val intro = current.introRange
   val inIntro by remember(active, intro) {
     derivedStateOf {
@@ -256,7 +281,8 @@ fun PlayerScreen(
     while (active != null) {
       active.update()
       if (viewing.sleepTimer.tick()) active.pause()
-      if (active.isPlaying && viewing.stillWatching.tick()) active.pause()
+      // Only marks the prompt as due; it shows between episodes.
+      if (active.isPlaying) viewing.stillWatching.tick()
       delay(500)
     }
   }
@@ -264,12 +290,16 @@ fun PlayerScreen(
   LaunchedEffect(ended) {
     if (ended && viewing.sleepTimer.onItemEnded(current.url)) stoppedBySleep = true
   }
-  LaunchedEffect(interaction, controlsVisible, panelOpen, scrubMs, active?.wantsToPlay, active?.isBuffering) {
-    if (controlsVisible && !panelOpen && scrubMs == null &&
+  LaunchedEffect(
+    overlay.interaction, overlay.visible, overlay.sheet, overlay.zone, scrubMs, active?.wantsToPlay, active?.isBuffering,
+  ) {
+    if (overlay.visible && overlay.sheet == null && scrubMs == null &&
       active?.wantsToPlay == true && !active.isBuffering
     ) {
-      delay(3_000)
-      controlsVisible = false
+      // The buttons wait longer: somebody is reading them.
+      delay(if (overlay.zone == Zone.BUTTONS) 8_000 else 3_000)
+      overlay.visible = false
+      overlay.zone = Zone.SEEK
     }
   }
   LaunchedEffect(inUpNextWindow) {
@@ -295,30 +325,29 @@ fun PlayerScreen(
     onDispose { view.keepScreenOn = false }
   }
 
-  val root = remember { FocusRequester() }
   val skip = remember { FocusRequester() }
   val upNext = remember { FocusRequester() }
-  val panel = remember { FocusRequester() }
+  val still = remember { FocusRequester() }
   val dialog = remember { FocusRequester() }
-  LaunchedEffect(panelOpen, showUpNext, skipFocused, message) {
+  LaunchedEffect(overlay, overlay.sheet, overlay.zone, overlay.visible, showUpNext, showStillWatching, skipFocused, message) {
     withFrameNanos {} // Wait until the target is placed.
     val target = when {
       message != null -> dialog
-      panelOpen -> panel
+      showStillWatching -> still
+      // A menu places its own focus when it opens.
+      overlay.sheet != null -> return@LaunchedEffect
       showUpNext -> upNext
       skipFocused -> skip
-      else -> root
+      else -> overlay.focusTarget() ?: overlay.root
     }
     runCatching { target.requestFocus() }
   }
 
-  fun show() {
-    controlsVisible = true
-    interaction++
-  }
+  fun show() = overlay.show()
 
   fun scrub(direction: Int, repeat: Int) {
     val player = controller ?: return
+    if (scrubFromMs == null) scrubFromMs = player.positionMs
     scrubMs = Seek.target(scrubMs ?: player.positionMs, direction, repeat, player.durationMs)
     show()
   }
@@ -326,6 +355,7 @@ fun PlayerScreen(
   fun commitScrub() {
     scrubMs?.let { controller?.seekTo(it) }
     scrubMs = null
+    scrubFromMs = null
     show()
   }
 
@@ -333,10 +363,13 @@ fun PlayerScreen(
   fun back() {
     when {
       message != null -> exit()
+      // "Stop here": nothing plays on without an answer.
+      showStillWatching -> exit()
       showUpNext -> upNextCancelled = true
-      panelOpen -> { panelOpen = false; show() }
-      scrubMs != null -> scrubMs = null
-      controlsVisible && controller != null -> controlsVisible = false
+      overlay.sheet != null -> overlay.closeSheet()
+      // Back while the remote holds a seek: stay at the old place.
+      scrubMs != null -> { scrubMs = null; scrubFromMs = null }
+      overlay.visible && controller != null -> overlay.back()
       else -> exit()
     }
   }
@@ -345,11 +378,9 @@ fun PlayerScreen(
   fun onKey(event: KeyEvent): Boolean {
     if (event.action == KeyEvent.ACTION_DOWN) {
       viewing.sleepTimer.dismiss()
-      // Any key, Back too, answers "Still watching?" and resumes; it does nothing else.
-      if (viewing.stillWatching.onKeyPress()) {
-        controller?.play()
-        return true
-      }
+      // A key press means somebody watches, so the count starts again. The prompt itself is
+      // answered with its two buttons.
+      if (!showStillWatching) viewing.stillWatching.onKeyPress()
     }
     // Taken before Compose, which otherwise spends presses on moving focus out of nested groups.
     if (event.keyCode == KeyEvent.KEYCODE_BACK) {
@@ -375,8 +406,8 @@ fun PlayerScreen(
       KeyEvent.KEYCODE_MEDIA_REWIND -> if (down) scrub(-1, event.repeatCount) else commitScrub()
       KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> if (down) scrub(1, event.repeatCount) else commitScrub()
       else -> {
-        // The options panel moves its own focus.
-        if (panelOpen) return false
+        // A menu, the quick buttons and the prompt move their own focus.
+        if (showStillWatching || overlay.sheet != null) return false
         if (showUpNext) {
           if (code in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT) {
             if (down) countdownHeld = true
@@ -384,17 +415,23 @@ fun PlayerScreen(
           }
           return false
         }
+        val inButtons = overlay.visible && overlay.zone == Zone.BUTTONS
         when (code) {
-          KeyEvent.KEYCODE_DPAD_LEFT -> if (down) scrub(-1, event.repeatCount) else commitScrub()
-          KeyEvent.KEYCODE_DPAD_RIGHT -> if (down) scrub(1, event.repeatCount) else commitScrub()
-          KeyEvent.KEYCODE_DPAD_DOWN -> if (press) {
-            if (skipFocused) skipFocused = false else panelOpen = true
-            show()
+          // In the quick buttons the arrows and OK belong to the focused button.
+          KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+            if (inButtons) return false
+            val direction = if (code == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
+            if (down) scrub(direction, event.repeatCount) else commitScrub()
           }
-          KeyEvent.KEYCODE_DPAD_UP -> if (press) { skipFocused = showSkipIntro; show() }
+          KeyEvent.KEYCODE_DPAD_DOWN -> if (press) {
+            if (skipFocused) skipFocused = false else overlay.down()
+          }
+          KeyEvent.KEYCODE_DPAD_UP -> if (press) {
+            if (inButtons) overlay.up() else { skipFocused = showSkipIntro; show() }
+          }
           KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-            // A focused Skip Intro or Up Next button takes OK itself.
-            if (skipFocused) return false
+            // A focused Skip Intro, Up Next or quick button takes OK itself.
+            if (skipFocused || inButtons) return false
             if (press) { player.togglePlay(); show() }
           }
           else -> return false
@@ -413,7 +450,7 @@ fun PlayerScreen(
         .fillMaxSize()
         .background(Color.Black)
         .onPreviewKeyEvent { onKey(it.nativeKeyEvent) }
-        .focusRequester(root)
+        .focusRequester(overlay.root)
         .focusable(),
     ) {
       AndroidView(
@@ -432,22 +469,35 @@ fun PlayerScreen(
         onRelease = { it.player = null },
       )
 
-      if (controlsVisible && !showUpNext && message == null) {
+      if (overlay.visible && !showUpNext && !showStillWatching && message == null) {
+        val position = scrubMs ?: active?.positionMs ?: resumeMs
         ControlsOverlay(
           request = current,
-          positionMs = { scrubMs ?: active?.positionMs ?: resumeMs },
+          positionMs = position,
           durationMs = duration,
           speed = active?.speed ?: 1f,
           paused = active?.wantsToPlay == false,
-          scrubbing = scrubMs != null,
+          scrub = scrubMs?.let { Scrub(scrubFromMs ?: it, it) },
+          state = overlay,
+          values = QuickValues(
+            audio = tracks.audio.firstOrNull { it.selected }?.languageName.orEmpty(),
+            subtitles = if (tracks.subtitlesOff) "Off" else tracks.subtitles.firstOrNull { it.selected }?.languageName ?: "Off",
+            speed = speedLabel(active?.speed ?: 1f),
+            sleep = sleepValue(sleepState),
+          ),
+          onOpen = { overlay.open(it) },
         )
       }
-      if (stillWatching == StillWatchingState.PROMPT && message == null) {
-        // Plain text until the designed prompt replaces it.
-        Text(
-          "Still watching? Press any button to continue.",
-          color = Color.White,
-          modifier = Modifier.align(Alignment.Center),
+      if (showStillWatching && next != null) {
+        val episode = Regex("""^S\d+\s*(?:·\s*)?E\d+""", RegexOption.IGNORE_CASE)
+          .find(next.request.subtitle.orEmpty())?.value
+        StillWatchingPrompt(
+          title = current.title,
+          nextLine = episode ?: next.title,
+          episodes = viewing.stillWatching.autoPlayedEpisodes,
+          focusRequester = still,
+          onKeep = { viewing.stillWatching.onKeyPress(); playNext() },
+          onStop = ::exit,
         )
       }
       if (active?.isBuffering == true && message == null) {
@@ -457,7 +507,7 @@ fun PlayerScreen(
         SkipIntroButton(
           focusRequester = skip,
           onClick = { controller?.seekTo(intro.last); show() },
-          modifier = Modifier.focusProperties { canFocus = !panelOpen },
+          modifier = Modifier.focusProperties { canFocus = overlay.sheet == null },
         )
       }
       if (showUpNext) {
@@ -471,21 +521,47 @@ fun PlayerScreen(
           onCancel = { upNextCancelled = true },
         )
       }
-      if (panelOpen && active != null && message == null) {
-        OptionsPanel(
-          controller = active,
-          focusRequester = panel,
-          versions = current.versions,
-          currentUrl = current.url,
-          onSwitchVersion = { version ->
-            panelOpen = false
-            if (version.url != current.url) onSwitchVersion(version, active.result().positionMs)
-          },
-          onPlayInVlc = {
-            panelOpen = false
-            if (!openInVlc()) Toast.makeText(context, VLC_MISSING, Toast.LENGTH_LONG).show()
-          },
-          onTransport = { panelOpen = false; show() },
+      if (overlay.sheet != null && active != null && message == null && !showStillWatching) {
+        SheetHost(
+          state = overlay,
+          request = current,
+          tracks = tracks,
+          remembered = viewing.trackChoices.current,
+          languages = languages,
+          delayMs = active.subtitleOffsetMs,
+          style = subtitleStyle,
+          speed = active.speed,
+          sleep = sleepState,
+          lastSleep = lastSleep,
+          positionMs = active.positionMs,
+          durationMs = duration,
+          nowMs = System.currentTimeMillis(),
+          actions = SheetActions(
+            onSelect = active::select,
+            onSubtitlesOff = active::selectSubtitlesOff,
+            onLanguages = { languages = it; onLanguagesChange(it) },
+            onDelay = active::changeSubtitleOffset,
+            onStyle = viewing::updateSubtitleStyle,
+            onSpeed = active::changeSpeed,
+            onSleep = { option ->
+              if (option == null) viewing.sleepTimer.cancel() else viewing.sleepTimer.start(option, current.url)
+              if (option != null) lastSleep = option
+            },
+          ),
+          info = info,
+          infoContext = InfoContext(
+            request = current,
+            positionMs = active.positionMs,
+            onSwitchVersion = { version ->
+              overlay.closeSheet()
+              if (version.url != current.url) onSwitchVersion(version, active.result().positionMs)
+            },
+            onPlayInVlc = {
+              overlay.closeSheet()
+              if (!openInVlc()) Toast.makeText(context, VLC_MISSING, Toast.LENGTH_LONG).show()
+            },
+            close = overlay::closeSheet,
+          ),
         )
       }
       if (message != null) {

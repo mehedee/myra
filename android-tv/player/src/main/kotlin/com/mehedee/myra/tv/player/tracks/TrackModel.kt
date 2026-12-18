@@ -21,6 +21,8 @@ data class TrackFacts(
   val default: Boolean = false,
   val commentary: Boolean = false,
   val selected: Boolean = false,
+  /** A subtitle file next to the film, not a track inside it. */
+  val external: Boolean = false,
 )
 
 /** One row of the track list, ready to show. */
@@ -41,6 +43,8 @@ data class PlayerTrack(
   val forced: Boolean,
   val default: Boolean,
   val selected: Boolean,
+  /** A subtitle file next to the film, not a track inside it. */
+  val external: Boolean = false,
 ) {
   /** "English · Dolby Digital · 5.1": the row text. The file's own title comes first when it differs. */
   val summary: String
@@ -84,6 +88,7 @@ object TrackModel {
         forced = fact.forced,
         default = fact.default,
         selected = selected,
+        external = fact.external,
       )
     }
     val audio = facts.filter { it.kind == TrackKind.AUDIO }.map { row(it, it.selected) }

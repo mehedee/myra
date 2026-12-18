@@ -35,6 +35,19 @@ object PlayerTime {
     return "Ends at ${format.format(Date(nowMs + left))}"
   }
 
+  /** "20:40": the wall clock time at [ms]. */
+  fun clock(ms: Long, zone: TimeZone = TimeZone.getDefault()): String =
+    SimpleDateFormat("HH:mm", Locale.ROOT).apply { timeZone = zone }.format(Date(ms))
+
+  /** "+4:28" or "−1:05": how far a seek from [fromMs] to [toMs] jumps. */
+  fun jump(fromMs: Long, toMs: Long): String {
+    val delta = toMs - fromMs
+    return (if (delta < 0) "\u2212" else "+") + duration(kotlin.math.abs(delta))
+  }
+
+  /** The 1-based chapter that [positionMs] is in. [marks] are the start times of chapters 2 and later. */
+  fun chapterAt(positionMs: Long, marks: List<Long>): Int = 1 + marks.count { it in 1..positionMs }
+
   /** The same rule as Myra for macOS (SeriesOutline.isFinished): within 10 s of the end. */
   fun isCompleted(positionMs: Long, durationMs: Long): Boolean =
     durationMs > 0 && positionMs >= durationMs - 10_000

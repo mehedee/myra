@@ -3,8 +3,10 @@
 package com.mehedee.myra.tv.ui
 
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.onNodeWithText
 import com.mehedee.myra.tv.player.ExternalPlayer
+import com.mehedee.myra.tv.player.NextUp
 import com.mehedee.myra.tv.player.PlaybackRequest
 import com.mehedee.myra.tv.player.PlayerPreferences
 import com.mehedee.myra.tv.player.PlayerScreen
@@ -21,16 +23,20 @@ import org.junit.Test
 class ViewingTest : TvTest() {
   private var now = 0L
   private val viewing = ViewingSession(clock = { now })
-  private val prompt = "Still watching? Press any button to continue."
 
-  private fun player() {
+  private fun player(episode: Boolean = false) {
     val noVlc = object : ExternalPlayer {
       override val isInstalled = false
       override fun launch(request: PlaybackRequest) = false
     }
     rule.setContent {
       PlayerScreen(
-        PlaybackRequest("http://myra.invalid/film.mkv", "Film"), PlayerPreferences(), {}, { exits++ }, noVlc,
+        if (!episode) PlaybackRequest("http://myra.invalid/film.mkv", "Film") else PlaybackRequest(
+          "http://myra.invalid/e7.mkv", "Ember Tide", "S4 E7   ·   The Far Shore", startPositionMs = 50_000,
+          durationHintMs = 60_000, creditsStartMs = 40_000,
+          nextUp = NextUp("The Sounding", PlaybackRequest("http://myra.invalid/e8.mkv", "Ember Tide", "S4 E8   ·   The Sounding")),
+        ),
+        PlayerPreferences(), {}, { exits++ }, noVlc,
         viewing = viewing,
       )
     }
@@ -38,21 +44,18 @@ class ViewingTest : TvTest() {
   }
 
   @Test
-  fun anyKeyAnswersTheStillWatchingPromptAndDoesNothingElse() {
+  fun theStillWatchingPromptNeverShowsInAFilmAndAKeyStartsTheCountAgain() {
     player()
     repeat(StillWatching.EPISODES) { viewing.stillWatching.onAutoPlayed() }
     now = StillWatching.IDLE_MS
     assertTrue(viewing.stillWatching.tick())
     settle()
-    rule.onNodeWithText(prompt).assertExists()
-    // Back would leave the player; here it only answers the prompt.
-    press(Key.Back)
-    assertEquals(0, exits)
+    // A film has no next episode, and a scene is never interrupted: no prompt, no pause.
+    rule.onNodeWithText("Still watching?").assertDoesNotExist()
+    press(Key.DirectionDown)
     assertEquals(StillWatchingState.WATCHING, viewing.stillWatching.state.value)
-    rule.onNodeWithText(prompt).assertDoesNotExist()
-    // The next Back works as usual again.
-    press(Key.Back, 2)
-    assertEquals(1, exits)
+    assertEquals(0, viewing.stillWatching.autoPlayedEpisodes)
+    assertEquals(0, exits)
   }
 
   @Test
@@ -76,5 +79,68 @@ class ViewingTest : TvTest() {
     rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
     rule.waitForIdle()
     assertEquals(SleepTimerState.Off, viewing.sleepTimer.state.value)
+  }
+
+  @Test
+  fun inTheRealScreenDownReachesAudioOkOpensTheSheetAndBackClosesItThenTheControls() {
+    player()
+    rule.onNodeWithText("Sleep timer").assertExists()
+    press(Key.DirectionDown)
+    rule.onNodeWithText("Audio").assertIsFocused()
+    press(Key.DirectionCenter)
+    rule.onNodeWithText("SUBTITLES").assertExists()
+    press(Key.Back)
+    rule.onNodeWithText("SUBTITLES").assertDoesNotExist()
+    rule.onNodeWithText("Audio").assertIsFocused()
+    press(Key.Back)
+    rule.onNodeWithText("Audio").assertDoesNotExist()
+    assertEquals(0, exits)
+    press(Key.Back)
+    assertEquals(1, exits)
+  }
+
+  @Test
+  fun theSleepMenuStartsTheTimerOfTheScreen() {
+    player()
+    press(Key.DirectionDown)
+    press(Key.DirectionRight, 3)
+    press(Key.DirectionCenter)
+    rule.onNodeWithText("SLEEP TIMER").assertExists()
+    press(Key.DirectionUp)
+    press(Key.DirectionCenter)
+    val running = viewing.sleepTimer.state.value as SleepTimerState.Running
+    assertEquals(SleepOption.MINUTES_15, running.option)
+    rule.onNodeWithText("SLEEP TIMER").assertDoesNotExist()
+  }
+
+  private fun duePrompt() {
+    repeat(StillWatching.EPISODES) { viewing.stillWatching.onAutoPlayed() }
+    now = StillWatching.IDLE_MS
+    assertTrue(viewing.stillWatching.tick())
+    settle()
+  }
+
+  @Test
+  fun theStillWatchingPromptShowsBetweenEpisodesAndKeepWatchingAnswersIt() {
+    player(episode = true)
+    duePrompt()
+    rule.onNodeWithText("Still watching?").assertExists()
+    rule.onNodeWithText("S4 E8", substring = true).assertExists()
+    rule.onNodeWithText("Keep watching").assertIsFocused()
+    press(Key.DirectionCenter)
+    assertEquals(StillWatchingState.WATCHING, viewing.stillWatching.state.value)
+    assertEquals(0, viewing.stillWatching.autoPlayedEpisodes)
+    rule.onNodeWithText("Still watching?").assertDoesNotExist()
+    assertEquals(0, exits)
+  }
+
+  @Test
+  fun stopHereLeavesThePlayer() {
+    player(episode = true)
+    duePrompt()
+    press(Key.DirectionRight)
+    rule.onNodeWithText("Stop here").assertIsFocused()
+    press(Key.DirectionCenter)
+    assertEquals(1, exits)
   }
 }
