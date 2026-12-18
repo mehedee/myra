@@ -49,6 +49,55 @@ class LanguageAndYearTest {
     assertFalse(WorldLanguage.isWorld(listOf("English 1080p"), "en"))
   }
 
+  @Test fun aDualAudioReleaseDoesNotTakeAwayAnotherReleasesFolderLanguage() {
+    val hindi = version("Lagaan.2001.1080p.mkv", source = "Hindi")
+    val dual = version("Movies/Lagaan [Dual Audio]/Lagaan 2001 [Dual Audio] Hindi English.mkv")
+    assertEquals("hi", language(title("Lagaan", versions = listOf(hindi, dual))))
+    assertEquals("hi", language(title("Lagaan", versions = listOf(dual, hindi))))
+    // With only the dual-audio release the old answer stays.
+    assertNull(language(title("Lagaan", versions = listOf(dual))))
+  }
+
+  @Test fun theFileNameFallbackSkipsOnlyTheDualAudioRelease() {
+    val dual = version("Lagaan 2001 [Dual Audio] Tamil Hindi.mkv")
+    val plain = version("Lagaan.2001.Hindi.1080p.mkv")
+    assertEquals("hi", language(title("Lagaan", versions = listOf(dual, plain))))
+  }
+
+  private val factory = TitleRecordFactory()
+
+  @Test fun worldFollowsTheResolvedLanguageNotOnlyTmdb() {
+    // No TMDB and no World library, but the file name says Hindi: the Language filter shows Hindi, so World does too.
+    val named = factory.record(title("Dhurandhar", file = "Dhurandhar.2025.Hindi.1080p.mkv", source = "Library"))
+    assertEquals("hi", named.traits.language)
+    assertTrue(named.isWorld)
+    assertEquals(listOf(WorldLanguage.HINDI), WorldLanguage.fromMask(named.worldMask))
+    // TMDB first: the same file name with an English TMDB language is not World.
+    val english = factory.record(
+      title("Dhurandhar", file = "Dhurandhar.2025.Hindi.1080p.mkv", metadata = metadata("Dhurandhar", "en")),
+    )
+    assertEquals("en", english.traits.language)
+    assertFalse(english.isWorld)
+  }
+
+  @Test fun aDualAudioHindiTagInAPlainLibraryIsNotWorld() {
+    val record = factory.record(title("The Fantastic Four", file = dual, folder = "Movies/The Fantastic Four [Dual Audio]"))
+    assertFalse(record.isWorld)
+    assertNull(record.traits.language)
+  }
+
+  @Test fun aWorldLibraryStaysWorldEvenWhenTmdbSaysEnglish() {
+    val record = factory.record(title("Avengers", source = "Hindi", metadata = metadata("Avengers", "en")))
+    assertEquals("en", record.traits.language)
+    assertTrue(record.isWorld)
+  }
+
+  @Test fun tmdbHindiInAPlainLibraryIsWorldAndTheFilterAgrees() {
+    val record = factory.record(title("Dangal", metadata = metadata("Dangal", "hi")))
+    assertTrue(record.isWorld)
+    assertEquals("Hindi", TitleFacetDerivation.languageLabel(record.traits.language!!))
+  }
+
   private fun years(title: com.mehedee.myra.tv.core.Title) = TitleFacetDerivation.traits(title).years
 
   @Test fun bladeRunnerShowsItsReleaseYear() {

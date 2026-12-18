@@ -200,11 +200,14 @@ object TitleFacetDerivation {
   fun traits(title: Title, cache: MutableMap<String, FolderFacts> = HashMap()): TitleTraits {
     val genres = ArrayList<String>()
     var language: String? = null
+    // The folder language after the dual-audio rule, which is judged for each release.
+    var releaseLanguage: String? = null
+    val multiAudio = BooleanArray(title.versions.size)
     var year: String? = null
     var anime = false
     val qualities = ArrayList<String>()
     val sources = ArrayList<String>()
-    for (version in title.versions) {
+    for ((index, version) in title.versions.withIndex()) {
       val media = version.media
       val path = media.relativePath
       val slash = path.lastIndexOf('/')
@@ -214,6 +217,13 @@ object TitleFacetDerivation {
       if (language == null || language == FolderFacts.SOUTH_INDIAN || language == FolderFacts.FOREIGN) {
         language = found.language ?: language ?: if (anime) "ja" else null
       }
+      // A "Hindi" in a dual-audio name is a dub, but only in that release: another release of the
+      // title, in a plain Hindi folder, keeps its language.
+      multiAudio[index] = path.split('/').any { isMultiAudio(it) } || isMultiAudio(media.entry.name)
+      if (releaseLanguage == null || releaseLanguage == FolderFacts.SOUTH_INDIAN || releaseLanguage == FolderFacts.FOREIGN) {
+        val own = found.language?.takeIf { !multiAudio[index] || it == "en" }
+        releaseLanguage = own ?: releaseLanguage ?: if (anime) "ja" else null
+      }
       anime = anime || found.isAnime
       year = year ?: found.year
       for (quality in qualities(media.entry.name)) if (quality !in qualities) qualities.add(quality)
@@ -222,16 +232,11 @@ object TitleFacetDerivation {
     val folder = FolderFacts(genres, language, year, anime)
     val metadata = title.metadata
     val metadataLanguage = metadata?.language?.trim()?.lowercase()
-    // A "Hindi" in a dual-audio name is a dub. Without TMDB's language only English survives there.
-    val multiAudio = title.versions.any { version ->
-      val path = version.media.relativePath
-      path.split('/').any { isMultiAudio(it) } || isMultiAudio(version.media.entry.name)
-    }
-    val folderLanguage = folder.language?.takeIf { !multiAudio || it == "en" }
-    var resolved = metadataLanguage?.takeIf { it.isNotEmpty() } ?: folderLanguage
-    if (resolved == null && !multiAudio) {
-      // Last resort: a language tag in a file name ("Movie.2019.Hindi.1080p.mkv").
-      outer@ for (version in title.versions) {
+    var resolved = metadataLanguage?.takeIf { it.isNotEmpty() } ?: releaseLanguage
+    if (resolved == null) {
+      // Last resort: a language tag in a file name ("Movie.2019.Hindi.1080p.mkv"). Dual-audio releases are skipped.
+      outer@ for ((index, version) in title.versions.withIndex()) {
+        if (multiAudio[index]) continue
         val lower = version.media.entry.name.lowercase()
         for ((word, code) in fileLanguageWords) {
           if (lower.contains(word) && word in words(lower)) {

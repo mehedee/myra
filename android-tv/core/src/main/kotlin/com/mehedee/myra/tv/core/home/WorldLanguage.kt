@@ -3,7 +3,8 @@ package com.mehedee.myra.tv.core.home
 /**
  * The world-language pages: Hindi, South Indian, Bangla and Korean titles. They have their own
  * page and stay off Home. A title belongs to one when any of its source libraries is that
- * language's library, or when its TMDB original language is one of that language's codes.
+ * language's library, or when its resolved language (TMDB first, else the corrected folder or file name) is one of that
+ * language's codes.
  */
 enum class WorldLanguage(val label: String, val library: String, private val codes: Set<String>) {
   HINDI("Hindi", SourceLibraries.HINDI, setOf("hi")),
