@@ -83,6 +83,8 @@ dependencies {
   implementation(libs.profileinstaller)
   implementation(libs.coroutines.android)
   testImplementation(libs.junit)
+  testImplementation(libs.room.runtime)
+  testImplementation(libs.room.ktx)
   testImplementation(libs.robolectric)
   testImplementation(libs.okhttp.mockwebserver)
   testImplementation(libs.roborazzi)

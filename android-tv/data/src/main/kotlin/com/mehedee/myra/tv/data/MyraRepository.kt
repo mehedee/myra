@@ -650,6 +650,21 @@ class MyraRepository internal constructor(
 
     @Volatile private var instance: MyraRepository? = null
 
+    /** The real repository over a caller's database, for tests and benchmarks of other modules. */
+    fun over(context: Context, db: MyraDatabase, backups: File): MyraRepository =
+      MyraRepository(
+        context, db,
+        object : TokenStore {
+          override fun read() = ""
+          override fun save(token: String) {}
+        },
+        object : RefreshScheduler {
+          override fun enqueue(sourceId: String, replace: Boolean) {}
+          override fun cancel(sourceId: String) {}
+        },
+        backups,
+      )
+
     fun get(context: Context): MyraRepository =
       instance ?: synchronized(this) {
         instance ?: context.applicationContext.let { app ->
