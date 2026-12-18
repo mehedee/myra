@@ -53,7 +53,6 @@ import com.mehedee.myra.tv.ui.components.ErrorState
 import com.mehedee.myra.tv.ui.components.LandscapeTile
 import com.mehedee.myra.tv.ui.components.MetadataLine
 import com.mehedee.myra.tv.ui.components.MyraIcons
-import com.mehedee.myra.tv.ui.components.PageSkeleton
 import com.mehedee.myra.tv.ui.components.PillButton
 import com.mehedee.myra.tv.ui.components.PosterCard
 import com.mehedee.myra.tv.ui.components.ProgressBar
@@ -96,7 +95,7 @@ fun HomeScreen() {
   val shell = LocalShell.current
   val (load, retry) = rememberLoad("home") { shell.source.home() }
   when (load) {
-    Load.Loading -> PageSkeleton()
+    Load.Loading -> LoadingHome()
     is Load.Failed -> {
       val memory = rememberFocusMemory("retry")
       ErrorState(load.message, retry, buttonModifier = Modifier.remembersFocus(memory, "retry"))

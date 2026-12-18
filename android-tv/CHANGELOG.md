@@ -1,5 +1,13 @@
 # Myra TV changelog
 
+## Unreleased
+
+Myra opens faster on slow TVs.
+
+- Myra saves the library it built. The next launch shows Home and Search straight away and rebuilds in the background only if your servers' list changed.
+- The first launch after an install or update shows "Building your library…" with its progress, in place of grey cards.
+- Building the library reads the database in a few large steps, not one title at a time.
+
 ## 0.2.0
 
 Home is reorganised around your own servers, and three remote-control faults are fixed.

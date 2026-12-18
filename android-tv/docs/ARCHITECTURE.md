@@ -74,6 +74,13 @@ FuzzySearch, MyraRecommender, DirectoryService) as JUnit tests.
   record source health. Only a completed scan removes stale rows.
 - Catalogue reads are paged (`PagingSource`) or limited queries. Never hold the full
   catalogue in memory in the UI process.
+- The catalogue build (`CatalogueReader`) reads the library in batches of 400 titles: one
+  keyset page of titles with their TMDB summary, then one query for their files and playback
+  records. It does not read cast, episodes, season counts or trailers.
+- Table `catalogue_state` (version 4) holds one `generation` number. Triggers add one after any
+  insert or delete in titles, files or metadata, and after an update that changes a column the
+  catalogue reads. Playback history does not count. New databases get the triggers from
+  `MyraDatabase.generationTriggers`; migrated ones from `MIGRATION_3_4`.
 - TMDB: bearer read token stored with `EncryptedSharedPreferences` (or Keystore-wrapped
   DataStore). Lookups are cached in Room; a failed lookup is cached with a retry time.
   Image URLs: `https://image.tmdb.org/t/p/w342` posters, `w1280` backdrops.
@@ -112,7 +119,31 @@ FuzzySearch, MyraRecommender, DirectoryService) as JUnit tests.
 | HTTP concurrency, indexer | 2 |
 | Catalogue in UI memory | paged; no full list |
 | APK | no native libraries; R8 and resource shrinking on release |
-| Startup | baseline profile; Home from the saved snapshot first |
+| Startup | baseline profile; Home from the saved catalogue (`catalogue.cache`), then the saved snapshot |
 
 Measure on the device: cold and warm start time, jank during fast D-pad scrolling
 (`adb shell dumpsys gfxinfo`), and peak PSS (`adb shell dumpsys meminfo`).
+
+## Start-up and the saved catalogue
+
+`app` keeps the built catalogue in `files/catalogue.cache` (`CatalogueCache`): the records, the
+season counts, the search keys, the database generation and the library of each source. The file
+is tied to the app version and ends with a CRC32. A missing, cut, changed or other-version file
+reads as nothing and the next build replaces it.
+
+```
+launch ──► read catalogue.cache ──ok──► Home and Search work at once
+              │ none/bad                      │
+              ▼                               ▼ generation or source libraries changed?
+        build from the database ◄──── yes ────┘      no ──► no build
+        (placeholder if no saved Home)
+```
+
+- A build reads titles on one coroutine and makes records on another, and saves the file when it
+  is published. The generation is read before the data, so a saved file is never newer than its
+  number says.
+- Home shows the saved catalogue's rows; the saved snapshot shows first while the file loads.
+  Only with neither does Home draw "Building your library…" with the real progress
+  (`LibraryUiSource.libraryBuild`, titles read of titles total).
+- Measure the build with `StartupBenchmarkTest` (a library of 17,000 titles). Numbers are in
+  the pull request, not here.
