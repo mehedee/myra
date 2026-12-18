@@ -1,0 +1,161 @@
+package com.mehedee.myra.tv.library
+
+import com.mehedee.myra.tv.core.home.HomeCatalogueIndex
+import com.mehedee.myra.tv.core.home.RecordReader
+import com.mehedee.myra.tv.core.home.RecordWriter
+import com.mehedee.myra.tv.core.search.FuzzySearchIndex
+import java.io.BufferedOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.util.zip.CheckedOutputStream
+import java.util.zip.CRC32
+
+/**
+ * The built [Catalogue] on disk, so the next launch needs no rebuild. It is a cache: any file that
+ * is missing, cut short, from another app version or fails its checksum reads as null and is
+ * replaced by the next build.
+ *
+ * [version] is the app version. A new app version may sort or classify titles differently, so it
+ * never reuses an older file.
+ */
+class CatalogueCache(private val file: File, private val version: Int) {
+  /** What the file was built from: the database generation and the library of each source. */
+  internal data class Stamp(val generation: Long, val libraries: Map<String, String>)
+
+  internal class Saved(val catalogue: Catalogue, val stamp: Stamp)
+
+  /** False when the search keys were released, as they are during a rebuild. */
+  internal fun write(catalogue: Catalogue, stamp: Stamp): Boolean {
+    val search = catalogue.search ?: return false
+    val temporary = File(file.path + ".tmp")
+    try {
+      val checksum = CRC32()
+      // The buffer is in front of the checksum, so the checksum sees large blocks, not single bytes.
+      DataOutputStream(BufferedOutputStream(CheckedOutputStream(FileOutputStream(temporary), checksum), BUFFER)).use { out ->
+        out.writeInt(MAGIC)
+        out.writeInt(FORMAT)
+        out.writeInt(version)
+        out.writeLong(stamp.generation)
+        out.writeInt(stamp.libraries.size)
+        for ((id, library) in stamp.libraries) {
+          out.writeUTF(id)
+          out.writeUTF(library)
+        }
+        out.writeInt(catalogue.seasons.size)
+        val records = RecordWriter(out)
+        for ((id, count) in catalogue.seasons) {
+          records.text(id)
+          records.int(count)
+        }
+        val list = catalogue.index.records
+        out.writeInt(list.size)
+        for (record in list.toList()) records.record(record)
+        search.write(out)
+        out.flush()
+        // The checksum covers everything before it.
+        out.writeLong(checksum.value)
+      }
+      return temporary.renameTo(file) || (file.delete() && temporary.renameTo(file))
+    } catch (_: IOException) {
+      temporary.delete()
+      return false
+    }
+  }
+
+  internal fun read(): Saved? {
+    if (!file.isFile) return null
+    return try {
+      val source = Summed(FileInputStream(file))
+      DataInputStream(source).use { input ->
+        if (input.readInt() != MAGIC || input.readInt() != FORMAT || input.readInt() != version) return null
+        val generation = input.readLong()
+        val libraries = LinkedHashMap<String, String>()
+        repeat(bounded(input.readInt())) { libraries[input.readUTF()] = input.readUTF() }
+        val seasonCount = bounded(input.readInt())
+        val records = RecordReader(input)
+        val seasons = HashMap<String, Int>(seasonCount * 2)
+        repeat(seasonCount) { seasons[records.text()] = records.int() }
+        val count = bounded(input.readInt())
+        val list = ArrayList<com.mehedee.myra.tv.core.home.TitleRecord>(count)
+        repeat(count) { list.add(records.record()) }
+        val ids = HashMap<String, String>(count * 2)
+        for (record in list) ids[record.id] = record.id
+        val search = FuzzySearchIndex.read(input) { ids[it] ?: it }
+        val expected = source.checksum()
+        if (input.readLong() != expected) return null
+        if (input.read() != -1) return null
+        Saved(Catalogue(HomeCatalogueIndex(list), search, seasons, libraries), Stamp(generation, libraries))
+      }
+    } catch (_: IOException) {
+      null
+    } catch (_: RuntimeException) {
+      null
+    }
+  }
+
+  fun delete() {
+    file.delete()
+  }
+
+  private fun bounded(size: Int): Int {
+    if (size < 0 || size > LIMIT) throw IOException("Bad size")
+    return size
+  }
+
+  /**
+   * A buffered stream that sums the bytes read so far, not the bytes buffered ahead, and sums
+   * them in blocks. [checksum] covers exactly what was handed out before the call.
+   */
+  private class Summed(private val source: InputStream) : InputStream() {
+    private val buffer = ByteArray(BUFFER)
+    private val sum = CRC32()
+    private var position = 0
+    private var limit = 0
+    private var summed = 0
+
+    private fun fill(): Boolean {
+      sum.update(buffer, summed, position - summed)
+      position = 0
+      summed = 0
+      limit = 0
+      val count = source.read(buffer, 0, buffer.size)
+      if (count <= 0) return false
+      limit = count
+      return true
+    }
+
+    override fun read(): Int {
+      if (position == limit && !fill()) return -1
+      return buffer[position++].toInt() and 0xFF
+    }
+
+    override fun read(target: ByteArray, offset: Int, length: Int): Int {
+      if (length == 0) return 0
+      if (position == limit && !fill()) return -1
+      val count = minOf(length, limit - position)
+      System.arraycopy(buffer, position, target, offset, count)
+      position += count
+      return count
+    }
+
+    fun checksum(): Long {
+      sum.update(buffer, summed, position - summed)
+      summed = position
+      return sum.value
+    }
+
+    override fun close() = source.close()
+  }
+
+  private companion object {
+    const val MAGIC = 0x4D595243
+    const val FORMAT = 1
+    const val BUFFER = 64 * 1024
+    const val LIMIT = 10_000_000
+  }
+}

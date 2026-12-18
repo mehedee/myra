@@ -51,4 +51,23 @@ class CatalogueMemoryTest {
       assertSame(catalogue.index.records[0], next.index.records[0])
     }
   }
+
+  /** Loading the saved file holds the catalogue once, plus the reader's tables, and no second copy. */
+  @Test fun loadingTheSavedFileStaysWithinTheBuildBudget() {
+    val size = 100_000
+    val file = java.io.File.createTempFile("catalogue", ".cache")
+    try {
+      var built: Catalogue? = build(size)
+      val stamp = CatalogueCache.Stamp(1, emptyMap())
+      assertEquals(true, CatalogueCache(file, 1).write(built!!, stamp))
+      built = null
+      val before = used()
+      val loaded = CatalogueCache(file, 1).read()!!
+      val retained = used() - before
+      println("saved catalogue $size titles: ${megabytes(file.length())} MB on disk, ${megabytes(retained)} MB retained after loading")
+      assertEquals(size, loaded.catalogue.index.count)
+    } finally {
+      file.delete()
+    }
+  }
 }

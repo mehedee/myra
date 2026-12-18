@@ -2,6 +2,7 @@ package com.mehedee.myra.tv.ui.model
 
 import androidx.paging.PagingData
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * Everything the screens read and write. The UI knows nothing about the storage behind it.
@@ -46,6 +47,9 @@ interface LibraryUiSource {
 
   /** Short indexing status ("Indexing 1,240 files"), or null when idle. */
   fun indexingStatus(): Flow<String?>
+
+  /** How far the library's first build has got, or null when none runs. Home draws it while empty. */
+  fun libraryBuild(): Flow<LibraryBuild?> = flowOf(null)
 
   /** Releases of a film, or of the next episode of a series. Best first. */
   suspend fun versions(titleId: String): List<VersionInfo>

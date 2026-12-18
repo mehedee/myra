@@ -37,7 +37,7 @@ data class SearchPage(val ids: List<String>, val total: Int)
  * with its file names costs about 6 KB (JVM estimate). The id string, held by the catalogue too, is extra. Build it off
  * the main thread. Immutable; searches may run on any thread.
  */
-class FuzzySearchIndex(documents: Iterable<SearchDocument>) {
+class FuzzySearchIndex private constructor(private val entries: Array<Entry>) {
   private class Entry(
     val id: String,
     /** Normalised names joined by '\n'. */
@@ -46,22 +46,7 @@ class FuzzySearchIndex(documents: Iterable<SearchDocument>) {
     val pairs: Long,
   )
 
-  private val entries: Array<Entry>
-
-  init {
-    val sorted = ArrayList<Pair<String, Entry>>()
-    for (document in documents) {
-      val keys = document.names.map(FuzzySearch::normalize).filter { it.isNotEmpty() }.distinct()
-        .joinToString("\n")
-      if (keys.isEmpty()) continue
-      sorted.add(
-        document.sortKey.lowercase() to
-          Entry(document.id, keys, CompiledQuery.letterMask(keys, 0, keys.length), CompiledQuery.pairMask(keys))
-      )
-    }
-    sorted.sortWith(compareBy<Pair<String, Entry>> { it.first }.thenBy { it.second.id })
-    entries = Array(sorted.size) { sorted[it].second }
-  }
+  constructor(documents: Iterable<SearchDocument>) : this(sorted(documents))
 
   val size: Int get() = entries.size
 
@@ -114,7 +99,67 @@ class FuzzySearchIndex(documents: Iterable<SearchDocument>) {
     return best
   }
 
+  /** Saves the normalised keys, so [read] needs no normalising. */
+  fun write(out: java.io.DataOutput) {
+    out.writeInt(entries.size)
+    for (entry in entries) {
+      val id = entry.id.toByteArray(Charsets.UTF_8)
+      out.writeInt(id.size)
+      out.write(id)
+      val keys = entry.keys.toByteArray(Charsets.UTF_8)
+      out.writeInt(keys.size)
+      out.write(keys)
+    }
+  }
+
+  /**
+   * Makes the keys of each document as it is added, so the raw names are not kept and the work is
+   * spread over the build. [build] only sorts. Not thread-safe.
+   */
+  class Builder {
+    private val sorted = ArrayList<Pair<String, Entry>>()
+
+    fun add(document: SearchDocument) {
+      val keys = document.names.map(FuzzySearch::normalize).filter { it.isNotEmpty() }.distinct()
+        .joinToString("\n")
+      if (keys.isEmpty()) return
+      sorted.add(document.sortKey.lowercase() to entry(document.id, keys))
+    }
+
+    /** [beforeSort] runs when the most memory is held, for measurement. */
+    fun build(beforeSort: () -> Unit = {}): FuzzySearchIndex {
+      beforeSort()
+      sorted.sortWith(compareBy<Pair<String, Entry>> { it.first }.thenBy { it.second.id })
+      return FuzzySearchIndex(Array(sorted.size) { sorted[it].second })
+    }
+  }
+
   companion object {
+    private fun sorted(documents: Iterable<SearchDocument>): Array<Entry> {
+      val builder = Builder()
+      for (document in documents) builder.add(document)
+      return builder.build().entries
+    }
+
+    private fun entry(id: String, keys: String) =
+      Entry(id, keys, CompiledQuery.letterMask(keys, 0, keys.length), CompiledQuery.pairMask(keys))
+
+    /** Reads what [write] wrote: entries are already in order, only the letter masks are made. */
+    fun read(input: java.io.DataInput, id: (String) -> String = { it }): FuzzySearchIndex {
+      val count = input.readInt()
+      if (count < 0 || count > MAXIMUM_ENTRIES) throw java.io.IOException("Bad search size")
+      fun text(): String {
+        val size = input.readInt()
+        if (size < 0 || size > MAXIMUM_KEYS) throw java.io.IOException("Bad search text")
+        val bytes = ByteArray(size)
+        input.readFully(bytes)
+        return String(bytes, Charsets.UTF_8)
+      }
+      return FuzzySearchIndex(Array(count) { entry(id(text()), text()) })
+    }
+
+    private const val MAXIMUM_ENTRIES = 10_000_000
+    private const val MAXIMUM_KEYS = 1 shl 24
     const val MINIMUM_QUERY = 3
     const val MAXIMUM_PAGE = 500
   }

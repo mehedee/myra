@@ -54,7 +54,7 @@ internal class Catalogue private constructor(
   class Builder(private var previous: Catalogue? = null, private val libraries: Map<String, String> = emptyMap()) {
     private val factory = factory(libraries)
     private val records = ArrayList<TitleRecord>()
-    private val documents = ArrayList<SearchDocument?>()
+    private val search = FuzzySearchIndex.Builder()
     private val seasons = HashMap<String, Int>()
 
     fun add(title: Title) {
@@ -63,29 +63,19 @@ internal class Catalogue private constructor(
       val old = previous?.index?.record(title.id)
       records.add(if (old == record) old else record)
       val document = SearchDocument.of(title)
-      documents.add(document.copy(names = searchNames(document.names)))
+      search.add(document.copy(names = searchNames(document.names)))
       if (title.kind == Kind.SERIES) {
         seasons[title.id] = title.versions.mapNotNullTo(HashSet()) { v -> v.season?.takeIf { it > 0 } }.size
       }
     }
 
     /**
-     * Call once: the raw names are released as the search keys are made. [probe] runs when the
-     * most memory is held, for measurement.
+     * Call once. The search keys are made as titles are added, so the raw names are never held
+     * together. [probe] runs when the most memory is held, for measurement.
      */
     fun build(probe: () -> Unit = {}): Catalogue {
       previous = null
-      return Catalogue(HomeCatalogueIndex(records), FuzzySearchIndex(consumed(probe)), seasons, libraries)
-    }
-
-    private fun consumed(probe: () -> Unit) = Iterable {
-      iterator {
-        for (i in documents.indices) {
-          yield(documents[i]!!)
-          documents[i] = null
-        }
-        probe()
-      }
+      return Catalogue(HomeCatalogueIndex(records), search.build(probe), seasons, libraries)
     }
 
     /**

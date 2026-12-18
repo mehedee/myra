@@ -30,6 +30,13 @@ interface LibraryData {
   suspend fun title(titleId: String): TitleDetail?
   suspend fun summaries(ids: List<String>): Map<String, TitleSummary>
   suspend fun forEachTitleBatch(block: suspend (List<Title>) -> Unit)
+  /** How many titles [forEachTitleBatch] hands out, for the progress of a build. */
+  suspend fun titleCount(): Int = 0
+  /**
+   * Grows with every change to titles, files or metadata; -1 when unknown. A saved catalogue made
+   * at one number is current while the number stays.
+   */
+  suspend fun catalogueGeneration(): Long = -1
 
   suspend fun toggleWatchlist(titleId: String)
   suspend fun setWatched(titleId: String, watched: Boolean)
@@ -82,6 +89,8 @@ class RepositoryData(private val repository: MyraRepository) : LibraryData {
   override suspend fun summaries(ids: List<String>) = repository.titleSummaries(ids)
   override suspend fun forEachTitleBatch(block: suspend (List<Title>) -> Unit) =
     repository.forEachTitleBatch(block = block)
+  override suspend fun titleCount() = repository.titleCount()
+  override suspend fun catalogueGeneration() = repository.catalogueGeneration()
 
   override suspend fun toggleWatchlist(titleId: String) = repository.toggleWatchlist(titleId)
   override suspend fun setWatched(titleId: String, watched: Boolean) = repository.setWatched(titleId, watched)

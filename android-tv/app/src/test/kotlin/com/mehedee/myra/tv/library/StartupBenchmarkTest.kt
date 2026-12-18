@@ -10,6 +10,9 @@ import com.mehedee.myra.tv.core.search.SearchDocument
 import com.mehedee.myra.tv.data.MyraRepository
 import com.mehedee.myra.tv.data.db.MyraDatabase
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -46,39 +49,50 @@ class StartupBenchmarkTest {
   @Test
   fun coldRebuild() = runBlocking<Unit> {
     val context: Context = ApplicationProvider.getApplicationContext()
-    val db = Room.databaseBuilder(context, MyraDatabase::class.java, "bench-${System.nanoTime()}.db").build()
+    val db = Room.databaseBuilder(context, MyraDatabase::class.java, "bench-${System.nanoTime()}.db")
+      .addCallback(MyraDatabase.generationTriggers).build()
     val titles = LibraryFixture.seed(db)
     val repository = MyraRepository.over(context, db, File(context.cacheDir, "bench"))
-    val libraries = db.sources().all().associate { it.id to (it.library ?: it.name) }
+    val folder = File(context.cacheDir, "bench-${System.nanoTime()}").apply { mkdirs() }
+    val scope = CoroutineScope(SupervisorJob())
 
-    // Warm the JIT the way a second launch would not: run the whole path once.
-    repeat(WARMUPS) { rebuild(repository, libraries) }
+    fun library(cache: CatalogueCache? = null) =
+      RepositoryLibrary(RepositoryData(repository), File(folder, "home.json"), folder, scope = scope, catalogueCache = cache)
+
+    // The path every cold start takes, once to warm the JIT, then measured.
+    repeat(WARMUPS) { library().rebuild() }
     runs.clear()
-    repeat(2) { rebuild(repository, libraries) }
+    val rebuilt = ArrayList<Catalogue>()
+    repeat(3) {
+      val library = library()
+      phase("full rebuild (RepositoryLibrary.rebuild)") { runBlocking { library.rebuild() } }
+      rebuilt.add(library.currentCatalogue!!)
+    }
 
-    // Phases, from titles already in memory.
+    // The same phases one at a time, from titles held in memory.
     val all = ArrayList<Title>()
-    phase("read titles (queries + Title objects)") { runBlocking { repository.forEachTitleBatch { all.addAll(it) } } }
+    phase("  read titles from the database") { runBlocking { repository.forEachTitleBatch { all.addAll(it) } } }
+    val libraries = db.sources().all().associate { it.id to (it.library ?: it.name) }
     val factory = TitleRecordFactory { libraries[it.sourceId] ?: it.sourceName }
-    phase("records (facets, categories)") { all.map { factory.record(it) } }
-    val documents = phase("search documents") { all.map { SearchDocument.of(it) } }
-    phase("search keys (normalise, sort)") { FuzzySearchIndex(documents) }
+    phase("  records (facets, categories)") { all.map { factory.record(it) } }
+    val documents = phase("  search documents") { all.map { SearchDocument.of(it) } }
+    phase("  search keys (normalise, sort)") { FuzzySearchIndex(documents) }
 
-    println("BENCH titles=$titles files=${runBlocking { db.files().count() }} metadata=" +
+    // The saved catalogue.
+    val cache = CatalogueCache(File(folder, "catalogue.cache"), 1)
+    val catalogue = rebuilt.last()
+    val stamp = CatalogueCache.Stamp(repository.catalogueGeneration(), libraries)
+    phase("save catalogue cache") { cache.write(catalogue, stamp) }
+    val loaded = phase("load catalogue cache") { cache.read() }!!
+    println("BENCH cache file ${File(folder, "catalogue.cache").length() / 1024} KB")
+
+    println("BENCH titles=$titles files=${db.files().count()} metadata=" +
       "${db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM metadata").use { it.moveToFirst(); it.getInt(0) }}")
     for (run in runs) println("BENCH %-44s %7d ms %8.1f MB allocated".format(run.name, run.millis, run.bytes / 1_048_576.0))
     assertEquals(titles, all.size)
+    assertEquals(catalogue.index.records, loaded.catalogue.index.records)
+    scope.cancel()
     db.close()
-  }
-
-  private fun rebuild(repository: MyraRepository, libraries: Map<String, String>) {
-    val builder = Catalogue.Builder(null, libraries)
-    phase("full rebuild (read + Builder + build)") {
-      runBlocking {
-        repository.forEachTitleBatch { batch -> batch.forEach(builder::add) }
-        builder.build()
-      }
-    }
   }
 
   private companion object {

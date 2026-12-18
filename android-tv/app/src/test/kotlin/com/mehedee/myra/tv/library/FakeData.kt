@@ -35,6 +35,10 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
   val settings = HashMap<String, String>()
   var builds = 0
   var stopped = 0
+  /** The database generation the data reports; -1 is unknown, which always rebuilds. */
+  var generation = -1L
+  /** While set, a build waits here before it reads any title. */
+  var hold: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
   override val progress = MutableStateFlow(IndexProgress())
   override val sources = MutableStateFlow(emptyList<Source>())
@@ -46,8 +50,11 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
   override suspend fun title(titleId: String) =
     library.value[titleId]?.let { TitleDetail(it, TitleState(false, false, false, null, null, false, false, null), null) }
   override suspend fun summaries(ids: List<String>) = ids.mapNotNull { library.value[it] }.associate { it.id to summary(it) }
+  override suspend fun titleCount() = library.value.size
+  override suspend fun catalogueGeneration() = generation
   override suspend fun forEachTitleBatch(block: suspend (List<Title>) -> Unit) {
     builds++
+    hold?.await()
     library.value.values.sortedBy { it.name }.chunked(200).forEach { block(it) }
   }
 

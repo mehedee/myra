@@ -83,6 +83,13 @@ data class HomeRow(
 @Immutable
 data class HomeFeed(val hero: HeroItem?, val rows: List<HomeRow>)
 
+/** A library build under way: [done] of [total] titles read. [total] is 0 when it is not known. */
+@Immutable
+data class LibraryBuild(val done: Int, val total: Int) {
+  /** 0 to 1, or null when [total] is unknown. */
+  val fraction: Float? get() = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else null
+}
+
 /** One release (file) of a title or episode. */
 @Immutable
 data class VersionInfo(

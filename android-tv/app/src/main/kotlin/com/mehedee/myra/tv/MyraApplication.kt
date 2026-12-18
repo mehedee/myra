@@ -17,6 +17,7 @@ import com.mehedee.myra.tv.player.watchnext.WatchNextPublisher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import com.mehedee.myra.tv.library.CatalogueCache
 import com.mehedee.myra.tv.library.RepositoryData
 import com.mehedee.myra.tv.library.RepositoryLibrary
 import com.mehedee.myra.tv.ui.components.myraImageLoader
@@ -40,12 +41,18 @@ class MyraApplication : Application() {
 
   private val sample by lazy { SampleLibrary() }
 
+  /** A saved catalogue is only read by the app version that wrote it. */
+  @Suppress("DEPRECATION") // longVersionCode needs API 28; this app's code is MAJOR*10000 and fits an Int.
+  private val versionCode: Int
+    get() = runCatching { packageManager.getPackageInfo(packageName, 0).versionCode }.getOrDefault(0)
+
   private val repository by lazy {
     RepositoryLibrary(
       data = stored,
       snapshotFile = File(filesDir, "home-snapshot.json"),
       exportFolder = File(getExternalFilesDir(null) ?: filesDir, "exports"),
       storageFolders = listOfNotNull(filesDir, cacheDir, getDatabasePath("myra.db").parentFile),
+      catalogueCache = CatalogueCache(File(filesDir, "catalogue.cache"), versionCode),
     )
   }
 

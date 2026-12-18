@@ -15,6 +15,7 @@ import com.mehedee.myra.tv.core.home.*
 import com.mehedee.myra.tv.core.recommend.MyraMood
 import com.mehedee.myra.tv.core.recommend.MyraRecommender
 import com.mehedee.myra.tv.core.recommend.MyraViewingContext
+import com.mehedee.myra.tv.core.Title
 import com.mehedee.myra.tv.data.TitleSummary
 import com.mehedee.myra.tv.data.index.IndexProgress
 import com.mehedee.myra.tv.data.setup.SetupState
@@ -35,6 +36,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.random.Random
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -45,6 +47,8 @@ import com.mehedee.myra.tv.ui.model.HomeRow as UiRow
  * The real library behind the screens.
  *
  * One coroutine owns a compact [Catalogue] (records and search keys, never whole titles). It
+ * is saved to [catalogueCache] after every build and loaded first at the next launch, so Home and
+ * Search work at once and a rebuild runs only if the database changed since. It
  * rebuilds after indexing or metadata changes, throttled by how long the last build took, and
  * patches single records after playback changes. In the background it only notes that something
  * changed, and catches up with one rebuild when the app returns. Cards are read from the database by id, so
@@ -63,6 +67,8 @@ class RepositoryLibrary(
   private val zone: () -> ZoneId = ZoneId::systemDefault,
   private val weekend: () -> Set<DayOfWeek> = ::deviceWeekend,
   private val minimumRebuildGap: Long = 2_000,
+  /** The built catalogue on disk. Without it every launch builds from the database. */
+  private val catalogueCache: CatalogueCache? = null,
 ) : LibraryUiSource, RatingWriter, LibrarySettings, MatchFixer, HomeCustomiser {
   private val catalogue = MutableStateFlow<Catalogue?>(null)
   private val mood = MutableStateFlow<String?>(null)
@@ -82,6 +88,9 @@ class RepositoryLibrary(
   /** Changes of the titles seen so far, and how many of them the catalogue holds. */
   private val dirty = MutableStateFlow(0)
   private var built = 0
+  /** The database generation the shown catalogue was built from; changes beyond it need a rebuild. */
+  @Volatile private var builtGeneration = Long.MIN_VALUE
+  private val building = MutableStateFlow<LibraryBuild?>(null)
   private var buildCost = 0L
   /** Milliseconds the last rebuild stood still for playback. */
   private var heldForPlayback = 0L
@@ -104,8 +113,16 @@ class RepositoryLibrary(
 
   private val indexer: Job by lazy<Job> {
     scope.launch {
+      // Before anything counts a change: a saved catalogue that is current makes the first one moot.
+      loadSavedCatalogue()
+      expectBuild()
       // Only counts, so it stays on in the background: that is how the catch-up knows it is needed.
-      launch { data.catalogueChanges().collect { dirty.update { it + 1 } } }
+      launch {
+        data.catalogueChanges().collect {
+          val generation = data.catalogueGeneration()
+          if (generation < 0 || generation != builtGeneration) dirty.update { it + 1 }
+        }
+      }
       // A source moved to another library files its titles elsewhere.
       launch {
         sourceLibraries.collect { libraries -> if (builtLibraries?.let { it != libraries } == true) dirty.update { it + 1 } }
@@ -166,6 +183,31 @@ class RepositoryLibrary(
     }
   }
 
+  /** Puts the catalogue of the last launch in place, so nothing waits for a build. */
+  private suspend fun loadSavedCatalogue() {
+    val cache = catalogueCache ?: return
+    if (catalogue.value != null) return
+    val saved = withContext(io) { cache.read() } ?: return
+    builtLibraries = saved.stamp.libraries
+    builtGeneration = saved.stamp.generation
+    catalogue.value = saved.catalogue
+  }
+
+  /** Nothing is saved, so Home has nothing to show until the first build is done. */
+  private fun expectBuild() {
+    if (catalogue.value == null && building.value == null) building.value = LibraryBuild(0, 0)
+  }
+
+  /** Saves the catalogue for the next launch; a failure only costs that launch a build. */
+  private suspend fun saveCatalogue(saved: Catalogue, generation: Long, libraries: Map<String, String>) {
+    val cache = catalogueCache ?: return
+    withContext(io) { runCatching { cache.write(saved, CatalogueCache.Stamp(generation, libraries)) } }
+  }
+
+  /** Only while there is no catalogue at all: once one is shown, Home has rows and a rebuild is quiet. */
+  override fun libraryBuild(): Flow<LibraryBuild?> =
+    combine(building, catalogue) { build, current -> build.takeIf { current == null } }.distinctUntilChanged()
+
   internal suspend fun rebuild() {
     val old = writing.withLock {
       patchedDuringRebuild = HashSet()
@@ -175,6 +217,8 @@ class RepositoryLibrary(
     if (old != null && old.index.count > 0) old.releaseSearch()
     val libraries = sourceLibraries.first()
     builtLibraries = libraries
+    // Read before the data, so the saved catalogue is at least as new as this number says.
+    val generation = data.catalogueGeneration().also { builtGeneration = it }
     val builder = Catalogue.Builder(old, libraries)
     heldForPlayback = 0
     suspend fun holdWhilePlaying() {
@@ -182,17 +226,37 @@ class RepositoryLibrary(
       data.awaitIdle()
       heldForPlayback += clock() - from
     }
-    data.forEachTitleBatch { batch ->
+    val total = data.titleCount()
+    building.value = LibraryBuild(0, total)
+    try {
+      // One coroutine reads, another makes records, so the database and the processor work together.
+      coroutineScope {
+        val batches = Channel<List<Title>>(PIPELINE)
+        launch(compute) {
+          var done = 0
+          for (batch in batches) {
+            batch.forEach(builder::add)
+            done += batch.size
+            building.value = LibraryBuild(done, maxOf(total, done))
+          }
+        }
+        data.forEachTitleBatch { batch ->
+          holdWhilePlaying()
+          batches.send(batch)
+        }
+        batches.close()
+      }
       holdWhilePlaying()
-      batch.forEach(builder::add)
+      val next = builder.build()
+      val missed = writing.withLock {
+        catalogue.value = next
+        patchedDuringRebuild.orEmpty().also { patchedDuringRebuild = null }
+      }
+      patch(missed)
+      saveCatalogue(next, generation, libraries)
+    } finally {
+      building.value = null
     }
-    holdWhilePlaying()
-    val next = builder.build()
-    val missed = writing.withLock {
-      catalogue.value = next
-      patchedDuringRebuild.orEmpty().also { patchedDuringRebuild = null }
-    }
-    patch(missed)
   }
 
   private suspend fun keepResumeFresh() {
@@ -862,6 +926,8 @@ class RepositoryLibrary(
   }
 
   private companion object {
+    /** Batches read ahead of the record builder. */
+    const val PIPELINE = 2
     const val UP_NEXT = 20
     const val UP_NEXT_ROW = "upnext"
     const val MOODS_ROW = "moods"
