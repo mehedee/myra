@@ -10,7 +10,9 @@ import com.mehedee.myra.tv.core.home.WorldLanguage
  * the UI uses an optional pre-sized [drawable] or a fallback palette (ARGB).
  */
 @Immutable
-data class Art(val url: String? = null, val startColor: Long, val endColor: Long, val drawable: Int? = null, val overlayTitle: Boolean = false)
+data class Art(val url: String? = null, val startColor: Long, val endColor: Long, val drawable: Int? = null, val overlayTitle: Boolean = false,
+  /** A poster standing in for a missing backdrop: the Backdrop draws it blurred. */
+  val blurred: Boolean = false)
 
 enum class TitleKind { Movie, Series }
 

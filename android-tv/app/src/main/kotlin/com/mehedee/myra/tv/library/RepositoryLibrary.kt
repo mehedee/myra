@@ -101,6 +101,7 @@ class RepositoryLibrary(
   }
   /** Titles without TMDB details that Home wants looked up next. */
   @Volatile private var wanted = emptyList<String>()
+  private val headWanted = MutableStateFlow(emptyList<String>())
   /** The source facts of the catalogue being built or shown. */
   @Volatile private var builtSources: SourceFacts? = null
   private val sourceFacts: Flow<SourceFacts> =
@@ -345,6 +346,7 @@ class RepositoryLibrary(
 
   override fun home(): Flow<HomeFeed> = channelFlow {
     indexer.start()
+    launch { enrichHead() }
     launch { enrichWhileIdle() }
     var written: HomeSnapshot? = null
     val arranged = combine(catalogue, marks, weekendDays, filterSettings, evenings(), ::HomeInput)
@@ -459,7 +461,11 @@ class RepositoryLibrary(
         )
       }
     }
-    wanted = shelves.needingDetails(rows.flatMap { it.ids }, WANTED)
+    // The hero and what is being watched first: they are the first thing on screen and sit in no row
+    // of `shown` (the hero) or outside the suggestions (resumed and World titles).
+    val head = (listOfNotNull(hero) + watching).distinct().filter { id -> index.record(id)?.let { it.metadataRating == null } == true }
+    wanted = (head + shelves.needingDetails(rows.flatMap { it.ids }, WANTED)).distinct()
+    headWanted.value = head
     if (preferences.isShown(HomeSection.TONIGHT)) {
       // Before the long run of library rows, so that it is found without scrolling past them.
       val at = rows.indexOfFirst { it.id.startsWith("lib-") || it.id.startsWith("genre-") }
@@ -496,6 +502,27 @@ class RepositoryLibrary(
     if (mood == null) this else copy(rows = rows.map { row ->
       if (row.style != RowStyle.Moods) row else row.copy(moods = row.moods.map { it.copy(selected = it.id == mood) })
     })
+
+  /**
+   * Looks the hero and Continue Watching titles up as soon as Home shows them, without the pause
+   * between batches. Waits while indexing or playing, and does nothing without a token.
+   */
+  private suspend fun enrichHead() {
+    headWanted.filter { it.isNotEmpty() }.distinctUntilChanged().collectLatest { ids ->
+      while (true) {
+        data.awaitIdle()
+        if (!data.progress.value.isRunning && !data.isPlaying && data.hasToken()) break
+        delay(HEAD_RETRY)
+      }
+      try {
+        data.enrichPending(ids.size.coerceAtMost(HEAD_BATCH), ids)
+      } catch (error: CancellationException) {
+        throw error
+      } catch (_: Exception) {
+        // The slow loop below tries again.
+      }
+    }
+  }
 
   /** Small TMDB batches while Home is open, nothing is indexing and a token exists. */
   private suspend fun enrichWhileIdle() {
@@ -1036,6 +1063,8 @@ class RepositoryLibrary(
     const val SEARCH_DEBOUNCE = 150L
     const val MAXIMUM_GAP = 60_000L
     const val ENRICH_BATCH = 25
+    const val HEAD_BATCH = 12
+    const val HEAD_RETRY = 5_000L
     const val ENRICH_PAUSE = 10_000L
     const val WANTED = 500
     const val HERO = "home.hero"

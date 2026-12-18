@@ -5,6 +5,7 @@ package com.mehedee.myra.tv.library
 import android.icu.util.Calendar
 import android.icu.util.ULocale
 import com.mehedee.myra.tv.core.AppleDate
+import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.EpisodeInfo
 import com.mehedee.myra.tv.core.RecommendationFeedback
 import com.mehedee.myra.tv.core.HomeCategoryPreferences
@@ -279,6 +280,75 @@ class RepositoryLibraryTest {
 
   private fun FakeData.add(vararg titles: Title) {
     library.value = library.value + titles.associateBy { it.id }
+  }
+
+  @Test fun theHeroAndWhatIsBeingWatchedAreLookedUpFirstAndAtOnce() = runTest {
+    val films = (1..30).map { movie("Film $it") }
+    val data = FakeData(films).also { it.token = true }
+    // Avatar is half watched, and is in no row: it is the hero.
+    val avatar = movie("Avatar")
+    data.add(avatar)
+    data.watching.value = listOf(watching(avatar))
+    val feeds = record(library(data).home())
+    // Well inside the ten second pause of the slow loop.
+    advanceTimeBy(2_000)
+    runCurrent()
+    assertEquals(avatar.id, feeds.last().hero!!.card.id)
+    val first = data.enrichCalls.firstOrNull()
+    assertNotNull("no lookup yet", first)
+    assertEquals(avatar.id, first!!.second.first())
+    // The slow loop's list starts with it too.
+    advanceTimeBy(11_000)
+    runCurrent()
+    assertTrue(data.enrichCalls.any { it.second.first() == avatar.id && it.second.size > 1 })
+  }
+
+  @Test fun nothingIsLookedUpWithoutATokenOrWhilePlaying() = runTest {
+    val data = FakeData(films(3))
+    val avatar = movie("Avatar")
+    data.add(avatar)
+    data.watching.value = listOf(watching(avatar))
+    record(library(data).home())
+    advanceTimeBy(30_000)
+    runCurrent()
+    assertTrue(data.enrichCalls.isEmpty())
+    data.token = true
+    data.playing = true
+    advanceTimeBy(30_000)
+    runCurrent()
+    assertTrue(data.enrichCalls.isEmpty())
+  }
+
+  @Test fun aTitleWithoutABackdropShowsItsPosterBlurredInsteadOfAnEmptyGradient() {
+    val summary = TitleSummary("movie|avatar|2009", "Avatar", "2009", Kind.MOVIE, "https://poster", null, 0)
+    val card = card(summary, null, Marks(EntertainmentPersonalData(), emptyMap()), null)
+    assertEquals("https://poster", card.backdrop.url)
+    assertTrue(card.backdrop.blurred)
+    val withBackdrop = card(summary.copy(backdropUrl = "https://backdrop"), null, Marks(EntertainmentPersonalData(), emptyMap()), null)
+    assertEquals("https://backdrop", withBackdrop.backdrop.url)
+    assertFalse(withBackdrop.backdrop.blurred)
+    assertNull(card(summary.copy(posterUrl = null), null, Marks(EntertainmentPersonalData(), emptyMap()), null).backdrop.url)
+  }
+
+  @Test fun theCardYearSkipsANumberThatBelongsToTheTitle() {
+    val marks = Marks(EntertainmentPersonalData(), emptyMap())
+    val summary = TitleSummary("movie|blade runner|2049", "Blade Runner", "2049", Kind.MOVIE, null, null, 0)
+    assertNull(card(summary, null, marks, null).year)
+    assertEquals(2020, card(summary.copy(year = "2020"), null, marks, null).year)
+  }
+
+  @Test fun theLanguageLabelComesFromTmdbThenFromAFolderThatIsNotADualAudioTag() = runTest {
+    val dual = "The Fantastic Four First Steps (2025) 1080p [Dual Audio][Hindi 5.1+English 5.1].mkv"
+    fun film(name: String, language: String?) = Title(
+      "movie|${name.lowercase()}|2025", name, "2025", Kind.MOVIE, listOf(version("Hindi Movies/(2025) 1080p/$dual")),
+      language?.let { Metadata(providerId = name.length, title = name, overview = "", rating = 8.0, voteCount = 900, language = it) },
+    )
+    val data = FakeData(listOf(film("Four", "en"), film("Five", null)))
+    val feeds = record(library(data).home())
+    settle()
+    val cards = feeds.last().rows.flatMap { it.items }.associateBy { it.title }
+    assertEquals("English", cards.getValue("Four").language)
+    assertNull(cards["Five"]?.language)
   }
 
   @Test fun theHeroStaysForTheEveningUntilDismissed() = runTest {

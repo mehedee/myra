@@ -1,5 +1,12 @@
 # Myra TV changelog
 
+## Unreleased
+
+- A film's language label comes from TMDB first. A "Hindi" in a "[Dual Audio]" or "Hindi+English" name no longer makes an English film Hindi.
+- A number in a title, such as Blade Runner 2049, is no longer shown as the year. Myra uses the TMDB date, the year in brackets or the year folder.
+- A World tab lists only the libraries its own titles are in, and hides the row when there is one or none.
+- The Home hero and the Continue Watching titles are looked up on TMDB first and at once. A title without a backdrop shows its poster, blurred.
+
 ## 0.2.1
 
 Hindi, South Indian, Bangla and Korean titles move to their own World page, and Myra opens faster on slow TVs.

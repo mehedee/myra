@@ -1,5 +1,6 @@
 package com.mehedee.myra.tv.core.home
 
+import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.Title
 import com.mehedee.myra.tv.core.asciiInt
 import com.mehedee.myra.tv.core.foldName
@@ -76,6 +77,31 @@ object TitleFacetDerivation {
   /** Languages a file name may announce by itself (distinct enough not to appear in titles). */
   private val fileLanguageWords =
     listOf("hindi" to "hi", "bollywood" to "hi", "korean" to "ko", "kdrama" to "ko", "tamil" to "ta", "telugu" to "te")
+
+  /** Language words that, twice in one name, make it a multi-audio release. */
+  private val audioLanguageWords =
+    setOf(
+      "hindi", "english", "tamil", "telugu", "malayalam", "kannada", "bengali", "bangla", "korean",
+      "japanese", "chinese", "spanish", "french", "german", "russian", "punjabi", "marathi",
+    )
+
+  /**
+   * True when a file or folder name announces several audio tracks: "[Dual Audio]", "Multi Audio",
+   * "Hindi+English" or "[Hindi 5.1 & English 5.1]". Its language words then name dubs, not the
+   * language of the film.
+   */
+  fun isMultiAudio(name: String): Boolean {
+    val lower = name.lowercase()
+    if (lower.contains("dual") || lower.contains("multi")) {
+      val tokens = words(lower)
+      for (i in tokens.indices) {
+        val next = tokens.getOrNull(i + 1)
+        if ((tokens[i] == "dual" || tokens[i] == "multi") && (next == "audio" || next == "lang" || next == "language")) return true
+        if (tokens[i] == "dualaudio" || tokens[i] == "multiaudio") return true
+      }
+    }
+    return words(lower).filterTo(HashSet()) { it in audioLanguageWords }.size >= 2
+  }
 
   private fun words(text: String): List<String> {
     val result = lettersAndNumbers(text)
@@ -196,8 +222,14 @@ object TitleFacetDerivation {
     val folder = FolderFacts(genres, language, year, anime)
     val metadata = title.metadata
     val metadataLanguage = metadata?.language?.trim()?.lowercase()
-    var resolved = metadataLanguage?.takeIf { it.isNotEmpty() } ?: folder.language
-    if (resolved == null) {
+    // A "Hindi" in a dual-audio name is a dub. Without TMDB's language only English survives there.
+    val multiAudio = title.versions.any { version ->
+      val path = version.media.relativePath
+      path.split('/').any { isMultiAudio(it) } || isMultiAudio(version.media.entry.name)
+    }
+    val folderLanguage = folder.language?.takeIf { !multiAudio || it == "en" }
+    var resolved = metadataLanguage?.takeIf { it.isNotEmpty() } ?: folderLanguage
+    if (resolved == null && !multiAudio) {
       // Last resort: a language tag in a file name ("Movie.2019.Hindi.1080p.mkv").
       outer@ for (version in title.versions) {
         val lower = version.media.entry.name.lowercase()
@@ -209,9 +241,16 @@ object TitleFacetDerivation {
         }
       }
     }
-    val years = ArrayList<String>(1)
-    for (candidate in listOf(title.year, metadata?.releaseDate?.take(4), folder.year)) {
-      if (candidate != null && candidate.length == 4 && candidate !in years) years.add(candidate)
+    val years = ArrayList<String>(2)
+    val release = TitleYears.valid(metadata?.releaseDate?.take(4))
+    val named = TitleYears.fromNames(title, folder.year)
+    // A movie's TMDB date and its bracketed year beat a number inside the title ("Blade Runner 2049").
+    // A series keeps its own year first.
+    val ordered =
+      if (title.kind == Kind.MOVIE) listOf(release, named, TitleYears.valid(title.year), TitleYears.valid(folder.year))
+      else listOf(TitleYears.valid(title.year), release, TitleYears.valid(folder.year), named)
+    for (candidate in ordered) {
+      if (candidate != null && candidate !in years) years.add(candidate)
     }
     return TitleTraits(
       genres = metadata?.genres?.takeIf { it.isNotEmpty() } ?: folder.genres,

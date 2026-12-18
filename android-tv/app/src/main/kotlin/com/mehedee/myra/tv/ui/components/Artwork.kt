@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -25,6 +26,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.DpSize
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
@@ -125,7 +127,10 @@ fun Backdrop(art: Art?, modifier: Modifier = Modifier, compact: Boolean = false,
                 .precision(Precision.EXACT)
                 .build()
             }
-            AsyncImage(request, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            AsyncImage(
+              request, contentDescription = null, contentScale = ContentScale.Crop,
+              modifier = if (current.blurred) Modifier.fillMaxSize().blur(24.dp) else Modifier.fillMaxSize(),
+            )
           }
         }
       }

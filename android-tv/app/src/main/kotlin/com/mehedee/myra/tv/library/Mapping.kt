@@ -6,6 +6,7 @@ import com.mehedee.myra.tv.core.SeriesOutline
 import com.mehedee.myra.tv.core.Version
 import com.mehedee.myra.tv.core.home.TitleFacetDerivation
 import com.mehedee.myra.tv.core.home.TitleRecord
+import com.mehedee.myra.tv.core.home.TitleYears
 import com.mehedee.myra.tv.data.ContinueWatching
 import com.mehedee.myra.tv.data.TitleSummary
 import com.mehedee.myra.tv.data.index.IndexProgress
@@ -60,14 +61,17 @@ internal fun card(summary: TitleSummary, record: TitleRecord?, marks: Marks, sea
   val length = if (series) seasons?.takeIf { it > 0 }?.let(::seasonsLabel)
   else (record?.runtimeMinutes ?: summary.runtimeMinutes)?.takeIf { it > 0 }?.let(::durationLabel)
   val language = summary.language.ifEmpty { record?.traits?.language.orEmpty() }
-  val backdrop = art(summary.id, summary.backdropUrl)
+  // Without a backdrop the poster, blurred, is better than an empty gradient.
+  val backdrop = art(summary.id, summary.backdropUrl ?: summary.posterUrl)
+    .let { if (summary.backdropUrl == null && summary.posterUrl != null) it.copy(blurred = true) else it }
   return TitleCard(
     id = summary.id,
     kind = if (series) TitleKind.Series else TitleKind.Movie,
     title = summary.name,
     poster = art(summary.id, summary.posterUrl),
     backdrop = backdrop,
-    year = summary.year?.toIntOrNull(),
+    // The record's year already skips a number that belongs to the title ("Blade Runner 2049").
+    year = record?.year ?: TitleYears.valid(summary.year)?.toIntOrNull(),
     lengthLabel = resume?.episodeLabel ?: length,
     // The best release, which is also the one that plays.
     quality = record?.height?.takeIf { it > 0 }?.let { qualityLabel("${it}p") }

@@ -7,6 +7,7 @@ import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.MatchCorrection
 import com.mehedee.myra.tv.core.Metadata
 import com.mehedee.myra.tv.core.Title
+import com.mehedee.myra.tv.core.home.TitleYears
 import com.mehedee.myra.tv.data.MatchCandidate
 import com.mehedee.myra.tv.data.dataJson
 import com.mehedee.myra.tv.data.db.MetadataDao
@@ -137,11 +138,13 @@ internal class MetadataService(
   }
 
   private suspend fun search(title: Title, category: String, token: String): Int {
-    val query = searchQuery(title.name, title.year, title.kind)
-    val wanted = comparable(title.name)
+    // A number in the title ("Blade Runner 2049") is not the release year.
+    val (name, year) = TitleYears.lookup(title)
+    val query = searchQuery(name, year, title.kind)
+    val wanted = comparable(name)
     val exact = client.get("search/$category", token, SearchResponse.serializer(), query).results.filter {
       comparable(it.title ?: it.name ?: "") == wanted &&
-        (title.year == null || (it.releaseDate ?: it.firstAirDate ?: "").startsWith(title.year!!))
+        (year == null || (it.releaseDate ?: it.firstAirDate ?: "").startsWith(year))
     }
     return exact.singleOrNull()?.id ?: throw AmbiguousMatchException()
   }

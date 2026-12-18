@@ -116,7 +116,11 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
   override suspend fun hasToken() = token
   override suspend fun clearToken() {}
   override suspend fun loadMetadata(titleId: String) {}
-  override suspend fun enrichPending(limit: Int, priority: List<String>) = 0
+  val enrichCalls = ArrayList<Pair<Int, List<String>>>()
+  override suspend fun enrichPending(limit: Int, priority: List<String>): Int {
+    enrichCalls.add(limit to priority)
+    return 0
+  }
   override fun refresh(sourceId: String) {}
   override suspend fun refreshAll() {}
   override suspend fun removeSource(id: String) {}

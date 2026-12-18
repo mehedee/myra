@@ -123,7 +123,8 @@ internal fun BrowseContent(
       PillButton("Filters", ::filters, Modifier.remembersFocus(memory, "filters").testTag("filters"), MyraIcons.settings)
     }
     if (tabs != null) ChipRow(Modifier.padding(top = 9.dp)) { tabs(memory) }
-    ChipRow(Modifier.padding(top = 9.dp)) {
+    // A World tab lists only the libraries its own titles are in, and no row for one library or none.
+    if (showLibraryRow(world, libraries)) ChipRow(Modifier.padding(top = 9.dp)) {
       libraries.forEach { library ->
         val key = "library:$library"
         Chip(if (library == "All") "All libraries" else library, chosenLibrary == library, {
@@ -174,6 +175,9 @@ internal fun BrowseContent(
   }
   PageFocus(memory)
 }
+
+/** [libraries] begins with "All". A World tab needs two or more real libraries to filter by. */
+internal fun showLibraryRow(world: WorldLanguage?, libraries: List<String>): Boolean = world == null || libraries.size > 2
 
 @Composable
 internal fun ChipRow(modifier: Modifier = Modifier, chips: @Composable () -> Unit) {

@@ -11,6 +11,7 @@ import com.mehedee.myra.tv.core.home.WorldLanguage
 import com.mehedee.myra.tv.ui.model.LibraryUiSource
 import com.mehedee.myra.tv.ui.sample.SampleLibrary
 import kotlinx.coroutines.flow.flowOf
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -36,6 +37,23 @@ class WorldPageTest : TvTest() {
     assertFocused("tab:HINDI")
     for (language in listOf("tab:SOUTH_INDIAN", "tab:BANGLA", "tab:KOREAN")) rule.onNodeWithTag(language).assertExists()
     shot("world_hindi")
+  }
+
+  @Test fun theLibraryRowNeedsTwoLibrariesInAWorldTab() {
+    assertFalse(com.mehedee.myra.tv.ui.pages.showLibraryRow(WorldLanguage.HINDI, listOf("All")))
+    assertFalse(com.mehedee.myra.tv.ui.pages.showLibraryRow(WorldLanguage.HINDI, listOf("All", "Hindi")))
+    assertTrue(com.mehedee.myra.tv.ui.pages.showLibraryRow(WorldLanguage.HINDI, listOf("All", "Hindi", "IMDb Top 250")))
+    // Movies and Series keep the row whatever it holds.
+    assertTrue(com.mehedee.myra.tv.ui.pages.showLibraryRow(null, listOf("All")))
+  }
+
+  @Test fun aWorldTabListsOnlyTheLibrariesOfItsTitles() {
+    openWorld()
+    press(Key.DirectionRight)
+    assertFocused("tab:SOUTH_INDIAN")
+    // Each sample tab holds one library, so its row is gone; Movies keeps its row.
+    rule.onNodeWithTag("library:All").assertDoesNotExist()
+    rule.onNodeWithTag("library:English").assertDoesNotExist()
   }
 
   @Test fun leftAndRightPageThroughTheLanguages() {

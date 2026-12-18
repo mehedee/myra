@@ -95,7 +95,9 @@ data class Title(
 ) {
   val firstDiscovered: Long get() = versions.minOfOrNull { it.firstDiscovered } ?: Long.MIN_VALUE
   val latestDiscovered: Long get() = versions.maxOfOrNull { it.firstDiscovered } ?: Long.MIN_VALUE
-  val displayName: String get() = metadata?.title ?: name
+  /** TMDB's title; else the parsed name, with a number that is no year put back ("Blade Runner 2049"). */
+  val displayName: String
+    get() = metadata?.title ?: year?.takeIf { com.mehedee.myra.tv.core.home.TitleYears.valid(it) == null }?.let { "$name $it" } ?: name
   val posterUrl: String? get() = metadata?.posterUrl ?: versions.firstOrNull()?.media?.artworkUrl
   val latestReleaseDate: String?
     get() = if (kind == Kind.SERIES) metadata?.episodeReleaseDates?.values?.maxOrNull() else metadata?.releaseDate
