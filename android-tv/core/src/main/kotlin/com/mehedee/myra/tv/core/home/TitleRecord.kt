@@ -53,6 +53,10 @@ data class TitleRecord(
   /** The release year. */
   val year: Int? get() = traits.years.firstOrNull()?.toIntOrNull()
   val isResumable: Boolean get() = resumePlayed != null
+  /** Bits of [WorldLanguage]; 0 when Home may show the title. Cheap, so callers keep the result. */
+  val worldMask: Int get() = WorldLanguage.maskOf(libraries, metadataLanguage)
+  /** Hindi, South Indian, Bangla or Korean, by library or TMDB language. Kept off Home. */
+  val isWorld: Boolean get() = worldMask != 0
   /** TMDB rating only when TMDB knows the title, else 0, as shelves sort it. */
   val shelfRating: Double get() = metadataRating ?: 0.0
 

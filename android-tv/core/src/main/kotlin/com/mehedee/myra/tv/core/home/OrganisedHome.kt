@@ -79,14 +79,17 @@ object HomeLayout {
     return rows
   }
 
-  /** Every row that can show for these libraries, in the default order. */
+  /**
+   * Every row that can show for these libraries, in the default order. The Hindi, South Indian,
+   * Bangla and Korean libraries have no row: those titles have the World page.
+   */
   fun defaults(libraries: Collection<String>): List<HomeRowSpec> =
     listOf(
       HomeRowSpec(CONTINUE, "Continue Watching"),
       HomeRowSpec(NEW, "New on your servers"),
       HomeRowSpec(TOP_RATED, "Top rated"),
     ) +
-      libraryRows(libraries).map { (id, library) -> HomeRowSpec(id, library) } +
+      libraryRows(libraries.filterNot { it in WorldLanguage.libraries }).map { (id, library) -> HomeRowSpec(id, library) } +
       HomeGenre.entries.map { HomeRowSpec(it.id, it.label) } +
       listOf(
         HomeRowSpec(NEW_EPISODES, "New Episodes"),
@@ -159,9 +162,11 @@ class HomeShelves(
   private val filters: HomeFilters,
   private val currentYear: Int,
 ) {
+  /** Every title once, World ones too; only Continue Watching and Watchlist show those. */
   private val unique = deduplicate(records)
-  /** Titles Home may show. */
-  private val visible = unique.filterNot(filters::hides)
+  /** Titles Home may show: no World-language title, and nothing the filters hide. */
+  private val homeTitles = unique.filterNot { it.isWorld }
+  private val visible = homeTitles.filterNot(filters::hides)
   /** Titles Home may suggest: nothing that exists only in 3D. */
   val suggestible: List<TitleRecord> = visible.filterNot { it.isOnly3D }
 
@@ -214,8 +219,8 @@ class HomeShelves(
 
   fun genre(genre: HomeGenre): List<String> = shelved.genres[genre].orEmpty()
 
-  /** The libraries that have a title, in row order. */
-  val libraries: List<String> get() = SourceLibraries.sorted(unique.flatMapTo(HashSet()) { it.libraries })
+  /** The libraries that have a Home title, in row order. World libraries never show. */
+  val libraries: List<String> get() = SourceLibraries.sorted(homeTitles.flatMapTo(HashSet()) { it.libraries })
 
   /** Keeps only titles Home may show, in the given order, one release each. */
   fun visibleOf(ids: List<String>): List<String> {
