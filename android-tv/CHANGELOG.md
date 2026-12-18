@@ -1,6 +1,8 @@
 # Myra TV changelog
 
-## Unreleased
+## 0.3.0
+
+A new player: English audio and subtitles first, remembered track choices, quick controls, subtitle styles, sleep timer, Skip buttons and an Info panel. VLC now plays from Myra and keeps your progress.
 
 - Films and episodes play with English audio when the file has an English track, and with English subtitles on when it has English subtitles. A file with no English audio keeps its own audio; a file with no English subtitles shows none. A forced subtitle track is used only when it is the only English one. A track with no language set but titled "English" counts as English.
 - Settings keep a preferred audio language (English or the file's own) and a preferred subtitle language (English or off). VLC's intent cannot take a language, so for VLC only the sidecar subtitle in the preferred language is passed on.
