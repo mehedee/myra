@@ -100,11 +100,17 @@ FuzzySearch, MyraRecommender, DirectoryService) as JUnit tests.
 - Media3 ExoPlayer with hardware decoding, tunnelled playback where the device supports
   it, `VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS` frame-rate matching, and audio
   passthrough where the TV reports support.
-- VLC hand-off: package `org.videolan.vlc`. Intent `ACTION_VIEW` on the URL with
-  `video/*`, extras `title`, `position` (ms), `subtitles_location`, and read the result
-  extras `extra_position` and `extra_duration`. Used when the user chooses VLC, or
-  automatically when Media3 reports an unsupported track format or decoder failure.
-  Verify the extras on the device.
+- VLC hand-off: package `org.videolan.vlc`. Plain `startActivity` (never for a result) of
+  `VideoPlayerActivity`, or the package only, with `NEW_TASK | CLEAR_TASK`, `ACTION_VIEW` on the URL with
+  `video/*`, and extras `title`, `position` (ms), `from_start`, `subtitles_location`. VLC must run in a
+  task of its own: in Myra's task VLC's TV player relaunches itself and the film dies. VLC sends no
+  result. `MyraMediaListener` (a NotificationListenerService, which reads no notification) gives Myra
+  access to VLC's MediaSession; `VlcMediaTracker` stores its last PLAYING/PAUSED position with the
+  pending run, and Myra saves it when it comes back to the front. Without notification access the
+  saved position stays as it was. Grant it in Settings → Player → Track progress in VLC, or with
+  `adb shell cmd notification allow_listener com.mehedee.myra.tv/com.mehedee.myra.tv.playback.MyraMediaListener`.
+  Used when the user chooses VLC, or automatically when Media3 reports an unsupported track format
+  or decoder failure. Verify the extras on the device.
 - Watch Next: `androidx.tvprovider` `WatchNextProgram` entries for in-progress titles and
   next episodes. Remove an entry when a title is finished.
 

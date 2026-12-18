@@ -23,5 +23,6 @@ internal class PlaybackModel(application: Application, state: SavedStateHandle) 
     message = { Toast.makeText(application, it, Toast.LENGTH_LONG).show() },
     vlcStore = PreferencesVlcStore(application),
     gate = PlaybackGate.shared,
+    vlcWatch = app.vlcTracker,
   )
 }

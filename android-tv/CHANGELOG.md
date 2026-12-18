@@ -1,5 +1,11 @@
 # Myra TV changelog
 
+## Unreleased
+
+- "Play in VLC" opens VLC in its own task, so VLC on Google TV no longer restarts its player and stops the film.
+- Myra saves where you stopped in VLC by reading VLC's media session. This needs notification access for Myra: Settings → Player → Track progress in VLC. Without it, VLC plays but your saved position stays as it was.
+- If the TV has no notification access screen, the Settings row shows the adb command that grants it.
+
 ## 0.2.2
 
 VLC plays films from Myra again, resume is safer, and titles show the right language and year.
