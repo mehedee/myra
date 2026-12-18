@@ -85,12 +85,12 @@ data class ResumeInfo(
   val episodeTitle: String? = null,
 )
 
-enum class RowStyle { Poster, Landscape, Moods }
+enum class RowStyle { Poster, Landscape, Moods, Franchises }
 
 @Immutable
 data class Mood(val id: String, val label: String, val selected: Boolean = false)
 
-/** One Home row. [items] is used by Poster and Landscape rows, [moods] by the Moods row. */
+/** One Home row. [items] is used by Poster and Landscape rows, [moods] by the Moods row, [franchises] by the Franchises row. */
 @Immutable
 data class HomeRow(
   val id: String,
@@ -98,6 +98,7 @@ data class HomeRow(
   val style: RowStyle,
   val items: List<TitleCard> = emptyList(),
   val moods: List<Mood> = emptyList(),
+  val franchises: List<FranchiseCard> = emptyList(),
 )
 
 /** Home content: hero (null when the library is empty) and rows in Customise Home order. */

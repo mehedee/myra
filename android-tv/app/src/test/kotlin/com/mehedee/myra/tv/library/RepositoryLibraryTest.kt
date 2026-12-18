@@ -684,7 +684,8 @@ class RepositoryLibraryTest {
     settle()
     val saved = data.data.value.homeCategories!!
     assertEquals(listOf("english-movies", "anime"), saved.order.filter { it == "english-movies" || it == "anime" })
-    assertTrue(saved.order.indexOf("topRated") < saved.order.indexOf("recent"))
+    // Franchises sits between New on your servers and Top rated, so one step up passes it.
+    assertTrue(saved.order.indexOf("topRated") < saved.order.indexOf("franchises"))
     library.setHomeShown(choices.last().categories.first { it.id == "recent" }, false)
     assertEquals(setOf("recent"), data.data.value.homeCategories!!.hiddenSections)
     assertEquals(setOf("anime"), data.data.value.homeCategories!!.hidden)

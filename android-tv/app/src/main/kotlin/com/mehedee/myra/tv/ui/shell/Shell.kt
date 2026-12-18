@@ -9,6 +9,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.mehedee.myra.tv.ui.model.FranchiseCard
 import com.mehedee.myra.tv.ui.model.LibraryUiSource
 import com.mehedee.myra.tv.ui.model.TitleCard
 import com.mehedee.myra.tv.ui.model.TitleKind
@@ -70,7 +71,15 @@ class Shell(
   val showMenu: (MenuSpec) -> Unit,
   /** Opens Settings → Subtitles, a page without the rail. */
   val showSubtitleSettings: () -> Unit = {},
+  /** Opens a franchise page. With [focusTitleId] its tile has focus on entry. */
+  val openFranchise: (id: String, focusTitleId: String?) -> Unit = { _, _ -> },
+  /** Opens Movies on its Franchises tab. */
+  val showFranchises: () -> Unit = {},
+  /** The long-press menu of a franchise card: Mark all watched, Hide this franchise. */
+  val showFranchiseMenu: (FranchiseCard) -> Unit = {},
 ) {
+  /** The Movies tab to open on, set by [showFranchises] and read once by the page. */
+  var moviesTab by mutableStateOf<String?>(null)
   var recent by mutableStateOf(listOf<String>())
   var page: FocusMemory? = null
   /** Set by a page that uses Back itself. Returns true when it did. */

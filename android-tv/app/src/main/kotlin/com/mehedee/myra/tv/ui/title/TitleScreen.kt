@@ -3,6 +3,15 @@
 package com.mehedee.myra.tv.ui.title
 
 import androidx.compose.foundation.focusGroup
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.getValue
+import kotlinx.coroutines.flow.flowOf
+import com.mehedee.myra.tv.ui.components.EntryTile
+import com.mehedee.myra.tv.ui.components.EntryTileSmall
+import com.mehedee.myra.tv.ui.components.greyed
+import com.mehedee.myra.tv.ui.franchise.openEntry
+import com.mehedee.myra.tv.ui.franchise.playEntry
+import com.mehedee.myra.tv.ui.model.FranchiseLink
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -100,8 +109,21 @@ private fun Content(detail: TitleDetail, showSimilar: Boolean, from: String) {
     if (showSimilar && similar.isNotEmpty()) "more:${similar.first().id}" else "btn:play"
   )
   val shell = LocalShell.current
+  val scope = rememberCoroutineScope()
   val play = remember { FocusRequester() }
   val row = rememberFocusMemory("more:${similar.firstOrNull()?.id}")
+  // The franchise this title is part of: a link under the metadata line, and a row of what comes next.
+  val links by remember(card.id) { shell.source.titleFranchises(card.id) }.collectAsStateWithLifecycle(emptyList())
+  val link = links.firstOrNull()
+  val franchise by remember(link?.franchiseId) { link?.let { shell.source.franchise(it.franchiseId) } ?: flowOf(null) }
+    .collectAsStateWithLifecycle(null)
+  val following = remember(franchise, card.id, link) {
+    val entries = franchise?.entries.orEmpty()
+    val at = entries.indexOfFirst { it.titleId == card.id }
+    val after = if (at >= 0) entries.drop(at + 1) else entries.filter { (it.position) > (link?.position ?: Int.MAX_VALUE) }
+    after.take(NEXT_IN_FRANCHISE)
+  }
+  val nextRow = rememberFocusMemory("next:${following.firstOrNull()?.tmdbId}")
 
   Box(Modifier.fillMaxSize()) {
     HeroBackdrop(card.backdrop)
@@ -121,6 +143,10 @@ private fun Content(detail: TitleDetail, showSimilar: Boolean, from: String) {
           listOfNotNull(card.year?.toString(), card.lengthLabel, card.language, card.rating),
           quality = card.quality, score = card.score, badges = listOfNotNull(card.languages?.tag),
         )
+        if (link != null) {
+          Spacer(Modifier.height(10.dp))
+          FranchiseLinkRow(link, links.drop(1), onOpen = { shell.openFranchise(link.franchiseId, card.id) }, play, memory)
+        }
         Spacer(Modifier.height(14.dp))
         Text(
           detail.description ?: card.synopsis, Modifier.widthIn(max = 344.dp),
@@ -145,6 +171,41 @@ private fun Content(detail: TitleDetail, showSimilar: Boolean, from: String) {
       }
       Spacer(Modifier.height(18.dp))
       Buttons(detail, memory, play)
+      if (link != null && following.isNotEmpty()) {
+        Spacer(Modifier.height(11.dp))
+        Text("Next in ${link.name}", Modifier.padding(start = 52.dp), style = MyraType.title, maxLines = 1)
+        Pivot(54.dp) {
+          LazyRow(
+            Modifier
+              .fillMaxWidth()
+              .testTag("franchise:next")
+              .focusProperties {
+                enter = { if (it == FocusDirection.Down) nextRow.entry else FocusRequester.Default }
+                exit = {
+                  when (it) {
+                    FocusDirection.Up -> play
+                    FocusDirection.Left, FocusDirection.Right -> FocusRequester.Cancel
+                    else -> FocusRequester.Default
+                  }
+                }
+              }
+              .focusGroup(),
+            contentPadding = PaddingValues(start = 54.dp, end = 54.dp, top = 12.dp, bottom = if (similar.isEmpty()) Layout.safeY else 0.dp),
+            horizontalArrangement = Arrangement.spacedBy(13.dp),
+          ) {
+            items(following, key = { it.tmdbId }) { entry ->
+              val key = "next:${entry.tmdbId}"
+              EntryTile(
+                entry, entry.position, next = false, size = EntryTileSmall,
+                onClick = { shell.openEntry(entry, link.name, scope) },
+                modifier = Modifier.remembersFocus(memory, key).remembersFocus(nextRow, key).testTag(key),
+                onLongClick = entry.card?.let { c -> { shell.showCardMenu(c) } },
+                onPlayKey = { if (!entry.greyed) shell.playEntry(entry) },
+              )
+            }
+          }
+        }
+      }
       if (similar.isEmpty()) return@Column
       Spacer(Modifier.height(11.dp))
       Text("More like this", Modifier.padding(start = 52.dp), style = MyraType.title)
@@ -181,6 +242,40 @@ private fun Content(detail: TitleDetail, showSimilar: Boolean, from: String) {
     }
   }
   PageFocus(memory)
+}
+
+private const val NEXT_IN_FRANCHISE = 8
+
+/** "Part of Orbital Universe · #23", a link to the franchise page, and the other franchises of the title. */
+@Composable
+private fun FranchiseLinkRow(
+  link: FranchiseLink,
+  others: List<FranchiseLink>,
+  onOpen: () -> Unit,
+  play: FocusRequester,
+  memory: FocusMemory,
+) {
+  Row(Modifier.padding(start = 1.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    FocusSurface(
+      onOpen, "Part of ${link.name}${link.position?.let { ", number $it" }.orEmpty()}", MyraShapes.pill,
+      Modifier.height(34.dp)
+        .focusProperties { down = play }
+        .remembersFocus(memory, "franchise:link").testTag("franchise:link"),
+      containerColor = MyraColors.surfaceRaised, focusedContainerColor = MyraColors.focusFill,
+      contentColor = MyraColors.action, focusedContentColor = MyraColors.ink,
+    ) {
+      Row(
+        Modifier.align(Alignment.Center).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
+      ) {
+        Icon(MyraIcons.franchise, null, Modifier.size(14.dp))
+        Text(listOfNotNull("Part of ${link.name}", link.position?.let { "#$it" }).joinToString(" · "), style = MyraType.action, maxLines = 1)
+      }
+    }
+    if (others.isNotEmpty()) {
+      Text("Also in: ${others.joinToString(", ") { it.name }}", style = MyraType.caption, color = MyraColors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+  }
 }
 
 /** Audio and subtitle languages, and which of them play by themselves. */

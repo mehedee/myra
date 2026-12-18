@@ -67,6 +67,18 @@ interface LibraryUiSource {
 
   /** Selects a Tonight's pick mood, or clears it with null. */
   suspend fun selectMood(moodId: String?)
+
+  /** Franchises with two or more titles on the servers, the one watched last first. Hidden ones are left out. */
+  fun franchises(): Flow<List<FranchiseCard>> = flowOf(emptyList())
+
+  /** One franchise with all its entries in release order. Emits null when it is gone or hidden. */
+  fun franchise(id: String): Flow<FranchiseDetail?> = flowOf(null)
+
+  /** The franchises a title belongs to, the main one (a universe first) first. */
+  fun titleFranchises(titleId: String): Flow<List<FranchiseLink>> = flowOf(emptyList())
+
+  /** Hides a franchise from Home and the Franchises page, or brings it back. */
+  suspend fun hideFranchise(id: String, hidden: Boolean) {}
 }
 
 /** Optional capability for sources that can save personal ratings. Zero clears the rating. */

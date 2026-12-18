@@ -6,6 +6,11 @@ import android.widget.Toast
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalContext
 import com.mehedee.myra.tv.ui.model.MatchFixer
+import com.mehedee.myra.tv.ui.model.FranchiseCard
+import com.mehedee.myra.tv.ui.components.films
+import com.mehedee.myra.tv.ui.components.tag
+import com.mehedee.myra.tv.ui.franchise.FranchiseScreen
+import com.mehedee.myra.tv.ui.franchise.markFranchiseWatched
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -134,6 +139,13 @@ fun MyraApp(
           showMenu(context)
         }
       }
+      fun franchiseMenu(card: FranchiseCard) {
+        val items = listOf(
+          action("Mark all watched", MyraIcons.check) { source.markFranchiseWatched(card.id) },
+          action("Hide this franchise", MyraIcons.hide) { source.hideFranchise(card.id, true) },
+        )
+        showMenu(MenuSpec(card.name, "${card.kind.tag} · ${films(card.onServer)} on your servers", items, section = "FRANCHISE"))
+      }
       shell = Shell(
         source = source,
         play = play,
@@ -152,6 +164,18 @@ fun MyraApp(
         showPick = { nav.navigate("pick/${Uri.encode(it)}") },
         showCardMenu = ::cardMenu,
         showMenu = ::showMenu,
+        openFranchise = { id, focus ->
+          nav.navigate("franchise/${Uri.encode(id)}" + (focus?.let { "?focus=${Uri.encode(it)}" }.orEmpty()))
+        },
+        showFranchises = {
+          shell.moviesTab = "franchises"
+          nav.navigate(Destination.Movies.route) {
+            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+          }
+        },
+        showFranchiseMenu = ::franchiseMenu,
       )
       shell
     }
@@ -207,7 +231,7 @@ fun MyraApp(
           composable("play") { playback?.Screen() }
           composable("home") { HomeScreen() }
           composable("search") { SearchScreen(micRequest) }
-          composable("movies") { BrowseScreen(TitleKind.Movie) }
+          composable("movies") { MoviesScreen() }
           composable("series") { BrowseScreen(TitleKind.Series) }
           composable("world") { WorldScreen() }
           composable("pick/{mood}") { PickScreen(it.arguments?.getString("mood") ?: "any") }
@@ -221,6 +245,9 @@ fun MyraApp(
             TitleScreen(it.arguments?.getString("id").orEmpty(), it.arguments?.getString("similar") == "true", it.arguments?.getString("from") ?: "Home")
           }
           composable("show/{id}") { SeriesScreen(it.arguments?.getString("id").orEmpty()) }
+          composable("franchise/{id}?focus={focus}") {
+            FranchiseScreen(it.arguments?.getString("id").orEmpty(), it.arguments?.getString("focus"))
+          }
         }
         if (top != null && top != Destination.Search) {
           Rail(top, status, ::select, {

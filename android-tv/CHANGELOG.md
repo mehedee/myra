@@ -19,6 +19,7 @@
 - Myra saves where you stopped in VLC by reading VLC's media session. This needs notification access for Myra: Settings → Player → Track progress in VLC. Without it, VLC plays but your saved position stays as it was.
 - If the TV has no notification access screen, the Settings row shows the adb command that grants it.
 - Myra no longer marks an episode watched from another episode's VLC session or from a session that VLC closed. Watching a minute or more below the saved position in VLC now saves it. Granting notification access after VLC started still tracks the run.
+- Franchises: a "Franchises" row on Home after "New on your servers" (move or hide it in Customise Home) and a Franchises tab in Movies, with region chips, Universes and Film series, sort and "Unwatched only". A franchise page lists every entry in release order, or in story order when the franchise has one. It shows how many titles on your servers you watched, greys what is not on your servers or not out yet, and "Play next unwatched" skips the missing ones. A film's page says "Part of <franchise> · #n" and shows what comes next. Hold OK on a franchise card for Mark all watched or Hide this franchise.
 
 ## 0.2.2
 

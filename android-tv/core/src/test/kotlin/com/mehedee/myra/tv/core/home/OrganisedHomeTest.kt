@@ -313,11 +313,23 @@ class OrganisedHomeTest {
     )
   }
 
+  @Test fun franchisesRowFollowsNewOnYourServersUntilMovedOrHidden() {
+    val rows = HomeLayout.defaults(listOf("English 1080p"))
+    // A viewer who ordered rows before the Franchises row existed gets it after its default neighbour.
+    val old = HomeCategoryPreferences(order = listOf("genre-action", "topRated"))
+    val ids = HomeLayout.arrange(rows, old).map { it.id }
+    assertEquals(ids.indexOf("recent") + 1, ids.indexOf("franchises"))
+    assertTrue(ids.indexOf("franchises") >= 0)
+    val hidden = HomeLayout.settingShown(HomeCategoryPreferences(), HomeLayout.FRANCHISES, false)
+    assertFalse(HomeLayout.isShown(hidden, HomeLayout.FRANCHISES))
+    assertTrue(HomeLayout.isShown(HomeLayout.settingShown(hidden, HomeLayout.FRANCHISES, true), HomeLayout.FRANCHISES))
+  }
+
   @Test fun rowsArrangeByPinThenOrderThenDefault() {
     val rows = HomeLayout.defaults(listOf("Animation", "English 1080p"))
     assertEquals(
-      listOf("continueWatching", "recent", "topRated", "lib-english-1080p", "lib-animation", "genre-action"),
-      rows.take(6).map { it.id },
+      listOf("continueWatching", "recent", "franchises", "topRated", "lib-english-1080p", "lib-animation", "genre-action"),
+      rows.take(7).map { it.id },
     )
     val chosen = HomeCategoryPreferences(order = listOf("topRated", "continueWatching", "recent"), pinned = setOf("lib-animation"))
     assertEquals(

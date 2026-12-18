@@ -45,8 +45,18 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
+import androidx.compose.foundation.layout.size
 import com.mehedee.myra.tv.ui.components.HeroBackdrop
+import com.mehedee.myra.tv.ui.components.FranchiseTile
+import com.mehedee.myra.tv.ui.components.SeeAllTile
+import com.mehedee.myra.tv.ui.components.tag
+import com.mehedee.myra.tv.ui.components.films
+import com.mehedee.myra.tv.ui.franchise.playFranchise
+import com.mehedee.myra.tv.ui.model.FranchiseCard
+import com.mehedee.myra.tv.ui.model.HomeChoices
+import com.mehedee.myra.tv.ui.model.HomeCustomiser
 import com.mehedee.myra.tv.ui.components.Chip
 import com.mehedee.myra.tv.ui.components.EmptyState
 import com.mehedee.myra.tv.ui.components.ErrorState
@@ -85,8 +95,11 @@ private val rowTitleHeight = 39.dp
 
 private fun cardKey(row: String, id: String) = "$row:$id"
 
-private fun HomeRow.keys(): List<String> =
-  if (style == RowStyle.Moods) moods.map { cardKey(id, it.id) } else items.map { cardKey(id, it.id) }
+private fun HomeRow.keys(): List<String> = when (style) {
+  RowStyle.Moods -> moods.map { cardKey(id, it.id) }
+  RowStyle.Franchises -> franchises.map { cardKey(id, it.id) } + cardKey(id, SEE_ALL)
+  else -> items.map { cardKey(id, it.id) }
+}
 
 private fun HomeFeed.firstRowKey(): String = rows.firstOrNull()?.keys()?.firstOrNull() ?: HERO_KEY
 
@@ -113,7 +126,16 @@ fun HomeScreen() {
       )
       PageFocus(memory)
     } else {
-      HomeContent(load.value)
+      // The Franchises row joins when its data and the Customise Home layout are known. Neither blocks Home.
+      val (franchises) = rememberLoad("franchises") { shell.source.franchises() }
+      val customiser = shell.source as? HomeCustomiser
+      val layout = if (customiser != null) rememberLoad("homeChoices") { customiser.homeChoices() }.first else null
+      val ready = customiser == null || layout is Load.Ready
+      val feed = remember(load.value, franchises, layout) {
+        val cards = (franchises as? Load.Ready)?.value.orEmpty()
+        if (!ready) load.value else load.value.withFranchises(cards, ((layout as? Load.Ready<*>)?.value as? HomeChoices))
+      }
+      HomeContent(feed)
     }
   }
 }
@@ -139,6 +161,20 @@ private fun HomeContent(feed: HomeFeed) {
     derivedStateOf {
       (currentCards[memory.key] ?: last?.let { previous -> currentCards.values.firstOrNull { it.id == previous.id } }
         ?: currentFeed.hero?.card).also { last = it }
+    }
+  }
+
+  // A focused franchise card puts that franchise in the header. The last card of the row keeps the last one.
+  val franchiseCards = remember(feed) {
+    buildMap { feed.rows.forEach { row -> row.franchises.forEach { put(cardKey(row.id, it.id), it) } } }
+  }
+  val currentFranchises by rememberUpdatedState(franchiseCards)
+  val franchisePreview = remember(memory) {
+    var last: FranchiseCard? = null
+    derivedStateOf {
+      val key = memory.key
+      (currentFranchises[key] ?: last?.takeIf { key.substringAfter(':') == SEE_ALL && key.startsWith("$FRANCHISES_ROW:") })
+        ?.also { last = it }
     }
   }
 
@@ -198,9 +234,9 @@ private fun HomeContent(feed: HomeFeed) {
   )
 
   Box(Modifier.fillMaxSize()) {
-    HomeBackdrop(feed.hero, inRows, preview)
+    HomeBackdrop(feed.hero, inRows, preview, franchisePreview)
     Column(Modifier.fillMaxSize()) {
-      Header(feed.hero, memory, inRows, preview, heroFraction)
+      Header(feed.hero, memory, inRows, preview, franchisePreview, heroFraction)
       Pivot(rowTitleHeight) {
         LazyColumn(
           state = list,
@@ -217,8 +253,16 @@ private fun HomeContent(feed: HomeFeed) {
 }
 
 @Composable
-private fun HomeBackdrop(hero: HeroItem?, inRows: androidx.compose.runtime.State<Boolean>, preview: androidx.compose.runtime.State<TitleCard?>) {
-  HeroBackdrop((if (inRows.value) preview.value else hero?.card)?.backdrop, compact = inRows.value)
+private fun HomeBackdrop(
+  hero: HeroItem?,
+  inRows: androidx.compose.runtime.State<Boolean>,
+  preview: androidx.compose.runtime.State<TitleCard?>,
+  franchise: androidx.compose.runtime.State<FranchiseCard?>,
+) {
+  HeroBackdrop(
+    (if (inRows.value) franchise.value?.art ?: preview.value?.backdrop else hero?.card?.backdrop),
+    compact = inRows.value,
+  )
 }
 
 @Composable
@@ -227,6 +271,7 @@ private fun Header(
   memory: FocusMemory,
   inRows: androidx.compose.runtime.State<Boolean>,
   preview: androidx.compose.runtime.State<TitleCard?>,
+  franchise: androidx.compose.runtime.State<FranchiseCard?>,
   fraction: androidx.compose.runtime.State<Float>,
 ) {
   Box(
@@ -260,7 +305,11 @@ private fun Header(
         HeroButtons(hero.card, memory)
       }
     }
-    if (inRows.value) preview.value?.let { Column(Modifier.padding(bottom = 13.dp)) { Summary(it, compact = true) } }
+    if (inRows.value) {
+      val focused = franchise.value
+      if (focused != null) Column(Modifier.padding(bottom = 13.dp).testTag("franchise:header")) { FranchiseSummary(focused) }
+      else preview.value?.let { Column(Modifier.padding(bottom = 13.dp)) { Summary(it, compact = true) } }
+    }
   }
 }
 
@@ -287,6 +336,29 @@ private fun Summary(card: TitleCard, compact: Boolean) {
     card.synopsis, Modifier.widthIn(max = if (compact) 303.dp else 332.dp),
     style = MyraType.body, color = MyraColors.body, maxLines = if (long) 1 else 2,
     overflow = TextOverflow.Ellipsis,
+  )
+}
+
+/** The header over a focused franchise card: what it is, how far along, and what plays next. */
+@Composable
+private fun FranchiseSummary(card: FranchiseCard) {
+  Text(
+    "${card.kind.tag} · ${card.onServer} ON YOUR SERVERS", style = MyraType.section, color = MyraColors.currentIcon,
+    maxLines = 1,
+  )
+  Spacer(Modifier.height(4.dp))
+  Text(card.name, Modifier.widthIn(max = 580.dp), style = MyraType.headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
+  Spacer(Modifier.height(7.dp))
+  MetadataLine(
+    listOfNotNull(
+      when {
+        card.onServer > 0 && card.watched >= card.onServer -> "Complete"
+        card.watched == 0 -> "Not started · ${films(card.onServer)}"
+        else -> "${card.watched} of ${card.onServer} watched"
+      },
+      card.nextLabel?.let { "Next: $it" },
+      card.languageLabel,
+    ),
   )
 }
 
@@ -338,11 +410,18 @@ private fun HeroButtons(card: TitleCard, memory: FocusMemory) {
 @Composable
 private fun RowSection(row: HomeRow, page: FocusMemory) {
   val shell = LocalShell.current
+  val scope = rememberCoroutineScope()
   val keys = remember(row) { row.keys() }
   val inRow = rememberFocusMemory(keys.firstOrNull().orEmpty())
   LaunchedEffect(keys) { if (inRow.key !in keys) inRow.key = keys.firstOrNull().orEmpty() }
   Column {
-    Text(row.title, Modifier.padding(start = Layout.contentStart), style = MyraType.title, maxLines = 1)
+    if (row.style == RowStyle.Franchises) {
+      Row(Modifier.fillMaxWidth().padding(start = Layout.contentStart, end = Layout.safeX), verticalAlignment = Alignment.CenterVertically) {
+        Text(row.title, Modifier.weight(1f), style = MyraType.title, maxLines = 1)
+        Text("See all", style = MyraType.caption, color = MyraColors.text3)
+        Icon(MyraIcons.next, null, Modifier.padding(start = 3.dp).size(11.dp), tint = MyraColors.text3)
+      }
+    } else Text(row.title, Modifier.padding(start = Layout.contentStart), style = MyraType.title, maxLines = 1)
     Pivot(Layout.contentStart) {
       LazyRow(
         modifier = Modifier
@@ -363,10 +442,10 @@ private fun RowSection(row: HomeRow, page: FocusMemory) {
           }
           .focusGroup(),
         // Posters grow 6% upward, so they need the room above; tiles only draw the ring.
-        contentPadding = PaddingValues(start = Layout.contentStart, end = Layout.ringSpace * 2, top = if (row.style == RowStyle.Landscape) 6.5.dp else 16.dp, bottom = 6.dp),
+        contentPadding = PaddingValues(start = Layout.contentStart, end = Layout.ringSpace * 2, top = when (row.style) { RowStyle.Landscape -> 6.5.dp; RowStyle.Franchises -> 14.dp; else -> 16.dp }, bottom = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(when (row.style) {
           RowStyle.Landscape -> 12.dp
-          RowStyle.Poster -> 16.dp
+          RowStyle.Poster, RowStyle.Franchises -> 16.dp
           RowStyle.Moods -> 7.dp
         }),
       ) {
@@ -379,6 +458,24 @@ private fun RowSection(row: HomeRow, page: FocusMemory) {
               onClick = { shell.showPick(mood.id) },
               modifier = Modifier.leftOpensRail(index == 0).remembersFocus(page, key).remembersFocus(inRow, key)
                 .testTag(key),
+            )
+          }
+        } else if (row.style == RowStyle.Franchises) {
+          itemsIndexed(row.franchises, key = { _, card -> card.id }) { index, card ->
+            val key = cardKey(row.id, card.id)
+            FranchiseTile(
+              card,
+              onClick = { shell.openFranchise(card.id, null) },
+              modifier = Modifier.leftOpensRail(index == 0).remembersFocus(page, key).remembersFocus(inRow, key).testTag(key),
+              onLongClick = { shell.showFranchiseMenu(card) },
+              onPlayKey = { scope.launch { shell.playFranchise(card) } },
+            )
+          }
+          item(key = SEE_ALL) {
+            val key = cardKey(row.id, SEE_ALL)
+            SeeAllTile(
+              "See all Franchises", { shell.showFranchises() },
+              Modifier.remembersFocus(page, key).remembersFocus(inRow, key).testTag(key),
             )
           }
         } else {
