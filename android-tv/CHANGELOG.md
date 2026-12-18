@@ -1,6 +1,8 @@
 # Myra TV changelog
 
-## Unreleased
+## 0.2.2
+
+VLC plays films from Myra again, resume is safer, and titles show the right language and year.
 
 - After a resume that the Myra player could not honour, watching the film to the end now marks it watched and moves Up Next on. A short saved position, such as 20 seconds, that lands at the start is now noticed too, and the saved position is kept.
 - A failed or cancelled VLC run no longer touches your history. It cannot move a title's resume point or another release's.
