@@ -73,7 +73,7 @@ private fun Grid(cards: List<TitleCard>) {
     Text("Watchlist", Modifier.padding(start = Layout.contentStart), style = MyraType.headline)
     LazyVerticalGrid(
       GridCells.Fixed(6),
-      contentPadding = PaddingValues(start = Layout.contentStart, end = Layout.safeX, top = Spacing.l, bottom = Layout.safeY),
+      contentPadding = PaddingValues(start = Layout.contentStart, end = Layout.safeX, top = Spacing.xl, bottom = Layout.safeY),
       horizontalArrangement = Arrangement.spacedBy(Spacing.l),
       verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {

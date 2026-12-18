@@ -11,6 +11,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -27,7 +28,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -41,11 +41,15 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import androidx.tv.material3.Text
 import com.mehedee.myra.tv.player.engine.PlayerController
+import com.mehedee.myra.tv.player.engine.playbackFacts
 import com.mehedee.myra.tv.player.ui.ControlsOverlay
+import com.mehedee.myra.tv.player.ui.InfoPanel
+import com.mehedee.myra.tv.player.ui.SkipHost
+import com.mehedee.myra.tv.player.ui.rememberSkipState
+import com.mehedee.myra.tv.player.ui.VersionPicker
 import com.mehedee.myra.tv.player.ui.MessagePanel
 import com.mehedee.myra.tv.player.ui.OptionsPanel
 import com.mehedee.myra.tv.player.ui.PlayerTheme
-import com.mehedee.myra.tv.player.ui.SkipIntroButton
 import com.mehedee.myra.tv.player.ui.UpNextCard
 import kotlinx.coroutines.delay
 
@@ -100,6 +104,10 @@ fun PlayerScreen(
 
   var controlsVisible by remember { mutableStateOf(true) }
   var panelOpen by remember(current.url) { mutableStateOf(false) }
+  // The Info panel, and from it the choice of version. Back returns one step.
+  var infoOpen by remember(current.url) { mutableStateOf(false) }
+  var versionsOpen by remember(current.url) { mutableStateOf(false) }
+  val sheetOpen = panelOpen || infoOpen
   var interaction by remember { mutableIntStateOf(0) }
   var scrubMs by remember(current.url) { mutableStateOf<Long?>(null) }
   // Saved, so it stays when Myra goes to the background and the player is released.
@@ -219,16 +227,20 @@ fun PlayerScreen(
       active != null && UpNext.inWindow(active.positionMs, active.durationMs, creditsStart)
     }
   }
-  val showUpNext = next != null && active != null && !upNextCancelled && !panelOpen &&
+  val showUpNext = next != null && active != null && !upNextCancelled && !sheetOpen &&
     message == null && (inUpNextWindow || ended)
-  val intro = current.introRange
-  val inIntro by remember(active, intro) {
+  // Skip Intro or Skip Credits: focused at once, hidden after 8 s, brought back by showing the controls.
+  val offer by remember(active, current, next, upNextCancelled) {
     derivedStateOf {
-      intro != null && active != null && active.positionMs >= intro.first && active.positionMs < intro.last
+      if (active == null) null
+      else Skip.offer(
+        active.positionMs, active.durationMs, current.introRange, current.creditsStartMs, current.chapterMarks,
+        upNextShows = next != null && !upNextCancelled,
+      )
     }
   }
-  val showSkipIntro = inIntro && !showUpNext && message == null
-  var skipFocused by remember(showSkipIntro) { mutableStateOf(false) }
+  val skipState = rememberSkipState(offer)
+  val showSkip = skipState.visible(offer, blocked = showUpNext || message != null)
   var countdownHeld by remember(showUpNext) { mutableStateOf(false) }
 
   LaunchedEffect(active) {
@@ -237,8 +249,8 @@ fun PlayerScreen(
       delay(500)
     }
   }
-  LaunchedEffect(interaction, controlsVisible, panelOpen, scrubMs, active?.wantsToPlay, active?.isBuffering) {
-    if (controlsVisible && !panelOpen && scrubMs == null &&
+  LaunchedEffect(interaction, controlsVisible, sheetOpen, scrubMs, active?.wantsToPlay, active?.isBuffering) {
+    if (controlsVisible && !sheetOpen && scrubMs == null &&
       active?.wantsToPlay == true && !active.isBuffering
     ) {
       delay(3_000)
@@ -270,14 +282,18 @@ fun PlayerScreen(
   val skip = remember { FocusRequester() }
   val upNext = remember { FocusRequester() }
   val panel = remember { FocusRequester() }
+  val info = remember { FocusRequester() }
+  val versions = remember { FocusRequester() }
   val dialog = remember { FocusRequester() }
-  LaunchedEffect(panelOpen, showUpNext, skipFocused, message) {
+  LaunchedEffect(panelOpen, infoOpen, versionsOpen, showUpNext, showSkip, message) {
     withFrameNanos {} // Wait until the target is placed.
     val target = when {
       message != null -> dialog
+      versionsOpen -> versions
+      infoOpen -> info
       panelOpen -> panel
       showUpNext -> upNext
-      skipFocused -> skip
+      showSkip -> skip
       else -> root
     }
     runCatching { target.requestFocus() }
@@ -286,6 +302,8 @@ fun PlayerScreen(
   fun show() {
     controlsVisible = true
     interaction++
+    // Showing the controls brings a hidden skip button back and starts its 8 s again.
+    skipState.reveal()
   }
 
   fun scrub(direction: Int, repeat: Int) {
@@ -300,15 +318,27 @@ fun PlayerScreen(
     show()
   }
 
-  /** One press closes what is open or hides the controls; otherwise it leaves. */
+  /** One press closes what is open or hides the controls; otherwise it leaves. See [PlayerBack]. */
   fun back() {
-    when {
-      message != null -> exit()
-      showUpNext -> upNextCancelled = true
-      panelOpen -> { panelOpen = false; show() }
-      scrubMs != null -> scrubMs = null
-      controlsVisible && controller != null -> controlsVisible = false
-      else -> exit()
+    val step = PlayerBack.step(
+      error = message != null,
+      upNext = showUpNext,
+      versionsOpen = versionsOpen,
+      infoOpen = infoOpen,
+      optionsOpen = panelOpen,
+      scrubbing = scrubMs != null,
+      skipShown = showSkip,
+      controlsShown = controlsVisible && controller != null,
+    )
+    when (step) {
+      BackStep.CANCEL_UP_NEXT -> upNextCancelled = true
+      BackStep.CLOSE_VERSIONS -> versionsOpen = false
+      BackStep.CLOSE_INFO -> { infoOpen = false; show() }
+      BackStep.CLOSE_OPTIONS -> { panelOpen = false; show() }
+      BackStep.CANCEL_SCRUB -> scrubMs = null
+      BackStep.HIDE_SKIP -> skipState.hide()
+      BackStep.HIDE_CONTROLS -> controlsVisible = false
+      BackStep.EXIT -> exit()
     }
   }
 
@@ -339,7 +369,7 @@ fun PlayerScreen(
       KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> if (down) scrub(1, event.repeatCount) else commitScrub()
       else -> {
         // The options panel moves its own focus.
-        if (panelOpen) return false
+        if (sheetOpen) return false
         if (showUpNext) {
           if (code in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT) {
             if (down) countdownHeld = true
@@ -351,13 +381,13 @@ fun PlayerScreen(
           KeyEvent.KEYCODE_DPAD_LEFT -> if (down) scrub(-1, event.repeatCount) else commitScrub()
           KeyEvent.KEYCODE_DPAD_RIGHT -> if (down) scrub(1, event.repeatCount) else commitScrub()
           KeyEvent.KEYCODE_DPAD_DOWN -> if (press) {
-            if (skipFocused) skipFocused = false else panelOpen = true
+            panelOpen = true
             show()
           }
-          KeyEvent.KEYCODE_DPAD_UP -> if (press) { skipFocused = showSkipIntro; show() }
+          KeyEvent.KEYCODE_DPAD_UP -> if (press) show()
           KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-            // A focused Skip Intro or Up Next button takes OK itself.
-            if (skipFocused) return false
+            // A visible skip button has focus and takes OK itself. Play/Pause above always pauses.
+            if (showSkip) return false
             if (press) { player.togglePlay(); show() }
           }
           else -> return false
@@ -410,13 +440,14 @@ fun PlayerScreen(
       if (active?.isBuffering == true && message == null) {
         Text("Loading…", color = Color.White, modifier = Modifier.align(Alignment.Center))
       }
-      if (showSkipIntro && intro != null) {
-        SkipIntroButton(
-          focusRequester = skip,
-          onClick = { controller?.seekTo(intro.last); show() },
-          modifier = Modifier.focusProperties { canFocus = !panelOpen },
-        )
-      }
+      SkipHost(
+        state = skipState,
+        offer = offer,
+        blocked = showUpNext || message != null,
+        focusBlocked = sheetOpen,
+        focusRequester = skip,
+        onSkip = { target -> controller?.seekTo(target.targetMs); show() },
+      )
       if (showUpNext) {
         UpNextCard(
           current = current,
@@ -432,18 +463,54 @@ fun PlayerScreen(
         OptionsPanel(
           controller = active,
           focusRequester = panel,
-          versions = current.versions,
-          currentUrl = current.url,
-          onSwitchVersion = { version ->
-            panelOpen = false
-            if (version.url != current.url) onSwitchVersion(version, active.result().positionMs)
-          },
-          onPlayInVlc = {
-            panelOpen = false
-            if (!openInVlc()) Toast.makeText(context, VLC_MISSING, Toast.LENGTH_LONG).show()
-          },
+          onOpenInfo = { panelOpen = false; infoOpen = true },
           onTransport = { panelOpen = false; show() },
         )
+      }
+      if (infoOpen && active != null && message == null) {
+        // The numbers come from the player, so they are read again every second.
+        var tick by remember { mutableIntStateOf(0) }
+        LaunchedEffect(Unit) {
+          while (true) {
+            delay(1_000)
+            tick++
+          }
+        }
+        val state = remember(tick, active.isPlaying, active.isBuffering, active.tracksVersion, active.errorMessage, current.versions) {
+          PlaybackInfoModel.build(active.playbackFacts(), current.versions.size, vlc.isInstalled, canCopyDiagnostics = false)
+        }
+        val corner = Modifier.align(Alignment.TopEnd).padding(top = 27.dp, end = 48.dp)
+        if (versionsOpen) {
+          VersionPicker(
+            versions = current.versions,
+            currentUrl = current.url,
+            focusRequester = versions,
+            onPick = { version ->
+              infoOpen = false
+              versionsOpen = false
+              if (version.url != current.url) onSwitchVersion(version, active.result().positionMs)
+            },
+            modifier = corner,
+          )
+        } else {
+          InfoPanel(
+            state = state,
+            focusRequester = info,
+            onAction = { action ->
+              when (action) {
+                InfoAction.RECONNECT -> { active.retry(); infoOpen = false; show() }
+                InfoAction.VERSION -> versionsOpen = true
+                InfoAction.PLAY_IN_VLC -> {
+                  infoOpen = false
+                  if (!openInVlc()) Toast.makeText(context, VLC_MISSING, Toast.LENGTH_LONG).show()
+                }
+                // Part 2 shows the code for the phone; the action is not offered before then.
+                InfoAction.COPY_DIAGNOSTICS -> Unit
+              }
+            },
+            modifier = corner,
+          )
+        }
       }
       if (message != null) {
         MessagePanel(

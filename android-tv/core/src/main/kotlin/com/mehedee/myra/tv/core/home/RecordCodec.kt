@@ -101,6 +101,9 @@ class RecordWriter(private val out: DataOutput) {
     long(r.firstDiscovered)
     int(r.providerId)
     bool(r.isOnly3D)
+    texts(r.languages.audio)
+    texts(r.languages.subtitles)
+    bool(r.languages.multiUnnamed)
   }
 
   private fun folder(folder: FolderFacts) {
@@ -203,6 +206,7 @@ class RecordReader(private val input: DataInput) {
       firstDiscovered = long(),
       providerId = int(),
       isOnly3D = bool(),
+      languages = AudioLanguages(texts(), texts(), bool()),
     )
   }
 
@@ -219,5 +223,5 @@ class RecordReader(private val input: DataInput) {
 
 object RecordCodec {
   /** Counts the fields of [TitleRecord] the codec carries; a test fails when the record grows. */
-  const val FIELDS = 23
+  const val FIELDS = 24
 }

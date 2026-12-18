@@ -34,13 +34,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
-import com.mehedee.myra.tv.player.VersionOption
 import com.mehedee.myra.tv.player.engine.PlayerController
 import com.mehedee.myra.tv.player.engine.TrackChoice
 import java.util.Locale
 
 internal enum class Tab(val title: String) {
-  AUDIO("Audio"), SUBTITLES("Subtitles"), SYNC("Subtitle sync"), VERSION("Quality / version"), SPEED("Speed"), PLAYER("Player")
+  // Version and Play in VLC moved to the Info panel.
+  AUDIO("Audio"), SUBTITLES("Subtitles"), SYNC("Subtitle sync"), SPEED("Speed"), INFO("Info")
 }
 
 private val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
@@ -49,13 +49,10 @@ private val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 internal fun OptionsPanel(
   controller: PlayerController,
   focusRequester: FocusRequester,
-  versions: List<VersionOption>,
-  currentUrl: String,
-  onSwitchVersion: (VersionOption) -> Unit,
-  onPlayInVlc: () -> Unit,
+  onOpenInfo: () -> Unit,
   onTransport: () -> Unit,
 ) {
-  OptionsLayout(focusRequester, versions.size > 1, onTransport) { tab ->
+  OptionsLayout(focusRequester, false, onTransport, onOpenInfo) { tab ->
     when (tab) {
       Tab.AUDIO, Tab.SUBTITLES -> {
         // Reading the version redraws the list when the player changes tracks.
@@ -79,11 +76,6 @@ internal fun OptionsPanel(
           PillButton("Reset", { controller.changeSubtitleOffset(0) })
         }
       }
-      Tab.VERSION -> ChoiceList(
-        versions.map { version ->
-          TrackChoice(version.label, version.url == currentUrl) { onSwitchVersion(version) }
-        },
-      )
       Tab.SPEED -> ChoiceList(
         speeds.map { speed ->
           TrackChoice("${speed.toString().removeSuffix(".0")}×", speed == controller.speed) {
@@ -91,7 +83,7 @@ internal fun OptionsPanel(
           }
         },
       )
-      Tab.PLAYER -> PillButton("Play in VLC", onPlayInVlc)
+      Tab.INFO -> Text("Press OK to see how the film is playing.", color = Tokens.text2, fontSize = 16.sp)
     }
   }
 }
@@ -99,8 +91,10 @@ internal fun OptionsPanel(
 @Composable
 internal fun OptionsLayout(
   focusRequester: FocusRequester,
-  hasVersions: Boolean,
+  /** Kept for callers. Versions are chosen from the Info panel now, so no tab depends on it. */
+  @Suppress("UNUSED_PARAMETER") hasVersions: Boolean,
   onTransport: () -> Unit,
+  onInfo: () -> Unit = {},
   content: @Composable (Tab) -> Unit,
 ) {
   var tab by remember { mutableStateOf(Tab.AUDIO) }
@@ -124,9 +118,9 @@ internal fun OptionsLayout(
         }.focusGroup(),
       horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-      Tab.entries.filter { it != Tab.VERSION || hasVersions }.forEach { entry ->
+      Tab.entries.forEach { entry ->
         PlayerAction(
-          { tab = entry },
+          { if (entry == Tab.INFO) onInfo() else tab = entry },
           Modifier.focusRequester(tabFocus.getValue(entry))
             .onFocusChanged { if (it.isFocused) tab = entry }.height(31.dp),
           chosen = tab == entry,

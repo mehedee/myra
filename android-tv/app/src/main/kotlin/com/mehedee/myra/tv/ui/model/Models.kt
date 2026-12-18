@@ -44,6 +44,24 @@ data class TitleCard(
   val yearRange: String? = null,
   /** A landscape crop for shelves. Defaults to the backdrop for remote sources. */
   val tile: Art? = null,
+  /** Audio and subtitle languages of the release that plays; null when nothing is known. */
+  val languages: LanguageInfo? = null,
+)
+
+/**
+ * Display-ready languages of one release. [audio] lists display names, the original language first.
+ * Part 2 fills it from the real track list after the first play; until then the file names are the source.
+ */
+@Immutable
+data class LanguageInfo(
+  /** Card badge: "English · Hindi", "English + 2" or "Dual audio". Null with one language or none. */
+  val badge: String? = null,
+  val audio: List<String> = emptyList(),
+  val subtitles: List<String> = emptyList(),
+  /** Which language starts by itself, by the English rule: "Plays in English". */
+  val plays: String? = null,
+  /** "Dual audio" or "Multi audio" for the title page badge; null with one language or none. */
+  val tag: String? = null,
 )
 
 /** The "Now" hero: the best next action. */

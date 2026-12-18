@@ -1,5 +1,13 @@
 # Myra TV changelog
 
+## Unreleased
+
+- Cards and the title page show a language badge when a release has two or more audio languages, original language first. The title page says which audio and subtitle language will play: English audio if there is any, and English subtitles whenever they exist.
+- Skip Intro takes focus at once and hides after 8 seconds. OK skips. Play/Pause still pauses. Skip Credits appears only when a marked scene follows the credits. Otherwise the Up Next card shows, with "Watch credits" in place of "Cancel".
+- New Info panel (Down, then OK on Info): a verdict line, live numbers, the file details and the best fix as the focused action. Version and "Play in VLC" moved here from the options panel.
+- Home keeps one backdrop on screen until the next is ready, and drops requests it no longer needs. Titles without a backdrop show a sharp poster over a soft blurred copy.
+- The focused card grows 6% upward with a cached focus ring. Spacing above the Movies grid and in Continue Watching rows is tighter.
+
 ## 0.2.2
 
 VLC plays films from Myra again, resume is safer, and titles show the right language and year.

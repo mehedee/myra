@@ -69,6 +69,6 @@ class PlayerScreenshotTest : TvTest() {
     rule.onNodeWithText("Play now").assertIsFocused()
     shot("up_next")
     press(Key.DirectionRight)
-    rule.onNodeWithText("Cancel").assertIsFocused()
+    rule.onNodeWithText("Watch credits").assertIsFocused()
   }
 }

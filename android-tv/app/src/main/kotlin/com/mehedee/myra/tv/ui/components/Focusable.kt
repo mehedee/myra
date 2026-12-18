@@ -2,6 +2,9 @@ package com.mehedee.myra.tv.ui.components
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -47,19 +50,22 @@ private class Press {
   var long = false
 }
 
-/** Paint outside the clipped artwork. Neither layout nor scroll bounds change on focus. */
-private fun Modifier.focusRing(shape: Shape) = drawWithCache {
+/**
+ * Paint outside the clipped artwork. Neither layout nor scroll bounds change on focus. The stroke,
+ * the corner radius and the sizes are built once per size; [visible] is read only while drawing, so
+ * a focus change redraws the ring and does not rebuild it.
+ */
+private fun Modifier.focusRing(shape: Shape, visible: () -> Boolean) = drawWithCache {
   val width = Layout.ring.toPx()
   val inset = Layout.ringSpace.toPx() - width / 2
   val outline = shape.createOutline(size, layoutDirection, this)
   val radius = (outline as? Outline.Rounded)?.roundRect?.topLeftCornerRadius?.x ?: 0f
   val stroke = Stroke(width)
+  val corner = CornerRadius(radius + inset)
+  val origin = Offset(-inset, -inset)
+  val ringSize = Size(size.width + 2 * inset, size.height + 2 * inset)
   onDrawBehind {
-    drawRoundRect(
-      MyraColors.focusRing, Offset(-inset, -inset),
-      Size(size.width + 2 * inset, size.height + 2 * inset),
-      CornerRadius(radius + inset), style = stroke,
-    )
+    if (visible()) drawRoundRect(MyraColors.focusRing, origin, ringSize, corner, style = stroke)
   }
 }
 
@@ -75,6 +81,11 @@ fun FocusSurface(
   focusedContainerColor: Color = containerColor,
   contentColor: Color = MyraColors.text,
   focusedContentColor: Color = contentColor,
+  /**
+   * Growth of the focused element, anchored at its bottom centre, so it rises and widens and
+   * whatever sits below it stays put. 1 keeps the size. "Remove animations" also keeps it.
+   */
+  focusScale: Float = 1f,
   content: @Composable BoxScope.() -> Unit,
 ) {
   var focused by remember { mutableStateOf(false) }
@@ -84,9 +95,22 @@ fun FocusSurface(
     animationSpec = if (LocalReducedMotion.current) snap() else tween(Motion.focus, easing = FastOutSlowInEasing),
     label = "focusFill",
   )
+  val reduced = LocalReducedMotion.current
+  val scale by animateFloatAsState(
+    targetValue = if (focused && focusScale > 1f && !reduced) focusScale else 1f,
+    animationSpec = tween(Motion.focus, easing = FastOutSlowInEasing),
+    label = "focusScale",
+  )
   Box(
     modifier
       .zIndex(if (focused) 1f else 0f)
+      .then(
+        if (focusScale > 1f) Modifier.graphicsLayer {
+          scaleX = scale
+          scaleY = scale
+          transformOrigin = TransformOrigin(.5f, 1f)
+        } else Modifier,
+      )
       .onKeyEvent { event ->
         val down = event.type == KeyEventType.KeyDown
         when (event.key) {
@@ -139,7 +163,7 @@ fun FocusSurface(
   ) {
     Box(
       Modifier
-        .then(if (focused) Modifier.focusRing(shape) else Modifier)
+        .focusRing(shape) { focused }
         .clip(shape)
         .background(fill),
     ) {

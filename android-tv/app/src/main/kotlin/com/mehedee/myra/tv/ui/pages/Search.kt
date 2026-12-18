@@ -194,7 +194,7 @@ internal fun SearchScreen(
               shell.open(card, "Search")
             }, Modifier.remembersFocus(memory, "result:${card.id}").testTag("result:${card.id}")
               .remembersFocus(results, card.id),
-              { shell.showCardMenu(card) }, { shell.playCard(card) })
+              { shell.showCardMenu(card) }, { shell.playCard(card) }, grow = false)
           }
         }
       }

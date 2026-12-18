@@ -3,6 +3,11 @@ package com.mehedee.myra.tv.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,9 +32,12 @@ private val tileShade = Brush.verticalGradient(.64f to Color.Transparent, 1f to 
 private val similarShade = Brush.verticalGradient(.3f to Color.Transparent, .82f to Color(0xEA02070C))
 
 private fun TitleCard.description() = listOfNotNull(
-  title, year, language, resume?.episodeLabel, resume?.let { "${it.remainingMinutes} minutes left" },
+  title, year, language, languages?.badge?.let { "audio $it" }, resume?.episodeLabel, resume?.let { "${it.remainingMinutes} minutes left" },
   "watched".takeIf { watched },
 ).joinToString(", ")
+
+/** The poster grows 6% upward and sideways when focused. Its title below does not move. */
+const val PosterFocusScale = 1.06f
 
 @Composable
 fun PosterCard(
@@ -38,9 +46,17 @@ fun PosterCard(
   modifier: Modifier = Modifier,
   onLongClick: (() -> Unit)? = null,
   onPlayKey: (() -> Unit)? = null,
+  /** False in a tight grid that has no room above the poster for the growth. */
+  grow: Boolean = true,
 ) {
+  var focused by remember { mutableStateOf(false) }
   Column(Modifier.width(PosterSize.width)) {
-    FocusSurface(onClick, card.description(), MyraShapes.card, modifier.size(PosterSize), onLongClick, onPlayKey) {
+    FocusSurface(
+      onClick, card.description(), MyraShapes.card,
+      modifier.size(PosterSize).onFocusChanged { focused = it.hasFocus },
+      onLongClick, onPlayKey,
+      focusScale = if (grow) PosterFocusScale else 1f,
+    ) {
       CardArt(card.poster, PosterSize, Modifier.fillMaxSize())
       if (card.poster.overlayTitle || (card.poster.url == null && card.poster.drawable == null)) {
         if (card.poster.overlayTitle) Box(Modifier.fillMaxSize().background(similarShade))
@@ -50,18 +66,34 @@ fun PosterCard(
           maxLines = 5, overflow = TextOverflow.Ellipsis,
         )
       }
+      card.languages?.badge?.let { LanguageBadge(it, Modifier.align(Alignment.TopStart).padding(6.dp)) }
       if (card.watched) WatchedBadge(Modifier.align(Alignment.TopEnd).padding(6.dp))
     }
-    Text(card.title, Modifier.padding(top = 9.dp), style = MyraType.poster, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    Caption(listOfNotNull(card.year, card.language))
+    // The focused title turns bright; the others stay soft.
+    Text(
+      card.title, Modifier.padding(top = 9.dp), style = MyraType.poster,
+      color = if (focused) Color.White else MyraColors.text2, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    )
+    Caption(listOfNotNull(card.year, card.language), if (focused) Color(0xFFEBEFF5) else MyraColors.text3)
   }
 }
 
+/** "English · Hindi" over the top corner of a poster. Shown only for titles with two or more audio languages. */
 @Composable
-private fun Caption(parts: List<Any>) {
+fun LanguageBadge(text: String, modifier: Modifier = Modifier) {
+  Text(
+    text,
+    modifier.clip(MyraShapes.badge).background(Color(0xE00B0E14)).padding(horizontal = 6.dp, vertical = 2.dp),
+    style = MyraType.caption.copy(fontWeight = FontWeight.SemiBold, lineHeight = 15.sp),
+    maxLines = 1, overflow = TextOverflow.Clip,
+  )
+}
+
+@Composable
+private fun Caption(parts: List<Any>, color: Color = MyraColors.text3) {
   Text(
     parts.joinToString("  ·  "), Modifier.padding(top = 2.dp), style = MyraType.caption,
-    color = MyraColors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
   )
 }
 

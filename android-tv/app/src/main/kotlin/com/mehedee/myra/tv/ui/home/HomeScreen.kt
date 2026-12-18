@@ -46,7 +46,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
-import com.mehedee.myra.tv.ui.components.Backdrop
+import com.mehedee.myra.tv.ui.components.HeroBackdrop
 import com.mehedee.myra.tv.ui.components.Chip
 import com.mehedee.myra.tv.ui.components.EmptyState
 import com.mehedee.myra.tv.ui.components.ErrorState
@@ -218,7 +218,7 @@ private fun HomeContent(feed: HomeFeed) {
 
 @Composable
 private fun HomeBackdrop(hero: HeroItem?, inRows: androidx.compose.runtime.State<Boolean>, preview: androidx.compose.runtime.State<TitleCard?>) {
-  Backdrop((if (inRows.value) preview.value else hero?.card)?.backdrop, compact = inRows.value)
+  HeroBackdrop((if (inRows.value) preview.value else hero?.card)?.backdrop, compact = inRows.value)
 }
 
 @Composable
@@ -362,7 +362,8 @@ private fun RowSection(row: HomeRow, page: FocusMemory) {
             }
           }
           .focusGroup(),
-        contentPadding = PaddingValues(start = Layout.contentStart, end = Layout.ringSpace * 2, top = if (row.style == RowStyle.Landscape) 8.dp else 16.dp, bottom = 6.dp),
+        // Posters grow 6% upward, so they need the room above; tiles only draw the ring.
+        contentPadding = PaddingValues(start = Layout.contentStart, end = Layout.ringSpace * 2, top = if (row.style == RowStyle.Landscape) 6.5.dp else 16.dp, bottom = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(when (row.style) {
           RowStyle.Landscape -> 12.dp
           RowStyle.Poster -> 16.dp

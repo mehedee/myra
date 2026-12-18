@@ -4,6 +4,8 @@ import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.SeriesOutline
 import com.mehedee.myra.tv.core.Version
+import com.mehedee.myra.tv.core.home.AudioLanguageParser
+import com.mehedee.myra.tv.core.home.AudioLanguages
 import com.mehedee.myra.tv.core.home.TitleFacetDerivation
 import com.mehedee.myra.tv.core.home.TitleRecord
 import com.mehedee.myra.tv.core.home.TitleYears
@@ -55,6 +57,28 @@ internal fun ContinueWatching.resumeInfo(): ResumeInfo = ResumeInfo(
   episodeLabel = episodeLabel(season, episode),
 )
 
+/** The display form of [languages], or null when there is nothing to show. */
+internal fun languageInfo(languages: AudioLanguages): LanguageInfo? {
+  val badge = AudioLanguageParser.badge(languages, TitleFacetDerivation::languageLabel)
+  if (badge == null && languages.audio.isEmpty() && languages.subtitles.isEmpty()) return null
+  val plan = AudioLanguageParser.plays(languages)
+  val plays = plan.audio?.let { audio ->
+    val name = TitleFacetDerivation.languageLabel(audio)
+    plan.subtitles?.let { "Plays in $name · ${TitleFacetDerivation.languageLabel(it)} subtitles" } ?: "Plays in $name"
+  } ?: plan.subtitles?.let { "Plays with ${TitleFacetDerivation.languageLabel(it)} subtitles" }
+  return LanguageInfo(
+    badge = badge,
+    audio = languages.audio.map(TitleFacetDerivation::languageLabel),
+    subtitles = languages.subtitles.map(TitleFacetDerivation::languageLabel),
+    plays = plays,
+    tag = when {
+      languages.audio.size >= 3 -> "Multi audio"
+      languages.hasMultipleAudio -> "Dual audio"
+      else -> null
+    },
+  )
+}
+
 internal fun card(summary: TitleSummary, record: TitleRecord?, marks: Marks, seasons: Int?): TitleCard {
   val series = summary.kind == Kind.SERIES
   val resume = marks.resume[summary.id]
@@ -85,6 +109,7 @@ internal fun card(summary: TitleSummary, record: TitleRecord?, marks: Marks, sea
     score = summary.rating?.takeIf { it > 0 }?.let { String.format(Locale.US, "%.1f", it) },
     // Folder art is the only picture of an unmatched title, so shelves use it too.
     tile = if (summary.backdropUrl == null) art(summary.id, summary.posterUrl) else backdrop,
+    languages = record?.languages?.let(::languageInfo),
   )
 }
 
@@ -95,11 +120,15 @@ internal fun sizeLabel(bytes: Long?): String? = bytes?.takeIf { it > 0 }?.let {
 }
 
 internal fun Version.info(): VersionInfo {
+  // A release that names two or more audio languages says so in the Versions list.
+  val languages = AudioLanguageParser.forRelease(this, null).let { found ->
+    AudioLanguageParser.badge(found, TitleFacetDerivation::languageLabel)
+  }
   val tokens = Version.qualityTokens(media.entry.name).map(::qualityLabel).distinct()
   return VersionInfo(
     id = id,
     label = if (tokens.isEmpty()) media.entry.name else tokens.joinToString(" · "),
-    detail = listOfNotNull(sizeLabel(media.entry.size), media.sourceName.takeIf { it.isNotEmpty() }).joinToString(" · "),
+    detail = listOfNotNull(languages, sizeLabel(media.entry.size), media.sourceName.takeIf { it.isNotEmpty() }).joinToString(" · "),
   )
 }
 
