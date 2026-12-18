@@ -83,6 +83,23 @@ interface TitleDao {
   suspend fun deleteEmpty(ids: List<String>)
 
   @Query("SELECT COUNT(*) FROM titles") suspend fun count(): Int
+
+  /**
+   * The next [limit] titles after ([sortKey], [id]) in catalogue order. A keyset, not an OFFSET,
+   * so every page costs the same however deep it is.
+   */
+  @Query(
+    """SELECT t.id AS id, t.name AS name, t.year AS year, t.kind AS kind, t.sortKey AS sortKey,
+    m.providerId AS providerId, m.title AS metaTitle, m.overview AS overview,
+    m.posterPath AS posterPath, m.backdropPath AS backdropPath, m.rating AS rating,
+    m.voteCount AS voteCount, m.releaseDate AS releaseDate, m.genres AS genres,
+    m.language AS language, m.runtimeMinutes AS runtimeMinutes,
+    CASE WHEN t.kind = 'series' THEN m.episodeReleaseDates END AS episodeReleaseDates
+    FROM titles t LEFT JOIN metadata m ON m.titleId = t.id
+    WHERE (t.sortKey, t.id) > (:sortKey, :id)
+    ORDER BY t.sortKey, t.id LIMIT :limit"""
+  )
+  suspend fun catalogueAfter(sortKey: String, id: String, limit: Int): List<CatalogueRow>
 }
 
 @Dao
@@ -94,6 +111,16 @@ interface FileDao {
 
   @Query("SELECT * FROM files WHERE url IN (:urls)") suspend fun get(urls: List<String>): List<FileEntity>
   @Query("SELECT * FROM files WHERE titleId = :titleId") suspend fun forTitle(titleId: String): List<FileEntity>
+
+  /** The files of many titles at once, each with its playback record. */
+  @Query(
+    """SELECT f.titleId AS titleId, f.sourceId AS sourceId, f.name AS name, f.url AS url,
+    f.relativePath AS relativePath, f.artworkUrl AS artworkUrl, f.season AS season, f.episode AS episode,
+    f.size AS size, f.modified AS modified, f.firstDiscovered AS firstDiscovered,
+    h.seconds AS seconds, h.duration AS duration, h.updated AS updated
+    FROM files f LEFT JOIN history h ON h.fileUrl = f.url WHERE f.titleId IN (:titleIds)"""
+  )
+  suspend fun forTitles(titleIds: List<String>): List<CatalogueFile>
 
   /**
    * Keeps the files of a folder's last listing, read at generation [from] or later. Older rows had
@@ -172,6 +199,11 @@ interface HistoryDao {
     FROM history h JOIN files f ON f.url = h.fileUrl ORDER BY h.updated DESC LIMIT :limit"""
   )
   suspend fun recent(limit: Int): List<HistoryFileRow>
+}
+
+@Dao
+interface CatalogueStateDao {
+  @Query("SELECT generation FROM catalogue_state WHERE id = 0") suspend fun generation(): Long?
 }
 
 @Dao

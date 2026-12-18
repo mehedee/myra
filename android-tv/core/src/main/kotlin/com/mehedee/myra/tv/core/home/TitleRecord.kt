@@ -69,6 +69,7 @@ private fun minutes(seconds: Double): Int = ceil(seconds / 60).toInt().coerceIn(
 class TitleRecordFactory(private val libraryOf: (MediaFile) -> String = SourceLibraries::of) {
   private val folders = HashMap<String, FolderFacts>()
   private val shared = HashMap<Any, Any>()
+  private val folderKeys = HashMap<String, List<String>>()
 
   @Suppress("UNCHECKED_CAST")
   private fun <T : Any> share(value: T): T = shared.getOrPut(value) { value } as T
@@ -76,7 +77,7 @@ class TitleRecordFactory(private val libraryOf: (MediaFile) -> String = SourceLi
   fun record(title: Title, movie: OmdbEvidence? = null): TitleRecord {
     val metadata = title.metadata
     val traits = TitleFacetDerivation.traits(title, folders)
-    val categories = HomeCategoryClassifier.classify(title, movie, traits.folder)
+    val categories = HomeCategoryClassifier.classify(title, movie, traits.folder, folderKeys)
     val resume = title.resumeVersion
     val planned =
       resume ?: title.versions.minWithOrNull { a, b ->

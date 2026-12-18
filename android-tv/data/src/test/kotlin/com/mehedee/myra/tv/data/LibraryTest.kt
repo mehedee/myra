@@ -2,6 +2,8 @@ package com.mehedee.myra.tv.data
 
 import androidx.paging.PagingSource
 import com.mehedee.myra.tv.core.Kind
+import com.mehedee.myra.tv.data.db.MetadataEntity
+import com.mehedee.myra.tv.data.db.TitleEntity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -90,6 +92,57 @@ class LibraryTest {
     val seen = ArrayList<Int>()
     repository.forEachTitleBatch(3) { seen.add(it.size) }
     assertEquals(listOf(3, 1), seen)
+  }
+
+  @Test
+  fun batchesHoldTheSameTitlesAsOpeningEachOne() = runBlocking<Unit> {
+    // One title with full TMDB details, one whose lookup failed, history on one file.
+    library.db.metadata().put(
+      MetadataEntity(
+        titleId = "movie|dune|2021", providerId = 438631, title = "Dune", overview = "Spice.",
+        posterPath = "/p.jpg", backdropPath = "/b.jpg", rating = 8.1, voteCount = 900, releaseDate = "2021-10-22",
+        genres = "[\"Science Fiction\",\"Adventure\"]", language = "en", runtimeMinutes = 155,
+        cast = "[{\"name\":\"Timothee\",\"role\":\"Paul\"}]", trailerUrl = "https://www.youtube.com/watch?v=abcdefghijk",
+        seasonCounts = "{\"1\":1}", episodes = "{\"1|1\":{\"name\":\"Pilot\"}}",
+        episodeReleaseDates = "{\"1|1\":\"2020-01-01\"}", cacheKey = "k", fetchedAt = 1,
+      )
+    )
+    library.db.metadata().put(MetadataEntity(titleId = "movie|heat|1995", cacheKey = "k2", fetchedAt = 1, retryAt = 5))
+    library.db.metadata().put(
+      MetadataEntity(
+        titleId = "series|show|", providerId = 7, title = "The Show", overview = "", rating = 7.0,
+        episodeReleaseDates = "{\"1|1\":\"2020-02-02\",\"1|2\":\"2021-03-03\"}", cacheKey = "k3", fetchedAt = 1,
+      )
+    )
+    repository.saveProgress(file("Dune.2021.mkv"), 100.0, 1000.0)
+
+    val batched = ArrayList<com.mehedee.myra.tv.core.Title>()
+    repository.forEachTitleBatch(2) { batched.addAll(it) }
+
+    assertEquals(4, batched.size)
+    for (title in batched) {
+      val opened = repository.title(title.id)!!.title
+      // The batch leaves out what the catalogue never reads.
+      val expected = opened.copy(
+        metadata = opened.metadata?.copy(
+          credits = null, trailerUrl = null, seasonCounts = null, episodes = null,
+          episodeReleaseDates = opened.metadata?.episodeReleaseDates.takeIf { opened.kind == Kind.SERIES },
+        )
+      )
+      assertEquals(title.id, expected, title)
+    }
+    assertEquals(100.0, batched.first { it.id == "movie|dune|2021" }.versions.single().progressSeconds, 0.0)
+  }
+
+  @Test
+  fun titleCountAndGenerationTrackTheCatalogue() = runBlocking<Unit> {
+    assertEquals(4, repository.titleCount())
+    val before = repository.catalogueGeneration()
+    assertTrue(before > 0)
+    repository.scanNow(library.db.sources().all().single().id)
+    assertEquals(before, repository.catalogueGeneration())
+    library.db.titles().upsert(listOf(TitleEntity("movie|new|2000", "New", "2000", "movie", "new", 0)))
+    assertTrue(repository.catalogueGeneration() > before)
   }
 
   @Test

@@ -105,7 +105,8 @@ class FakeScheduler : RefreshScheduler {
 
 class Library(tmdbServer: MockWebServer? = null, val clock: () -> Long = System::currentTimeMillis) : AutoCloseable {
   private val context: Context = ApplicationProvider.getApplicationContext()
-  val db = Room.inMemoryDatabaseBuilder(context, MyraDatabase::class.java).allowMainThreadQueries().build()
+  val db = Room.inMemoryDatabaseBuilder(context, MyraDatabase::class.java).allowMainThreadQueries()
+    .addCallback(MyraDatabase.generationTriggers).build()
   val tokens = FakeTokens()
   val scheduler = FakeScheduler()
   val backups = File(context.cacheDir, "backups-${System.nanoTime()}")

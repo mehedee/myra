@@ -37,8 +37,18 @@ object SourceLibraries {
     }
   }
 
+  /** The answer for each source seen: a library holds a dozen sources and asks about every file. */
+  private val remembered = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, String>()
+
   /** A source that matches nothing has a row of its own, named after it. */
   fun defaultFor(name: String, url: String): String {
+    if (remembered.size > MAXIMUM_REMEMBERED) remembered.clear()
+    return remembered.getOrPut(name to url) { compute(name, url) }
+  }
+
+  private const val MAXIMUM_REMEMBERED = 512
+
+  private fun compute(name: String, url: String): String {
     match(name)?.let { return it }
     // "Foreign Language" and "TV Series" keep their own name, whatever folder they point at.
     val words = lettersAndNumbers(name)
@@ -60,8 +70,10 @@ object ReleaseFacts {
 
   private fun heightIn(text: String): Int {
     val lower = text.lowercase()
+    // A word can only be there if its letters are, so most names are never split into words.
+    fun hasWord(word: String) = word in lower && word in lettersAndNumbers(lower)
     return when {
-      "2160p" in lower || "4k" in lettersAndNumbers(lower) || "uhd" in lettersAndNumbers(lower) -> 2160
+      "2160p" in lower || hasWord("4k") || hasWord("uhd") -> 2160
       "1080p" in lower -> 1080
       "720p" in lower -> 720
       "480p" in lower || "576p" in lower || "dvdrip" in lower -> 480
@@ -75,9 +87,13 @@ object ReleaseFacts {
       ?: heightIn(version.media.relativePath).takeIf { it > 0 }
       ?: heightIn(version.media.sourceName)
 
-  fun is3D(version: Version): Boolean =
-    lettersAndNumbers(version.media.entry.name).any { it in threeD } ||
-      SourceLibraries.of(version.media) == SourceLibraries.THREE_D
+  fun is3D(version: Version): Boolean {
+    val name = version.media.entry.name
+    val lower = name.lowercase()
+    // "hsbs" holds "sbs", so these two cover every word in [threeD].
+    val tagged = ("3d" in lower || "sbs" in lower) && lettersAndNumbers(name).any { it in threeD }
+    return tagged || SourceLibraries.of(version.media) == SourceLibraries.THREE_D
+  }
 
   /** The height of the best release; a 3D one counts only when there is no other. */
   fun bestHeight(versions: List<Version>): Int =

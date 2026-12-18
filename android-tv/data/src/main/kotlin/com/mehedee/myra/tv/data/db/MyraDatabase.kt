@@ -14,9 +14,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 @Database(
   entities = [
     SourceEntity::class, FileEntity::class, FolderEntity::class, TitleEntity::class,
-    MetadataEntity::class, HistoryEntity::class, PersonalEntity::class,
+    MetadataEntity::class, HistoryEntity::class, PersonalEntity::class, CatalogueStateEntity::class,
   ],
-  version = 3,
+  version = 4,
   exportSchema = true,
 )
 abstract class MyraDatabase : RoomDatabase() {
@@ -27,6 +27,7 @@ abstract class MyraDatabase : RoomDatabase() {
   abstract fun metadata(): MetadataDao
   abstract fun history(): HistoryDao
   abstract fun personal(): PersonalDao
+  abstract fun catalogueState(): CatalogueStateDao
 
   companion object {
     private val MIGRATION_1_2 =
@@ -47,11 +48,69 @@ abstract class MyraDatabase : RoomDatabase() {
         }
       }
 
-    val MIGRATIONS = arrayOf<Migration>(MIGRATION_1_2, MIGRATION_2_3)
+    private val MIGRATION_3_4 =
+      object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `catalogue_state` (`id` INTEGER NOT NULL, `generation` INTEGER NOT NULL, " +
+              "PRIMARY KEY(`id`))"
+          )
+          addGeneration(db)
+        }
+      }
+
+    val MIGRATIONS = arrayOf<Migration>(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+
+    /**
+     * The tables whose changes make a saved catalogue out of date, and the columns of each that
+     * the catalogue reads. An update that leaves them as they were, such as a scan stamping a new
+     * generation on files it found unchanged, does not count.
+     */
+    private val WATCHED = mapOf(
+      "titles" to listOf("name", "year", "kind", "sortKey", "latestAdded"),
+      "files" to listOf(
+        "sourceId", "titleId", "name", "relativePath", "artworkUrl", "season", "episode", "size", "modified",
+        "firstDiscovered",
+      ),
+      "metadata" to listOf(
+        "providerId", "title", "overview", "posterPath", "backdropPath", "rating", "voteCount", "releaseDate",
+        "genres", "language", "runtimeMinutes", "episodeReleaseDates",
+      ),
+    )
+
+    private const val ADVANCE = "UPDATE `catalogue_state` SET `generation` = `generation` + 1;"
+
+    /**
+     * The generation row and the triggers that advance it. Room does not know triggers, so a new
+     * database and a migrated one both run this.
+     */
+    internal fun addGeneration(db: SupportSQLiteDatabase) {
+      db.execSQL("INSERT OR IGNORE INTO `catalogue_state` (`id`, `generation`) VALUES (0, 1)")
+      for ((table, columns) in WATCHED) {
+        for (event in listOf("INSERT", "DELETE")) {
+          db.execSQL(
+            "CREATE TRIGGER IF NOT EXISTS `catalogue_generation_${table}_${event.lowercase()}` " +
+              "AFTER $event ON `$table` BEGIN $ADVANCE END"
+          )
+        }
+        val changed = columns.joinToString(" OR ") { "OLD.`$it` IS NOT NEW.`$it`" }
+        db.execSQL(
+          "CREATE TRIGGER IF NOT EXISTS `catalogue_generation_${table}_update` " +
+            "AFTER UPDATE ON `$table` WHEN $changed BEGIN $ADVANCE END"
+        )
+      }
+    }
+
+    /** Adds the generation row and triggers to a new database; add it to any builder of this database. */
+    val generationTriggers: Callback =
+      object : Callback() {
+        override fun onCreate(db: SupportSQLiteDatabase) = addGeneration(db)
+      }
 
     fun open(context: Context): MyraDatabase =
       Room.databaseBuilder(context.applicationContext, MyraDatabase::class.java, "myra.db")
         .addMigrations(*MIGRATIONS)
+        .addCallback(generationTriggers)
         .build()
   }
 }

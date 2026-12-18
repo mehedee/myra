@@ -106,17 +106,29 @@ object HomeCategoryClassifier {
 
   private fun Set<String>.hasAny(tags: List<String>) = tags.any { it in this }
 
+  /**
+   * [memo] may be shared across titles: it remembers the folder keys of each folder path and source
+   * name, which a library repeats for every file.
+   */
   fun classify(
     title: Title,
     movie: OmdbEvidence? = null,
     folder: FolderFacts? = null,
+    memo: MutableMap<String, List<String>> = HashMap(),
   ): HomeCategoryAssignment {
     val facts = folder ?: TitleFacetDerivation.folderFacts(title)
     val folders = HashSet<String>()
     for (version in title.versions) {
-      val path = version.media.relativePath.split('/').filter { it.isNotEmpty() }
-      for (i in 0 until path.size - 1) folderKey(path[i])?.let(folders::add)
-      for (part in version.media.sourceName.split('/')) folderKey(part)?.let(folders::add)
+      val path = version.media.relativePath
+      if (path.endsWith('/')) {
+        val parts = path.split('/').filter { it.isNotEmpty() }
+        for (i in 0 until parts.size - 1) folderKey(parts[i])?.let(folders::add)
+      } else {
+        // The folders of a file are its path without the file name.
+        val slash = path.lastIndexOf('/')
+        if (slash > 0) folders.addAll(memo.getOrPut("d" + path.substring(0, slash)) { keysOf(path.substring(0, slash)) })
+      }
+      folders.addAll(memo.getOrPut("s" + version.media.sourceName) { keysOf(version.media.sourceName) })
     }
     // File names are tokenised only when a rule reaches the file-name tier.
     val fileTokens by lazy {
@@ -221,6 +233,8 @@ object HomeCategoryClassifier {
       "south korea", "korea" -> KOREAN
       else -> null
     }
+
+  private fun keysOf(path: String): List<String> = path.split('/').mapNotNull(::folderKey)
 
   /** A whole folder name reduced to letters and numbers: "K-Drama" becomes "kdrama". */
   private fun folderKey(component: String): String? =

@@ -309,31 +309,21 @@ class MyraRepository internal constructor(
 
   /**
    * Hands the catalogue to search, filters or picks one batch at a time, on a background thread.
-   * The caller keeps only what it needs.
+   * The caller keeps only what it needs. Titles carry their TMDB summary but not cast, episodes,
+   * season counts or the trailer; [title] has those.
    */
-  suspend fun forEachTitleBatch(batchSize: Int = 200, block: suspend (List<Title>) -> Unit) =
-    withContext(Dispatchers.IO) {
-      var offset = 0
-      val size = batchSize.coerceIn(1, SQL_CHUNK)
-      while (true) {
-        val batch = db.withTransaction {
-          val sources = db.sources().all().associateBy { it.id }
-          titleIds(size, offset).mapNotNull { id ->
-            db.titles().get(id)?.let {
-              writer.title(it, sources).copy(metadata = db.metadata().get(id)?.toMetadata())
-            }
-          }
-        }
-        if (batch.isEmpty()) break
-        offset += batch.size
-        block(batch)
-      }
-    }
+  suspend fun forEachTitleBatch(batchSize: Int = 400, block: suspend (List<Title>) -> Unit) =
+    withContext(Dispatchers.IO) { CatalogueReader(db).forEach(batchSize.coerceIn(1, SQL_CHUNK), block) }
 
-  private fun titleIds(limit: Int, offset: Int): List<String> =
-    db.query("SELECT id FROM titles ORDER BY sortKey, id LIMIT $limit OFFSET $offset", null).use { cursor ->
-      buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
-    }
+  /** How many titles [forEachTitleBatch] will hand out, for progress. */
+  suspend fun titleCount(): Int = withContext(Dispatchers.IO) { db.titles().count() }
+
+  /**
+   * A number that grows with every change to titles, files or metadata, or -1 when unknown. A
+   * catalogue saved with it is current while it stays the same.
+   */
+  suspend fun catalogueGeneration(): Long =
+    withContext(Dispatchers.IO) { runCatching { db.catalogueState().generation() }.getOrNull() ?: -1L }
 
   /** Emits once, then after any change to the indexed files, titles or metadata. */
   fun catalogueChanges(): Flow<Unit> = changes("titles", "files", "metadata")

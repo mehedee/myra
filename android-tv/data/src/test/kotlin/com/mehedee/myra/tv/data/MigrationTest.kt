@@ -4,7 +4,11 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
+import com.mehedee.myra.tv.data.db.HistoryEntity
+import com.mehedee.myra.tv.data.db.MetadataEntity
 import com.mehedee.myra.tv.data.db.MyraDatabase
+import com.mehedee.myra.tv.data.db.PersonalEntity
+import com.mehedee.myra.tv.data.db.TitleEntity
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -51,6 +55,8 @@ class MigrationTest {
 
   private val tables = listOf("sources", "files", "folders", "titles", "history", "personal")
 
+  private suspend fun generation(db: MyraDatabase) = db.catalogueState().generation()
+
   private fun rows(cursor: Cursor): List<Map<String, String?>> = cursor.use {
     buildList {
       while (cursor.moveToNext()) add(cursor.columnNames.indices.associate { i -> cursor.getColumnName(i) to cursor.getString(i) })
@@ -87,7 +93,7 @@ class MigrationTest {
         val expected = before.getValue(table).map { if (table == "sources") it + ("library" to null) else it }
         assertEquals(table, expected, rows(db.query("SELECT * FROM $table ORDER BY rowid", null)))
       }
-      assertEquals(3, db.openHelper.readableDatabase.version)
+      assertEquals(4, db.openHelper.readableDatabase.version)
     } finally {
       db.close()
     }
@@ -110,6 +116,62 @@ class MigrationTest {
         buildList { while (cursor.moveToNext()) add(cursor.getString(2)) }
       }
       assertTrue(indexed == listOf("sourceId", "generation", "url"))
+    } finally {
+      db.close()
+    }
+  }
+
+  @Test
+  fun version3GainsTheGenerationAndItsTriggersAndKeepsEverything() = runBlocking<Unit> {
+    val context: Context = ApplicationProvider.getApplicationContext()
+    val file = context.getDatabasePath("myra.db").apply { parentFile!!.mkdirs() }
+    var before = emptyMap<String, List<Map<String, String?>>>()
+    create(file, version = 3) { db ->
+      db.execSQL(
+        "INSERT INTO sources (id, name, url, position, failedFolders, consecutiveFailures, library) " +
+          "VALUES ('s', 'Media', 'http://x/', 0, 0, 0, 'Hindi')"
+      )
+      db.execSQL(
+        "INSERT INTO files VALUES ('http://x/a/Dune.2021.mkv', 's', 'movie|dune|2021', 'Dune.2021.mkv', " +
+          "'a/Dune.2021.mkv', 'http://x/a/', NULL, NULL, NULL, 1200, 5, 4, 90)"
+      )
+      db.execSQL("INSERT INTO titles VALUES ('movie|dune|2021', 'Dune', '2021', 'movie', 'dune', 4)")
+      db.execSQL("INSERT INTO personal VALUES ('watchlist', '[\"movie|dune|2021\"]')")
+      before = tables.associateWith { rows(db.rawQuery("SELECT * FROM $it ORDER BY rowid", null)) }
+    }
+
+    val db = MyraDatabase.open(context)
+    try {
+      for (table in tables) assertEquals(table, before.getValue(table), rows(db.query("SELECT * FROM $table ORDER BY rowid", null)))
+      assertEquals(4, db.openHelper.readableDatabase.version)
+      val start = generation(db)!!
+      // Every change to what the catalogue holds moves the number; playback and personal data do not.
+      db.titles().upsert(listOf(TitleEntity("movie|heat|1995", "Heat", "1995", "movie", "heat", 0)))
+      val afterTitle = generation(db)!!
+      assertTrue(afterTitle > start)
+      db.files().delete(listOf("http://x/a/Dune.2021.mkv"))
+      val afterFile = generation(db)!!
+      assertTrue(afterFile > afterTitle)
+      db.metadata().put(MetadataEntity(titleId = "movie|heat|1995", cacheKey = "k", fetchedAt = 1))
+      val afterMetadata = generation(db)!!
+      assertTrue(afterMetadata > afterFile)
+      db.history().put(listOf(HistoryEntity("http://x/a/Dune.2021.mkv", 5.0, 100.0, 9)))
+      db.personal().put(PersonalEntity("notes", "{}"))
+      assertEquals(afterMetadata, generation(db))
+    } finally {
+      db.close()
+    }
+  }
+
+  @Test
+  fun aNewDatabaseStartsWithTheGenerationAndTriggers() = runBlocking<Unit> {
+    val context: Context = ApplicationProvider.getApplicationContext()
+    val db = androidx.room.Room.inMemoryDatabaseBuilder(context, MyraDatabase::class.java)
+      .allowMainThreadQueries().addCallback(MyraDatabase.generationTriggers).build()
+    try {
+      val start = generation(db)!!
+      db.titles().upsert(listOf(TitleEntity("movie|heat|1995", "Heat", "1995", "movie", "heat", 0)))
+      assertTrue(generation(db)!! > start)
     } finally {
       db.close()
     }

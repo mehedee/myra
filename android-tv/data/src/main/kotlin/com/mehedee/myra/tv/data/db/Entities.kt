@@ -103,6 +103,14 @@ data class MetadataEntity(
   val retryAt: Long? = null,
 )
 
+/**
+ * One row, id 0. Database triggers add one to [generation] after every change to titles, files or
+ * metadata, so a catalogue saved with one generation is known to be current when the number is
+ * unchanged. Playback history does not count: the catalogue patches that itself.
+ */
+@Entity(tableName = "catalogue_state")
+data class CatalogueStateEntity(@PrimaryKey val id: Int = 0, val generation: Long)
+
 /** Playback position, keyed by the file URL. */
 @Entity(tableName = "history", indices = [Index("updated")])
 data class HistoryEntity(
@@ -146,3 +154,44 @@ data class HistoryFileRow(
 )
 
 data class FileDiscovered(val url: String, val firstDiscovered: Long, val titleId: String)
+
+/** A title with the TMDB columns the catalogue needs and none of the large JSON ones. */
+data class CatalogueRow(
+  val id: String,
+  val name: String,
+  val year: String?,
+  val kind: String,
+  val sortKey: String,
+  val providerId: Int?,
+  val metaTitle: String?,
+  val overview: String?,
+  val posterPath: String?,
+  val backdropPath: String?,
+  val rating: Double?,
+  val voteCount: Int?,
+  val releaseDate: String?,
+  /** JSON array. */
+  val genres: String?,
+  val language: String?,
+  val runtimeMinutes: Int?,
+  /** JSON object; read for series only. */
+  val episodeReleaseDates: String?,
+)
+
+/** A file with its playback record, for building a title's versions. */
+data class CatalogueFile(
+  val titleId: String,
+  val sourceId: String,
+  val name: String,
+  val url: String,
+  val relativePath: String,
+  val artworkUrl: String?,
+  val season: Int?,
+  val episode: Int?,
+  val size: Long?,
+  val modified: Long?,
+  val firstDiscovered: Long,
+  val seconds: Double?,
+  val duration: Double?,
+  val updated: Long?,
+)
