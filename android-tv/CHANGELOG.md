@@ -1,5 +1,15 @@
 # Myra TV changelog
 
+## Unreleased
+
+- Films and episodes play with English audio when the file has an English track, and with English subtitles on when it has English subtitles. A file with no English audio keeps its own audio; a file with no English subtitles shows none. A forced subtitle track is used only when it is the only English one. A track with no language set but titled "English" counts as English.
+- Settings keep a preferred audio language (English or the file's own) and a preferred subtitle language (English or off). VLC's intent cannot take a language, so for VLC only the sidecar subtitle in the preferred language is passed on.
+- Myra remembers the audio and subtitle track you pick, or subtitles off, for each title. For a series it applies to the next episodes, even when their tracks come in another order. The picks stay on this device and are not part of an export.
+- Subtitles have a style: five sizes, white, yellow or cyan text, no edge, outline or drop shadow, no, half or three-quarter background and a height. The first style follows the Android caption settings. The old four sizes keep their look.
+- A sleep timer for 15, 30, 45, 60 or 90 minutes pauses playback when it ends. "End of this episode or film" pauses after the item and does not start the next episode.
+- After three episodes in a row that started by themselves and 90 minutes with no key press, playback pauses and asks "Still watching?". Any key resumes.
+- The player has a list of the audio and subtitle tracks with language, codec, channels and the forced and default flags, for the quick menu.
+
 ## 0.2.2
 
 VLC plays films from Myra again, resume is safer, and titles show the right language and year.

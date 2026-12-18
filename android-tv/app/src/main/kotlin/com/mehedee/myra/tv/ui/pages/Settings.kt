@@ -17,6 +17,7 @@ import com.mehedee.myra.tv.core.home.SourceLibraries
 import com.mehedee.myra.tv.ui.model.HomeCustomiser
 import com.mehedee.myra.tv.ui.model.HomeHiding
 import com.mehedee.myra.tv.ui.model.LibrarySettings
+import com.mehedee.myra.tv.player.subtitles.SubtitleSizeStep
 import com.mehedee.myra.tv.ui.model.PlayerChoices
 import com.mehedee.myra.tv.ui.model.SourceStatus
 import com.mehedee.myra.tv.ui.model.WeekendChoice
@@ -41,7 +42,7 @@ fun SettingsScreen() {
   val demo = LocalDemoMode.current
   var vlc by rememberSaveable { mutableStateOf(false) }
   var auto by rememberSaveable { mutableStateOf(true) }
-  var size by rememberSaveable { mutableIntStateOf(1) }
+  var size by rememberSaveable { mutableIntStateOf(SubtitleSizeStep.MEDIUM.ordinal) }
   var weekend by rememberSaveable { mutableStateOf(WeekendChoice.AUTOMATIC) }
   var hiding by remember { mutableStateOf(HomeHiding()) }
   var token by remember { mutableStateOf<Boolean?>(null) }
@@ -58,7 +59,7 @@ fun SettingsScreen() {
     token = library.hasToken()
     library.sources().catch { }.collect { sources = it }
   }
-  val sizes = listOf("Small", "Medium", "Large", "Extra large")
+  val sizes = SubtitleSizeStep.entries.map { it.label }
   fun close() = shell.close(false, scope)
   fun option(label: String, value: String, change: () -> Unit) = MenuItem(label, detail = value) {
     change()

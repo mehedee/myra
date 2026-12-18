@@ -15,6 +15,13 @@ import com.mehedee.myra.tv.core.Title
 import com.mehedee.myra.tv.data.ContinueWatching
 import com.mehedee.myra.tv.data.TitleSummary
 import com.mehedee.myra.tv.ui.model.*
+import com.mehedee.myra.tv.player.subtitles.SubtitleBackground
+import com.mehedee.myra.tv.player.subtitles.SubtitleColor
+import com.mehedee.myra.tv.player.subtitles.SubtitleEdge
+import com.mehedee.myra.tv.player.subtitles.SubtitleSizeStep
+import com.mehedee.myra.tv.player.subtitles.SubtitleStyle
+import com.mehedee.myra.tv.player.subtitles.SystemCaptions
+import com.mehedee.myra.tv.player.tracks.PreferredLanguages
 import java.io.File
 import java.nio.file.Files
 import java.time.DayOfWeek
@@ -199,11 +206,83 @@ class RepositoryLibraryTest {
 
   @Test fun playerChoicesAreSaved() = runTest {
     val data = FakeData()
-    library(data).savePlayerChoices(PlayerChoices(vlc = true, autoSwitch = false, subtitleSize = 3))
+    library(data).savePlayerChoices(PlayerChoices(vlc = true, autoSwitch = false, subtitleSize = 4))
     val saved = library(data).playerPreferences()
     assertEquals("VLC", saved.defaultEngine.name)
     assertFalse(saved.autoSwitchToVlc)
-    assertEquals("EXTRA_LARGE", saved.subtitleSize.name)
+    assertEquals("EXTRA_LARGE", saved.subtitleStyle.size.name)
+  }
+
+  @Test fun languagesDefaultToEnglishAndStayChanged() = runTest {
+    val data = FakeData()
+    assertEquals(PreferredLanguages("en", "en"), library(data).playerPreferences().languages)
+    library(data).saveLanguagePreferences(PreferredLanguages(audio = null, subtitles = null))
+    assertEquals("original", data.settings["player.audioLanguage"])
+    assertEquals("off", data.settings["player.subtitleLanguage"])
+    // A new start reads them back, and English stays the default for the one that was never saved.
+    assertEquals(PreferredLanguages(null, null), library(data).playerPreferences().languages)
+    library(data).saveLanguagePreferences(PreferredLanguages("hi", "en"))
+    assertEquals(PreferredLanguages("hi", "en"), library(data).also { it.loadPlayerSettings() }.languagePreferences.value)
+    data.settings.remove("player.audioLanguage")
+    assertEquals(PreferredLanguages("en", "en"), library(data).playerPreferences().languages)
+  }
+
+  @Test fun theSubtitleStyleIsSavedAndReadBackByANewStart() = runTest {
+    val data = FakeData()
+    val style = SubtitleStyle(
+      SubtitleSizeStep.LARGE, SubtitleColor.CYAN, SubtitleEdge.DROP_SHADOW, SubtitleBackground.HALF, 3,
+    )
+    val first = library(data)
+    first.saveSubtitleStyle(style)
+    assertEquals(style, first.subtitleStyle.value)
+    val second = library(data)
+    assertEquals("The flow starts with the default until it is loaded.", SubtitleStyle.DEFAULT, second.subtitleStyle.value)
+    second.loadPlayerSettings()
+    assertEquals(style, second.subtitleStyle.value)
+    assertEquals(style, second.playerPreferences().subtitleStyle)
+    assertEquals(SubtitleSizeStep.LARGE.ordinal, second.playerChoices().subtitleSize)
+  }
+
+  @Test fun theSizeInSettingsChangesOnlyTheSizeOfTheStyle() = runTest {
+    val data = FakeData()
+    val library = library(data)
+    library.saveSubtitleStyle(SubtitleStyle(color = SubtitleColor.YELLOW, bottomOffset = 4))
+    library.savePlayerChoices(PlayerChoices(subtitleSize = SubtitleSizeStep.EXTRA_SMALL.ordinal))
+    assertEquals(
+      SubtitleStyle(SubtitleSizeStep.EXTRA_SMALL, SubtitleColor.YELLOW, bottomOffset = 4), library.subtitleStyle.value,
+    )
+  }
+
+  @Test fun theOldFourSizeSettingBecomesTheSameSizeAndKeepsTheSystemLook() = runTest {
+    val data = FakeData()
+    data.settings["player.subtitleSize"] = "2"
+    val system = SystemCaptions(true, 0xFFFFFF00.toInt(), 0xFF000000.toInt(), 1, 1f)
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val library = RepositoryLibrary(
+      data, File(folder, "home.json"), File(folder, "exports"), scope = backgroundScope, io = dispatcher,
+      compute = dispatcher, systemCaptions = { system },
+    )
+    library.loadPlayerSettings()
+    assertEquals(SubtitleSizeStep.LARGE, library.subtitleStyle.value.size)
+    assertEquals(SubtitleColor.YELLOW, library.subtitleStyle.value.color)
+    assertEquals(SubtitleBackground.MOST, library.subtitleStyle.value.background)
+  }
+
+  @Test fun withoutASavedStyleTheSystemCaptionSettingsStartIt() = runTest {
+    val data = FakeData()
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    fun start(system: SystemCaptions?) = RepositoryLibrary(
+      data, File(folder, "home.json"), File(folder, "exports"), scope = backgroundScope, io = dispatcher,
+      compute = dispatcher, systemCaptions = { system },
+    )
+    val on = start(SystemCaptions(true, 0xFFFFFFFF.toInt(), 0x00000000, 2, 1.3f))
+    on.loadPlayerSettings()
+    assertEquals(SubtitleStyle(SubtitleSizeStep.LARGE, SubtitleColor.WHITE, SubtitleEdge.DROP_SHADOW), on.subtitleStyle.value)
+    // Once the user saves a style the system is not asked again.
+    on.saveSubtitleStyle(SubtitleStyle(size = SubtitleSizeStep.SMALL))
+    val again = start(SystemCaptions(true, 0xFFFFFFFF.toInt(), 0x00000000, 2, 1.3f))
+    again.loadPlayerSettings()
+    assertEquals(SubtitleSizeStep.SMALL, again.subtitleStyle.value.size)
   }
 
   @Test fun weekendSettingIsSavedAndOverridesTheCalendar() = runTest {

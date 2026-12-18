@@ -20,6 +20,8 @@ internal class PlaybackPlanner(
   private val today: String,
   /** A resolution picked in the player, kept for the following episodes. */
   private val sessionQuality: String? = null,
+  /** The language of the subtitles that VLC may be given, from the preferences. Null gives it none. */
+  private val subtitleLanguage: String? = null,
 ) {
   private val outline = if (title.kind == Kind.SERIES) SeriesOutline(title, today) else null
 
@@ -77,6 +79,8 @@ internal class PlaybackPlanner(
       introRange = marks?.intro?.let { (it.start * 1000).toLong()..(it.end * 1000).toLong() },
       creditsStartMs = marks?.outro?.let { (it.start * 1000).toLong() },
       nextUp = next,
+      originalLanguage = title.metadata?.language?.takeIf { it.isNotBlank() },
+      preferredSubtitleLanguage = subtitleLanguage,
       versions = Releases.offered(releases, title.id, personal).map { VersionOption(it.id, label(it), it.id) },
     )
   }

@@ -19,6 +19,15 @@ import com.mehedee.myra.tv.library.version
 import com.mehedee.myra.tv.player.PlaybackResult
 import com.mehedee.myra.tv.player.PlayerEngine
 import com.mehedee.myra.tv.player.PlayerPreferences
+import com.mehedee.myra.tv.player.subtitles.SubtitleColor
+import com.mehedee.myra.tv.player.subtitles.SubtitleEdge
+import com.mehedee.myra.tv.player.subtitles.SubtitleSizeStep
+import com.mehedee.myra.tv.player.subtitles.SubtitleStyle
+import com.mehedee.myra.tv.player.tracks.RememberedChoices
+import com.mehedee.myra.tv.player.tracks.RememberedTrack
+import com.mehedee.myra.tv.player.tracks.TrackKind
+import com.mehedee.myra.tv.player.viewing.SleepOption
+import com.mehedee.myra.tv.player.viewing.SleepTimerState
 import com.mehedee.myra.tv.player.watchnext.WatchNextEntry
 import com.mehedee.myra.tv.player.vlc.VlcReturn
 import com.mehedee.myra.tv.player.watchnext.WatchNextType
@@ -212,6 +221,99 @@ class PlaybackTest {
     assertEquals(PlayerEngine.MYRA, switched.preferences.defaultEngine)
     restored.close(switched.id)
     assertNull(controller(data, state).session)
+  }
+
+  @Test fun picksMadeInOneEpisodeApplyToTheNextEpisodeOfTheSeries() = runTest {
+    val data = FakeData(listOf(show(episode(1, 1), episode(1, 2), episode(1, 3))))
+    val first = controller(data)
+    first.play("series|show|", episode(1, 1).id)
+    testScheduler.runCurrent()
+    assertEquals(RememberedChoices(), first.session!!.viewing.trackChoices.current)
+    val choices = first.session!!.viewing.trackChoices
+    choices.remember(RememberedTrack(TrackKind.AUDIO, language = "hi", codec = "Dolby Digital", channels = 6))
+    choices.remember(RememberedTrack.subtitlesOff())
+    testScheduler.runCurrent()
+    // Saved under the series, so a later start of any of its episodes finds them.
+    assertEquals(setOf(false, true), data.trackChoices.getValue("series|show|").keys)
+    first.close(first.session!!.id)
+    val later = controller(data)
+    later.play("series|show|", episode(1, 3).id)
+    testScheduler.runCurrent()
+    val recalled = later.session!!.viewing.trackChoices.current
+    assertEquals("hi", recalled.audio!!.language)
+    assertEquals(6, recalled.audio!!.channels)
+    assertTrue(recalled.subtitle!!.off)
+    assertEquals(setOf("series|show|"), data.trackChoices.keys)
+  }
+
+  @Test fun aFilmKeepsItsOwnPicks() = runTest {
+    val data = FakeData(listOf(dune(hd), show(episode(1, 1))))
+    val controller = controller(data)
+    controller.play("movie|dune|2021", null)
+    testScheduler.runCurrent()
+    controller.session!!.viewing.trackChoices.remember(RememberedTrack(TrackKind.SUBTITLE, language = "en"))
+    testScheduler.runCurrent()
+    assertEquals(setOf("movie|dune|2021"), data.trackChoices.keys)
+    controller.close(controller.session!!.id)
+    controller.play("series|show|", null)
+    testScheduler.runCurrent()
+    assertEquals(RememberedChoices(), controller.session!!.viewing.trackChoices.current)
+  }
+
+  @Test fun switchingVersionKeepsTheSleepTimerAndTheRememberedPicks() = runTest {
+    val data = FakeData(listOf(dune(uhd, hd)))
+    val controller = controller(data)
+    controller.play("movie|dune|2021", null)
+    testScheduler.runCurrent()
+    val first = controller.session!!
+    first.viewing.sleepTimer.start(SleepOption.MINUTES_30, uhd.id)
+    first.viewing.trackChoices.remember(RememberedTrack(TrackKind.AUDIO, language = "en"))
+    controller.switchVersion(first.request.versions[1], 60_000)
+    testScheduler.runCurrent()
+    val switched = controller.session!!
+    assertEquals(hd.id, switched.request.url)
+    assertTrue(switched.viewing === first.viewing)
+    assertTrue(switched.viewing.sleepTimer.state.value is SleepTimerState.Running)
+    // Playing the title again after closing starts a new session with only what was saved.
+    controller.close(switched.id)
+    controller.play("movie|dune|2021", null)
+    testScheduler.runCurrent()
+    assertTrue(controller.session!!.viewing !== first.viewing)
+    assertEquals("en", controller.session!!.viewing.trackChoices.current.audio!!.language)
+    assertEquals(SleepTimerState.Off, controller.session!!.viewing.sleepTimer.state.value)
+  }
+
+  @Test fun requestsCarryTheOriginalLanguageAndTheSubtitleLanguageForVlc() {
+    val hindi = Title(
+      "movie|dune|2021", "Dune", "2021", Kind.MOVIE, listOf(hd),
+      Metadata(providerId = 1, title = "Dune", overview = "", language = "hi"),
+    )
+    val request = PlaybackPlanner(hindi, EntertainmentPersonalData(), today = TODAY, subtitleLanguage = "en").plan()!!
+    assertEquals("hi", request.originalLanguage)
+    assertEquals("en", request.preferredSubtitleLanguage)
+    val plain = plan(dune(hd))!!
+    assertNull(plain.originalLanguage)
+    assertNull(plain.preferredSubtitleLanguage)
+  }
+
+  @Test fun theSessionStartsWithTheSavedSubtitleStyleAndSavesChangesFromThePlayer() = runTest {
+    val data = FakeData(listOf(dune(hd)))
+    val style = SubtitleStyle(SubtitleSizeStep.LARGE, SubtitleColor.YELLOW)
+    val saved = ArrayList<SubtitleStyle>()
+    val controller = PlaybackController(
+      data, null, null, { PlayerPreferences(subtitleStyle = style) },
+      kotlinx.coroutines.CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)),
+      SavedStateHandle(), {}, { TODAY }, MemoryVlcStore(), { 1_000 }, PlaybackGate(),
+      saveSubtitleStyle = { saved += it },
+    )
+    controller.play("movie|dune|2021", null)
+    testScheduler.runCurrent()
+    val viewing = controller.session!!.viewing
+    assertEquals(style, viewing.subtitleStyle.value)
+    viewing.updateSubtitleStyle(style.copy(edge = SubtitleEdge.DROP_SHADOW))
+    testScheduler.runCurrent()
+    assertEquals(listOf(style.copy(edge = SubtitleEdge.DROP_SHADOW)), saved)
+    assertEquals(SubtitleEdge.DROP_SHADOW, viewing.subtitleStyle.value.edge)
   }
 
   @Test fun backgroundWorkWaitsWhileVlcPlays() = runTest {

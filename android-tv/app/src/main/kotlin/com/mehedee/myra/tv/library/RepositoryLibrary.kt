@@ -23,7 +23,11 @@ import com.mehedee.myra.tv.playback.Releases
 import com.mehedee.myra.tv.playback.continueWith
 import com.mehedee.myra.tv.player.PlayerEngine
 import com.mehedee.myra.tv.player.PlayerPreferences
-import com.mehedee.myra.tv.player.SubtitleSize
+import com.mehedee.myra.tv.player.subtitles.SubtitleSizeStep
+import com.mehedee.myra.tv.player.subtitles.SubtitleStyle
+import com.mehedee.myra.tv.player.subtitles.SystemCaptions
+import com.mehedee.myra.tv.player.tracks.Languages
+import com.mehedee.myra.tv.player.tracks.PreferredLanguages
 import com.mehedee.myra.tv.ui.model.*
 import com.mehedee.myra.tv.ui.pages.SetupUiState
 import java.io.File
@@ -69,10 +73,16 @@ class RepositoryLibrary(
   private val minimumRebuildGap: Long = 2_000,
   /** The built catalogue on disk. Without it every launch builds from the database. */
   private val catalogueCache: CatalogueCache? = null,
+  /** Android's caption settings, the starting style of the subtitles. Null: the app default. */
+  private val systemCaptions: () -> SystemCaptions? = { null },
 ) : LibraryUiSource, RatingWriter, LibrarySettings, MatchFixer, HomeCustomiser {
   private val catalogue = MutableStateFlow<Catalogue?>(null)
   private val mood = MutableStateFlow<String?>(null)
   private val preferences = MutableStateFlow<PlayerChoices?>(null)
+  private val subtitleStyleState = MutableStateFlow(SubtitleStyle.DEFAULT)
+  private val languageState = MutableStateFlow(PreferredLanguages())
+  private val playerSettingsLoading = Mutex()
+  @Volatile private var playerSettingsLoaded = false
   private val weekendSetting = MutableStateFlow<WeekendChoice?>(null)
   private val weekendDays: Flow<Set<DayOfWeek>> = flow {
     weekendChoice()
@@ -992,21 +1002,73 @@ class RepositoryLibrary(
     return PlayerPreferences(
       defaultEngine = if (choices.vlc) PlayerEngine.VLC else PlayerEngine.MYRA,
       autoSwitchToVlc = choices.autoSwitch,
-      subtitleSize = SubtitleSize.entries[choices.subtitleSize],
+      subtitleStyle = subtitleStyleState.value,
+      languages = languageState.value,
     )
   }
 
-  override suspend fun playerChoices(): PlayerChoices = preferences.value ?: PlayerChoices(
-    vlc = data.appSetting("player.vlc") == "true",
-    autoSwitch = data.appSetting("player.autoSwitch") != "false",
-    subtitleSize = data.appSetting("player.subtitleSize")?.toIntOrNull()?.coerceIn(0, SubtitleSize.entries.lastIndex) ?: 1,
-  ).also { preferences.value = it }
+  override val subtitleStyle: StateFlow<SubtitleStyle> get() = subtitleStyleState.asStateFlow()
+  override val languagePreferences: StateFlow<PreferredLanguages> get() = languageState.asStateFlow()
+
+  override suspend fun loadPlayerSettings() {
+    if (playerSettingsLoaded) return
+    playerSettingsLoading.withLock {
+      if (playerSettingsLoaded) return
+      val system = SubtitleStyle.fromSystem(systemCaptions())
+      val saved = data.appSetting("player.subtitleStyle")
+      val legacySize = data.appSetting("player.subtitleSize")?.toIntOrNull()
+      subtitleStyleState.value = when {
+        saved != null -> SubtitleStyle.decode(saved, system)
+        // Settings of 0.2.x had four sizes and nothing else.
+        legacySize != null -> system.copy(size = SubtitleStyle.legacySize(legacySize))
+        else -> system
+      }
+      languageState.value = PreferredLanguages(
+        audio = when (val value = data.appSetting("player.audioLanguage")) {
+          null -> Languages.ENGLISH
+          ORIGINAL -> null
+          else -> value
+        },
+        subtitles = when (val value = data.appSetting("player.subtitleLanguage")) {
+          null -> Languages.ENGLISH
+          OFF -> null
+          else -> value
+        },
+      )
+      playerSettingsLoaded = true
+    }
+  }
+
+  override suspend fun saveSubtitleStyle(style: SubtitleStyle) {
+    loadPlayerSettings()
+    subtitleStyleState.value = style
+    data.setAppSetting("player.subtitleStyle", style.encode())
+  }
+
+  override suspend fun saveLanguagePreferences(languages: PreferredLanguages) {
+    loadPlayerSettings()
+    languageState.value = languages
+    data.setAppSetting("player.audioLanguage", languages.audio ?: ORIGINAL)
+    data.setAppSetting("player.subtitleLanguage", languages.subtitles ?: OFF)
+  }
+
+  override suspend fun playerChoices(): PlayerChoices {
+    loadPlayerSettings()
+    val saved = preferences.value ?: PlayerChoices(
+      vlc = data.appSetting("player.vlc") == "true",
+      autoSwitch = data.appSetting("player.autoSwitch") != "false",
+    ).also { preferences.value = it }
+    // The size lives in the subtitle style, so a change made in the player shows here too.
+    return saved.copy(subtitleSize = subtitleStyleState.value.size.ordinal)
+  }
 
   override suspend fun savePlayerChoices(choices: PlayerChoices) {
+    loadPlayerSettings()
     preferences.value = choices
     data.setAppSetting("player.vlc", choices.vlc.toString())
     data.setAppSetting("player.autoSwitch", choices.autoSwitch.toString())
-    data.setAppSetting("player.subtitleSize", choices.subtitleSize.toString())
+    val size = SubtitleSizeStep.entries[choices.subtitleSize.coerceIn(0, SubtitleSizeStep.entries.lastIndex)]
+    if (size != subtitleStyleState.value.size) saveSubtitleStyle(subtitleStyleState.value.copy(size = size))
   }
 
   private fun days(choice: WeekendChoice): Set<DayOfWeek> = when (choice) {
@@ -1049,6 +1111,10 @@ class RepositoryLibrary(
   }
 
   private companion object {
+    /** Stored for "no preferred audio language: the file's own" and "subtitles off". */
+    const val ORIGINAL = "original"
+    const val OFF = "off"
+
     /** Batches read ahead of the record builder. */
     const val PIPELINE = 2
     val ALL_WORLDS = (1 shl WorldLanguage.entries.size) - 1

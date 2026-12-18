@@ -9,6 +9,7 @@ import com.mehedee.myra.tv.data.ContinueWatching
 import com.mehedee.myra.tv.data.MatchCandidate
 import com.mehedee.myra.tv.data.MyraRepository
 import com.mehedee.myra.tv.data.Reaction
+import com.mehedee.myra.tv.data.SavedTrackChoice
 import com.mehedee.myra.tv.data.Source
 import com.mehedee.myra.tv.data.TitleDetail
 import com.mehedee.myra.tv.data.TitleSummary
@@ -72,6 +73,9 @@ interface LibraryData {
   suspend fun exportArchive(): ByteArray
   suspend fun appSetting(name: String): String?
   suspend fun setAppSetting(name: String, value: String?)
+  /** The audio and subtitle picks remembered for a title; for a series they hold for all its episodes. */
+  suspend fun trackChoices(titleId: String): List<SavedTrackChoice> = emptyList()
+  suspend fun saveTrackChoice(titleId: String, choice: SavedTrackChoice) {}
   fun setupHost(): SetupHost
 }
 
@@ -134,6 +138,9 @@ class RepositoryData(private val repository: MyraRepository) : LibraryData {
   override suspend fun exportArchive() = repository.exportArchive()
   override suspend fun appSetting(name: String) = repository.appSetting(name)
   override suspend fun setAppSetting(name: String, value: String?) = repository.setAppSetting(name, value)
+  override suspend fun trackChoices(titleId: String) = repository.trackChoices(titleId)
+  override suspend fun saveTrackChoice(titleId: String, choice: SavedTrackChoice) =
+    repository.saveTrackChoice(titleId, choice)
 
   override fun setupHost(): SetupHost = repository.setupServer().let { server ->
     object : SetupHost {

@@ -26,9 +26,12 @@ import com.mehedee.myra.tv.player.PlayerPreferences
 import com.mehedee.myra.tv.player.PlayerProgress
 import com.mehedee.myra.tv.player.PlayerScreen
 import com.mehedee.myra.tv.player.VersionOption
+import com.mehedee.myra.tv.player.subtitles.SubtitleStyle
+import com.mehedee.myra.tv.player.tracks.TrackChoices
 import com.mehedee.myra.tv.player.vlc.VlcResults
 import com.mehedee.myra.tv.player.vlc.VlcReturn
 import com.mehedee.myra.tv.player.vlc.isVlcInstalled
+import com.mehedee.myra.tv.player.viewing.ViewingSession
 import com.mehedee.myra.tv.ui.model.TitleKind
 import com.mehedee.myra.tv.ui.shell.PlaybackHost
 import com.mehedee.myra.tv.ui.shell.TitleLink
@@ -47,6 +50,8 @@ internal data class PlayerSession(
   val quality: String? = null,
   /** Later sessions have larger stamps, also after a restart. */
   val stamp: Long = 0,
+  /** The sleep timer, the "Still watching?" prompt, the remembered picks and the subtitle style. */
+  val viewing: ViewingSession = ViewingSession(),
 ) {
   val progress = PlayerProgress()
 }
@@ -69,6 +74,8 @@ internal class PlaybackController(
   private val clock: () -> Long = System::currentTimeMillis,
   /** Background work waits while the Myra player or VLC plays. */
   private val gate: PlaybackGate = PlaybackGate(),
+  /** Saves a subtitle style that the user changed in the player. */
+  private val saveSubtitleStyle: suspend (SubtitleStyle) -> Unit = {},
 ) : PlaybackHost {
   var session by mutableStateOf<PlayerSession?>(null)
     private set
@@ -122,16 +129,18 @@ internal class PlaybackController(
           return@launch
         }
         val file = versionId?.takeIf { id -> !unknownFileResumes || title.versions.any { it.id == id } }
-        val request = PlaybackPlanner(title, data.personal.first(), data.skipMarkers(), today(), quality)
-          .plan(file, positionMs)
-        if (request == null) {
-          fail("This file is no longer in the library.")
-          return@launch
-        }
         var player = preferences()
         if (vlc == true) player = player.copy(defaultEngine = PlayerEngine.VLC)
         // A version chosen inside the Myra player stays in it.
         if (vlc == null) player = player.copy(defaultEngine = PlayerEngine.MYRA)
+        val request = PlaybackPlanner(
+          title, data.personal.first(), data.skipMarkers(), today(), quality, player.languages.subtitles,
+        ).plan(file, positionMs)
+        if (request == null) {
+          fail("This file is no longer in the library.")
+          return@launch
+        }
+        val viewing = viewingFor(titleId, player, data)
         val id = restoredId ?: ++counter
         lastStamp = maxOf(clock(), lastStamp + 1)
         state[STAMP] = lastStamp
@@ -141,7 +150,7 @@ internal class PlaybackController(
         state[VLC] = player.defaultEngine == PlayerEngine.VLC
         state[POSITION] = positionMs
         state[QUALITY] = quality
-        session = PlayerSession(id, titleId, request, player, quality, lastStamp)
+        session = PlayerSession(id, titleId, request, player, quality, lastStamp, viewing)
         restoring = false
       } catch (error: CancellationException) {
         throw error
@@ -149,6 +158,24 @@ internal class PlaybackController(
         fail(error.message ?: "Playback could not start.")
       }
     }
+  }
+
+  /**
+   * The same title keeps its sleep timer and picks when it switches version. A new one starts with what
+   * the user picked for this title before, and saves each new pick.
+   */
+  private suspend fun viewingFor(titleId: String, player: PlayerPreferences, data: LibraryData): ViewingSession {
+    session?.takeIf { it.titleId == titleId }?.let { return it.viewing }
+    val remembered = TrackMemory.recall(data.trackChoices(titleId))
+    return ViewingSession(
+      clock = clock,
+      initialStyle = player.subtitleStyle,
+      trackChoices = TrackChoices(remembered) { choice ->
+        // A failed save only means the pick is forgotten next time.
+        scope.launch { runCatching { data.saveTrackChoice(titleId, TrackMemory.store(choice)) } }
+      },
+      saveStyle = { style -> scope.launch { runCatching { saveSubtitleStyle(style) } } },
+    )
   }
 
   private fun fail(text: String) {
@@ -257,6 +284,7 @@ internal class PlaybackController(
           progress = item.progress,
           onSwitchVersion = ::switchVersion,
           onHoldingMedia = gate::player,
+          viewing = item.viewing,
         )
       }
     }

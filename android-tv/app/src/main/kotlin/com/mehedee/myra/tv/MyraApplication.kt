@@ -26,6 +26,8 @@ import com.mehedee.myra.tv.ui.sample.SampleLibrary
 import com.mehedee.myra.tv.update.AndroidInstaller
 import com.mehedee.myra.tv.update.UpdateClient
 import com.mehedee.myra.tv.update.Updater
+import android.view.accessibility.CaptioningManager
+import com.mehedee.myra.tv.player.subtitles.toSystemCaptions
 import java.io.File
 
 class MyraApplication : Application() {
@@ -53,6 +55,9 @@ class MyraApplication : Application() {
       exportFolder = File(getExternalFilesDir(null) ?: filesDir, "exports"),
       storageFolders = listOfNotNull(filesDir, cacheDir, getDatabasePath("myra.db").parentFile),
       catalogueCache = CatalogueCache(File(filesDir, "catalogue.cache"), versionCode, BuildConfig.GIT_COMMIT),
+      systemCaptions = {
+        runCatching { getSystemService(CaptioningManager::class.java)?.toSystemCaptions() }.getOrNull()
+      },
     )
   }
 

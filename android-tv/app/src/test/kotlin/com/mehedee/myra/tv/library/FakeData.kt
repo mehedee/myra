@@ -33,6 +33,8 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
   val data = MutableStateFlow(EntertainmentPersonalData())
   val saved = ArrayList<Triple<String, Double, Double>>()
   val settings = HashMap<String, String>()
+  /** Remembered audio and subtitle picks: title id, then false for audio and true for subtitles. */
+  val trackChoices = HashMap<String, MutableMap<Boolean, com.mehedee.myra.tv.data.SavedTrackChoice>>()
   var builds = 0
   var stopped = 0
   /** The database generation the data reports; -1 is unknown, which always rebuilds. */
@@ -125,6 +127,10 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
   override suspend fun refreshAll() {}
   override suspend fun removeSource(id: String) {}
   override suspend fun exportArchive() = "{}".toByteArray()
+  override suspend fun trackChoices(titleId: String) = trackChoices[titleId]?.values?.toList().orEmpty()
+  override suspend fun saveTrackChoice(titleId: String, choice: com.mehedee.myra.tv.data.SavedTrackChoice) {
+    trackChoices.getOrPut(titleId) { HashMap() }[choice.subtitle] = choice
+  }
   override suspend fun appSetting(name: String) = settings[name]
   override suspend fun setAppSetting(name: String, value: String?) {
     if (value == null) settings.remove(name) else settings[name] = value
