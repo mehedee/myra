@@ -142,6 +142,8 @@ data class TitleRow(
   val runtimeMinutes: Int?,
 )
 
+data class TitlePlayed(val titleId: String, val updated: Long)
+
 data class HistoryFileRow(
   val fileUrl: String,
   val seconds: Double,

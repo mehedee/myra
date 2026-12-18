@@ -39,6 +39,12 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
   var generation = -1L
   /** While set, a build waits here before it reads any title. */
   var hold: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+  /** While set, [title] waits here, so a test can place a rebuild inside a patch. */
+  var titleGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+  /** Titles per batch handed to a build. */
+  var batchSize = 200
+  /** Runs before each batch of a build is handed out, with its position. */
+  var beforeBatch: (Int) -> Unit = {}
 
   override val progress = MutableStateFlow(IndexProgress())
   override val sources = MutableStateFlow(emptyList<Source>())
@@ -46,8 +52,14 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
   override fun catalogueChanges() = library.map { }
   override fun continueWatching(limit: Int) = watching
   override fun watchlist(limit: Int) = combine(data, library) { d, l -> d.watchlist.mapNotNull { l[it]?.let(::summary) } }
-  override fun observeTitle(titleId: String) = combine(library, data) { _, _ -> title(titleId) }
-  override suspend fun title(titleId: String) =
+  override fun observeTitle(titleId: String) = combine(library, data) { _, _ -> titleNow(titleId) }
+  override suspend fun title(titleId: String): TitleDetail? {
+    titleGate?.await()
+    return titleNow(titleId)
+  }
+  override suspend fun lastPlayedByTitle() =
+    library.value.mapNotNull { (id, title) -> title.versions.mapNotNull { it.lastPlayed }.maxOrNull()?.let { id to it } }.toMap()
+  private fun titleNow(titleId: String) =
     library.value[titleId]?.let { TitleDetail(it, TitleState(false, false, false, null, null, false, false, null), null) }
   override suspend fun summaries(ids: List<String>) = ids.mapNotNull { library.value[it] }.associate { it.id to summary(it) }
   override suspend fun titleCount() = library.value.size
@@ -55,7 +67,10 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
   override suspend fun forEachTitleBatch(block: suspend (List<Title>) -> Unit) {
     builds++
     hold?.await()
-    library.value.values.sortedBy { it.name }.chunked(200).forEach { block(it) }
+    library.value.values.sortedBy { it.name }.chunked(batchSize).forEachIndexed { at, batch ->
+      beforeBatch(at)
+      block(batch)
+    }
   }
 
   private fun summary(title: Title) = TitleSummary(title.id, title.displayName, title.year, title.kind, null, null, 0)

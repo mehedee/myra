@@ -131,7 +131,9 @@ class SavedCatalogueTest {
     val feeds = record(launch(data).home())
     wait()
     assertEquals("the saved file knew no sources, so the library mapping differs", 1, data.builds)
-    assertEquals(5, feeds.last().recent())
+    // Hindi is a World library: its titles are off Home, and the rebuilt catalogue files them so.
+    assertNull(feeds.lastOrNull()?.recent())
+    assertEquals(5, launch(data).also { record(it.home()); wait() }.currentCatalogue!!.index.records.count { it.isWorld })
   }
 
   @Test fun aSavedCatalogueOfAnotherAppVersionIsIgnored() = runTest {

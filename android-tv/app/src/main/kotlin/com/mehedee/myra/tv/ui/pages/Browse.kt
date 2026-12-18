@@ -4,6 +4,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -69,8 +70,14 @@ internal fun BrowseContent(
   val refresh = if (saved == null) LoadState.Loading else cards.loadState.refresh
   val memory = rememberFocusMemory(initialFocus)
   val grid = rememberLazyGridState()
-  // Another tab starts at the top of its own grid.
-  LaunchedEffect(world) { grid.scrollToItem(0) }
+  // Another tab starts at the top of its own grid. Coming back to the same tab, after a title page, keeps
+  // the place: the key survives leaving the composition, so only a real change scrolls.
+  var shownTab by rememberSaveable { mutableStateOf<String?>(null) }
+  LaunchedEffect(world) {
+    val tab = world?.name.orEmpty()
+    if (shownTab != null && shownTab != tab) grid.scrollToItem(0)
+    shownTab = tab
+  }
   fun apply(next: BrowseFilter) {
     model.filter.value = next
     scope.launch { grid.scrollToItem(0) }

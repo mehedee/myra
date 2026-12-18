@@ -101,10 +101,15 @@ class RepositoryLibrary(
   }
   /** Titles without TMDB details that Home wants looked up next. */
   @Volatile private var wanted = emptyList<String>()
-  /** The source libraries of the catalogue being built or shown. */
-  @Volatile private var builtLibraries: Map<String, String>? = null
-  private val sourceLibraries: Flow<Map<String, String>> =
-    data.sources.map { list -> list.associate { it.id to it.library } }.distinctUntilChanged()
+  /** The source facts of the catalogue being built or shown. */
+  @Volatile private var builtSources: SourceFacts? = null
+  private val sourceFacts: Flow<SourceFacts> =
+    data.sources.map { list ->
+      SourceFacts(
+        list.associate { it.id to it.library },
+        list.associate { it.id to "${it.name}\u0000${it.url}" },
+      )
+    }.distinctUntilChanged()
   private var resumeSeen = emptyMap<String, Long>()
 
   /** Orders patches against the publication of a rebuild, which must not lose them. */
@@ -123,9 +128,9 @@ class RepositoryLibrary(
           if (generation < 0 || generation != builtGeneration) dirty.update { it + 1 }
         }
       }
-      // A source moved to another library files its titles elsewhere.
+      // A source moved to another library files its titles elsewhere, and a renamed one may change their quality.
       launch {
-        sourceLibraries.collect { libraries -> if (builtLibraries?.let { it != libraries } == true) dirty.update { it + 1 } }
+        sourceFacts.collect { facts -> if (builtSources?.let { it != facts } == true) dirty.update { it + 1 } }
       }
       foreground.collectLatest { visible ->
         if (visible) coroutineScope {
@@ -183,12 +188,20 @@ class RepositoryLibrary(
     }
   }
 
-  /** Puts the catalogue of the last launch in place, so nothing waits for a build. */
+  /**
+   * Puts the catalogue of the last launch in place, so nothing waits for a build. A catalogue built
+   * from other source facts (library, name or address) is not shown at all: it would file titles
+   * under the old libraries, and World titles would appear on Home until the rebuild ends. Home then
+   * draws its saved rows or the placeholder. One that only lags in generation is shown, and the
+   * rebuild that follows brings it up to date.
+   */
   private suspend fun loadSavedCatalogue() {
     val cache = catalogueCache ?: return
     if (catalogue.value != null) return
     val saved = withContext(io) { cache.read() } ?: return
-    builtLibraries = saved.stamp.libraries
+    val facts = sourceFacts.first()
+    if (saved.stamp.libraries != facts.libraries || saved.stamp.origins != facts.origins) return
+    builtSources = facts
     builtGeneration = saved.stamp.generation
     catalogue.value = saved.catalogue
   }
@@ -199,9 +212,11 @@ class RepositoryLibrary(
   }
 
   /** Saves the catalogue for the next launch; a failure only costs that launch a build. */
-  private suspend fun saveCatalogue(saved: Catalogue, generation: Long, libraries: Map<String, String>) {
+  private suspend fun saveCatalogue(saved: Catalogue, generation: Long, facts: SourceFacts) {
     val cache = catalogueCache ?: return
-    withContext(io) { runCatching { cache.write(saved, CatalogueCache.Stamp(generation, libraries)) } }
+    withContext(io) {
+      runCatching { cache.write(saved, CatalogueCache.Stamp(generation, facts.libraries, facts.origins)) }
+    }
   }
 
   /** Only while there is no catalogue at all: once one is shown, Home has rows and a rebuild is quiet. */
@@ -215,16 +230,19 @@ class RepositoryLibrary(
     }
     // Two sets of search keys would not fit beside each other in a large library.
     if (old != null && old.index.count > 0) old.releaseSearch()
-    val libraries = sourceLibraries.first()
-    builtLibraries = libraries
+    val facts = sourceFacts.first()
+    builtSources = facts
     // Read before the data, so the saved catalogue is at least as new as this number says.
     val generation = data.catalogueGeneration().also { builtGeneration = it }
-    val builder = Catalogue.Builder(old, libraries)
-    heldForPlayback = 0
+    val builder = Catalogue.Builder(old, facts.libraries)
+    val hold = PlaybackHold()
     suspend fun holdWhilePlaying() {
-      val from = clock()
-      data.awaitIdle()
-      heldForPlayback += clock() - from
+      hold.enter(clock())
+      try {
+        data.awaitIdle()
+      } finally {
+        hold.leave(clock())
+      }
     }
     val total = data.titleCount()
     building.value = LibraryBuild(0, total)
@@ -235,6 +253,8 @@ class RepositoryLibrary(
         launch(compute) {
           var done = 0
           for (batch in batches) {
+            // The reader stops for playback, but batches it already queued must not run beside a film.
+            holdWhilePlaying()
             batch.forEach(builder::add)
             done += batch.size
             building.value = LibraryBuild(done, maxOf(total, done))
@@ -253,13 +273,15 @@ class RepositoryLibrary(
         patchedDuringRebuild.orEmpty().also { patchedDuringRebuild = null }
       }
       patch(missed)
-      saveCatalogue(next, generation, libraries)
+      saveCatalogue(next, generation, facts)
     } finally {
+      heldForPlayback = hold.total()
       building.value = null
     }
   }
 
   private suspend fun keepResumeFresh() {
+    refreshChangedHistory()
     data.continueWatching(UP_NEXT).collect { watching ->
       val now = watching.associate { it.title.id to it.updated }
       val changed = (resumeSeen.keys + now.keys).filter { resumeSeen[it] != now[it] }
@@ -268,14 +290,45 @@ class RepositoryLibrary(
     }
   }
 
+  /**
+   * Remakes the records of [ids]. The title read suspends, and a rebuild may publish a new index
+   * meanwhile; a record made by the old catalogue's factory must not enter it. So the catalogue is
+   * checked again under the lock that publication takes, and the work is redone against the new one.
+   */
   private suspend fun patch(ids: Collection<String>) = withContext(compute) {
     if (ids.isEmpty()) return@withContext
-    val factory = catalogue.value?.factory() ?: return@withContext
-    val records = ids.mapNotNull { id -> data.title(id)?.title?.let(factory::record) }
-    writing.withLock {
-      patchedDuringRebuild?.addAll(ids)
-      catalogue.update { it?.patched(records) }
+    while (true) {
+      val before = catalogue.value ?: return@withContext
+      val factory = before.factory()
+      val records = ids.mapNotNull { id -> data.title(id)?.title?.let(factory::record) }
+      val done = writing.withLock {
+        // Also for a rebuild that publishes after this: it replays these ids against its own factory.
+        patchedDuringRebuild?.addAll(ids)
+        val now = catalogue.value
+        if (now != null && now.index !== before.index) false
+        else {
+          catalogue.update { it?.patched(records) }
+          true
+        }
+      }
+      if (done) return@withContext
     }
+  }
+
+  /**
+   * History edited while the app was closed (an archive import, say) leaves saved records with old
+   * resume and runtime values, and the generation does not count history. Every title whose last
+   * play differs from its record is made again.
+   */
+  private suspend fun refreshChangedHistory() {
+    val played = data.lastPlayedByTitle()
+    val current = catalogue.value ?: return
+    val stale = withContext(compute) {
+      val ids = HashSet<String>()
+      for (record in current.index.records) if (record.lastPlayed != played[record.id]) ids.add(record.id)
+      ids.toList()
+    }
+    patch(stale)
   }
 
   // Cards
@@ -359,7 +412,9 @@ class RepositoryLibrary(
     val context = MyraViewingContext.of(
       personal, now, zone(), seed = LocalDate.parse(evening).toEpochDay(), weekend = weekend,
     )
-    val hero = watching.firstOrNull() ?: tonightHero(shelves, context, evening)
+    // A resumed World title stays in the Continue Watching row but never becomes the Home hero.
+    val resumed = watching.firstOrNull { id -> index.record(id)?.isWorld != true }
+    val hero = resumed ?: tonightHero(shelves, context, evening)
 
     val preferences = personal.homeCategories ?: HomeCategoryPreferences()
     val libraries = shelves.libraries
@@ -372,8 +427,8 @@ class RepositoryLibrary(
     for (spec in HomeLayout.arrange(HomeLayout.defaults(libraries), preferences)) {
       if (!HomeLayout.isShown(preferences, spec.id)) continue
       when (spec.id) {
-        // The first of them is the hero.
-        HomeLayout.CONTINUE -> add(UP_NEXT_ROW, spec.title, watching.drop(1), RowStyle.Landscape)
+        // The hero is the first of them that is not World; every other one stays, World titles included.
+        HomeLayout.CONTINUE -> add(UP_NEXT_ROW, spec.title, watching.filter { it != resumed }, RowStyle.Landscape)
         HomeLayout.NEW -> add(spec.id, spec.title, shelves.newOnServers())
         HomeLayout.TOP_RATED -> add(spec.id, spec.title, shelves.topRated())
         HomeLayout.RECOMMENDED -> {
@@ -410,7 +465,7 @@ class RepositoryLibrary(
       val at = rows.indexOfFirst { it.id.startsWith("lib-") || it.id.startsWith("genre-") }
       rows.add(if (at < 0) rows.size else at, HomeSnapshot.Row(MOODS_ROW, "Tonight's pick", RowStyle.Moods, emptyList()))
     }
-    return HomeSnapshot(hero, if (watching.isNotEmpty()) CONTINUE_EYEBROW else "Tonight's pick", rows, choices, evening)
+    return HomeSnapshot(hero, if (resumed != null) CONTINUE_EYEBROW else "Tonight's pick", rows, choices, evening)
   }
 
   /**
@@ -944,6 +999,26 @@ class RepositoryLibrary(
 
   override suspend fun storageUsedBytes(): Long = withContext(io) {
     storageFolders.sumOf { folder -> folder.walkBottomUp().filter { it.isFile }.sumOf { it.length() } }
+  }
+
+  /** What of the sources goes into a record: each one's library, and its name and root address. */
+  private data class SourceFacts(val libraries: Map<String, String>, val origins: Map<String, String>)
+
+  /** Milliseconds a rebuild stood still, counted once while the reader and the builder both wait. */
+  private class PlaybackHold {
+    private var waiting = 0
+    private var since = 0L
+    private var held = 0L
+
+    @Synchronized fun enter(now: Long) {
+      if (waiting++ == 0) since = now
+    }
+
+    @Synchronized fun leave(now: Long) {
+      if (--waiting == 0) held += now - since
+    }
+
+    @Synchronized fun total() = held
   }
 
   private companion object {

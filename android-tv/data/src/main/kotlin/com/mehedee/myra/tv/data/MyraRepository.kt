@@ -325,6 +325,13 @@ class MyraRepository internal constructor(
   suspend fun catalogueGeneration(): Long =
     withContext(Dispatchers.IO) { runCatching { db.catalogueState().generation() }.getOrNull() ?: -1L }
 
+  /**
+   * When each title with playback history was last played. History edits do not move the catalogue
+   * generation, so a launch compares this with its saved records.
+   */
+  suspend fun lastPlayedByTitle(): Map<String, Long> =
+    withContext(Dispatchers.IO) { db.history().lastPlayedByTitle().associate { it.titleId to it.updated } }
+
   /** Emits once, then after any change to the indexed files, titles or metadata. */
   fun catalogueChanges(): Flow<Unit> = changes("titles", "files", "metadata")
 

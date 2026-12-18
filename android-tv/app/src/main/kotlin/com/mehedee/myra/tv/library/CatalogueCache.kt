@@ -20,12 +20,22 @@ import java.util.zip.CRC32
  * is missing, cut short, from another app version or fails its checksum reads as null and is
  * replaced by the next build.
  *
- * [version] is the app version. A new app version may sort or classify titles differently, so it
- * never reuses an older file.
+ * [version] is the app's version code and [build] the commit it was built from. A new app version, or
+ * a rebuilt one with other record logic, may sort or classify titles differently, so a file is
+ * only read by the build that wrote it. [DERIVATION] is raised by hand when the logic that makes
+ * records changes without the format changing.
  */
-class CatalogueCache(private val file: File, private val version: Int) {
-  /** What the file was built from: the database generation and the library of each source. */
-  internal data class Stamp(val generation: Long, val libraries: Map<String, String>)
+class CatalogueCache(private val file: File, private val version: Int, private val build: String = "") {
+  /**
+   * What the file was built from: the database generation, the library of each source and the
+   * name and root address of each, which also feed the records (a file without a resolution tag
+   * takes its quality from the source's name).
+   */
+  internal data class Stamp(
+    val generation: Long,
+    val libraries: Map<String, String>,
+    val origins: Map<String, String> = emptyMap(),
+  )
 
   internal class Saved(val catalogue: Catalogue, val stamp: Stamp)
 
@@ -40,11 +50,18 @@ class CatalogueCache(private val file: File, private val version: Int) {
         out.writeInt(MAGIC)
         out.writeInt(FORMAT)
         out.writeInt(version)
+        out.writeInt(DERIVATION)
+        out.writeUTF(build)
         out.writeLong(stamp.generation)
         out.writeInt(stamp.libraries.size)
         for ((id, library) in stamp.libraries) {
           out.writeUTF(id)
           out.writeUTF(library)
+        }
+        out.writeInt(stamp.origins.size)
+        for ((id, origin) in stamp.origins) {
+          out.writeUTF(id)
+          out.writeUTF(origin)
         }
         out.writeInt(catalogue.seasons.size)
         val records = RecordWriter(out)
@@ -73,9 +90,12 @@ class CatalogueCache(private val file: File, private val version: Int) {
       val source = Summed(FileInputStream(file))
       DataInputStream(source).use { input ->
         if (input.readInt() != MAGIC || input.readInt() != FORMAT || input.readInt() != version) return null
+        if (input.readInt() != DERIVATION || input.readUTF() != build) return null
         val generation = input.readLong()
         val libraries = LinkedHashMap<String, String>()
         repeat(bounded(input.readInt())) { libraries[input.readUTF()] = input.readUTF() }
+        val origins = LinkedHashMap<String, String>()
+        repeat(bounded(input.readInt())) { origins[input.readUTF()] = input.readUTF() }
         val seasonCount = bounded(input.readInt())
         val records = RecordReader(input)
         val seasons = HashMap<String, Int>(seasonCount * 2)
@@ -89,7 +109,7 @@ class CatalogueCache(private val file: File, private val version: Int) {
         val expected = source.checksum()
         if (input.readLong() != expected) return null
         if (input.read() != -1) return null
-        Saved(Catalogue(HomeCatalogueIndex(list), search, seasons, libraries), Stamp(generation, libraries))
+        Saved(Catalogue(HomeCatalogueIndex(list), search, seasons, libraries), Stamp(generation, libraries, origins))
       }
     } catch (_: IOException) {
       null
@@ -154,7 +174,10 @@ class CatalogueCache(private val file: File, private val version: Int) {
 
   private companion object {
     const val MAGIC = 0x4D595243
-    const val FORMAT = 1
+    /** The file layout. Version 1 was written by the builds before World titles; they are never read. */
+    const val FORMAT = 2
+    /** Raised whenever the code that derives a record changes without the layout changing. */
+    const val DERIVATION = 1
     const val BUFFER = 64 * 1024
     const val LIMIT = 10_000_000
   }

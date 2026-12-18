@@ -37,6 +37,11 @@ interface LibraryData {
    * at one number is current while the number stays.
    */
   suspend fun catalogueGeneration(): Long = -1
+  /**
+   * When each title with playback history was last played. A catalogue saved earlier is patched for
+   * every title whose own record says otherwise, since history edits do not move the generation.
+   */
+  suspend fun lastPlayedByTitle(): Map<String, Long> = emptyMap()
 
   suspend fun toggleWatchlist(titleId: String)
   suspend fun setWatched(titleId: String, watched: Boolean)
@@ -91,6 +96,7 @@ class RepositoryData(private val repository: MyraRepository) : LibraryData {
     repository.forEachTitleBatch(block = block)
   override suspend fun titleCount() = repository.titleCount()
   override suspend fun catalogueGeneration() = repository.catalogueGeneration()
+  override suspend fun lastPlayedByTitle() = repository.lastPlayedByTitle()
 
   override suspend fun toggleWatchlist(titleId: String) = repository.toggleWatchlist(titleId)
   override suspend fun setWatched(titleId: String, watched: Boolean) = repository.setWatched(titleId, watched)

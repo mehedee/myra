@@ -199,6 +199,13 @@ interface HistoryDao {
     FROM history h JOIN files f ON f.url = h.fileUrl ORDER BY h.updated DESC LIMIT :limit"""
   )
   suspend fun recent(limit: Int): List<HistoryFileRow>
+
+  /** The latest playback time of each title that has history, for catching edits made while the app was closed. */
+  @Query(
+    """SELECT f.titleId AS titleId, MAX(h.updated) AS updated
+    FROM history h JOIN files f ON f.url = h.fileUrl GROUP BY f.titleId"""
+  )
+  suspend fun lastPlayedByTitle(): List<TitlePlayed>
 }
 
 @Dao

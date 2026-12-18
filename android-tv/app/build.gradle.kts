@@ -10,6 +10,12 @@ val versionParts = requireNotNull(Regex("""(\d{1,3})\.(\d{1,2})\.(\d{1,2})""").m
   "myraTvVersion must be MAJOR.MINOR.PATCH with MINOR and PATCH below 100, not '$versionText'."
 }.destructured.toList().map(String::toInt)
 
+// The commit the build was made from, so a rebuilt APK of the same version never reads another build's catalogue.
+val gitCommit = runCatching {
+  providers.exec { commandLine("git", "rev-parse", "--short", "HEAD"); isIgnoreExitValue = true }
+    .standardOutput.asText.get().trim()
+}.getOrDefault("").ifEmpty { "unknown" }
+
 // The release key stays outside the repository. HOME, not user.home, so a build can point elsewhere.
 val signingFile = File(providers.environmentVariable("HOME").orElse(System.getProperty("user.home")).get())
   .resolve(".config/myra-tv/signing.properties")
@@ -26,6 +32,7 @@ android {
     targetSdk = 35
     versionCode = versionParts[0] * 10_000 + versionParts[1] * 100 + versionParts[2]
     versionName = versionText
+    buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
   }
   signingConfigs {
     if (releaseKey != null) create("release") {
@@ -50,7 +57,10 @@ android {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
   }
-  buildFeatures { compose = true }
+  buildFeatures {
+    compose = true
+    buildConfig = true
+  }
   testOptions {
     unitTests {
       isIncludeAndroidResources = true

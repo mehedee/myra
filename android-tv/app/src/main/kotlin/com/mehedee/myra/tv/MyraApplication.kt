@@ -52,7 +52,7 @@ class MyraApplication : Application() {
       snapshotFile = File(filesDir, "home-snapshot.json"),
       exportFolder = File(getExternalFilesDir(null) ?: filesDir, "exports"),
       storageFolders = listOfNotNull(filesDir, cacheDir, getDatabasePath("myra.db").parentFile),
-      catalogueCache = CatalogueCache(File(filesDir, "catalogue.cache"), versionCode),
+      catalogueCache = CatalogueCache(File(filesDir, "catalogue.cache"), versionCode, BuildConfig.GIT_COMMIT),
     )
   }
 

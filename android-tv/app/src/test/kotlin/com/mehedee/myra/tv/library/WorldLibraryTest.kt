@@ -98,10 +98,10 @@ class WorldLibraryTest {
     val feeds = record(library(data).home())
     settle()
     val feed = feeds.last()
-    // The user's own picks keep World titles.
-    assertEquals(hindiByLanguage.id, feed.hero!!.card.id)
-    assertEquals("Continue watching", feed.hero!!.eyebrow)
-    assertEquals(listOf(tamil.id), feed.rows.first { it.id == "upnext" }.items.map { it.id })
+    // The user's own picks keep World titles in their rows, but a World title is never the hero.
+    assertTrue(feed.hero!!.card.id in english.map { it.id })
+    assertEquals("Tonight's pick", feed.hero!!.eyebrow)
+    assertEquals(listOf(hindiByLanguage.id, tamil.id), feed.rows.first { it.id == "upnext" }.items.map { it.id })
     assertEquals(listOf(koreanSeries.id), feed.rows.first { it.id == "watchlist" }.items.map { it.id })
     // Everything else has none.
     for (row in feed.rows.filter { it.id != "upnext" && it.id != "watchlist" }) {
@@ -110,6 +110,18 @@ class WorldLibraryTest {
     assertTrue(feed.rows.none { it.id in setOf("lib-hindi", "lib-bangla", "lib-south-indian", "lib-korean") })
     assertEquals(english.size, feed.rows.first { it.id == "recent" }.items.size)
     assertEquals(listOf(english[0].id), feed.rows.first { it.id == "collection-c1" }.items.map { it.id })
+  }
+
+  @Test fun aResumedWorldTitleStaysInTheRowAndTheHeroIsTheFirstOtherResume() = runTest {
+    val data = FakeData(english + world)
+    data.watching.value = listOf(watching(hindiByLanguage), watching(english[2]), watching(tamil))
+    val feeds = record(library(data).home())
+    settle()
+    val feed = feeds.last()
+    assertEquals(english[2].id, feed.hero!!.card.id)
+    assertEquals("Continue watching", feed.hero!!.eyebrow)
+    // Every other resume entry keeps its place, the World ones included.
+    assertEquals(listOf(hindiByLanguage.id, tamil.id), feed.rows.first { it.id == "upnext" }.items.map { it.id })
   }
 
   @Test fun theTonightHeroIsNeverWorldAndPicksSkipWorldTitles() = runTest {

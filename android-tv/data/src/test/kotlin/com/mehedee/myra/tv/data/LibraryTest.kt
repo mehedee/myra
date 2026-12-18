@@ -61,6 +61,21 @@ class LibraryTest {
   }
 
   @Test
+  fun lastPlayedByTitleFollowsHistoryButNotTheGeneration() = runBlocking<Unit> {
+    assertEquals(emptyMap<String, Long>(), repository.lastPlayedByTitle())
+    val generation = repository.catalogueGeneration()
+    repository.saveProgress(file("Dune.2021.mkv"), 100.0, 1000.0)
+    time += 10
+    repository.saveProgress(file("Heat.1995.mkv"), 200.0, 1000.0)
+    assertEquals(setOf("movie|dune|2021", "movie|heat|1995"), repository.lastPlayedByTitle().keys)
+    assertTrue(repository.lastPlayedByTitle().getValue("movie|heat|1995") > repository.lastPlayedByTitle().getValue("movie|dune|2021"))
+    // The catalogue cannot see this change in the generation, so a launch asks for it.
+    assertEquals(generation, repository.catalogueGeneration())
+    library.db.history().clear()
+    assertEquals(emptyMap<String, Long>(), repository.lastPlayedByTitle())
+  }
+
+  @Test
   fun togglesRatingAndNotes() = runBlocking<Unit> {
     val id = "movie|dune|2021"
     repository.toggleWatchlist(id)

@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import com.mehedee.myra.tv.ui.shell.PlaybackHost
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -43,6 +44,32 @@ class NavigationTest : TvTest() {
     assertFocused(tag)
     assertEquals(left, rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.left, 1f)
   }
+
+  /** Opens a page from the rail: Left opens the rail, then Down [down] times to the entry. */
+  private fun backFromTitleKeepsGridPlace(down: Int) {
+    launch()
+    press(Key.DirectionLeft)
+    press(Key.DirectionDown, down)
+    press(Key.DirectionCenter)
+    var steps = 0
+    while (!focusedTag().startsWith("grid:") && steps++ < 6) press(Key.DirectionDown)
+    // Far enough to scroll the grid.
+    press(Key.DirectionDown, 3)
+    val tag = focusedTag()
+    assertTrue(tag, tag.startsWith("grid:"))
+    val top = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top
+    press(Key.DirectionCenter)
+    assertFalse("the title page is open", focusedTag().startsWith("grid:"))
+    back()
+    assertFocused(tag)
+    assertEquals(top, rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top, 1f)
+  }
+
+  @Test
+  fun backFromATitleKeepsTheMoviesGridPlaceAndCard() = backFromTitleKeepsGridPlace(1)
+
+  @Test
+  fun backFromATitleKeepsTheSeriesGridPlaceAndCard() = backFromTitleKeepsGridPlace(2)
 
   @Test
   fun thePlayerCoversThePageAndReturnsFocus() {

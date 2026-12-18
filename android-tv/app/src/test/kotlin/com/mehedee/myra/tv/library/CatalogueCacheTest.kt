@@ -29,7 +29,7 @@ class CatalogueCacheTest {
     return builder.build()
   }
 
-  private val stamp = CatalogueCache.Stamp(41, libraries)
+  private val stamp = CatalogueCache.Stamp(41, libraries, mapOf("s1" to "Living room\u0000http://nas.invalid/media/"))
 
   @Test fun aSavedCatalogueComesBackWithRecordsSearchSeasonsAndStamp() {
     val saved = catalogue()
@@ -51,6 +51,23 @@ class CatalogueCacheTest {
     CatalogueCache(file, 7).write(catalogue(), stamp)
     assertNull(CatalogueCache(file, 8).read())
     assertNotNull(CatalogueCache(file, 7).read())
+  }
+
+  @Test fun aRebuiltApkOfTheSameVersionIgnoresTheFile() {
+    CatalogueCache(file, 7, "abc1234").write(catalogue(), stamp)
+    assertNull("another commit may derive records differently", CatalogueCache(file, 7, "abc1235").read())
+    assertNull(CatalogueCache(file, 7).read())
+    assertNotNull(CatalogueCache(file, 7, "abc1234").read())
+  }
+
+  @Test fun aFileInTheLayoutOfTheBuildsBeforeWorldTitlesIsIgnored() {
+    CatalogueCache(file, 7).write(catalogue(), stamp)
+    val bytes = file.readBytes()
+    // The layout number follows the magic number. Fast-start-only builds wrote 1.
+    assertEquals(2, bytes[7].toInt())
+    bytes[7] = 1
+    file.writeBytes(bytes)
+    assertNull(CatalogueCache(file, 7).read())
   }
 
   @Test fun aFileCutShortIsIgnored() {
