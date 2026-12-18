@@ -177,7 +177,7 @@ class CatalogueCache(private val file: File, private val version: Int, private v
     /** The file layout. Version 1 was written by the builds before World titles; they are never read. */
     const val FORMAT = 2
     /** Raised whenever the code that derives a record changes without the layout changing. */
-    const val DERIVATION = 1
+    const val DERIVATION = 2
     const val BUFFER = 64 * 1024
     const val LIMIT = 10_000_000
   }

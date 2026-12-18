@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- After a resume that the Myra player could not honour, watching the film to the end now marks it watched and moves Up Next on. A short saved position, such as 20 seconds, that lands at the start is now noticed too, and the saved position is kept.
+- A failed or cancelled VLC run no longer touches your history. It cannot move a title's resume point or another release's.
+- If VLC refuses its player screen, Myra tries VLC's start screen once before it reports a problem. "Play from the start" now really starts at 0.
+- The World pages and the Language filter use the same language: TMDB first, else the folder or file name. A film in a Hindi, Bangla, South Indian or Korean library stays World. A dual-audio release no longer changes the language of another release of the same film.
+- TMDB lookups in the background stop before the next request, also between the seasons of a series, as soon as a film plays or indexing starts.
+- Titles that TMDB could not match under the old year and language rules, such as Blade Runner 2049, are looked up again once.
+- Below Android 12 a title without a backdrop shows its poster under a dark scrim. On newer versions only the settled poster is blurred, not both pictures of a crossfade.
 - A film's language label comes from TMDB first. A "Hindi" in a "[Dual Audio]" or "Hindi+English" name no longer makes an English film Hindi.
 - A number in a title, such as Blade Runner 2049, is no longer shown as the year. Myra uses the TMDB date, the year in brackets or the year folder.
 - A World tab lists only the libraries its own titles are in, and hides the row when there is one or none.

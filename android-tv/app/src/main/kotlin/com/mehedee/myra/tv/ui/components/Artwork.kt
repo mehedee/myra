@@ -5,9 +5,11 @@ import androidx.compose.ui.res.painterResource
 import com.mehedee.myra.tv.ui.theme.Motion
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.Build
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -100,6 +102,26 @@ fun CardArt(art: Art, size: DpSize, modifier: Modifier = Modifier) {
   }
 }
 
+/** How a poster that stands in for a missing backdrop is drawn. */
+internal enum class PosterTreatment { NONE, BLUR, SCRIM }
+
+internal object BackdropTreatment {
+  /** [Modifier.blur] does nothing below Android 12 (API 31). */
+  const val BLUR_MIN_SDK = 31
+
+  /**
+   * Only the settled poster is blurred: a blur on both layers of a crossfade is two full-screen
+   * blurs at once, which a TV cannot draw smoothly. Below API 31 the poster would show sharp and
+   * bright behind the text, so it gets a dark scrim, also during the fade.
+   */
+  fun of(blurred: Boolean, settled: Boolean, sdk: Int): PosterTreatment = when {
+    !blurred -> PosterTreatment.NONE
+    sdk < BLUR_MIN_SDK -> PosterTreatment.SCRIM
+    settled -> PosterTreatment.BLUR
+    else -> PosterTreatment.NONE
+  }
+}
+
 /**
  * Full-screen backdrop with left and bottom scrims. A new [art] is shown after focus has
  * settled for 350 ms, with a 400 ms crossfade.
@@ -111,6 +133,13 @@ fun Backdrop(art: Art?, modifier: Modifier = Modifier, compact: Boolean = false,
   LaunchedEffect(art) {
     if (shown != null && shown != art && !reduced) delay(Motion.settle)
     shown = art
+  }
+  // False from the moment a new picture is chosen until its crossfade has ended.
+  var settled by remember { mutableStateOf(true) }
+  LaunchedEffect(shown) {
+    settled = false
+    if (!reduced) delay(Motion.backdrop.toLong())
+    settled = true
   }
   Box(modifier.fillMaxSize()) {
     Crossfade(shown, animationSpec = if (reduced) snap() else tween(Motion.backdrop), label = "backdrop") { current ->
@@ -127,10 +156,12 @@ fun Backdrop(art: Art?, modifier: Modifier = Modifier, compact: Boolean = false,
                 .precision(Precision.EXACT)
                 .build()
             }
+            val treatment = BackdropTreatment.of(current.blurred, settled && current == shown, Build.VERSION.SDK_INT)
             AsyncImage(
               request, contentDescription = null, contentScale = ContentScale.Crop,
-              modifier = if (current.blurred) Modifier.fillMaxSize().blur(24.dp) else Modifier.fillMaxSize(),
+              modifier = if (treatment == PosterTreatment.BLUR) Modifier.fillMaxSize().blur(24.dp) else Modifier.fillMaxSize(),
             )
+            if (treatment == PosterTreatment.SCRIM) Box(Modifier.fillMaxSize().background(MyraColors.bg.copy(alpha = .6f)))
           }
         }
       }

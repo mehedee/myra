@@ -70,6 +70,17 @@ class CatalogueCacheTest {
     assertNull(CatalogueCache(file, 7).read())
   }
 
+  @Test fun aFileFromBeforeTheLanguageAndYearRulesChangedIsIgnored() {
+    CatalogueCache(file, 7).write(catalogue(), stamp)
+    val bytes = file.readBytes()
+    // The derivation number follows the magic, layout and app version numbers. 1 was the build before
+    // World followed the resolved language, dual audio was judged per release and years were corrected.
+    assertEquals(2, bytes[15].toInt())
+    bytes[15] = 1
+    file.writeBytes(bytes)
+    assertNull(CatalogueCache(file, 7).read())
+  }
+
   @Test fun aFileCutShortIsIgnored() {
     CatalogueCache(file, 7).write(catalogue(), stamp)
     val bytes = file.readBytes()
