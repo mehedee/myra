@@ -25,6 +25,7 @@ import com.mehedee.myra.tv.data.archive.ImportMode
 import com.mehedee.myra.tv.data.archive.ImportPreview
 import com.mehedee.myra.tv.data.db.HistoryEntity
 import com.mehedee.myra.tv.data.db.MyraDatabase
+import com.mehedee.myra.tv.data.db.ReleaseTracksEntity
 import com.mehedee.myra.tv.data.db.SQL_CHUNK
 import com.mehedee.myra.tv.data.db.SourceEntity
 import com.mehedee.myra.tv.data.db.TitleRow
@@ -358,6 +359,25 @@ class MyraRepository internal constructor(
       ),
     )
   }
+
+  /** What players found in the releases that played, for the language badges. */
+  suspend fun releaseTracks(): List<SavedReleaseTracks> = withContext(Dispatchers.IO) {
+    db.releaseTracks().all().map { SavedReleaseTracks(it.url, it.titleId, it.audio.codes(), it.subtitles.codes()) }
+  }
+
+  suspend fun saveReleaseTracks(tracks: SavedReleaseTracks) = withContext(Dispatchers.IO) {
+    db.releaseTracks().put(
+      ReleaseTracksEntity(
+        tracks.url, tracks.titleId, tracks.audio.distinct().joinToString(","), tracks.subtitles.distinct().joinToString(","),
+        clock(),
+      ),
+    )
+  }
+
+  /** Emits once, then after a release's languages are saved. The catalogue generation does not move. */
+  fun releaseTrackChanges(): Flow<Unit> = changes("release_tracks")
+
+  private fun String.codes() = split(',').filter { it.isNotBlank() }
 
   suspend fun clearTrackChoices(titleId: String) = withContext(Dispatchers.IO) { db.trackChoices().clear(titleId) }
 

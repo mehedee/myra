@@ -82,6 +82,23 @@ class LibraryTest {
   }
 
   @Test
+  fun releaseLanguagesAreKeptPerFileAndStayOutOfTheExportAndTheGeneration() = runBlocking<Unit> {
+    assertTrue(repository.releaseTracks().isEmpty())
+    val generation = repository.catalogueGeneration()
+    val dune = file("Dune.2021.mkv")
+    repository.saveReleaseTracks(SavedReleaseTracks(dune, "movie|dune|2021", listOf("en", "hi", "en"), listOf("en")))
+    repository.saveReleaseTracks(SavedReleaseTracks(file("Heat.1995.mkv"), "movie|heat|1995", listOf("en")))
+    // A later play of the same file replaces what was stored for it.
+    repository.saveReleaseTracks(SavedReleaseTracks(dune, "movie|dune|2021", listOf("hi", "en"), emptyList()))
+    val saved = repository.releaseTracks().associateBy { it.url }
+    assertEquals(listOf("hi", "en"), saved.getValue(dune).audio)
+    assertTrue(saved.getValue(dune).subtitles.isEmpty())
+    assertEquals(2, saved.size)
+    assertEquals(generation, repository.catalogueGeneration())
+    assertTrue("release_tracks" !in String(repository.exportArchive()))
+  }
+
+  @Test
   fun lastPlayedByTitleFollowsHistoryButNotTheGeneration() = runBlocking<Unit> {
     assertEquals(emptyMap<String, Long>(), repository.lastPlayedByTitle())
     val generation = repository.catalogueGeneration()

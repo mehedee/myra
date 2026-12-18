@@ -16,6 +16,8 @@ import com.mehedee.myra.tv.core.recommend.MyraMood
 import com.mehedee.myra.tv.core.recommend.MyraRecommender
 import com.mehedee.myra.tv.core.recommend.MyraViewingContext
 import com.mehedee.myra.tv.core.Title
+import com.mehedee.myra.tv.core.Version
+import com.mehedee.myra.tv.data.SavedReleaseTracks
 import com.mehedee.myra.tv.data.TitleSummary
 import com.mehedee.myra.tv.data.index.IndexProgress
 import com.mehedee.myra.tv.data.setup.SetupState
@@ -122,6 +124,9 @@ class RepositoryLibrary(
       )
     }.distinctUntilChanged()
   private var resumeSeen = emptyMap<String, Long>()
+  /** What players found in the releases that played, by file URL. The record factory reads it. */
+  private val releaseTracks = java.util.concurrent.ConcurrentHashMap<String, ReleaseTracks>()
+  private val tracksOf: (Version) -> ReleaseTracks? = { releaseTracks[it.id] }
 
   /** Orders patches against the publication of a rebuild, which must not lose them. */
   private val writing = Mutex()
@@ -147,6 +152,7 @@ class RepositoryLibrary(
         if (visible) coroutineScope {
           launch { keepBuilt() }
           launch { keepResumeFresh() }
+          launch { keepLanguagesFresh() }
         }
       }
     }
@@ -245,7 +251,8 @@ class RepositoryLibrary(
     builtSources = facts
     // Read before the data, so the saved catalogue is at least as new as this number says.
     val generation = data.catalogueGeneration().also { builtGeneration = it }
-    val builder = Catalogue.Builder(old, facts.libraries)
+    readReleaseTracks()
+    val builder = Catalogue.Builder(old, facts.libraries, tracksOf)
     val hold = PlaybackHold()
     suspend fun holdWhilePlaying() {
       hold.enter(clock())
@@ -310,7 +317,7 @@ class RepositoryLibrary(
     if (ids.isEmpty()) return@withContext
     while (true) {
       val before = catalogue.value ?: return@withContext
-      val factory = before.factory()
+      val factory = before.factory(tracksOf)
       val records = ids.mapNotNull { id -> data.title(id)?.title?.let(factory::record) }
       val done = writing.withLock {
         // Also for a rebuild that publishes after this: it replays these ids against its own factory.
@@ -323,6 +330,30 @@ class RepositoryLibrary(
         }
       }
       if (done) return@withContext
+    }
+  }
+
+  /** Reads the stored languages into the map that the record factory uses. */
+  private suspend fun readReleaseTracks(): Map<String, SavedReleaseTracks> {
+    val now = data.releaseTracks().associateBy { it.url }
+    releaseTracks.keys.retainAll(now.keys)
+    for ((url, saved) in now) releaseTracks[url] = ReleaseTracks(saved.audio, saved.subtitles)
+    return now
+  }
+
+  /**
+   * Languages that a player found in a release replace the guess from its file name on cards and title
+   * pages. A saved catalogue lags behind them, so every title with stored languages is made again once
+   * per launch; later, only the ones that changed. The database generation does not count them.
+   */
+  private suspend fun keepLanguagesFresh() {
+    var seen = emptyMap<String, SavedReleaseTracks>()
+    data.releaseTrackChanges().collect {
+      // The factory reads the map, so the languages are in it before the records are made again.
+      val now = readReleaseTracks()
+      val changed = now.values.filter { seen[it.url] != it }.map { it.titleId }.distinct()
+      seen = now
+      patch(changed)
     }
   }
 
@@ -622,7 +653,7 @@ class RepositoryLibrary(
     val metadata = title.metadata
     val series = title.kind == Kind.SERIES
     val outline = if (series) SeriesOutline(title, today()) else null
-    val record = current?.index?.record(title.id) ?: (current?.factory() ?: TitleRecordFactory()).record(title)
+    val record = current?.index?.record(title.id) ?: (current?.factory(tracksOf) ?: TitleRecordFactory().also { it.tracksOf = tracksOf }).record(title)
     val summary = TitleSummary(
       title.id, title.displayName, title.year, title.kind, title.posterUrl, metadata?.rating, title.latestDiscovered,
       metadata?.backdropUrl, metadata?.overview.orEmpty(), metadata?.genres.orEmpty(), metadata?.language.orEmpty(),

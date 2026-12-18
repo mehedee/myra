@@ -75,8 +75,9 @@ class CatalogueCacheTest {
     val bytes = file.readBytes()
     // The derivation number follows the magic, layout and app version numbers. 1 was the build before
     // World followed the resolved language, dual audio was judged per release and years were corrected.
-    assertEquals(2, bytes[15].toInt())
-    bytes[15] = 1
+    // 2 was the build before records carried audio languages, from file names or from the played tracks.
+    assertEquals(3, bytes[15].toInt())
+    bytes[15] = 2
     file.writeBytes(bytes)
     assertNull(CatalogueCache(file, 7).read())
   }

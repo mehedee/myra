@@ -39,9 +39,25 @@ internal fun Heading(title: String) {
     maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
+/**
+ * Skip Intro. It takes focus at once, so one press of OK skips. Play/Pause still pauses, and Back
+ * hides it; the player hides it after 8 s.
+ */
 @Composable
 internal fun SkipIntroButton(focusRequester: FocusRequester, onClick: () -> Unit, modifier: Modifier = Modifier) {
-  PillButton("Skip Intro", onClick, modifier.padding(start = 54.dp, top = 353.dp).width(114.dp).focusRequester(focusRequester), "»")
+  PillButton("Skip Intro", onClick, modifier.padding(start = 50.dp, top = 335.dp).focusRequester(focusRequester), "»")
+}
+
+/** Skip Credits, offered only when a marked scene follows the credits. It says why it is there. */
+@Composable
+internal fun SkipCreditsButton(focusRequester: FocusRequester, onClick: () -> Unit, modifier: Modifier = Modifier) {
+  Row(modifier.padding(start = 50.dp, top = 335.dp), verticalAlignment = Alignment.CenterVertically) {
+    PillButton("Skip Credits", onClick, Modifier.focusRequester(focusRequester), "»")
+    Text(
+      "There is a scene after the credits", Modifier.padding(start = 16.dp), color = Tokens.text, fontSize = 14.sp,
+      style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color.Black, blurRadius = 12f)),
+    )
+  }
 }
 
 @Composable
@@ -53,6 +69,8 @@ internal fun UpNextCard(
   focusRequester: FocusRequester,
   onPlayNow: () -> Unit,
   onCancel: () -> Unit,
+  /** The tracks the next item plays with, for example "English audio · English subtitles". */
+  tracksLine: String? = null,
 ) {
   Box(Modifier.fillMaxSize().filmShade().padding(horizontal = 50.dp, vertical = 33.dp)) {
     Column(Modifier.align(Alignment.BottomStart).width(420.dp).padding(bottom = 12.dp),
@@ -62,12 +80,12 @@ internal fun UpNextCard(
       current.subtitle?.let { Text(it, color = Tokens.text2, fontSize = 14.sp, maxLines = 1) }
     }
     Column(
-      Modifier.align(Alignment.BottomEnd).size(405.dp, 217.dp)
+      Modifier.align(Alignment.BottomEnd).width(405.dp)
         .background(Color(0xFA111721), RoundedCornerShape(16.dp))
         .border(1.dp, Tokens.line, RoundedCornerShape(16.dp)).padding(21.dp),
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
-        Heading("Up Next")
+        Heading(if (suspended) "Up next · paused" else "Up next in $secondsLeft s")
         Spacer(Modifier.weight(1f))
         Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
           Canvas(Modifier.fillMaxSize().padding(1.5.dp)) {
@@ -77,8 +95,6 @@ internal fun UpNextCard(
           }
           Text(secondsLeft.toString(), color = Tokens.text, fontSize = 12.sp)
         }
-        Text(if (suspended) "Paused" else "Starts in ${secondsLeft}s",
-          Modifier.padding(start = 8.dp), color = Tokens.text, fontSize = 14.sp)
       }
       Row(Modifier.padding(top = 15.dp), verticalAlignment = Alignment.CenterVertically) {
         val request = next.request
@@ -100,11 +116,13 @@ internal fun UpNextCard(
           Text(episodeName, color = Tokens.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
           if (metadata.isNotEmpty()) Text(metadata, color = Tokens.text2, fontSize = 12.sp)
+          tracksLine?.let { Text(it, color = Tokens.text2, fontSize = 12.sp, maxLines = 1) }
         }
       }
       Row(Modifier.padding(top = 19.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         PillButton("Play now", onPlayNow, Modifier.focusRequester(focusRequester).height(36.dp), "▶")
-        PillButton("Cancel", onCancel, Modifier.height(36.dp), "×")
+        // "Watch credits" says what happens next; it stops the countdown and plays nothing.
+        PillButton("Watch credits", onCancel, Modifier.height(36.dp))
       }
     }
   }

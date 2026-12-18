@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.SavedStateHandle
 import com.mehedee.myra.tv.core.BestVersionPicker
 import com.mehedee.myra.tv.core.Kind
+import com.mehedee.myra.tv.data.SavedReleaseTracks
 import com.mehedee.myra.tv.data.index.PlaybackGate
 import com.mehedee.myra.tv.library.LibraryData
 import com.mehedee.myra.tv.player.ExternalPlayer
@@ -289,6 +290,10 @@ internal class PlaybackController(
           onHoldingMedia = gate::player,
           viewing = item.viewing,
           onLanguagesChange = { languages -> scope.launch { runCatching { saveLanguages(languages) } } },
+          onTracksKnown = { url, audio, subtitles ->
+            // A failed save only means the badge keeps reading the file name.
+            scope.launch { runCatching { data?.saveReleaseTracks(SavedReleaseTracks(url, item.titleId, audio, subtitles)) } }
+          },
         )
       }
     }

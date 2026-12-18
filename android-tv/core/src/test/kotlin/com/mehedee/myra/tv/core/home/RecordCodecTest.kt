@@ -50,6 +50,7 @@ class RecordCodecTest {
     runtimeMinutes = 42, minutesNeeded = 17, lastPlayed = 1_700_000_100_000, resumePlayed = 1_700_000_200_000,
     libraries = listOf("Hindi", "Korean"), height = 2160, hasBackdrop = true, firstDiscovered = 1_600_000_000_000,
     providerId = 99_999, isOnly3D = true,
+    languages = AudioLanguages(listOf("en", "hi"), listOf("en"), multiUnnamed = false),
   )
 
   @Test

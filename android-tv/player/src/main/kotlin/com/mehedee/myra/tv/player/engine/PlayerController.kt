@@ -63,7 +63,8 @@ internal class PlayerController(
   private val trackChoices: TrackChoices = TrackChoices(),
 ) {
   private val offset = SubtitleOffset()
-  val player = PlayerEngineFactory.create(context, request, offset)
+  internal val bandwidth = BandwidthProbe(context)
+  val player = PlayerEngineFactory.create(context, request, offset, bandwidth)
   private val session = MediaSession.Builder(context, player).setId(UUID.randomUUID().toString()).build()
   private var withSubtitles = true
   private var tunneling = true

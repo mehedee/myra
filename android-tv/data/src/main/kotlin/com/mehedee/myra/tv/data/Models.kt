@@ -86,3 +86,14 @@ data class SavedTrackChoice(
   val channels: Int? = null,
   val forced: Boolean = false,
 )
+
+/**
+ * The languages that a player found in one release (a file URL) after it played: two letter codes, no
+ * duplicates. Kept on this device; it replaces the guess from the file name on cards and title pages.
+ */
+data class SavedReleaseTracks(
+  val url: String,
+  val titleId: String,
+  val audio: List<String>,
+  val subtitles: List<String> = emptyList(),
+)

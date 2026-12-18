@@ -15,9 +15,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
   entities = [
     SourceEntity::class, FileEntity::class, FolderEntity::class, TitleEntity::class,
     MetadataEntity::class, HistoryEntity::class, PersonalEntity::class, CatalogueStateEntity::class,
-    TrackChoiceEntity::class,
+    TrackChoiceEntity::class, ReleaseTracksEntity::class,
   ],
-  version = 6,
+  version = 7,
   exportSchema = true,
 )
 abstract class MyraDatabase : RoomDatabase() {
@@ -30,6 +30,7 @@ abstract class MyraDatabase : RoomDatabase() {
   abstract fun personal(): PersonalDao
   abstract fun catalogueState(): CatalogueStateDao
   abstract fun trackChoices(): TrackChoiceDao
+  abstract fun releaseTracks(): ReleaseTracksDao
 
   companion object {
     private val MIGRATION_1_2 =
@@ -85,7 +86,23 @@ abstract class MyraDatabase : RoomDatabase() {
         }
       }
 
-    val MIGRATIONS = arrayOf<Migration>(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+    /**
+     * The languages that a player found in each release it played, so that cards show real languages
+     * after the first play. A new table; nothing else changes, and the catalogue generation stays.
+     */
+    private val MIGRATION_6_7 =
+      object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `release_tracks` (`url` TEXT NOT NULL, `titleId` TEXT NOT NULL, " +
+              "`audio` TEXT NOT NULL, `subtitles` TEXT NOT NULL, `updated` INTEGER NOT NULL, PRIMARY KEY(`url`))"
+          )
+        }
+      }
+
+    val MIGRATIONS = arrayOf<Migration>(
+      MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
+    )
 
     /**
      * The tables whose changes make a saved catalogue out of date, and the columns of each that

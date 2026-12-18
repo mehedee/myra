@@ -43,13 +43,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
-import com.mehedee.myra.tv.ui.components.Backdrop
+import com.mehedee.myra.tv.ui.components.HeroBackdrop
 import com.mehedee.myra.tv.ui.components.ErrorState
 import com.mehedee.myra.tv.ui.components.MetadataLine
 import com.mehedee.myra.tv.ui.components.MyraIcons
 import com.mehedee.myra.tv.ui.components.PageSkeleton
 import com.mehedee.myra.tv.ui.components.PillButton
 import com.mehedee.myra.tv.ui.components.LandscapeTile
+import com.mehedee.myra.tv.ui.model.LanguageInfo
 import com.mehedee.myra.tv.ui.model.TitleDetail
 import com.mehedee.myra.tv.ui.shell.FocusMemory
 import com.mehedee.myra.tv.ui.shell.LocalShell
@@ -103,7 +104,7 @@ private fun Content(detail: TitleDetail, showSimilar: Boolean, from: String) {
   val row = rememberFocusMemory("more:${similar.firstOrNull()?.id}")
 
   Box(Modifier.fillMaxSize()) {
-    Backdrop(card.backdrop)
+    HeroBackdrop(card.backdrop)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 34.dp)) {
       Column(Modifier.padding(horizontal = 52.dp)) {
         ReturnLabel(from)
@@ -118,13 +119,17 @@ private fun Content(detail: TitleDetail, showSimilar: Boolean, from: String) {
         Spacer(Modifier.height(9.dp))
         MetadataLine(
           listOfNotNull(card.year?.toString(), card.lengthLabel, card.language, card.rating),
-          quality = card.quality, score = card.score,
+          quality = card.quality, score = card.score, badges = listOfNotNull(card.languages?.tag),
         )
         Spacer(Modifier.height(14.dp))
         Text(
           detail.description ?: card.synopsis, Modifier.widthIn(max = 344.dp),
           style = MyraType.body, color = MyraColors.body, maxLines = 6, overflow = TextOverflow.Ellipsis,
         )
+        card.languages?.takeIf { it.audio.isNotEmpty() || it.subtitles.isNotEmpty() }?.let {
+          Spacer(Modifier.height(14.dp))
+          LanguageLine(it)
+        }
         Spacer(Modifier.height(14.dp))
         if (detail.cast.isNotEmpty()) {
           Row {
@@ -176,6 +181,30 @@ private fun Content(detail: TitleDetail, showSimilar: Boolean, from: String) {
     }
   }
   PageFocus(memory)
+}
+
+/** Audio and subtitle languages, and which of them play by themselves. */
+@Composable
+internal fun LanguageLine(languages: LanguageInfo, modifier: Modifier = Modifier) {
+  Row(
+    modifier.testTag("languages"),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(7.dp),
+  ) {
+    if (languages.audio.isNotEmpty()) {
+      Icon(MyraIcons.audio, "Audio", Modifier.size(15.dp), tint = MyraColors.text2)
+      Text(languages.audio.joinToString(" · "), style = MyraType.label, color = MyraColors.metadata, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+    if (languages.subtitles.isNotEmpty()) {
+      Spacer(Modifier.width(3.dp))
+      Icon(MyraIcons.subtitles, "Subtitles", Modifier.size(15.dp), tint = MyraColors.text2)
+      Text(languages.subtitles.joinToString(" · "), style = MyraType.label, color = MyraColors.metadata, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+    languages.plays?.let {
+      Spacer(Modifier.width(3.dp))
+      Text(it, style = MyraType.label, color = MyraColors.text2, maxLines = 1)
+    }
+  }
 }
 
 @Composable

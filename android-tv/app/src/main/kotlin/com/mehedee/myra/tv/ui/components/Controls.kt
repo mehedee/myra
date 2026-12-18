@@ -102,6 +102,8 @@ fun MetadataLine(
   modifier: Modifier = Modifier,
   quality: String? = null,
   score: String? = null,
+  /** More badges after [quality], for example "Dual audio". */
+  badges: List<String> = emptyList(),
 ) {
   Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
     val fields = parts.filter { it.isNotBlank() }
@@ -116,12 +118,17 @@ fun MetadataLine(
         Text(score, style = MyraType.label, color = MyraColors.metadata)
       }
     }
-    if (quality != null) {
+    val tags = listOfNotNull(quality) + badges
+    if (tags.isNotEmpty()) {
       if (fields.isNotEmpty() || score != null) Dot()
-      Text(
-        quality, Modifier.border(1.dp, Color(0x80FFFFFF), MyraShapes.badge).padding(horizontal = 5.dp),
-        style = MyraType.caption, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1,
-      )
+      Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        tags.forEach { tag ->
+          Text(
+            tag, Modifier.border(1.dp, Color(0x80FFFFFF), MyraShapes.badge).padding(horizontal = 5.dp),
+            style = MyraType.caption, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1,
+          )
+        }
+      }
     }
   }
 }

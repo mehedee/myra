@@ -110,6 +110,9 @@ internal object Seek {
 internal object Buffers {
   private const val MB = 1024 * 1024
 
+  /** The most that the player reads ahead, in seconds. The Info panel shows the buffer against it. */
+  const val MAX_AHEAD_SECONDS = 30
+
   /** A quarter of the app heap, between 24 MB and 64 MB. */
   fun targetBytes(heapClassMb: Int): Int = (heapClassMb / 4).coerceIn(24, 64) * MB
 }

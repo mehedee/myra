@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
+import com.mehedee.myra.tv.player.PlaybackFacts
 import com.mehedee.myra.tv.player.PlaybackRequest
 import com.mehedee.myra.tv.player.VersionOption
 import com.mehedee.myra.tv.player.subtitles.SubtitleStyle
@@ -24,15 +25,21 @@ import com.mehedee.myra.tv.player.viewing.SleepOption
 import com.mehedee.myra.tv.player.viewing.SleepTimerState
 
 /**
- * What the Info button's panel needs to show and to act on. The Info panel gets this and calls
- * [close] to return to the buttons.
+ * What the Info button's panel needs to show and to act on. The panel calls [close] to return to the
+ * buttons. [facts] reads the live numbers when called; [versionsOpen] and [setVersionsOpen] keep the
+ * choice of version in the overlay, so that Back closes it first.
  */
-class InfoContext(
+class InfoContext internal constructor(
   val request: PlaybackRequest,
   val positionMs: Long,
   val onSwitchVersion: (VersionOption) -> Unit,
   val onPlayInVlc: () -> Unit,
   val close: () -> Unit,
+  internal val facts: () -> PlaybackFacts = { PlaybackFacts() },
+  internal val vlcInstalled: Boolean = false,
+  internal val onReconnect: () -> Unit = {},
+  internal val versionsOpen: Boolean = false,
+  internal val setVersionsOpen: (Boolean) -> Unit = {},
 )
 
 /** Everything a sheet reads and calls. Plain values, so tests can drive the sheets with no player. */
@@ -94,34 +101,8 @@ internal fun SheetHost(
         { actions.onSleep(it); state.closeSheet() },
         at.padding(start = start(QuickButton.SLEEP, 330.dp), bottom = 93.dp),
       )
-      Sheet.INFO -> Box(at.padding(start = start(QuickButton.INFO, 420.dp), bottom = 93.dp)) { info(infoContext) }
+      // The Info panel sits at the right, so the film stays in view; it places itself.
+      Sheet.INFO -> Box(Modifier.fillMaxSize()) { info(infoContext) }
     }
-  }
-}
-
-/**
- * Stands in for the Info panel until it is built. It keeps what the old options panel offered for
- * a release (the version list and VLC), so no feature is lost.
- */
-@Composable
-internal fun DefaultInfoSheet(context: InfoContext, modifier: Modifier = Modifier) {
-  val focus = remember { FocusRequester() }
-  FocusOnOpen(focus)
-  SheetSurface(modifier.width(420.dp)) {
-    SectionLabel("INFO")
-    val versions = context.request.versions
-    if (versions.size > 1) {
-      versions.forEachIndexed { index, version ->
-        val current = version.url == context.request.url
-        SheetOption(
-          version.label, null, current, { context.onSwitchVersion(version) },
-          if (index == versions.indexOfFirst { it.url == context.request.url }.coerceAtLeast(0)) Modifier.focusRequester(focus) else Modifier,
-        )
-      }
-    }
-    SheetOption(
-      "Play in VLC", null, false, context.onPlayInVlc,
-      if (versions.size <= 1) Modifier.focusRequester(focus) else Modifier,
-    )
   }
 }

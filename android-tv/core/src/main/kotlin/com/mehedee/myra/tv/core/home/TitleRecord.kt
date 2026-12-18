@@ -3,6 +3,7 @@ package com.mehedee.myra.tv.core.home
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.MediaFile
 import com.mehedee.myra.tv.core.Title
+import com.mehedee.myra.tv.core.Version
 import com.mehedee.myra.tv.core.recommend.MyraMood
 import com.mehedee.myra.tv.core.swiftCompare
 import kotlin.math.ceil
@@ -49,6 +50,8 @@ data class TitleRecord(
   val providerId: Int = 0,
   /** Every release is 3D, by its name or its library. */
   val isOnly3D: Boolean = false,
+  /** Audio and subtitle languages of the release that plays, the original language first. */
+  val languages: AudioLanguages = AudioLanguages.NONE,
 ) {
   /** The release year. */
   val year: Int? get() = traits.years.firstOrNull()?.toIntOrNull()
@@ -75,6 +78,9 @@ private fun minutes(seconds: Double): Int = ceil(seconds / 60).toInt().coerceIn(
 
 /** Builds records and shares equal lists and folder facts between them. Not thread-safe. */
 class TitleRecordFactory(private val libraryOf: (MediaFile) -> String = SourceLibraries::of) {
+  /** The real tracks of a release once it has played, from part 2; null falls back to its names. */
+  var tracksOf: (Version) -> ReleaseTracks? = { null }
+
   private val folders = HashMap<String, FolderFacts>()
   private val shared = HashMap<Any, Any>()
   private val folderKeys = HashMap<String, List<String>>()
@@ -133,6 +139,7 @@ class TitleRecordFactory(private val libraryOf: (MediaFile) -> String = SourceLi
       providerId = metadata?.providerId ?: 0,
       isOnly3D = title.versions.isNotEmpty() &&
         title.versions.all { ReleaseFacts.is3D(it) || libraryOf(it.media) == SourceLibraries.THREE_D },
+      languages = share(AudioLanguageParser.forTitle(title, traits.language, tracksOf)),
     )
   }
 }

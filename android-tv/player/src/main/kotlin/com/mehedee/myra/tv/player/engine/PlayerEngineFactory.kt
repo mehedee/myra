@@ -69,19 +69,19 @@ internal object PlayerEngineFactory {
     else DecoderOrder.video(decoders, { it.hardwareAccelerated }, { it.softwareOnly })
   }
 
-  fun create(context: Context, request: PlaybackRequest, offset: SubtitleOffset): ExoPlayer {
+  fun create(context: Context, request: PlaybackRequest, offset: SubtitleOffset, bandwidth: BandwidthProbe): ExoPlayer {
     val heapClass = context.getSystemService(ActivityManager::class.java).memoryClass
     // 4K releases run at 40 to 80 Mbit/s. The byte cap, not the time target, limits them,
     // so the buffer never grows past a quarter of the heap. A LAN source refills quickly.
     val loadControl = DefaultLoadControl.Builder()
-      .setBufferDurationsMs(15_000, 30_000, 1_500, 3_000)
+      .setBufferDurationsMs(15_000, Buffers.MAX_AHEAD_SECONDS * 1000, 1_500, 3_000)
       .setTargetBufferBytes(Buffers.targetBytes(heapClass))
       .setPrioritizeTimeOverSizeThresholds(false)
       .setBackBuffer(0, false)
       .build()
 
     val httpSource = OkHttpDataSource.Factory(http).setDefaultRequestProperties(request.httpHeaders)
-    val sources = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, httpSource))
+    val sources = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, httpSource).setTransferListener(bandwidth))
 
     // Audio passthrough comes from the default audio sink, which reads the TV's (or
     // receiver's) capabilities.
@@ -92,6 +92,7 @@ internal object PlayerEngineFactory {
     return ExoPlayer.Builder(context, renderers)
       .setMediaSourceFactory(sources)
       .setLoadControl(loadControl)
+      .setBandwidthMeter(bandwidth.meter)
       .setTrackSelector(DefaultTrackSelector(context))
       .setAudioAttributes(
         AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),

@@ -21,6 +21,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.onNodeWithTag
+import com.mehedee.myra.tv.player.VersionOption
 import androidx.compose.ui.test.onNodeWithText
 import com.mehedee.myra.tv.R
 import com.mehedee.myra.tv.player.PlaybackRequest
@@ -83,6 +84,8 @@ class PlayerOverlayTest : TvTest() {
   private var exits2 = 0
   private val timer = SleepTimer { clock }
   private var sleepState by mutableStateOf<SleepTimerState>(SleepTimerState.Off)
+  private var versions = emptyList<VersionOption>()
+  private val switched = mutableListOf<String>()
   private val state = OverlayState()
 
   private fun setUp(scrub: Scrub? = null, positionMs: Long = 1_302_000L) {
@@ -137,7 +140,11 @@ class PlayerOverlayTest : TvTest() {
           }
           SheetHost(
             state, request, tracks, remembered, languages, delayMs, style, speed, sleepState, null, positionMs, 2_640_000L, clock,
-            actions, { DefaultInfoSheet(it) }, InfoContext(request, positionMs, {}, {}, state::closeSheet),
+            actions, { DefaultInfoSheet(it) },
+            InfoContext(
+              request.copy(versions = versions), positionMs, { switched += it.id }, {}, state::closeSheet,
+              vlcInstalled = true, versionsOpen = state.versionsOpen, setVersionsOpen = { state.versionsOpen = it },
+            ),
           )
         }
       }
@@ -304,11 +311,44 @@ class PlayerOverlayTest : TvTest() {
     rule.onNodeWithText("Play in VLC").assertIsFocused()
   }
 
+  @Test fun infoVersionOpensTheListAndBackClosesTheListBeforeTheSheet() {
+    versions = listOf(VersionOption("a", "2160p · HDR10", "u1"), VersionOption("b", "1080p", "u2"))
+    setUp()
+    state.open(Sheet.INFO)
+    rule.onNodeWithTag("info:VERSION").assertIsFocused()
+    press(Key.DirectionCenter)
+    rule.onNodeWithTag("versions").assertExists()
+    assertTrue(state.versionsOpen)
+    assertTrue(state.back())
+    assertFalse(state.versionsOpen)
+    assertEquals(Sheet.INFO, state.sheet)
+    rule.onNodeWithTag("info").assertExists()
+    assertTrue(state.back())
+    assertEquals(null, state.sheet)
+  }
+
+  @Test fun pickingAVersionInTheListSwitchesToIt() {
+    versions = listOf(VersionOption("a", "2160p · HDR10", "u1"), VersionOption("b", "1080p", "u2"))
+    setUp()
+    state.open(Sheet.INFO)
+    press(Key.DirectionCenter)
+    press(Key.DirectionDown)
+    press(Key.DirectionCenter)
+    assertEquals(listOf("b"), switched)
+  }
+
   // ---- Screenshots ----
 
   @Test fun seekFrame() {
     setUp(scrub = Scrub(fromMs = 1_302_000L, toMs = 1_570_000L))
     shot("player_seek")
+  }
+
+  @Test fun infoSheetFrame() {
+    versions = listOf(VersionOption("a", "2160p · HDR10", "u1"), VersionOption("b", "1080p", "u2"))
+    setUp()
+    state.open(Sheet.INFO)
+    shot("player_info")
   }
 
   @Test fun quickButtonsFrame() {

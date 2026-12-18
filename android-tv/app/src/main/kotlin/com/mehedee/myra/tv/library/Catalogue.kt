@@ -2,6 +2,8 @@ package com.mehedee.myra.tv.library
 
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.Title
+import com.mehedee.myra.tv.core.Version
+import com.mehedee.myra.tv.core.home.ReleaseTracks
 import com.mehedee.myra.tv.core.home.HomeCatalogueIndex
 import com.mehedee.myra.tv.core.home.SourceLibraries
 import com.mehedee.myra.tv.core.home.TitleRecord
@@ -24,7 +26,7 @@ internal class Catalogue private constructor(
   ) : this(index, Keys(search), seasons, libraries)
 
   /** A record factory that files titles as this catalogue does. */
-  fun factory() = factory(libraries)
+  fun factory(tracksOf: (Version) -> ReleaseTracks? = { null }) = factory(libraries, tracksOf)
 
   /** Shared by every patched copy, so that one release frees the keys for all of them. */
   private class Keys(@Volatile var search: FuzzySearchIndex?)
@@ -51,8 +53,13 @@ internal class Catalogue private constructor(
    * Records that did not change since [previous] are taken from it, so a rebuild holds one copy of
    * them, not two.
    */
-  class Builder(private var previous: Catalogue? = null, private val libraries: Map<String, String> = emptyMap()) {
-    private val factory = factory(libraries)
+  class Builder(
+    private var previous: Catalogue? = null,
+    private val libraries: Map<String, String> = emptyMap(),
+    /** The languages that players found in releases that played; a release without them is read by name. */
+    tracksOf: (Version) -> ReleaseTracks? = { null },
+  ) {
+    private val factory = factory(libraries, tracksOf)
     private val records = ArrayList<TitleRecord>()
     private val search = FuzzySearchIndex.Builder()
     private val seasons = HashMap<String, Int>()
@@ -94,8 +101,8 @@ internal class Catalogue private constructor(
   }
 
   companion object {
-    private fun factory(libraries: Map<String, String>) =
-      TitleRecordFactory { libraries[it.sourceId] ?: SourceLibraries.of(it) }
+    private fun factory(libraries: Map<String, String>, tracksOf: (Version) -> ReleaseTracks? = { null }) =
+      TitleRecordFactory { libraries[it.sourceId] ?: SourceLibraries.of(it) }.also { it.tracksOf = tracksOf }
 
     /** Display name, parsed names and about two dozen file names per title. */
     const val SEARCH_NAMES = 27

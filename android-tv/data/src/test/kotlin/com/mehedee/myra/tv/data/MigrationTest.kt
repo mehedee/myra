@@ -8,6 +8,7 @@ import com.mehedee.myra.tv.data.db.HistoryEntity
 import com.mehedee.myra.tv.data.db.MetadataEntity
 import com.mehedee.myra.tv.data.db.MyraDatabase
 import com.mehedee.myra.tv.data.db.PersonalEntity
+import com.mehedee.myra.tv.data.db.ReleaseTracksEntity
 import com.mehedee.myra.tv.data.db.TitleEntity
 import com.mehedee.myra.tv.data.db.TrackChoiceEntity
 import java.io.File
@@ -94,7 +95,7 @@ class MigrationTest {
         val expected = before.getValue(table).map { if (table == "sources") it + ("library" to null) else it }
         assertEquals(table, expected, rows(db.query("SELECT * FROM $table ORDER BY rowid", null)))
       }
-      assertEquals(6, db.openHelper.readableDatabase.version)
+      assertEquals(7, db.openHelper.readableDatabase.version)
     } finally {
       db.close()
     }
@@ -144,7 +145,7 @@ class MigrationTest {
     val db = MyraDatabase.open(context)
     try {
       for (table in tables) assertEquals(table, before.getValue(table), rows(db.query("SELECT * FROM $table ORDER BY rowid", null)))
-      assertEquals(6, db.openHelper.readableDatabase.version)
+      assertEquals(7, db.openHelper.readableDatabase.version)
       val start = generation(db)!!
       // Every change to what the catalogue holds moves the number; playback and personal data do not.
       db.titles().upsert(listOf(TitleEntity("movie|heat|1995", "Heat", "1995", "movie", "heat", 0)))
@@ -180,7 +181,7 @@ class MigrationTest {
 
     val db = MyraDatabase.open(context)
     try {
-      assertEquals(6, db.openHelper.readableDatabase.version)
+      assertEquals(7, db.openHelper.readableDatabase.version)
       // The failed match is due now, ahead of its old retry time; a row that never failed (Heat) is not queued.
       assertEquals(listOf("movie|blade runner|2049", "movie|dune|2021"), db.titles().needingMetadata(1_000, 10).sorted())
       assertEquals(7, db.metadata().get("movie|dune|2021")!!.providerId)
@@ -211,7 +212,7 @@ class MigrationTest {
 
     val db = MyraDatabase.open(context)
     try {
-      assertEquals(6, db.openHelper.readableDatabase.version)
+      assertEquals(7, db.openHelper.readableDatabase.version)
       for (table in tables) assertEquals(table, before.getValue(table), rows(db.query("SELECT * FROM $table ORDER BY rowid", null)))
       // The new table starts empty and works.
       assertTrue(db.trackChoices().forTitle("series|show|").isEmpty())
@@ -223,6 +224,44 @@ class MigrationTest {
       assertTrue(saved[1].off)
       db.trackChoices().clear("series|show|")
       assertTrue(db.trackChoices().forTitle("series|show|").isEmpty())
+    } finally {
+      db.close()
+    }
+  }
+
+  @Test
+  fun version6GainsTheReleaseTracksTableAndKeepsEverything() = runBlocking<Unit> {
+    val context: Context = ApplicationProvider.getApplicationContext()
+    val file = context.getDatabasePath("myra.db").apply { parentFile!!.mkdirs() }
+    var before = emptyMap<String, List<Map<String, String?>>>()
+    var picks = emptyList<Map<String, String?>>()
+    create(file, version = 6) { db ->
+      db.execSQL(
+        "INSERT INTO sources (id, name, url, position, failedFolders, consecutiveFailures, library) " +
+          "VALUES ('s', 'Media', 'http://x/', 0, 0, 0, 'Hindi')"
+      )
+      db.execSQL("INSERT INTO titles VALUES ('movie|dune|2021', 'Dune', '2021', 'movie', 'dune', 4)")
+      db.execSQL("INSERT INTO history VALUES ('http://x/a/Dune.2021.mkv', 61.5, 9000, 12)")
+      db.execSQL("INSERT INTO personal VALUES ('watchlist', '[\"movie|dune|2021\"]')")
+      db.execSQL("INSERT INTO track_choices VALUES ('movie|dune|2021', 0, 0, 'hi', 'Hindi', 'Dolby Digital', 6, 0, 5)")
+      before = tables.associateWith { rows(db.rawQuery("SELECT * FROM $it ORDER BY rowid", null)) }
+      picks = rows(db.rawQuery("SELECT * FROM track_choices", null))
+    }
+
+    val db = MyraDatabase.open(context)
+    try {
+      assertEquals(7, db.openHelper.readableDatabase.version)
+      for (table in tables) assertEquals(table, before.getValue(table), rows(db.query("SELECT * FROM $table ORDER BY rowid", null)))
+      assertEquals(picks, rows(db.query("SELECT * FROM track_choices", null)))
+      // The new table starts empty and works; saving languages does not make the catalogue out of date.
+      assertTrue(db.releaseTracks().all().isEmpty())
+      val generation = generation(db)
+      db.releaseTracks().put(ReleaseTracksEntity("http://x/a/Dune.2021.mkv", "movie|dune|2021", "en", "", 5))
+      db.releaseTracks().put(ReleaseTracksEntity("http://x/a/Dune.2021.mkv", "movie|dune|2021", "en,hi", "en", 6))
+      val saved = db.releaseTracks().all().single()
+      assertEquals("en,hi", saved.audio)
+      assertEquals("en", saved.subtitles)
+      assertEquals(generation, generation(db))
     } finally {
       db.close()
     }

@@ -42,10 +42,12 @@ import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Text
 import androidx.compose.ui.platform.testTag
 import com.mehedee.myra.tv.player.engine.PlayerController
+import com.mehedee.myra.tv.player.engine.playbackFacts
 import com.mehedee.myra.tv.player.subtitles.applyStyle
 import com.mehedee.myra.tv.player.viewing.SleepTimerState
 import com.mehedee.myra.tv.player.viewing.StillWatchingState
 import com.mehedee.myra.tv.player.viewing.ViewingSession
+import com.mehedee.myra.tv.player.tracks.NextTracks
 import com.mehedee.myra.tv.player.tracks.PreferredLanguages
 import com.mehedee.myra.tv.player.ui.ControlsOverlay
 import com.mehedee.myra.tv.player.ui.DefaultInfoSheet
@@ -57,6 +59,8 @@ import com.mehedee.myra.tv.player.ui.Scrub
 import com.mehedee.myra.tv.player.ui.Sheet
 import com.mehedee.myra.tv.player.ui.SheetActions
 import com.mehedee.myra.tv.player.ui.SheetHost
+import com.mehedee.myra.tv.player.ui.SkipHost
+import com.mehedee.myra.tv.player.ui.rememberSkipState
 import com.mehedee.myra.tv.player.ui.StillWatchingPrompt
 import com.mehedee.myra.tv.player.ui.Zone
 import com.mehedee.myra.tv.player.ui.sleepValue
@@ -89,7 +93,8 @@ private const val VLC_REFUSED = "VLC could not open this file."
  *
  * [onLanguagesChange] reports the "Prefer English audio" switch in the Audio menu. The caller saves
  * it; it applies to the next title that starts. [info] draws the Info button's panel; the default
- * lists the versions and "Play in VLC" until the Info panel replaces it.
+ * shows the playback health, the versions and "Play in VLC". [onTracksKnown] reports the audio and subtitle
+ * languages (two letter codes) that the player found in a file, so that cards can show them after the first play.
  */
 @Composable
 fun PlayerScreen(
@@ -104,6 +109,7 @@ fun PlayerScreen(
   onHoldingMedia: (Boolean) -> Unit = {},
   viewing: ViewingSession = remember { ViewingSession(initialStyle = preferences.subtitleStyle) },
   onLanguagesChange: (PreferredLanguages) -> Unit = {},
+  onTracksKnown: (url: String, audio: List<String>, subtitles: List<String>) -> Unit = { _, _, _ -> },
   info: @Composable (InfoContext) -> Unit = { DefaultInfoSheet(it) },
 ) {
   val context = LocalContext.current
@@ -267,15 +273,29 @@ fun PlayerScreen(
     overlay.sheet == null && (inUpNextWindow || ended)
   val showStillWatching = betweenEpisodes && stillWatching == StillWatchingState.PROMPT
   val showUpNext = betweenEpisodes && !showStillWatching
-  val intro = current.introRange
-  val inIntro by remember(active, intro) {
+  // Skip Intro or Skip Credits: focused at once, hidden after 8 s, brought back by showing the controls.
+  val offer by remember(active, current, next, upNextCancelled) {
     derivedStateOf {
-      intro != null && active != null && active.positionMs >= intro.first && active.positionMs < intro.last
+      if (active == null) null
+      else Skip.offer(
+        active.positionMs, active.durationMs, current.introRange, current.creditsStartMs, current.chapterMarks,
+        upNextShows = next != null && !upNextCancelled,
+      )
     }
   }
-  val showSkipIntro = inIntro && !showUpNext && message == null
-  var skipFocused by remember(showSkipIntro) { mutableStateOf(false) }
+  val skipState = rememberSkipState(offer)
+  val skipBlocked = showUpNext || showStillWatching || message != null
+  val showSkip = skipState.visible(offer, blocked = skipBlocked)
   var countdownHeld by remember(showUpNext) { mutableStateOf(false) }
+
+  // The languages that the player found in this file, so cards can show them after the first play.
+  val knownTracks by rememberUpdatedState(onTracksKnown)
+  val audioLanguages = tracks.audio.mapNotNull { it.language }.distinct()
+  val subtitleLanguages = tracks.subtitles.mapNotNull { it.language }.distinct()
+  val playingUrl = active?.request?.url
+  LaunchedEffect(playingUrl, audioLanguages, subtitleLanguages) {
+    if (playingUrl != null && audioLanguages.isNotEmpty()) knownTracks(playingUrl, audioLanguages, subtitleLanguages)
+  }
 
   LaunchedEffect(active) {
     while (active != null) {
@@ -329,7 +349,7 @@ fun PlayerScreen(
   val upNext = remember { FocusRequester() }
   val still = remember { FocusRequester() }
   val dialog = remember { FocusRequester() }
-  LaunchedEffect(overlay, overlay.sheet, overlay.zone, overlay.visible, showUpNext, showStillWatching, skipFocused, message) {
+  LaunchedEffect(overlay, overlay.sheet, overlay.zone, overlay.visible, showUpNext, showStillWatching, showSkip, message) {
     withFrameNanos {} // Wait until the target is placed.
     val target = when {
       message != null -> dialog
@@ -337,13 +357,19 @@ fun PlayerScreen(
       // A menu places its own focus when it opens.
       overlay.sheet != null -> return@LaunchedEffect
       showUpNext -> upNext
-      skipFocused -> skip
+      // The quick buttons keep focus when they are in use; otherwise a visible skip button has it.
+      overlay.visible && overlay.zone == Zone.BUTTONS -> overlay.focusTarget() ?: overlay.root
+      showSkip -> skip
       else -> overlay.focusTarget() ?: overlay.root
     }
     runCatching { target.requestFocus() }
   }
 
-  fun show() = overlay.show()
+  fun show() {
+    overlay.show()
+    // Showing the controls brings a hidden skip button back and starts its 8 s again.
+    skipState.reveal()
+  }
 
   fun scrub(direction: Int, repeat: Int) {
     val player = controller ?: return
@@ -359,18 +385,27 @@ fun PlayerScreen(
     show()
   }
 
-  /** One press closes what is open or hides the controls; otherwise it leaves. */
+  /** One press closes what is open or hides the controls; otherwise it leaves. See [PlayerBack]. */
   fun back() {
-    when {
-      message != null -> exit()
+    val step = PlayerBack.step(
+      error = message != null,
       // "Stop here": nothing plays on without an answer.
-      showStillWatching -> exit()
-      showUpNext -> upNextCancelled = true
-      overlay.sheet != null -> overlay.closeSheet()
+      stillWatching = showStillWatching,
+      upNext = showUpNext,
+      versionsOpen = overlay.versionsOpen,
+      sheetOpen = overlay.sheet != null,
+      scrubbing = scrubMs != null,
+      skipShown = showSkip,
+      controlsShown = overlay.visible && controller != null,
+    )
+    when (step) {
+      BackStep.CANCEL_UP_NEXT -> upNextCancelled = true
+      BackStep.CLOSE_VERSIONS, BackStep.CLOSE_SHEET -> overlay.back()
       // Back while the remote holds a seek: stay at the old place.
-      scrubMs != null -> { scrubMs = null; scrubFromMs = null }
-      overlay.visible && controller != null -> overlay.back()
-      else -> exit()
+      BackStep.CANCEL_SCRUB -> { scrubMs = null; scrubFromMs = null }
+      BackStep.HIDE_SKIP -> skipState.hide()
+      BackStep.HIDE_CONTROLS -> overlay.back()
+      BackStep.EXIT -> exit()
     }
   }
 
@@ -423,15 +458,13 @@ fun PlayerScreen(
             val direction = if (code == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
             if (down) scrub(direction, event.repeatCount) else commitScrub()
           }
-          KeyEvent.KEYCODE_DPAD_DOWN -> if (press) {
-            if (skipFocused) skipFocused = false else overlay.down()
-          }
+          KeyEvent.KEYCODE_DPAD_DOWN -> if (press) overlay.down()
           KeyEvent.KEYCODE_DPAD_UP -> if (press) {
-            if (inButtons) overlay.up() else { skipFocused = showSkipIntro; show() }
+            if (inButtons) overlay.up() else show()
           }
           KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-            // A focused Skip Intro, Up Next or quick button takes OK itself.
-            if (skipFocused || inButtons) return false
+            // A visible skip button, Up Next or a quick button takes OK itself. Play/Pause above always pauses.
+            if (showSkip || inButtons) return false
             if (press) { player.togglePlay(); show() }
           }
           else -> return false
@@ -503,13 +536,14 @@ fun PlayerScreen(
       if (active?.isBuffering == true && message == null) {
         Text("Loading…", color = Color.White, modifier = Modifier.align(Alignment.Center))
       }
-      if (showSkipIntro && intro != null) {
-        SkipIntroButton(
-          focusRequester = skip,
-          onClick = { controller?.seekTo(intro.last); show() },
-          modifier = Modifier.focusProperties { canFocus = overlay.sheet == null },
-        )
-      }
+      SkipHost(
+        state = skipState,
+        offer = offer,
+        blocked = skipBlocked,
+        focusBlocked = overlay.sheet != null || (overlay.visible && overlay.zone == Zone.BUTTONS),
+        focusRequester = skip,
+        onSkip = { target -> controller?.seekTo(target.targetMs); show() },
+      )
       if (showUpNext) {
         UpNextCard(
           current = current,
@@ -519,6 +553,7 @@ fun PlayerScreen(
           focusRequester = upNext,
           onPlayNow = { playNext() },
           onCancel = { upNextCancelled = true },
+          tracksLine = NextTracks.line(viewing.trackChoices.current, languages, tracks),
         )
       }
       if (overlay.sheet != null && active != null && message == null && !showStillWatching) {
@@ -561,6 +596,11 @@ fun PlayerScreen(
               if (!openInVlc()) Toast.makeText(context, VLC_MISSING, Toast.LENGTH_LONG).show()
             },
             close = overlay::closeSheet,
+            facts = { active.playbackFacts(context) },
+            vlcInstalled = vlc.isInstalled,
+            onReconnect = { active.retry() },
+            versionsOpen = overlay.versionsOpen,
+            setVersionsOpen = { overlay.versionsOpen = it },
           ),
         )
       }

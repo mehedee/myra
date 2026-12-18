@@ -176,6 +176,19 @@ data class TrackChoiceEntity(
   val updated: Long,
 )
 
+/**
+ * The audio and subtitle languages that a player found in one release after it played, as two letter
+ * codes joined by commas ("en,hi"). One row for each file URL. This device only: not part of an export.
+ */
+@Entity(tableName = "release_tracks")
+data class ReleaseTracksEntity(
+  @PrimaryKey val url: String,
+  val titleId: String,
+  val audio: String,
+  val subtitles: String,
+  val updated: Long,
+)
+
 /** A title with the TMDB columns the catalogue needs and none of the large JSON ones. */
 data class CatalogueRow(
   val id: String,

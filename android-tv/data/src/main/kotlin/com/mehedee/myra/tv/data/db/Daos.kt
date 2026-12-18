@@ -228,3 +228,9 @@ interface TrackChoiceDao {
   @Upsert suspend fun put(choice: TrackChoiceEntity)
   @Query("DELETE FROM track_choices WHERE titleId = :titleId") suspend fun clear(titleId: String)
 }
+
+@Dao
+interface ReleaseTracksDao {
+  @Query("SELECT * FROM release_tracks") suspend fun all(): List<ReleaseTracksEntity>
+  @Upsert suspend fun put(tracks: ReleaseTracksEntity)
+}

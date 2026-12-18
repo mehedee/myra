@@ -28,6 +28,9 @@ internal class OverlayState {
   var sheet by mutableStateOf<Sheet?>(null)
   var lastButton by mutableStateOf(QuickButton.AUDIO)
 
+  /** The list of versions inside the Info sheet is open. Back closes it before the sheet. */
+  var versionsOpen by mutableStateOf(false)
+
   /** Counts presses, so the auto-hide timer starts again. */
   var interaction by mutableIntStateOf(0)
 
@@ -78,16 +81,18 @@ internal class OverlayState {
   }
 
   fun closeSheet() {
+    versionsOpen = false
     sheet = null
     zone = Zone.BUTTONS
     show()
   }
 
   /**
-   * One Back press: closes a sheet and returns to its button; else hides the controls. False when
+   * One Back press: closes the version list, or a sheet and returns to its button; else hides the controls. False when
    * nothing here was open, so the caller can leave the player.
    */
   fun back(): Boolean = when {
+    versionsOpen -> { versionsOpen = false; true }
     sheet != null -> { closeSheet(); true }
     visible -> { visible = false; zone = Zone.SEEK; true }
     else -> false

@@ -19,6 +19,7 @@ import com.mehedee.myra.tv.ui.model.SeasonInfo
 import com.mehedee.myra.tv.ui.model.TitleCard
 import com.mehedee.myra.tv.ui.model.TitleDetail
 import com.mehedee.myra.tv.ui.model.TitleKind
+import com.mehedee.myra.tv.ui.model.LanguageInfo
 import com.mehedee.myra.tv.ui.model.VersionInfo
 import com.mehedee.myra.tv.ui.model.pickMoods
 import kotlinx.coroutines.flow.Flow
@@ -118,7 +119,12 @@ class SampleLibrary : LibraryUiSource, RatingWriter {
         synopsis = "One astronaut has a final chance to bring the lost crew of the Kepler home.",
         backdrop = art(R.drawable.sample_orbit), tile = art(R.drawable.sample_orbit_tile),
         poster = art(R.drawable.sample_orbit_poster),
+        languages = LanguageInfo(
+          badge = "English · Hindi", audio = listOf("English", "Hindi"), subtitles = listOf("English", "Bangla"),
+          plays = "Plays in English", tag = "Dual audio",
+        ),
       )
+      "Paper Lanterns" -> base.copy(languages = LanguageInfo(badge = "Dual audio", tag = "Dual audio"))
       "Monsoon Letters" -> featured.copy(
         genre = "Romance", lengthLabel = "1h 38m", score = "8.1",
         synopsis = "When a letter arrives twenty years late, two old friends retrace a rainy summer through Dhaka.",
@@ -128,6 +134,7 @@ class SampleLibrary : LibraryUiSource, RatingWriter {
       "North of Winter" -> featured.copy(
         backdrop = art(R.drawable.sample_winter), tile = art(R.drawable.sample_winter_tile),
         poster = art(R.drawable.sample_winter_poster),
+        languages = LanguageInfo(badge = "English + 2", audio = listOf("English", "Hindi", "Tamil"), tag = "Multi audio"),
       )
       "Winter in Dhaka" -> featured.copy(
         language = "Bangla", backdrop = art(R.drawable.sample_letters),

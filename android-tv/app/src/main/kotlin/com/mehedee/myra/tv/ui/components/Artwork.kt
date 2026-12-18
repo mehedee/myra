@@ -59,7 +59,7 @@ private const val BACKDROP_MAX_WIDTH = 1280
 private const val BACKDROP_MAX_HEIGHT = 720
 
 /** Stable, flat bands for unmatched titles. Only build brushes when the bounds change. */
-private fun Modifier.placeholderArt(art: Art) = drawWithCache {
+internal fun Modifier.placeholderArt(art: Art) = drawWithCache {
   val start = Color(art.startColor)
   val end = Color(art.endColor)
   val dx = size.width + .404f * size.height

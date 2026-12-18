@@ -9,6 +9,7 @@ import com.mehedee.myra.tv.data.ContinueWatching
 import com.mehedee.myra.tv.data.MatchCandidate
 import com.mehedee.myra.tv.data.MyraRepository
 import com.mehedee.myra.tv.data.Reaction
+import com.mehedee.myra.tv.data.SavedReleaseTracks
 import com.mehedee.myra.tv.data.SavedTrackChoice
 import com.mehedee.myra.tv.data.Source
 import com.mehedee.myra.tv.data.TitleDetail
@@ -18,6 +19,7 @@ import com.mehedee.myra.tv.data.setup.SetupState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 
 /** The part of [MyraRepository] the screens need, so that tests can stand in for it. */
 interface LibraryData {
@@ -76,6 +78,11 @@ interface LibraryData {
   /** The audio and subtitle picks remembered for a title; for a series they hold for all its episodes. */
   suspend fun trackChoices(titleId: String): List<SavedTrackChoice> = emptyList()
   suspend fun saveTrackChoice(titleId: String, choice: SavedTrackChoice) {}
+  /** The languages that players found in the releases that played, for the language badges. */
+  suspend fun releaseTracks(): List<SavedReleaseTracks> = emptyList()
+  suspend fun saveReleaseTracks(tracks: SavedReleaseTracks) {}
+  /** Emits once, then after the languages of a release are saved. */
+  fun releaseTrackChanges(): Flow<Unit> = emptyFlow()
   fun setupHost(): SetupHost
 }
 
@@ -141,6 +148,9 @@ class RepositoryData(private val repository: MyraRepository) : LibraryData {
   override suspend fun trackChoices(titleId: String) = repository.trackChoices(titleId)
   override suspend fun saveTrackChoice(titleId: String, choice: SavedTrackChoice) =
     repository.saveTrackChoice(titleId, choice)
+  override suspend fun releaseTracks() = repository.releaseTracks()
+  override suspend fun saveReleaseTracks(tracks: SavedReleaseTracks) = repository.saveReleaseTracks(tracks)
+  override fun releaseTrackChanges() = repository.releaseTrackChanges()
 
   override fun setupHost(): SetupHost = repository.setupServer().let { server ->
     object : SetupHost {
