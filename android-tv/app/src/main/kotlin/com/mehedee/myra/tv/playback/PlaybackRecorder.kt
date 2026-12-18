@@ -43,6 +43,8 @@ internal class PlaybackRecorder(
     val result: PlaybackResult? = null,
     val session: Long = 0,
     val done: CompletableDeferred<Unit>? = null,
+    /** Completes with whether the result was saved (or needed no saving). */
+    val saved: CompletableDeferred<Boolean>? = null,
   )
 
   private val queue = Channel<Job>(Channel.UNLIMITED)
@@ -52,13 +54,17 @@ internal class PlaybackRecorder(
   init {
     scope.launch {
       for (job in queue) {
+        var ok = true
         try {
           job.result?.let { save(job.titleId, it, job.session) }
         } catch (error: CancellationException) {
+          job.saved?.complete(false)
           throw error
         } catch (_: Exception) {
           // A lost position must not stop the ones that follow.
+          ok = false
         }
+        job.saved?.complete(ok)
         job.done?.complete(Unit)
       }
     }
@@ -67,6 +73,13 @@ internal class PlaybackRecorder(
   /** [session] grows with each playback; an older one never overwrites a newer one's save. */
   fun record(titleId: String, result: PlaybackResult, session: Long = 0) {
     queue.trySend(Job(titleId, result, session))
+  }
+
+  /** Saves like [record] and returns whether the save succeeded. A caller deletes its own backup only on true. */
+  suspend fun recordDurably(titleId: String, result: PlaybackResult, session: Long = 0): Boolean {
+    val saved = CompletableDeferred<Boolean>()
+    queue.trySend(Job(titleId, result, session, saved = saved))
+    return saved.await()
   }
 
   /** Returns when everything recorded so far is saved. */

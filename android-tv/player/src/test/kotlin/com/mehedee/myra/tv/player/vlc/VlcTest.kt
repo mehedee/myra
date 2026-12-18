@@ -105,7 +105,8 @@ class VlcTest {
     r.onMetadata("Dune", null, 600_000)
     r.onState(PlaybackState.STATE_PLAYING, 10_000, 1f, 2_000, now = 2_000)
     r.onState(PlaybackState.STATE_PAUSED, 50_000, 1f, 4_000, now = 4_000)
-    assertEquals(snap(50_000, 600_000, false, 4_000), r.snapshot())
+    // The 2 s between the two updates were playing time.
+    assertEquals(snap(50_000, 600_000, false, 4_000).copy(playedMs = 2_000), r.snapshot())
   }
 
   @Test fun aStopIgnoresVlcsResetToZeroAndFreezesAPlayingPosition() {
@@ -152,7 +153,7 @@ class VlcTest {
 
   @Test fun theSessionMatchesByTitleOrUri() {
     assertTrue(VlcMatch.matches("Dune", "http://tv/Dune.mkv", "dune", null)!!)
-    assertTrue(VlcMatch.matches("Other", "http://tv/Dune%202021.mkv", null, "http://tv/Dune%202021.mkv?x=1")!!)
+    assertTrue(VlcMatch.matches("Other", "http://tv/Dune%202021.mkv", null, "http://tv/Dune 2021.mkv")!!)
     assertTrue(VlcMatch.matches("Other", "http://tv/Dune%202021.mkv", "Dune 2021.mkv", null)!!)
     assertFalse(VlcMatch.matches("Dune", "http://tv/Dune.mkv", "Arrival", "http://tv/Arrival.mkv")!!)
     assertNull(VlcMatch.matches("Dune", "http://tv/Dune.mkv", null, ""))
@@ -183,5 +184,110 @@ class VlcTest {
     var fallback = 0
     assertTrue(VlcLaunch.start({}, { fallback++ }))
     assertEquals(0, fallback)
+  }
+
+  // --- Finding 1: episodes share the series title.
+  @Test fun aSessionOfAnotherEpisodeIsNotAcceptedWhenTheUriDiffers() {
+    val r = VlcSessionRecorder("Show", "http://tv/Show.S01E02.mkv", launchedAt = 1_000, subtitle = "S1 · E2 · Two")
+    r.onState(PlaybackState.STATE_PAUSED, 590_000, 1f, 2_000, now = 2_000)
+    // The same series title, but the old episode's file.
+    r.onMetadata("Show", "http://tv/Show.S01E01.mkv", 600_000)
+    assertNull(r.snapshot())
+    r.onMetadata("Show · S1 · E2 · Two", "http://tv/Show.S01E02.mkv", 600_000)
+    assertEquals(590_000, r.snapshot()!!.positionMs)
+  }
+
+  @Test fun withoutAUriTheEpisodeLineMustMatchToo() {
+    assertFalse(VlcMatch.matches("Show", "http://tv/b.mkv", "Show", null, "S1 · E2")!!)
+    assertTrue(VlcMatch.matches("Show", "http://tv/b.mkv", "Show · S1 · E2", null, "S1 · E2")!!)
+    assertTrue(VlcMatch.matches("Show", "http://tv/b.mkv", "b.mkv", null, "S1 · E2")!!)
+    // A film without an episode line keeps the loose title match.
+    assertTrue(VlcMatch.matches("Dune", "http://tv/Dune.mkv", "Dune (2021)", null)!!)
+  }
+
+  @Test fun aMatchedSessionStillNeedsAnUpdateAfterTheLaunch() {
+    val r = VlcSessionRecorder("Dune", "http://tv/Dune.mkv", launchedAt = 5_000)
+    r.onMetadata("Dune", "http://tv/Dune.mkv", 600_000)
+    // The old playback of the same file ended before this launch.
+    r.onState(PlaybackState.STATE_PAUSED, 598_000, 1f, 4_000, now = 6_000)
+    assertNull(r.snapshot())
+    r.onState(PlaybackState.STATE_PLAYING, 10_000, 1f, 6_000, now = 6_000)
+    assertEquals(10_000, r.snapshot()!!.positionMs)
+  }
+
+  @Test fun aNearEndPositionOfAnotherItemNeverCompletesTheNewOne() {
+    val r = VlcSessionRecorder("Show", "http://tv/E2.mkv", launchedAt = 1_000, subtitle = "S1 · E2")
+    r.onState(PlaybackState.STATE_PAUSED, 598_000, 1f, 2_000, now = 2_000)
+    r.onMetadata("Show · S1 · E1", "http://tv/E1.mkv", 600_000)
+    val result = VlcResults.toResult("http://tv/E2.mkv", 0, 600_000, r.snapshot(), now = 3_000)
+    assertFalse(result.completed)
+    assertFalse(result.advanced)
+  }
+
+  @Test fun whenVlcGoesOnToAnotherItemOursKeepsWhatItReached() {
+    val r = VlcSessionRecorder("Show", "http://tv/E1.mkv", launchedAt = 1_000, subtitle = "S1 · E1")
+    r.onMetadata("Show · S1 · E1", "http://tv/E1.mkv", 600_000)
+    r.onState(PlaybackState.STATE_PLAYING, 550_000, 1f, 2_000, now = 2_000)
+    r.onMetadata("Show · S1 · E2", "http://tv/E2.mkv", 600_000, now = 12_000)
+    // The next item's states are not ours.
+    r.onState(PlaybackState.STATE_PLAYING, 5_000, 1f, 12_000, now = 12_000)
+    val s = r.snapshot()!!
+    assertEquals(560_000, s.positionMs)
+    assertFalse(s.playing)
+  }
+
+  // --- Finding 2: a session that vanishes freezes the position.
+  @Test fun aVanishedSessionFreezesTheRunningPosition() {
+    val r = recorder()
+    r.onMetadata("Dune", null, 600_000)
+    r.onState(PlaybackState.STATE_PLAYING, 10_000, 1f, 2_000, now = 2_000)
+    r.onSessionGone(now = 8_000)
+    val s = r.snapshot()!!
+    assertFalse(s.playing)
+    assertEquals(16_000, s.positionMs)
+    // Myra comes back much later: the position does not move on.
+    assertEquals(16_000, VlcResults.toResult("u", 0, null, s, now = 5_000_000).positionMs)
+    assertFalse(VlcResults.toResult("u", 0, null, s, now = 5_000_000).completed)
+  }
+
+  @Test fun aLostSessionStaysAtItsLastUpdate() {
+    val r = recorder(from = snap(100_000, playing = true, at = 2_000))
+    r.onSessionLost()
+    assertEquals(100_000, VlcResults.toResult("u", 0, null, r.snapshot(), now = 9_000_000).positionMs)
+  }
+
+  @Test fun aLivePlayingSessionStillExtrapolatesUpToTheResume() {
+    val r = recorder()
+    r.onState(PlaybackState.STATE_PLAYING, 10_000, 1f, 2_000, now = 2_000)
+    assertEquals(40_000, VlcResults.toResult("u", 0, 600_000, r.snapshot(), now = 32_000).positionMs)
+  }
+
+  // --- Finding 4: a rewind and watch is real playback.
+  @Test fun aMinuteOfPlayingBelowTheStartIsSaved() {
+    val r = recorder()
+    r.onMetadata("Dune", null, 6_000_000)
+    r.onState(PlaybackState.STATE_PLAYING, 600_000, 1f, 2_000, now = 2_000)
+    r.onState(PlaybackState.STATE_PAUSED, 665_000, 1f, 67_000, now = 67_000)
+    val result = VlcResults.toResult("u", 3_000_000, 6_000_000, r.snapshot(), now = 70_000)
+    assertTrue(result.advanced)
+    assertEquals(665_000, result.positionMs)
+    assertFalse(result.completed)
+  }
+
+  @Test fun lessThanAMinuteBelowTheStartStillNeverLowersIt() {
+    val r = recorder()
+    r.onState(PlaybackState.STATE_PLAYING, 600_000, 1f, 2_000, now = 2_000)
+    r.onState(PlaybackState.STATE_PAUSED, 650_000, 1f, 52_000, now = 52_000)
+    val result = VlcResults.toResult("u", 3_000_000, 6_000_000, r.snapshot(), now = 60_000)
+    assertFalse(result.advanced)
+    assertEquals(3_000_000, result.positionMs)
+  }
+
+  @Test fun aSeekDoesNotCountAsPlayingTime() {
+    val r = recorder()
+    r.onState(PlaybackState.STATE_PLAYING, 0, 1f, 2_000, now = 2_000)
+    // A jump of 10 minutes after 5 s of clock time adds 5 s, not 10 minutes.
+    r.onState(PlaybackState.STATE_PLAYING, 600_000, 1f, 7_000, now = 7_000)
+    assertEquals(5_000, r.snapshot()!!.playedMs)
   }
 }

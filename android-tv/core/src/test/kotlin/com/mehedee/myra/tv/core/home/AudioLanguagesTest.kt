@@ -54,6 +54,26 @@ class AudioLanguagesTest {
     assertEquals(listOf("en"), named.subtitles)
   }
 
+  @Test fun subtitlesAreReadFromEveryNameAndKeepTheirLanguage() {
+    // Not a multi-audio name: audio stays unknown, subtitles are still read.
+    val single = names("Film.2020.1080p.Hindi.Subs.mkv")
+    assertEquals(emptyList<String>(), single.audio)
+    assertEquals(listOf("hi"), single.subtitles)
+    assertFalse(single.hasMultipleAudio)
+    assertEquals(listOf("en"), names("Film.2020.1080p.ESub.mkv").subtitles)
+    // The audio words of a multi-audio name are not subtitles, and each subtitle has its own language.
+    val multi = names("Film [Dual Audio][Hindi+English] English Subs + Bengali Subs.mkv")
+    assertEquals(listOf("hi", "en"), multi.audio)
+    assertEquals(listOf("en", "bn"), multi.subtitles)
+    // A title with a language word and nothing else stays empty.
+    assertEquals(AudioLanguages.NONE, names("The English Patient 1996 1080p.mkv"))
+  }
+
+  @Test fun anEnglishSubRuleOnlyAppliesWhenEnglishSubtitlesAreNamed() {
+    val hindiOnly = names("Film [Dual Audio][Hindi+English] Hindi Subs.mkv")
+    assertEquals(AudioLanguageParser.PlayPlan("en", null), AudioLanguageParser.plays(hindiOnly))
+  }
+
   @Test fun storedTracksReplaceTheNames() {
     val release = version("Films/Film [Dual Audio].mkv")
     val tracks = ReleaseTracks(listOf("hi", "en", "en"), listOf("en", "bn"))

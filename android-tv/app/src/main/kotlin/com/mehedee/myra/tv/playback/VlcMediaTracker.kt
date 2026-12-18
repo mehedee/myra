@@ -45,43 +45,110 @@ internal class VlcMediaTracker(
 ) : VlcWatch {
   private var recorder: VlcSessionRecorder? = null
   private var controller: MediaController? = null
+  private var follow: Follow? = null
+  /** True while the sessions listener is registered. A revoked or stopped tracker ignores queued callbacks. */
+  private var listening = false
   private val manager get() = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
   private val component get() = VlcAccess.component(context)
 
   private val sessions = MediaSessionManager.OnActiveSessionsChangedListener { adopt(it.orEmpty()) }
 
-  private val callback = object : MediaController.Callback() {
-    override fun onPlaybackStateChanged(state: PlaybackState?) = apply(state)
-    override fun onMetadataChanged(metadata: MediaMetadata?) = apply(metadata)
-    override fun onSessionDestroyed() = apply(PlaybackState.Builder().setState(PlaybackState.STATE_STOPPED, 0, 0f).build())
+  /** The callbacks of one controller. After [detach] or a switch to another controller it does nothing. */
+  private inner class Follow(val source: MediaController) : MediaController.Callback() {
+    private fun live() = listening && follow === this
+    override fun onPlaybackStateChanged(state: PlaybackState?) = synchronized(this@VlcMediaTracker) { if (live()) apply(state) else Unit }
+    override fun onMetadataChanged(metadata: MediaMetadata?) = synchronized(this@VlcMediaTracker) { if (live()) apply(metadata) else Unit }
+    override fun onSessionDestroyed() = synchronized(this@VlcMediaTracker) {
+      if (live()) {
+        recorder?.onSessionGone(elapsed())
+        persist()
+        detachController()
+      }
+    }
   }
 
-  /** After a new process or a listener reconnect: follows VLC unless it already does. */
+  /**
+   * After a new process or a listener reconnect: follows VLC unless it already does. Also starts
+   * following when access was granted after the launch, which found a recorder without a listener.
+   */
   @Synchronized
   fun resume(pending: PendingVlc) {
-    if (recorder == null) start(pending)
+    if (recorder == null) start(pending) else if (!listening) attach()
   }
 
   @Synchronized
   override fun start(pending: PendingVlc) {
     stop(clear = false)
-    recorder = VlcSessionRecorder(pending.title, pending.url, pending.launchedAt, pending.snapshot)
+    recorder = VlcSessionRecorder(pending.title, pending.url, pending.launchedAt, pending.snapshot, pending.subtitle)
+    attach()
+    // A stored position that VLC may have kept playing after: unless a live session shows it, it stands still.
+    if (controller == null && pending.snapshot?.playing == true) {
+      recorder?.onSessionLost()
+      persist()
+    }
+  }
+
+  @Synchronized
+  private fun attach() {
     if (!VlcAccess.isGranted(context)) return
     try {
+      listening = true
       manager.addOnActiveSessionsChangedListener(sessions, component)
       adopt(manager.getActiveSessions(component))
     } catch (_: SecurityException) {
       // Access was withdrawn meanwhile.
+      revoke()
+    }
+  }
+
+  /** Notification access ended: stop listening, and freeze a running position where it was last seen. */
+  @Synchronized
+  fun onAccessRevoked() {
+    if (!listening && controller == null) return
+    recorder?.onSessionGone(elapsed())
+    persist()
+    revoke()
+  }
+
+  @Synchronized
+  private fun revoke() {
+    detachController()
+    removeSessionsListener()
+    listening = false
+  }
+
+  @Synchronized
+  private fun detachController() {
+    follow?.let { runCatching { controller?.unregisterCallback(it) } }
+    follow = null
+    controller = null
+  }
+
+  private fun removeSessionsListener() {
+    try {
+      manager.removeOnActiveSessionsChangedListener(sessions)
+    } catch (_: RuntimeException) {
     }
   }
 
   @Synchronized
   private fun adopt(active: List<MediaController>) {
+    if (!listening) return
     val vlc = active.firstOrNull { it.packageName == VLC_PACKAGE }
     if (vlc?.sessionToken == controller?.sessionToken) return
-    controller?.unregisterCallback(callback)
+    val had = controller != null
+    detachController()
+    if (vlc == null) {
+      // VLC's session vanished without a last state: the position stops at this moment.
+      if (had) {
+        recorder?.onSessionGone(elapsed())
+        persist()
+      }
+      return
+    }
     controller = vlc
-    vlc ?: return
+    val callback = Follow(vlc)
+    follow = callback
     vlc.registerCallback(callback)
     apply(vlc.metadata)
     apply(vlc.playbackState)
@@ -94,6 +161,7 @@ internal class VlcMediaTracker(
       metadata.getString(MediaMetadata.METADATA_KEY_TITLE) ?: metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE),
       metadata.getString(MediaMetadata.METADATA_KEY_MEDIA_URI),
       metadata.getLong(MediaMetadata.METADATA_KEY_DURATION),
+      elapsed(),
     )
     persist()
   }
@@ -113,13 +181,15 @@ internal class VlcMediaTracker(
 
   @Synchronized
   private fun stop(clear: Boolean): com.mehedee.myra.tv.player.vlc.VlcSnapshot? {
-    val last = recorder?.snapshot()
-    controller?.unregisterCallback(callback)
-    controller = null
-    try {
-      manager.removeOnActiveSessionsChangedListener(sessions)
-    } catch (_: RuntimeException) {
+    if (listening) {
+      // A session that went away without a callback: look once more before the position is read.
+      try {
+        adopt(manager.getActiveSessions(component))
+      } catch (_: RuntimeException) {
+      }
     }
+    val last = recorder?.snapshot()
+    revoke()
     if (clear) recorder = null
     return last
   }

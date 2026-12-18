@@ -12,4 +12,9 @@ class MyraMediaListener : NotificationListenerService() {
   override fun onListenerConnected() {
     (application as? MyraApplication)?.resumeVlcTracking()
   }
+
+  /** Access was revoked or the listener unbound: callbacks stop, and the position freezes. */
+  override fun onListenerDisconnected() {
+    (application as? MyraApplication)?.revokeVlcTracking()
+  }
 }

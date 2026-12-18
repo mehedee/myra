@@ -75,7 +75,8 @@ object TrackModel {
   /** [subtitlesEnabled] is false when the text type is switched off in the player. */
   fun build(facts: List<TrackFacts>, subtitlesEnabled: Boolean, locale: Locale = Locale.getDefault()): TrackList {
     fun row(fact: TrackFacts, selected: Boolean): PlayerTrack {
-      val language = Languages.normalise(fact.language)
+      // An untagged track titled "English" is English: the row stores that language, not null.
+      val language = Languages.normalise(fact.language) ?: Languages.fromLabel(fact.label)
       return PlayerTrack(
         id = fact.id,
         kind = fact.kind,

@@ -46,32 +46,30 @@ object AudioLanguageParser {
     name.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
 
   /**
-   * The languages that the names of one release announce, in order of appearance. A name counts
-   * only when it is a multi-audio name: "English" alone in "The English Patient.mkv" is a title.
+   * The languages that the names of one release announce, in order of appearance. Audio counts only
+   * when it is a multi-audio name: "English" alone in "The English Patient.mkv" is a title. Subtitles
+   * are read from every name, whatever the audio, and each keeps its own language: "Hindi Subs" is
+   * "hi", "ESub" is "en".
    */
   fun fromNames(names: List<String>, original: String? = null): AudioLanguages {
     val multi = names.any { TitleFacetDerivation.isMultiAudio(it) }
-    if (!multi) return AudioLanguages.NONE
     val found = LinkedHashSet<String>()
-    var subtitles = false
+    val subtitles = LinkedHashSet<String>()
     for (name in names) {
       val words = tokens(name)
       for ((index, word) in words.withIndex()) {
         codes[word]?.let { code ->
           // "English Subs" or "English Subtitles" names subtitles, not an audio track.
           val next = words.getOrNull(index + 1)
-          if (next == "subs" || next == "sub" || next == "subtitles" || next == "subtitle") subtitles = true
-          else found.add(code)
+          if (next == "subs" || next == "sub" || next == "subtitles" || next == "subtitle") subtitles.add(code)
+          else if (multi) found.add(code)
         }
-        if (word in englishSubtitleWords) subtitles = true
+        if (word in englishSubtitleWords) subtitles.add("en")
       }
     }
     val audio = ordered(found.toList(), original)
-    return AudioLanguages(
-      audio = audio,
-      subtitles = if (subtitles) listOf("en") else emptyList(),
-      multiUnnamed = audio.size < 2,
-    )
+    if (!multi) return if (subtitles.isEmpty()) AudioLanguages.NONE else AudioLanguages(subtitles = subtitles.toList())
+    return AudioLanguages(audio = audio, subtitles = subtitles.toList(), multiUnnamed = audio.size < 2)
   }
 
   /** The original language first, the others in the order given. */

@@ -37,7 +37,8 @@ object VlcIntents {
     setDataAndType(uri, "video/*")
     addFlags(FLAGS)
     if (uri.scheme == ContentResolver.SCHEME_CONTENT) addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    putExtra("title", input.title) // Verify on device.
+    // An episode carries its line: VLC reports this title, and the series title alone fits every episode.
+    putExtra("title", VlcMatch.display(input.title, input.subtitle)) // Verify on device.
     putExtra("position", input.startPositionMs) // Long, ms: VLC 3.7 reads it.
     putExtra("from_start", input.startPositionMs <= 0)
     // VLC's intent has no language extras (VideoPlayerActivity reads title, position, from_start and

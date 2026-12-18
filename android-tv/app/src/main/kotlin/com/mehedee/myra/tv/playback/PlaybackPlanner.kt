@@ -78,11 +78,25 @@ internal class PlaybackPlanner(
       durationHintMs = version.duration.takeIf { it > 0 }?.let { (it * 1000).toLong() },
       introRange = marks?.intro?.let { (it.start * 1000).toLong()..(it.end * 1000).toLong() },
       creditsStartMs = marks?.outro?.let { (it.start * 1000).toLong() },
+      chapterMarks = sceneMarks(marks, version),
       nextUp = next,
       originalLanguage = title.metadata?.language?.takeIf { it.isNotBlank() },
       preferredSubtitleLanguage = subtitleLanguage,
       versions = Releases.offered(releases, title.id, personal).map { VersionOption(it.id, label(it), it.id) },
     )
+  }
+
+  /**
+   * Media3 1.5.1 reads no chapters from Matroska, so the stored outro is the only marker source: an
+   * outro that ends before the film does says that a scene follows the credits, and that scene
+   * starts where the outro ends. An outro that runs to the end marks no scene.
+   */
+  private fun sceneMarks(marks: SkipMarkers?, version: Version): List<Long> {
+    val outro = marks?.outro ?: return emptyList()
+    val sceneMs = (outro.end * 1000).toLong()
+    val durationMs = version.duration.takeIf { it > 0 }?.let { (it * 1000).toLong() }
+    if (outro.end <= outro.start || (durationMs != null && sceneMs >= durationMs)) return emptyList()
+    return listOf(sceneMs)
   }
 
   private fun episodeLine(entry: SeriesOutline.Entry) =

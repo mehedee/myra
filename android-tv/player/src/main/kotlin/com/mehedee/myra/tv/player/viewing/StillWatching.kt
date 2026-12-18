@@ -7,9 +7,10 @@ import kotlinx.coroutines.flow.asStateFlow
 enum class StillWatchingState { WATCHING, PROMPT }
 
 /**
- * Asks "Still watching?" when episodes play one after another and nobody touches the remote. After
- * [EPISODES] auto-played episodes and [IDLE_MS] without a key press, playback pauses and
- * [state] becomes [StillWatchingState.PROMPT]. Any key press ends the prompt and resumes playback.
+ * Asks "Still watching?" when episodes play one after another and nobody touches the remote. The
+ * end of an episode counts as the transition that it starts: after [EPISODES] transitions without a
+ * key press, the last one included, and [IDLE_MS] of silence, the prompt shows instead of the next
+ * episode and [state] becomes [StillWatchingState.PROMPT]. Any key press ends the prompt and resumes playback.
  * Pure: the caller drives [tick] and acts on its result.
  */
 class StillWatching(private val clock: () -> Long) {
@@ -46,10 +47,25 @@ class StillWatching(private val clock: () -> Long) {
     mutable.value = StillWatchingState.WATCHING
   }
 
+  /** The episode that ends next would be the [EPISODES]th transition without a key press, after [IDLE_MS] of silence. */
+  private fun due(): Boolean = autoPlayed + 1 >= EPISODES && clock() - lastKeyAt >= IDLE_MS
+
   /** Call about twice a second while playing. True when playback must pause now. */
   fun tick(): Boolean {
     if (mutable.value == StillWatchingState.PROMPT) return false
-    if (autoPlayed < EPISODES || clock() - lastKeyAt < IDLE_MS) return false
+    if (!due()) return false
+    mutable.value = StillWatchingState.PROMPT
+    return true
+  }
+
+  /**
+   * The Up Next countdown ran out at the end of an episode. True when the prompt must show instead
+   * of the next episode: the caller then does not start it. False counts nothing: the caller starts
+   * the next episode and calls [onAutoPlayed].
+   */
+  fun askBeforeAutoPlay(): Boolean {
+    if (mutable.value == StillWatchingState.PROMPT) return true
+    if (!due()) return false
     mutable.value = StillWatchingState.PROMPT
     return true
   }

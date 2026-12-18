@@ -113,7 +113,8 @@ object TrackMatcher {
   /** Whether [track] is in [language]: by its tag, or by its title when the tag is undetermined. */
   fun speaks(track: TrackFacts, language: String): Boolean {
     val target = Languages.normalise(language) ?: return false
-    val own = Languages.normalise(track.language)
+    // The resolved language: the tag, else the language that the title names in full.
+    val own = Languages.normalise(track.language) ?: Languages.fromLabel(track.label)
     return if (own != null) own == target else Languages.labelNames(track.label, target)
   }
 
@@ -126,7 +127,7 @@ object TrackMatcher {
     val language = Languages.normalise(remembered.language)
     val sameLanguage = candidates.filter { candidate ->
       if (language != null) speaks(candidate, language)
-      else Languages.normalise(candidate.language) == null
+      else (Languages.normalise(candidate.language) ?: Languages.fromLabel(candidate.label)) == null
     }
     if (sameLanguage.isEmpty()) return null
     fun score(track: TrackFacts): Int {

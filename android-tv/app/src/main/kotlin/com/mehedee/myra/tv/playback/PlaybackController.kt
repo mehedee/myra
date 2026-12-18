@@ -94,6 +94,8 @@ internal class PlaybackController(
   private var lastStamp = 0L
   /** Set when Myra left the screen after VLC started. A Myra that was started again has left already. */
   private var leftForVlc = vlcStore.peek() != null
+  /** A finish waits for its save: another resume must not apply the same run twice at once. */
+  private var finishing = false
 
   init {
     val titleId = state.get<String>(TITLE)
@@ -221,7 +223,7 @@ internal class PlaybackController(
   fun launchVlc(from: PlayerSession, request: PlaybackRequest, launch: (PlaybackRequest) -> Boolean): Boolean {
     val pending = PendingVlc(
       from.titleId, request.url, request.startPositionMs, request.durationHintMs ?: 0, from.stamp,
-      request.title, elapsed(),
+      request.title, elapsed(), request.subtitle,
     )
     vlcStore.save(pending)
     leftForVlc = false
@@ -251,12 +253,27 @@ internal class PlaybackController(
    */
   fun finishVlc() {
     val launched = vlcStore.peek() ?: return
+    if (finishing) return
+    finishing = true
     val snapshot = vlcWatch.stop() ?: launched.snapshot
-    vlcStore.clear()
     leftForVlc = false
     gate.external(false)
     val result = VlcResults.toResult(launched.url, launched.startPositionMs, launched.durationHintMs, snapshot, elapsed())
-    recorder?.record(launched.titleId, result, launched.session)
+    val saver = recorder
+    if (saver == null) {
+      vlcStore.clear()
+      finishing = false
+    } else {
+      // The pending record is the only trace of the run: it goes only after the result is saved. When
+      // the save fails it stays, and the next resume applies the result again (saving is idempotent).
+      scope.launch {
+        try {
+          if (saver.recordDurably(launched.titleId, result, launched.session)) vlcStore.clear()
+        } finally {
+          finishing = false
+        }
+      }
+    }
     session?.takeIf { it.stamp == launched.session }?.let { close(it.id) }
   }
 

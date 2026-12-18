@@ -81,11 +81,17 @@ class MyraApplication : Application() {
   }
 
   /** Follows VLC's media session while a VLC run is pending. */
-  internal val vlcTracker by lazy { VlcMediaTracker(this, PreferencesVlcStore(this)) }
+  internal val vlcTracker by lazy { vlcTrackerStarted = true; VlcMediaTracker(this, PreferencesVlcStore(this)) }
+  private var vlcTrackerStarted = false
 
   /** The notification listener reconnected: follow VLC again when a run is pending. */
   fun resumeVlcTracking() {
     PreferencesVlcStore(this).peek()?.let(vlcTracker::resume)
+  }
+
+  /** Notification access ended: the tracker stops following and freezes the position. */
+  fun revokeVlcTracking() {
+    if (vlcTrackerStarted) vlcTracker.onAccessRevoked()
   }
 
   override fun onCreate() {
@@ -97,7 +103,11 @@ class MyraApplication : Application() {
       vlcTracker.resume(it)
     }
     ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
-      override fun onStart(owner: LifecycleOwner) = repository.setForeground(true)
+      override fun onStart(owner: LifecycleOwner) {
+        repository.setForeground(true)
+        // Access granted after an untracked launch: start following the run that is pending.
+        PreferencesVlcStore(this@MyraApplication).peek()?.let(vlcTracker::resume)
+      }
       override fun onStop(owner: LifecycleOwner) = repository.setForeground(false)
     })
   }

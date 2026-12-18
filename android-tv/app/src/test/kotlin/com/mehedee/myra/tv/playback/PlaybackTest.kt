@@ -104,6 +104,23 @@ class PlaybackTest {
     assertEquals(5_400_000L, request.creditsStartMs)
   }
 
+  private fun chapterMarks(outro: SkipRange?, duration: Double = 6_000.0): List<Long> {
+    val film = version("Dune.2021.1080p.mkv", duration = duration)
+    val marks = outro?.let { mapOf(film.id to SkipMarkers(null, it)) } ?: emptyMap()
+    return PlaybackPlanner(dune(film), EntertainmentPersonalData(), marks, TODAY).plan()!!.chapterMarks
+  }
+
+  @Test fun anOutroThatEndsBeforeTheFilmMarksTheSceneAfterTheCredits() {
+    // The credits run 5400-5500 s of a 6000 s film, and a scene follows.
+    assertEquals(listOf(5_500_000L), chapterMarks(SkipRange(5_400.0, 5_500.0)))
+  }
+
+  @Test fun anOutroThatRunsToTheEndOrIsEmptyMarksNoScene() {
+    assertEquals(emptyList<Long>(), chapterMarks(SkipRange(5_400.0, 6_000.0)))
+    assertEquals(emptyList<Long>(), chapterMarks(SkipRange(5_400.0, 5_400.0)))
+    assertEquals(emptyList<Long>(), chapterMarks(null))
+  }
+
   @Test fun seriesPlaysTheNextEpisodeAndQueuesUpToAGap() {
     val title = show(episode(1, 1, 3_000.0, 3_000.0), episode(1, 2), episode(1, 3), episode(1, 5), episode(2, 1))
     val request = plan(title)!!
@@ -542,6 +559,79 @@ class PlaybackTest {
     testScheduler.runCurrent()
     assertTrue(data.saved.drop(saved).all { it.second == 1_800.0 })
     assertNull(store.peek())
+  }
+
+  /** The fake, but a save can be made to fail. */
+  private class FlakyData(val fake: FakeData, var failing: Boolean = true) : LibraryData by fake {
+    override suspend fun saveProgress(fileUrl: String, seconds: Double, duration: Double) {
+      if (failing) throw java.io.IOException("disk full")
+      fake.saveProgress(fileUrl, seconds, duration)
+    }
+  }
+
+  @Test fun thePendingVlcRecordGoesOnlyAfterTheResultIsSaved() = runTest {
+    val fake = FakeData(listOf(dune(hd)))
+    val data = FlakyData(fake)
+    val store = MemoryVlcStore()
+    val watch = FakeWatch(VlcSnapshot(2_400_000, 6_000_000, playing = false, speed = 1f, updatedAt = 10_000))
+    val controller = controller(fake, store = store, watch = watch, data2 = data)
+    controller.play("movie|dune|2021", null, vlc = true)
+    testScheduler.runCurrent()
+    val launched = controller.session!!
+    assertTrue(controller.launchVlc(launched, launched.request) { true })
+    controller.onAppPaused()
+    controller.onAppResumed()
+    testScheduler.runCurrent()
+    // The write failed: the record stays, so the result is not lost.
+    assertTrue(fake.saved.isEmpty())
+    assertTrue(store.peek() != null)
+    // The next resume applies it again, and only then the record goes.
+    data.failing = false
+    controller.onAppPaused()
+    controller.onAppResumed()
+    testScheduler.runCurrent()
+    assertEquals(Triple(hd.id, 2_400.0, 6_000.0), fake.saved.single())
+    assertNull(store.peek())
+  }
+
+  @Test fun theRecordIsKeptWhileTheSaveIsStillRunningAndAppliedOnce() = runTest {
+    val fake = FakeData(listOf(dune(hd)))
+    val data = StoredData(listOf(dune(hd)), fake)
+    data.gate = CompletableDeferred()
+    val store = MemoryVlcStore()
+    val watch = FakeWatch(VlcSnapshot(2_400_000, 6_000_000, playing = false, speed = 1f, updatedAt = 10_000))
+    val controller = controller(fake, store = store, watch = watch, data2 = data)
+    // Launch needs the title, so open the run first, then hold the lookup that the save waits on.
+    data.gate!!.complete(Unit)
+    controller.play("movie|dune|2021", null, vlc = true)
+    testScheduler.runCurrent()
+    val launched = controller.session!!
+    assertTrue(controller.launchVlc(launched, launched.request) { true })
+    data.gate = CompletableDeferred()
+    controller.onAppPaused()
+    controller.onAppResumed()
+    // Two quick resumes: the second does not start a second finish.
+    controller.onAppPaused()
+    controller.onAppResumed()
+    testScheduler.runCurrent()
+    assertEquals(1, watch.stops)
+    data.gate!!.complete(Unit)
+    testScheduler.runCurrent()
+    assertNull(store.peek())
+    assertEquals(1, fake.saved.size)
+  }
+
+  @Test fun theVlcLaunchKeepsTheEpisodeLineToTellEpisodesApart() = runTest {
+    val data = FakeData(listOf(show(episode(1, 1), episode(1, 2))))
+    val store = MemoryVlcStore()
+    val watch = FakeWatch(null)
+    val controller = controller(data, store = store, watch = watch)
+    controller.play("series|show|", null, vlc = true)
+    testScheduler.runCurrent()
+    val launched = controller.session!!
+    assertTrue(controller.launchVlc(launched, launched.request) { true })
+    assertEquals(launched.request.subtitle, watch.started!!.subtitle)
+    assertTrue(watch.started!!.subtitle!!.contains("E1"))
   }
 
   /** The fake with resume positions in the titles it returns, and a gate on lookups. */

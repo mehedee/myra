@@ -134,6 +134,9 @@ private val PICTURE_CODECS = setOf("PGS", "VobSub", "DVB")
 internal fun trackTitle(track: PlayerTrack): String =
   track.label?.takeIf { !it.equals(track.languageName, ignoreCase = true) } ?: track.languageName
 
+/** The row that stands in for the audio list while it is empty. */
+internal const val NO_AUDIO_TITLE = "No audio tracks yet"
+
 /** The text of "Prefer English audio", for the language Settings chose, or English when it chose none. */
 internal fun preferAudioTitle(languages: PreferredLanguages): String =
   "Prefer ${Languages.displayName(languages.audio ?: Languages.ENGLISH, Locale.ENGLISH)} audio"
@@ -169,7 +172,14 @@ internal fun TrackSheet(
         Modifier.weight(1f).verticalScroll(rememberScrollState()).switchColumn(Key.DirectionRight, subtitleStart),
       ) {
         SectionLabel("AUDIO")
-        if (tracks.audio.isEmpty()) Text("No audio tracks", Modifier.padding(10.dp), color = Tokens.text2, fontSize = 14.sp)
+        // While nothing is listed (buffering, or no playable audio) the placeholder takes the focus,
+        // so the column can still be entered and left with the D-pad.
+        if (tracks.audio.isEmpty()) {
+          SheetOption(
+            NO_AUDIO_TITLE, "They show once the file has loaded", false, {},
+            Modifier.testTag("audio:none").focusRequester(audioStart),
+          )
+        }
         tracks.audio.forEachIndexed { index, track ->
           val note = "First in the file".takeIf {
             index == 0 && track.selected && tracks.audio.size > 1 && remembered.audio == null

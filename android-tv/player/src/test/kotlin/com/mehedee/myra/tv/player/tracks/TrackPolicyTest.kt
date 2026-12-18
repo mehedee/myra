@@ -228,4 +228,26 @@ class TrackPolicyTest {
     assertTrue(list.subtitlesOff)
     assertFalse(list.subtitles.single().selected)
   }
+
+  @Test fun anUntaggedTrackTitledEnglishStoresEnglishAsItsLanguage() {
+    val list = TrackModel.build(listOf(audio("a0", "und", "English 5.1"), audio("a1", null, "Hindi"), audio("a2", "und", "Commentary")), true)
+    assertEquals(listOf("en", "hi", null), list.audio.map { it.language })
+    assertEquals("English", list.audio[0].languageName)
+    // Two languages in one title are ambiguous, so none is claimed.
+    assertNull(TrackModel.build(listOf(audio("a3", null, "English and Hindi")), true).audio[0].language)
+  }
+
+  @Test fun theNextEpisodeKeepsTheEnglishChoiceWhateverTheTagging() {
+    val picked = TrackModel.build(listOf(audio("a0", "und", "English 5.1")), true).audio[0]
+    val remembered = RememberedTrack.of(picked)
+    assertEquals("en", remembered.language)
+    // The next episode tags its English track properly, and the Hindi one first.
+    val next = listOf(audio("b0", "hin", default = true), audio("b1", "eng"))
+    assertEquals("b1", TrackMatcher.match(remembered, next)!!.id)
+    // And an untagged "English" track in a later file still matches the stored language.
+    val untagged = listOf(audio("c0", "hin"), audio("c1", null, "English [Dolby]"))
+    assertEquals("c1", TrackMatcher.match(remembered, untagged)!!.id)
+    // The badge languages of the player see English for the untagged row.
+    assertEquals(listOf("en"), TrackModel.build(untagged.drop(1), true).audio.mapNotNull { it.language })
+  }
 }

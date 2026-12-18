@@ -24,8 +24,8 @@ class StillWatchingTest {
     assertFalse("pauses once", watching.tick())
   }
 
-  @Test fun twoEpisodesAreNotEnoughHoweverLongTheWait() {
-    repeat(2) { watching.onAutoPlayed() }
+  @Test fun oneEpisodeIsNotEnoughHoweverLongTheWait() {
+    watching.onAutoPlayed()
     now = 10 * StillWatching.IDLE_MS
     assertFalse(watching.tick())
     assertEquals(StillWatchingState.WATCHING, watching.state.value)
@@ -66,5 +66,30 @@ class StillWatchingTest {
     now += 10
     assertFalse(watching.tick())
     assertEquals(0, watching.autoPlayedEpisodes)
+  }
+
+  @Test fun theEndOfTheThirdEpisodePromptsBeforeTheFourthStarts() {
+    // Two episodes went on by themselves; the third one ends after 90 idle minutes.
+    repeat(2) { watching.onAutoPlayed() }
+    now = StillWatching.IDLE_MS
+    assertTrue(watching.askBeforeAutoPlay())
+    assertEquals(StillWatchingState.PROMPT, watching.state.value)
+    // The prompt stays until a key answers it, and nothing was counted for the fourth episode.
+    assertTrue(watching.askBeforeAutoPlay())
+    assertEquals(2, watching.autoPlayedEpisodes)
+  }
+
+  @Test fun anEarlierEndStillAutoPlays() {
+    watching.onAutoPlayed()
+    now = StillWatching.IDLE_MS
+    assertFalse(watching.askBeforeAutoPlay())
+    assertEquals(StillWatchingState.WATCHING, watching.state.value)
+    // Not enough silence: the third transition still goes on.
+    watching.onAutoPlayed()
+    now = StillWatching.IDLE_MS + 1
+    watching.onKeyPress()
+    repeat(2) { watching.onAutoPlayed() }
+    now += 1
+    assertFalse(watching.askBeforeAutoPlay())
   }
 }

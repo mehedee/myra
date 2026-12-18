@@ -35,9 +35,19 @@ internal object Skip {
   }
 
   /**
+   * True from the credits to a marked scene after them. The Up Next card waits then: Skip Credits
+   * owns OK until the scene starts, and the card may show from the scene on.
+   */
+  fun holdsUpNext(positionMs: Long, durationMs: Long, creditsStartMs: Long?, chapterMarks: List<Long>): Boolean {
+    val credits = creditsStartMs?.takeIf { it > 0 } ?: return false
+    val scene = sceneAfterCredits(credits, chapterMarks, durationMs) ?: return false
+    return positionMs >= credits && positionMs < scene
+  }
+
+  /**
    * The offer at [positionMs], or null. Skip Intro runs from the start of the intro to its end. Skip
-   * Credits runs from the credits to the scene after them. [upNextShows] means an Up Next card takes
-   * the place of Skip Credits, because two offers would compete for OK.
+   * Credits runs from the credits to the scene after them; the Up Next card does not show in that
+   * range (see [holdsUpNext]), so the two offers never compete for OK.
    */
   fun offer(
     positionMs: Long,
@@ -45,12 +55,10 @@ internal object Skip {
     introRange: LongRange?,
     creditsStartMs: Long?,
     chapterMarks: List<Long>,
-    upNextShows: Boolean,
   ): SkipOffer? {
     if (introRange != null && positionMs >= introRange.first && positionMs < introRange.last) {
       return SkipOffer(SkipKind.INTRO, introRange.last)
     }
-    if (upNextShows) return null
     val credits = creditsStartMs?.takeIf { it > 0 } ?: return null
     val scene = sceneAfterCredits(credits, chapterMarks, durationMs) ?: return null
     return if (positionMs >= credits && positionMs < scene) SkipOffer(SkipKind.CREDITS, scene) else null

@@ -79,6 +79,17 @@ object Languages {
     return (first != null && first in codes) || (last != null && last in codes)
   }
 
+  /**
+   * The language that a track title names by its full English name ("English", "English [SDH]",
+   * "Hindi 5.1"), or null when it names none or two different ones. Codes are not read: "en" in a
+   * title may be a word.
+   */
+  fun fromLabel(label: String?): String? {
+    if (label.isNullOrBlank()) return null
+    val found = words(label).mapNotNull { displayNames[it] }.distinct()
+    return found.singleOrNull()
+  }
+
   /** The language code that a sidecar file name ends with ("Movie.en.srt", "English.srt"), or null. */
   fun fromFileName(name: String): String? {
     val all = words(name)

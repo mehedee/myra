@@ -17,6 +17,8 @@ internal data class PendingVlc(
   val title: String = "",
   /** SystemClock.elapsedRealtime at the launch. */
   val launchedAt: Long = 0,
+  /** The episode line of the item (null for a film), which tells episodes of one series apart. */
+  val subtitle: String? = null,
   /** VLC's last reported position. Null without notification access or before VLC reports one. */
   val snapshot: VlcSnapshot? = null,
 )
@@ -51,6 +53,7 @@ internal class PreferencesVlcStore(context: Context) : PendingVlcStore {
     store.edit().putString("title", pending.titleId).putString("url", pending.url)
       .putLong("start", pending.startPositionMs).putLong("hint", pending.durationHintMs)
       .putLong("session", pending.session).putString("name", pending.title).putLong("launched", pending.launchedAt)
+      .putString("episode", pending.subtitle)
       .apply { writeSnapshot(pending.snapshot) }.commit()
   }
 
@@ -60,7 +63,7 @@ internal class PreferencesVlcStore(context: Context) : PendingVlcStore {
       return
     }
     putLong("snap.pos", snapshot.positionMs).putLong("snap.dur", snapshot.durationMs).putBoolean("snap.playing", snapshot.playing)
-      .putFloat("snap.speed", snapshot.speed).putLong("snap.at", snapshot.updatedAt)
+      .putLong("snap.played", snapshot.playedMs).putFloat("snap.speed", snapshot.speed).putLong("snap.at", snapshot.updatedAt)
   }
 
   override fun saveSnapshot(snapshot: VlcSnapshot?) {
@@ -73,11 +76,11 @@ internal class PreferencesVlcStore(context: Context) : PendingVlcStore {
     val url = store.getString("url", null) ?: return null
     val snapshot = if (store.contains("snap.at")) VlcSnapshot(
       store.getLong("snap.pos", 0), store.getLong("snap.dur", 0), store.getBoolean("snap.playing", false),
-      store.getFloat("snap.speed", 1f), store.getLong("snap.at", 0),
+      store.getFloat("snap.speed", 1f), store.getLong("snap.at", 0), store.getLong("snap.played", 0),
     ) else null
     return PendingVlc(
       title, url, store.getLong("start", 0), store.getLong("hint", 0), store.getLong("session", 0),
-      store.getString("name", "") ?: "", store.getLong("launched", 0), snapshot,
+      store.getString("name", "") ?: "", store.getLong("launched", 0), store.getString("episode", null), snapshot,
     )
   }
 

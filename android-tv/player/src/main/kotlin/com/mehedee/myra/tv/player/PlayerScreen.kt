@@ -176,7 +176,11 @@ fun PlayerScreen(
 
   fun playNext(countdownFinished: Boolean = false) {
     if (next == null || controller == null) return
-    if (countdownFinished) viewing.stillWatching.onAutoPlayed()
+    if (countdownFinished) {
+      // The end of this episode counts as a transition: the prompt replaces the next episode.
+      if (viewing.stillWatching.askBeforeAutoPlay()) return
+      viewing.stillWatching.onAutoPlayed()
+    }
     closePlayer(playedNext = true, countdownFinished = countdownFinished)
     depth++
   }
@@ -269,17 +273,22 @@ fun PlayerScreen(
   }
   val tracks by (active?.tracks ?: remember { kotlinx.coroutines.flow.MutableStateFlow(com.mehedee.myra.tv.player.tracks.TrackList.EMPTY) }).collectAsState()
   // "Still watching?" waits for the end of the episode: it never stops a scene.
+  // A marked scene after the credits comes first: Skip Credits holds the card back until that scene.
+  val upNextHeld by remember(active, current) {
+    derivedStateOf {
+      active != null && Skip.holdsUpNext(active.positionMs, active.durationMs, current.creditsStartMs, current.chapterMarks)
+    }
+  }
   val betweenEpisodes = next != null && active != null && !upNextCancelled && message == null &&
-    overlay.sheet == null && (inUpNextWindow || ended)
+    overlay.sheet == null && ((inUpNextWindow && !upNextHeld) || ended)
   val showStillWatching = betweenEpisodes && stillWatching == StillWatchingState.PROMPT
   val showUpNext = betweenEpisodes && !showStillWatching
   // Skip Intro or Skip Credits: focused at once, hidden after 8 s, brought back by showing the controls.
-  val offer by remember(active, current, next, upNextCancelled) {
+  val offer by remember(active, current) {
     derivedStateOf {
       if (active == null) null
       else Skip.offer(
         active.positionMs, active.durationMs, current.introRange, current.creditsStartMs, current.chapterMarks,
-        upNextShows = next != null && !upNextCancelled,
       )
     }
   }

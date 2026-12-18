@@ -187,6 +187,24 @@ class PlayerOverlayTest : TvTest() {
     assertFocused("audio:0:0")
   }
 
+  @Test fun anAudioSheetWithoutTracksStillTakesFocusAndLetsTheDpadMove() {
+    // Buffering, or a file with no playable audio.
+    tracks = tracks.copy(audio = emptyList())
+    setUp()
+    press(Key.DirectionDown)
+    press(Key.DirectionCenter)
+    assertEquals(Sheet.AUDIO, state.sheet)
+    rule.onNodeWithText(NO_AUDIO_TITLE).assertExists()
+    assertFocused("audio:none")
+    press(Key.DirectionRight)
+    assertFocused("sub:1:0")
+    press(Key.DirectionLeft)
+    assertFocused("audio:none")
+    // The placeholder is not a track: OK on it selects nothing.
+    press(Key.DirectionCenter)
+    assertTrue(selected.isEmpty())
+  }
+
   @Test fun subtitlesButtonOpensTheSheetOnTheSubtitleColumn() {
     setUp()
     press(Key.DirectionDown)
