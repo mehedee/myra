@@ -13,7 +13,6 @@ import com.mehedee.myra.tv.playback.DeepLinks
 import com.mehedee.myra.tv.playback.LocalVlcStarter
 import com.mehedee.myra.tv.playback.PlaybackModel
 import com.mehedee.myra.tv.player.PlaybackRequest
-import com.mehedee.myra.tv.player.vlc.VlcContract
 import com.mehedee.myra.tv.player.vlc.VlcLaunch
 import com.mehedee.myra.tv.ui.model.LibrarySettings
 import com.mehedee.myra.tv.ui.pages.SetupUiState
@@ -26,25 +25,9 @@ import kotlinx.coroutines.flow.flowOf
 
 class MainActivity : ComponentActivity() {
   private val model: PlaybackModel by viewModels()
-  // Registered with the activity, so a result reaches a recreated Myra before any player screen.
-  private val vlcContract = VlcContract()
-  private val vlc = registerForActivityResult(vlcContract) { model.controller.onVlcResult(it) }
 
-  /** The player screen first; if VLC refuses it, once more through VLC's start screen. */
-  private fun startVlc(request: PlaybackRequest): Boolean = VlcLaunch.start(
-    direct = {
-      vlcContract.packageOnly = false
-      vlc.launch(request)
-    },
-    packageOnly = {
-      vlcContract.packageOnly = true
-      try {
-        vlc.launch(request)
-      } finally {
-        vlcContract.packageOnly = false
-      }
-    },
-  )
+  /** VLC runs in a task of its own and sends no result: Myra finishes the run when it returns. */
+  private fun startVlc(request: PlaybackRequest): Boolean = VlcLaunch.start(this, request)
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -80,11 +63,14 @@ class MainActivity : ComponentActivity() {
     super.onResume()
     // Myra in front means VLC is not; a result it never sent must not hold indexing.
     PlaybackGate.shared.external(false)
+    // VLC ran in its own task, and Myra is in front again: read what it reached.
+    model.controller.onAppResumed()
     // An install question that arrived while Myra was in the background opens now.
     (application as MyraApplication).updater.resumed()
   }
 
   override fun onPause() {
+    model.controller.onAppPaused()
     (application as MyraApplication).updater.paused()
     super.onPause()
   }

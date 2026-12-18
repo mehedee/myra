@@ -15,6 +15,9 @@
 - The Info button opens a panel at the right: a verdict line, the live numbers that the player can measure (buffer, bit rate, dropped frames, connection speed; any it cannot give is left out), the file details and the best fix as the focused action. Version (a list of releases) and "Play in VLC" are in it.
 - Home keeps one backdrop on screen until the next is ready, and drops requests it no longer needs. Titles without a backdrop show a sharp poster over a soft blurred copy.
 - The focused card grows 6% upward with a cached focus ring. Spacing above the Movies grid and in Continue Watching rows is tighter.
+- "Play in VLC" opens VLC in its own task, so VLC on Google TV no longer restarts its player and stops the film.
+- Myra saves where you stopped in VLC by reading VLC's media session. This needs notification access for Myra: Settings → Player → Track progress in VLC. Without it, VLC plays but your saved position stays as it was.
+- If the TV has no notification access screen, the Settings row shows the adb command that grants it.
 
 ## 0.2.2
 

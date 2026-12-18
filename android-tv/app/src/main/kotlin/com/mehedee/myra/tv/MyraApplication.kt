@@ -9,6 +9,7 @@ import coil3.SingletonImageLoader
 import com.mehedee.myra.tv.data.MyraRepository
 import com.mehedee.myra.tv.data.index.PlaybackGate
 import com.mehedee.myra.tv.playback.PreferencesVlcStore
+import com.mehedee.myra.tv.playback.VlcMediaTracker
 import com.mehedee.myra.tv.library.LibraryData
 import com.mehedee.myra.tv.playback.PlaybackRecorder
 import com.mehedee.myra.tv.playback.WatchNextSink
@@ -79,11 +80,22 @@ class MyraApplication : Application() {
     Updater(UpdateClient(), AndroidInstaller(this), File(cacheDir, "update"), CoroutineScope(SupervisorJob() + Dispatchers.Main))
   }
 
+  /** Follows VLC's media session while a VLC run is pending. */
+  internal val vlcTracker by lazy { VlcMediaTracker(this, PreferencesVlcStore(this)) }
+
+  /** The notification listener reconnected: follow VLC again when a run is pending. */
+  fun resumeVlcTracking() {
+    PreferencesVlcStore(this).peek()?.let(vlcTracker::resume)
+  }
+
   override fun onCreate() {
     super.onCreate()
     SingletonImageLoader.setSafe { myraImageLoader(this) }
     // A worker may start this process again while VLC still plays.
-    PreferencesVlcStore(this).peek()?.let { PlaybackGate.shared.external(true, since = it.session) }
+    PreferencesVlcStore(this).peek()?.let {
+      PlaybackGate.shared.external(true, since = it.session)
+      vlcTracker.resume(it)
+    }
     ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
       override fun onStart(owner: LifecycleOwner) = repository.setForeground(true)
       override fun onStop(owner: LifecycleOwner) = repository.setForeground(false)

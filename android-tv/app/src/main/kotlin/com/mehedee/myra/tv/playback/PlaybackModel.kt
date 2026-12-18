@@ -25,5 +25,6 @@ internal class PlaybackModel(application: Application, state: SavedStateHandle) 
     gate = PlaybackGate.shared,
     saveSubtitleStyle = { style -> (app.library as? RepositoryLibrary)?.saveSubtitleStyle(style) },
     saveLanguages = { languages -> (app.library as? RepositoryLibrary)?.saveLanguagePreferences(languages) },
+    vlcWatch = app.vlcTracker,
   )
 }

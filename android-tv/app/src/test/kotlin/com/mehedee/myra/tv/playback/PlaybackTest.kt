@@ -29,7 +29,7 @@ import com.mehedee.myra.tv.player.tracks.TrackKind
 import com.mehedee.myra.tv.player.viewing.SleepOption
 import com.mehedee.myra.tv.player.viewing.SleepTimerState
 import com.mehedee.myra.tv.player.watchnext.WatchNextEntry
-import com.mehedee.myra.tv.player.vlc.VlcReturn
+import com.mehedee.myra.tv.player.vlc.VlcSnapshot
 import com.mehedee.myra.tv.player.watchnext.WatchNextType
 import com.mehedee.myra.tv.ui.model.TitleKind
 import com.mehedee.myra.tv.ui.shell.TitleLink
@@ -175,10 +175,11 @@ class PlaybackTest {
     store: PendingVlcStore = MemoryVlcStore(),
     data2: LibraryData? = null,
     gate: PlaybackGate = PlaybackGate(),
+    watch: VlcWatch = VlcWatch.None,
   ) = PlaybackController(
     data2 ?: data, (data2 ?: data)?.let { PlaybackRecorder(it, rows, backgroundScope) }, rows, { PlayerPreferences() },
     kotlinx.coroutines.CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)),
-    state, { messages.add(it) }, { TODAY }, store, { 1_000 }, gate,
+    state, { messages.add(it) }, { TODAY }, store, { 1_000 }, gate, vlcWatch = watch, elapsed = { 20_000 },
   )
 
   @Test fun linksPlayOrOpenAndIgnoreUnknownFiles() = runTest {
@@ -327,7 +328,7 @@ class PlaybackTest {
     assertFalse(gate.isPlaying)
     controller.launchVlc(session, session.request) { true }
     assertTrue(gate.isPlaying)
-    controller.onVlcResult(VlcReturn(60_000, 6_000_000))
+    controller.finishVlc()
     assertFalse(gate.isPlaying)
   }
 
@@ -387,7 +388,9 @@ class PlaybackTest {
     data.library.value = emptyMap()
     val messages = ArrayList<String>()
     val restored = controller(data, state, messages, store = store)
-    restored.onVlcResult(VlcReturn(1_200_000, 6_000_000))
+    // VLC's progress was stored while Myra was gone.
+    store.saveSnapshot(VlcSnapshot(1_200_000, 6_000_000, playing = false, speed = 1f, updatedAt = 15_000))
+    restored.onAppResumed()
     testScheduler.runCurrent()
     assertEquals(Triple(hd.id, 1_200.0, 6_000.0), data.saved.single())
     assertNull(restored.session)
@@ -466,7 +469,7 @@ class PlaybackTest {
     assertEquals(listOf(3_000.0, 600.0), data.saved.map { it.second })
   }
 
-  @Test fun aVlcResultThatFailedLeavesTheSavedPositionAlone() = runTest {
+  @Test fun aVlcRunWithoutAPositionLeavesTheSavedPositionAlone() = runTest {
     val data = FakeData(listOf(dune(hd)))
     val store = MemoryVlcStore()
     val controller = controller(data, store = store)
@@ -476,9 +479,69 @@ class PlaybackTest {
     testScheduler.runCurrent()
     val launched = controller.session!!
     assertTrue(controller.launchVlc(launched, launched.request) { true })
-    controller.onVlcResult(VlcReturn(0, 0, success = true))
+    controller.onAppPaused()
+    controller.onAppResumed()
     testScheduler.runCurrent()
     assertTrue(data.saved.drop(saved).all { it.second >= 1_800.0 })
+    assertNull(store.peek())
+  }
+
+  private class FakeWatch(var last: VlcSnapshot?) : VlcWatch {
+    var started: PendingVlc? = null
+    var stops = 0
+    override fun start(pending: PendingVlc) {
+      started = pending
+    }
+    override fun stop(): VlcSnapshot? {
+      stops++
+      return last
+    }
+  }
+
+  @Test fun myraFinishesTheVlcRunOnlyAfterItLeftAndCameBack() = runTest {
+    val data = FakeData(listOf(dune(hd)))
+    val store = MemoryVlcStore()
+    val watch = FakeWatch(VlcSnapshot(2_400_000, 6_000_000, playing = false, speed = 1f, updatedAt = 10_000))
+    val controller = controller(data, store = store, watch = watch)
+    controller.play("movie|dune|2021", null, vlc = true)
+    testScheduler.runCurrent()
+    val launched = controller.session!!
+    assertTrue(controller.launchVlc(launched, launched.request) { true })
+    assertEquals(20_000L, watch.started!!.launchedAt)
+    assertEquals(launched.request.title, watch.started!!.title)
+    // A resume that VLC's start did not cause.
+    controller.onAppResumed()
+    testScheduler.runCurrent()
+    assertEquals(0, watch.stops)
+    assertTrue(data.saved.isEmpty())
+    controller.onAppPaused()
+    controller.onAppResumed()
+    testScheduler.runCurrent()
+    assertEquals(1, watch.stops)
+    assertEquals(Triple(hd.id, 2_400.0, 6_000.0), data.saved.single())
+    assertNull(store.peek())
+    assertNull(controller.session)
+    // A second resume finds nothing pending.
+    controller.onAppPaused()
+    controller.onAppResumed()
+    assertEquals(1, watch.stops)
+  }
+
+  @Test fun theLastWatchedPositionNeverLowersWithoutNotificationAccess() = runTest {
+    val data = FakeData(listOf(dune(hd)))
+    data.saveProgress(hd.id, 1_800.0, 6_000.0)
+    val saved = data.saved.size
+    val store = MemoryVlcStore()
+    val controller = controller(data, store = store, watch = FakeWatch(null))
+    controller.play("movie|dune|2021", null, vlc = true)
+    testScheduler.runCurrent()
+    val launched = controller.session!!
+    assertTrue(controller.launchVlc(launched, launched.request) { true })
+    controller.onAppPaused()
+    controller.onAppResumed()
+    testScheduler.runCurrent()
+    assertTrue(data.saved.drop(saved).all { it.second == 1_800.0 })
+    assertNull(store.peek())
   }
 
   /** The fake with resume positions in the titles it returns, and a gate on lookups. */

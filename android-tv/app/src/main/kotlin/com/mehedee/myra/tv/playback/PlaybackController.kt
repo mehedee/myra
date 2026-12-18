@@ -31,7 +31,6 @@ import com.mehedee.myra.tv.player.subtitles.SubtitleStyle
 import com.mehedee.myra.tv.player.tracks.PreferredLanguages
 import com.mehedee.myra.tv.player.tracks.TrackChoices
 import com.mehedee.myra.tv.player.vlc.VlcResults
-import com.mehedee.myra.tv.player.vlc.VlcReturn
 import com.mehedee.myra.tv.player.vlc.isVlcInstalled
 import com.mehedee.myra.tv.player.viewing.ViewingSession
 import com.mehedee.myra.tv.ui.model.TitleKind
@@ -80,6 +79,9 @@ internal class PlaybackController(
   private val saveSubtitleStyle: suspend (SubtitleStyle) -> Unit = {},
   /** Saves the "Prefer English audio" switch from the player's Audio menu. */
   private val saveLanguages: suspend (PreferredLanguages) -> Unit = {},
+  private val vlcWatch: VlcWatch = VlcWatch.None,
+  /** SystemClock.elapsedRealtime: the clock of VLC's media session. */
+  private val elapsed: () -> Long = { android.os.SystemClock.elapsedRealtime() },
 ) : PlaybackHost {
   var session by mutableStateOf<PlayerSession?>(null)
     private set
@@ -90,6 +92,8 @@ internal class PlaybackController(
   private var pending: Job? = null
   private var counter = state.get<Int>(ID) ?: 0
   private var lastStamp = 0L
+  /** Set when Myra left the screen after VLC started. A Myra that was started again has left already. */
+  private var leftForVlc = vlcStore.peek() != null
 
   init {
     val titleId = state.get<String>(TITLE)
@@ -215,20 +219,44 @@ internal class PlaybackController(
   }
 
   fun launchVlc(from: PlayerSession, request: PlaybackRequest, launch: (PlaybackRequest) -> Boolean): Boolean {
-    vlcStore.save(
-      PendingVlc(from.titleId, request.url, request.startPositionMs, request.durationHintMs ?: 0, from.stamp)
+    val pending = PendingVlc(
+      from.titleId, request.url, request.startPositionMs, request.durationHintMs ?: 0, from.stamp,
+      request.title, elapsed(),
     )
-    return launch(request).also { if (it) gate.external(true) else vlcStore.clear() }
+    vlcStore.save(pending)
+    leftForVlc = false
+    return launch(request).also {
+      if (it) {
+        gate.external(true)
+        vlcWatch.start(pending)
+      } else {
+        vlcStore.clear()
+      }
+    }
   }
 
-  /** Needs no player screen and no library entry: history is kept by file URL. */
-  fun onVlcResult(returned: VlcReturn) {
+  /** Myra left the screen. A resume without this belongs to something else than VLC's end. */
+  fun onAppPaused() {
+    if (vlcStore.peek() != null) leftForVlc = true
+  }
+
+  /** Myra is in front again: VLC is gone, so its run ends here. Needs no player screen and no library entry. */
+  fun onAppResumed() {
+    if (leftForVlc && vlcStore.peek() != null) finishVlc()
+  }
+
+  /**
+   * VLC sends no result. The position comes from its media session when Myra may read it, else the
+   * title keeps the resume entry it had: the result then repeats the start and never lowers it.
+   */
+  fun finishVlc() {
     val launched = vlcStore.peek() ?: return
+    val snapshot = vlcWatch.stop() ?: launched.snapshot
     vlcStore.clear()
+    leftForVlc = false
     gate.external(false)
-    // A failed or cancelled VLC run records nothing: the title keeps the resume entry it had.
-    VlcResults.toResult(launched.url, launched.startPositionMs, launched.durationHintMs, returned)
-      ?.let { recorder?.record(launched.titleId, it, launched.session) }
+    val result = VlcResults.toResult(launched.url, launched.startPositionMs, launched.durationHintMs, snapshot, elapsed())
+    recorder?.record(launched.titleId, result, launched.session)
     session?.takeIf { it.stamp == launched.session }?.let { close(it.id) }
   }
 

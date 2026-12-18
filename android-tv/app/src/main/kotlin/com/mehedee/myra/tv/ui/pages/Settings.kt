@@ -1,5 +1,6 @@
 package com.mehedee.myra.tv.ui.pages
 
+import android.content.Intent
 import android.os.StatFs
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.*
@@ -14,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.unit.dp
 import com.mehedee.myra.tv.core.home.SourceLibraries
+import com.mehedee.myra.tv.playback.VlcAccess
 import com.mehedee.myra.tv.ui.model.HomeCustomiser
 import com.mehedee.myra.tv.ui.model.HomeHiding
 import com.mehedee.myra.tv.ui.model.LibrarySettings
@@ -196,6 +198,9 @@ fun SettingsScreen() {
         option("Default player", engine) { player { vlc = !vlc } },
         option("Auto-switch to VLC", if (auto) "On" else "Off") { player { auto = !auto } },
         option("Subtitle size", sizes[size]) { player { size = (size + 1) % sizes.size } },
+        MenuItem("Track progress in VLC", detail = if (VlcAccess.isGranted(context)) "On" else "Needs notification access") {
+          vlcAccessPanel(context, shell, ::close)
+        },
       )))
     },
     MenuItem("Subtitles", MyraIcons.info, "$style   ·   $languageLine", onSelect = shell.showSubtitleSettings),
@@ -247,4 +252,27 @@ fun SettingsScreen() {
     }
   }
   PageFocus(memory)
+}
+
+/**
+ * VLC sends no result, so Myra reads its media session, which Android lets only an app with notification
+ * access do. Some TVs have no screen for that: the panel then shows the adb command that grants it.
+ */
+private fun vlcAccessPanel(context: android.content.Context, shell: Shell, close: () -> Unit) {
+  val granted = VlcAccess.isGranted(context)
+  val help = if (granted) "Myra reads VLC's position and saves it when you return. It reads no notification."
+  else "Allow Myra under Notification access so that it can save where you stopped in VLC. Without it, the saved position stays as it was."
+  fun adb() = shell.showMenu(MenuSpec("Grant it with adb", VlcAccess.adbCommand(context), listOf(MenuItem("Close") { close() })))
+  shell.showMenu(MenuSpec("Track progress in VLC", help, listOf(
+    MenuItem(if (granted) "Open notification access" else "Allow notification access") {
+      try {
+        context.startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        shell.menu = null
+      } catch (_: android.content.ActivityNotFoundException) {
+        adb()
+      }
+    },
+    MenuItem("Show the adb command") { adb() },
+    MenuItem("Close") { close() },
+  )))
 }
