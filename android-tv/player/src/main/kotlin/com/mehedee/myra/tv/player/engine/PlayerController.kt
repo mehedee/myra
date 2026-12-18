@@ -21,6 +21,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.session.MediaSession
 import com.mehedee.myra.tv.player.ResumeAction
 import com.mehedee.myra.tv.player.ResumeGuard
+import com.mehedee.myra.tv.player.ResumeOutcome
 import com.mehedee.myra.tv.player.PlaybackRequest
 import com.mehedee.myra.tv.player.PlaybackResult
 import com.mehedee.myra.tv.player.PlayerPreferences
@@ -63,6 +64,10 @@ internal class PlayerController(
   private var resumeFailedAt: Long? = null
   private var firstReadyMs: Long? = null
   private var progressed = false
+  /** The user moved the position on purpose after a failed resume, so a low position is real. */
+  private var userSeeked = false
+  /** The position of the controller's own seek to 0, so it does not count as a user seek. */
+  private var ownSeekMs: Long? = null
 
   /** Posted, because the hand-off releases the player and this runs inside a player callback. */
   private fun requestHandOff() {
@@ -114,6 +119,10 @@ internal class PlayerController(
       reason: Int,
     ) {
       if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+        val own = ownSeekMs?.let { it == newPosition.positionMs } == true
+        if (own) ownSeekMs = null
+        // A big jump that the player did not make itself. Subtitle resync nudges stay under 1 s.
+        if (!own && kotlin.math.abs(newPosition.positionMs - oldPosition.positionMs) > 1_000) userSeeked = true
         // Progress counts from the new place, so a rewind that then plays still saves.
         if (firstReadyMs != null) firstReadyMs = newPosition.positionMs
         onSeek(newPosition.positionMs)
@@ -164,6 +173,9 @@ internal class PlayerController(
       ResumeAction.PLAY_FROM_START -> {
         resumeFailedAt = wanted
         onNotice(ResumeGuard.CANNOT_RESUME)
+        // The file ignored the start, so make "from the start" true instead of wherever it landed.
+        ownSeekMs = 0
+        player.seekTo(0)
       }
     }
   }
@@ -234,6 +246,7 @@ internal class PlayerController(
   fun pause() = player.pause()
 
   fun seekTo(ms: Long) {
+    userSeeked = true
     player.seekTo(ms)
     positionMs = ms
   }
@@ -305,12 +318,11 @@ internal class PlayerController(
 
   fun result(playedNext: Boolean = false, countdownFinished: Boolean = false): PlaybackResult {
     update()
-    // After a failed resume the old position stays, whatever played from the start.
-    resumeFailedAt?.let {
-      return PlaybackResult(request.url, it, durationMs, completed = false, playedNext = playedNext, advanced = false)
-    }
     val completed = PlayerTime.marksCompleted(positionMs, durationMs, ended, countdownFinished)
-    return PlaybackResult(request.url, positionMs, durationMs, completed, playedNext, advanced = progressed)
+    // After a failed resume the old position stays, unless the title was finished or the user seeked.
+    return ResumeOutcome.result(
+      request.url, resumeFailedAt, userSeeked, positionMs, durationMs, completed, playedNext, progressed,
+    )
   }
 
   fun release() {

@@ -108,8 +108,17 @@ object ResumeGuard {
   /** A start under this is not worth a hand-off: playing from the start loses little. */
   const val MIN_RESUME_MS = 5_000L
 
-  /** How far below the requested start the first position may be before the seek counts as missed. */
-  const val MISSED_BY_MS = 30_000L
+  /** The most that the first position may sit below the start before the seek counts as missed. */
+  const val MISSED_BY_MAX_MS = 30_000L
+
+  /** The least tolerance: a seek that lands a few seconds early is not a miss. */
+  const val MISSED_BY_MIN_MS = 5_000L
+
+  /**
+   * How far below [startMs] the first position may be: 10% of the start, between 5 s and 30 s. A
+   * 20 s start that lands at 0 is a miss; a 3 hour film may land 30 s early.
+   */
+  fun tolerance(startMs: Long): Long = (startMs / 10).coerceIn(MISSED_BY_MIN_MS, MISSED_BY_MAX_MS)
 
   /**
    * Decides after the first ready state. Media3 1.5.1 marks some large MKV files unseekable when it
@@ -123,7 +132,7 @@ object ResumeGuard {
     autoSwitchToVlc: Boolean,
   ): ResumeAction {
     if (startMs <= MIN_RESUME_MS) return ResumeAction.NONE
-    val missed = !seekable || positionMs < startMs - MISSED_BY_MS
+    val missed = !seekable || positionMs < startMs - tolerance(startMs)
     if (!missed) return ResumeAction.NONE
     return if (vlcInstalled && autoSwitchToVlc) ResumeAction.HAND_OFF_TO_VLC else ResumeAction.PLAY_FROM_START
   }
@@ -142,5 +151,30 @@ object SavedProgress {
     if (result.completed) return true
     if (savedMs == null || result.positionMs >= savedMs) return true
     return result.advanced && result.durationMs > 0
+  }
+}
+
+/** What to report when the player closes after a failed resume. Keeps the saved start from dropping. */
+object ResumeOutcome {
+  /**
+   * [failedStartMs] is the start that the file ignored, or null when the resume worked. The result
+   * never goes below it, except when the title was completed or [userSeeked] (the user moved on
+   * purpose). It counts as advanced only when playback went past the start.
+   */
+  fun result(
+    url: String,
+    failedStartMs: Long?,
+    userSeeked: Boolean,
+    positionMs: Long,
+    durationMs: Long,
+    completed: Boolean,
+    playedNext: Boolean,
+    progressed: Boolean,
+  ): PlaybackResult {
+    if (failedStartMs == null || userSeeked || completed) {
+      return PlaybackResult(url, positionMs, durationMs, completed, playedNext, advanced = progressed)
+    }
+    val position = maxOf(failedStartMs, positionMs)
+    return PlaybackResult(url, position, durationMs, false, playedNext, advanced = progressed && positionMs > failedStartMs)
   }
 }

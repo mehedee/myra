@@ -195,8 +195,9 @@ internal class PlaybackController(
     val launched = vlcStore.peek() ?: return
     vlcStore.clear()
     gate.external(false)
-    val result = VlcResults.toResult(launched.url, launched.startPositionMs, launched.durationHintMs, returned)
-    recorder?.record(launched.titleId, result, launched.session)
+    // A failed or cancelled VLC run records nothing: the title keeps the resume entry it had.
+    VlcResults.toResult(launched.url, launched.startPositionMs, launched.durationHintMs, returned)
+      ?.let { recorder?.record(launched.titleId, it, launched.session) }
     session?.takeIf { it.stamp == launched.session }?.let { close(it.id) }
   }
 

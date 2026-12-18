@@ -20,7 +20,11 @@ object VlcResults {
   /**
    * Only RESULT_OK with a duration and a position above 0 is real playback. VLC fills both from its
    * service, so a 0 means the service had loaded nothing (for example a film that VLC could not seek
-   * in); that and every failure code keep the start position and never lower saved progress.
+   * in). Decision: such a RESULT_OK at position 0 keeps the old bookmark and is not taken as the
+   * user going back to the start.
+   *
+   * A failed or cancelled result (any code but RESULT_OK) returns null: it must write no history at
+   * all, so it cannot move the title's resume entry or another release's.
    * Verify on device: the values VLC returns after it plays to the end.
    */
   fun toResult(
@@ -28,7 +32,8 @@ object VlcResults {
     startPositionMs: Long,
     durationHintMs: Long?,
     returned: VlcReturn,
-  ): PlaybackResult {
+  ): PlaybackResult? {
+    if (!returned.success) return null
     val start = startPositionMs.coerceAtLeast(0)
     val reportedDuration = returned.durationMs?.takeIf { it > 0 }
     val duration = reportedDuration ?: durationHintMs?.coerceAtLeast(0) ?: 0

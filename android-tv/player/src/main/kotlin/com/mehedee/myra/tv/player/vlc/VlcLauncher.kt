@@ -1,6 +1,7 @@
 package com.mehedee.myra.tv.player.vlc
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.ContentResolver
 import android.content.Context
@@ -24,11 +25,14 @@ const val VLC_PLAYER_ACTIVITY = "org.videolan.vlc.gui.video.VideoPlayerActivity"
  */
 /** Register it when the activity is created, so that a result still arrives after process death. */
 class VlcContract : ActivityResultContract<PlaybackRequest, VlcReturn>() {
+  /** Set for the retry after the explicit player screen refused: the intent then names the package only. */
+  @Volatile var packageOnly = false
+
   override fun createIntent(context: Context, input: PlaybackRequest): Intent =
     Intent(Intent.ACTION_VIEW).apply {
       val player = ComponentName(VLC_PACKAGE, VLC_PLAYER_ACTIVITY)
       // An older or newer VLC without that screen still gets the film through its start screen.
-      if (canOpen(context, player)) component = player else setPackage(VLC_PACKAGE)
+      if (!packageOnly && canOpen(context, player)) component = player else setPackage(VLC_PACKAGE)
       val uri = Uri.parse(input.url)
       setDataAndType(uri, "video/*")
       if (uri.scheme == ContentResolver.SCHEME_CONTENT) addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -63,4 +67,26 @@ fun isVlcInstalled(context: Context): Boolean = try {
   true
 } catch (_: PackageManager.NameNotFoundException) {
   false
+}
+
+/** Starts VLC with its player screen, and once more with the package-only intent when that is refused. */
+object VlcLaunch {
+  /** [direct] starts the explicit screen; [packageOnly] starts the same film through VLC's start screen. */
+  fun start(direct: () -> Unit, packageOnly: () -> Unit): Boolean {
+    try {
+      direct()
+      return true
+    } catch (error: RuntimeException) {
+      if (!refused(error)) throw error
+    }
+    return try {
+      packageOnly()
+      true
+    } catch (error: RuntimeException) {
+      if (!refused(error)) throw error
+      false
+    }
+  }
+
+  private fun refused(error: RuntimeException) = error is ActivityNotFoundException || error is SecurityException
 }

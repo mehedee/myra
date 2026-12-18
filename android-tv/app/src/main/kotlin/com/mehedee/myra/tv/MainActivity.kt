@@ -1,6 +1,5 @@
 package com.mehedee.myra.tv
 
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
@@ -15,6 +14,7 @@ import com.mehedee.myra.tv.playback.LocalVlcStarter
 import com.mehedee.myra.tv.playback.PlaybackModel
 import com.mehedee.myra.tv.player.PlaybackRequest
 import com.mehedee.myra.tv.player.vlc.VlcContract
+import com.mehedee.myra.tv.player.vlc.VlcLaunch
 import com.mehedee.myra.tv.ui.model.LibrarySettings
 import com.mehedee.myra.tv.ui.pages.SetupUiState
 import com.mehedee.myra.tv.ui.shell.DemoMode
@@ -27,14 +27,24 @@ import kotlinx.coroutines.flow.flowOf
 class MainActivity : ComponentActivity() {
   private val model: PlaybackModel by viewModels()
   // Registered with the activity, so a result reaches a recreated Myra before any player screen.
-  private val vlc = registerForActivityResult(VlcContract()) { model.controller.onVlcResult(it) }
+  private val vlcContract = VlcContract()
+  private val vlc = registerForActivityResult(vlcContract) { model.controller.onVlcResult(it) }
 
-  private fun startVlc(request: PlaybackRequest): Boolean = try {
-    vlc.launch(request)
-    true
-  } catch (_: ActivityNotFoundException) {
-    false
-  }
+  /** The player screen first; if VLC refuses it, once more through VLC's start screen. */
+  private fun startVlc(request: PlaybackRequest): Boolean = VlcLaunch.start(
+    direct = {
+      vlcContract.packageOnly = false
+      vlc.launch(request)
+    },
+    packageOnly = {
+      vlcContract.packageOnly = true
+      try {
+        vlc.launch(request)
+      } finally {
+        vlcContract.packageOnly = false
+      }
+    },
+  )
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
