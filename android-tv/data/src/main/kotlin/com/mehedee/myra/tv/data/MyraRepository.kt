@@ -23,6 +23,9 @@ import com.mehedee.myra.tv.core.home.SourceLibraries
 import com.mehedee.myra.tv.data.archive.ArchiveService
 import com.mehedee.myra.tv.data.archive.ImportMode
 import com.mehedee.myra.tv.data.archive.ImportPreview
+import com.mehedee.myra.tv.core.franchise.FranchiseCatalogue
+import com.mehedee.myra.tv.core.franchise.FranchiseSet
+import com.mehedee.myra.tv.data.franchise.FranchiseStore
 import com.mehedee.myra.tv.data.db.HistoryEntity
 import com.mehedee.myra.tv.data.db.MyraDatabase
 import com.mehedee.myra.tv.data.db.ReleaseTracksEntity
@@ -62,7 +65,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -92,6 +100,10 @@ class MyraRepository internal constructor(
   private val archives = ArchiveService(db, personal, writer, backups, clock)
   private val metadata = MetadataService(tmdb, db.metadata(), clock)
   private val enriching = Mutex()
+  private val franchiseStore = FranchiseStore(db, metadata, clock)
+  private val backfilling = Mutex()
+  /** How long a burst of changes settles before franchises are derived again; tests set 0. */
+  @Volatile internal var franchiseSettle = 800L
   private val lookingUp = MutableStateFlow(false)
   /** True while a batch of TMDB lookups runs. */
   val enrichingBatch: StateFlow<Boolean> = lookingUp.asStateFlow()
@@ -341,6 +353,40 @@ class MyraRepository internal constructor(
   /** List rows for known ids, for example a saved Home. Ids that no longer exist are left out. */
   suspend fun titleSummaries(ids: List<String>): Map<String, TitleSummary> =
     withContext(Dispatchers.IO) { summaries(ids) }
+
+  // Franchises
+
+  /**
+   * The franchises of [catalogue]: derived again, a moment after any change to titles, files, metadata,
+   * collections, history or personal data, and never while something plays.
+   */
+  @OptIn(FlowPreview::class)
+  fun franchises(catalogue: FranchiseCatalogue): Flow<FranchiseSet> = flow {
+    emitAll(
+      changes("titles", "files", "metadata", "history", "personal", "collections", "collection_parts")
+        .debounce(franchiseSettle)
+        .mapLatest {
+          playback.awaitIdle()
+          franchiseStore.derive(catalogue, personal.load())
+        },
+    )
+  }.distinctUntilChanged()
+
+  /**
+   * One low-priority step of the franchise backfill: up to [limit] TMDB requests (collections, then matched
+   * movies without franchise facts). Does nothing without a token, and stops before any request when
+   * something plays or indexing runs. The database is its state, so it resumes after a restart.
+   */
+  suspend fun backfillFranchises(catalogue: FranchiseCatalogue, limit: Int = 20): Int = withContext(Dispatchers.IO) {
+    backfilling.withLock {
+      val token = tokens.read()
+      if (token.isEmpty() || !isIdle()) return@withLock 0
+      franchiseStore.backfill(catalogue, token, limit, ::isIdle)
+    }
+  }
+
+  /** Matched movies that still wait for their franchise facts. */
+  suspend fun franchiseBackfillRemaining(): Int = withContext(Dispatchers.IO) { franchiseStore.remaining() }
 
   // Remembered audio and subtitle picks of this device. They are not part of an export: the Mac's archive
   // has no place for them (its player state holds one audio and one subtitle language only).

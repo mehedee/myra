@@ -234,3 +234,60 @@ interface ReleaseTracksDao {
   @Query("SELECT * FROM release_tracks") suspend fun all(): List<ReleaseTracksEntity>
   @Upsert suspend fun put(tracks: ReleaseTracksEntity)
 }
+
+@Dao
+interface FranchiseDao {
+  /**
+   * Matched titles that a franchise could claim: those with a collection or keywords, and those whose TMDB
+   * id the catalogue names. Not the whole library.
+   */
+  @Query(
+    """SELECT t.id AS id, t.kind AS kind, m.providerId AS providerId, m.collectionId AS collectionId,
+    m.collectionName AS collectionName, m.companyIds AS companyIds, m.keywordIds AS keywordIds,
+    m.releaseDate AS releaseDate, m.runtimeMinutes AS runtimeMinutes, m.language AS language,
+    m.title AS title, t.year AS year, m.posterPath AS posterPath, m.backdropPath AS backdropPath
+    FROM titles t JOIN metadata m ON m.titleId = t.id
+    WHERE m.providerId IS NOT NULL AND
+      (m.collectionId IS NOT NULL OR m.keywordIds IS NOT NULL OR m.providerId IN (:explicit))"""
+  )
+  suspend fun facts(explicit: List<Int>): List<FranchiseFactRow>
+
+  @Query(
+    """SELECT f.titleId AS titleId, f.season AS season, f.episode AS episode, h.seconds AS seconds,
+    h.duration AS duration, h.updated AS updated
+    FROM files f LEFT JOIN history h ON h.fileUrl = f.url WHERE f.titleId IN (:titleIds)"""
+  )
+  suspend fun playRows(titleIds: List<String>): List<FranchisePlayRow>
+
+  @Query("SELECT * FROM collections") suspend fun collections(): List<CollectionEntity>
+  @Query("SELECT * FROM collections WHERE id IN (:ids)") suspend fun collections(ids: List<Int>): List<CollectionEntity>
+  @Query("SELECT * FROM collection_parts ORDER BY collectionId, position") suspend fun parts(): List<CollectionPartEntity>
+
+  @Upsert suspend fun putCollection(collection: CollectionEntity)
+  @Query("DELETE FROM collection_parts WHERE collectionId = :id") suspend fun clearParts(id: Int)
+  @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putParts(parts: List<CollectionPartEntity>)
+
+  /** Matched movies without franchise facts, newest first. */
+  @Query(
+    """SELECT t.id AS titleId, m.providerId AS providerId FROM titles t JOIN metadata m ON m.titleId = t.id
+    WHERE t.kind = 'movie' AND m.providerId IS NOT NULL AND m.franchiseAt IS NULL
+    ORDER BY t.latestAdded DESC, t.id LIMIT :limit"""
+  )
+  suspend fun due(limit: Int): List<FranchiseDue>
+
+  @Query(
+    "SELECT COUNT(*) FROM titles t JOIN metadata m ON m.titleId = t.id " +
+      "WHERE t.kind = 'movie' AND m.providerId IS NOT NULL AND m.franchiseAt IS NULL"
+  )
+  suspend fun dueCount(): Int
+
+  @Query(
+    """UPDATE metadata SET collectionId = :collectionId, collectionName = :collectionName,
+    collectionPoster = :poster, collectionBackdrop = :backdrop, companyIds = :companies,
+    keywordIds = :keywords, franchiseAt = :now WHERE titleId = :titleId"""
+  )
+  suspend fun setFacts(
+    titleId: String, collectionId: Int?, collectionName: String?, poster: String?, backdrop: String?,
+    companies: String?, keywords: String?, now: Long,
+  )
+}

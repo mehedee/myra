@@ -12,6 +12,8 @@ import com.mehedee.myra.tv.core.HomeCategoryPreferences
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.SeriesOutline
 import com.mehedee.myra.tv.core.home.*
+import com.mehedee.myra.tv.core.franchise.FranchiseCatalogue
+import com.mehedee.myra.tv.core.franchise.FranchiseSet
 import com.mehedee.myra.tv.core.recommend.MyraMood
 import com.mehedee.myra.tv.core.recommend.MyraRecommender
 import com.mehedee.myra.tv.core.recommend.MyraViewingContext
@@ -77,6 +79,8 @@ class RepositoryLibrary(
   private val catalogueCache: CatalogueCache? = null,
   /** Android's caption settings, the starting style of the subtitles. Null: the app default. */
   private val systemCaptions: () -> SystemCaptions? = { null },
+  /** The curated franchise list; the one inside the app unless a test passes its own. */
+  private val franchiseCatalogue: FranchiseCatalogue = bundledFranchises,
 ) : LibraryUiSource, RatingWriter, LibrarySettings, MatchFixer, HomeCustomiser {
   private val catalogue = MutableStateFlow<Catalogue?>(null)
   private val mood = MutableStateFlow<String?>(null)
@@ -577,8 +581,50 @@ class RepositoryLibrary(
       } catch (_: Exception) {
         0
       }
-      if (found == 0) delay(ENRICH_REST)
+      if (found > 0) continue
+      // Nothing new to look up: the franchise facts of titles looked up before get their turn, the lowest priority.
+      val filled = try {
+        data.backfillFranchises(franchiseCatalogue, FRANCHISE_BATCH)
+      } catch (error: CancellationException) {
+        throw error
+      } catch (_: Exception) {
+        0
+      }
+      if (filled == 0) delay(ENRICH_REST)
     }
+  }
+
+  // Franchises
+
+  private val franchiseSet: Flow<FranchiseSet> by lazy {
+    data.franchises(franchiseCatalogue).shareIn(scope, SharingStarted.WhileSubscribed(5_000, 0), 1)
+  }
+  private val hiddenFranchises = MutableStateFlow<Set<String>?>(null)
+  private val hiddenFlow: Flow<Set<String>> = flow {
+    if (hiddenFranchises.value == null) hiddenFranchises.value = parseHidden(data.appSetting(HIDDEN_FRANCHISES))
+    emitAll(hiddenFranchises.filterNotNull())
+  }
+
+  override fun franchises(): Flow<List<FranchiseCard>> = combine(franchiseSet, hiddenFlow) { set, hidden ->
+    set.listed.filter { it.id !in hidden }.sortedWith(franchiseOrder).map { it.card() }
+  }.distinctUntilChanged().flowOn(compute)
+
+  override fun franchise(id: String): Flow<FranchiseDetail?> = channelFlow {
+    indexer.start()
+    combine(franchiseSet, catalogue, marks, ::Triple).collectLatest { (set, current, marks) ->
+      val franchise = set.get(id)?.takeIf { it.onServer > 0 }
+      send(franchise?.detail(cards(franchise.entries.mapNotNull { it.titleId }, current, marks).associateBy { it.id }))
+    }
+  }.distinctUntilChanged().flowOn(compute)
+
+  override fun titleFranchises(titleId: String): Flow<List<FranchiseLink>> =
+    franchiseSet.map { set -> set.links[titleId].orEmpty().map { it.link() } }.distinctUntilChanged().flowOn(compute)
+
+  override suspend fun hideFranchise(id: String, hidden: Boolean) {
+    val current = hiddenFranchises.value ?: parseHidden(data.appSetting(HIDDEN_FRANCHISES))
+    val next = if (hidden) current + id else current - id
+    data.setAppSetting(HIDDEN_FRANCHISES, hiddenText(next))
+    hiddenFranchises.value = next
   }
 
   // Customise Home
@@ -1160,6 +1206,8 @@ class RepositoryLibrary(
     const val SEARCH_DEBOUNCE = 150L
     const val MAXIMUM_GAP = 60_000L
     const val ENRICH_BATCH = 25
+    /** TMDB requests per step of the franchise backfill (0.3 s apart at the least). */
+    const val FRANCHISE_BATCH = 20
     const val HEAD_BATCH = 12
     const val HEAD_RETRY = 5_000L
     const val ENRICH_PAUSE = 10_000L
@@ -1173,3 +1221,6 @@ class RepositoryLibrary(
     val EXPORT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmmss", Locale.US)
   }
 }
+
+/** The catalogue inside the app; an unreadable one means no franchises, never a crash. */
+private val bundledFranchises: FranchiseCatalogue by lazy { runCatching { FranchiseCatalogue.bundled() }.getOrDefault(FranchiseCatalogue.EMPTY) }

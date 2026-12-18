@@ -2,6 +2,8 @@ package com.mehedee.myra.tv.library
 
 import com.mehedee.myra.tv.core.*
 import com.mehedee.myra.tv.core.HomeCategoryPreferences
+import com.mehedee.myra.tv.core.franchise.FranchiseCatalogue
+import com.mehedee.myra.tv.core.franchise.FranchiseSet
 import com.mehedee.myra.tv.data.ContinueWatching
 import com.mehedee.myra.tv.data.MatchCandidate
 import com.mehedee.myra.tv.data.Source
@@ -122,6 +124,16 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
   override suspend fun enrichPending(limit: Int, priority: List<String>): Int {
     enrichCalls.add(limit to priority)
     return 0
+  }
+  /** The franchises the data derived; tests set them. */
+  val franchiseSet = MutableStateFlow(FranchiseSet.EMPTY)
+  val backfills = ArrayList<Int>()
+  /** What each backfill step reports: the requests that stored something. */
+  var backfillResult = 0
+  override fun franchises(catalogue: FranchiseCatalogue) = franchiseSet
+  override suspend fun backfillFranchises(catalogue: FranchiseCatalogue, limit: Int): Int {
+    backfills.add(limit)
+    return backfillResult
   }
   override fun refresh(sourceId: String) {}
   override suspend fun refreshAll() {}
