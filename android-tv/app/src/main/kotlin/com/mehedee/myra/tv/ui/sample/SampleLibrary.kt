@@ -6,6 +6,7 @@ import com.mehedee.myra.tv.core.home.WorldLanguage
 import com.mehedee.myra.tv.ui.model.Art
 import com.mehedee.myra.tv.ui.model.BrowseFilter
 import com.mehedee.myra.tv.ui.model.EpisodeItem
+import com.mehedee.myra.tv.ui.franchise.nextEntry
 import com.mehedee.myra.tv.ui.model.Facet
 import com.mehedee.myra.tv.ui.model.FranchiseCard
 import com.mehedee.myra.tv.ui.model.FranchiseDetail
@@ -36,7 +37,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
 /** In-memory sample data. Invented titles, bundled artwork, no network. */
-class SampleLibrary : LibraryUiSource, RatingWriter {
+class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSource, RatingWriter {
   private data class State(
     val watchlist: List<String>,
     val watched: Set<String>,
@@ -363,85 +364,92 @@ class SampleLibrary : LibraryUiSource, RatingWriter {
 
   override suspend fun selectMood(moodId: String?) = state.update { it.copy(mood = moodId) }
 
-  /**
-   * An invented franchise: [parts] are titles of the sample library, or null for one that is not on the servers.
-   * A part with [upcoming] has no release yet.
-   */
-  private class SampleFranchise(
-    val id: String, val name: String, val kind: FranchiseKind, val language: String, val overview: String,
-    val story: Boolean, val parts: List<SamplePart>,
+  // Franchises: invented universes and series over the sample titles, for screenshots and demo mode.
+
+  /** One entry of a sample franchise: a sample title, or a name that is not on the servers. */
+  private class Part(val index: Int? = null, val series: Boolean = false, val name: String? = null, val year: Int? = null, val upcoming: Boolean = false)
+
+  private class Spec(
+    val id: String, val name: String, val kind: FranchiseKind, val language: String, val art: Art,
+    val overview: String?, val story: List<Int>? = null, val watchedFirst: Int = 0, val parts: List<Part>,
   )
 
-  private class SamplePart(val card: TitleCard?, val title: String, val year: Int, val upcoming: Boolean = false)
+  private fun slice(from: Int, count: Int) = (from until from + count).map { Part(it) }
 
-  private val sampleFranchises: List<SampleFranchise> by lazy {
-    fun on(card: TitleCard) = SamplePart(card, card.title, card.year ?: 2012)
-    fun missing(title: String, year: Int) = SamplePart(null, title, year)
+  private val franchiseSpecs: List<Spec> by lazy {
+    fun placeholder(i: Int) = palette[i % palette.size].let { (a, b) -> Art(startColor = a, endColor = b) }
     listOf(
-      SampleFranchise(
-        "orbital", "Orbital Universe", FranchiseKind.UNIVERSE, "English",
-        "One story told across eleven films. Start anywhere, or follow the order below.", true,
-        listOf(
-          on(films[0]), on(films[1]), missing("The Green Titan", 2008), on(films[2]), on(films[3]), on(series[0]),
-          on(films[4]), missing("Star Wardens", 2014), on(films[5]), on(films[7]), SamplePart(null, "Orbit Zero", 2028, upcoming = true),
+      Spec(
+        "orbital", "Orbital Universe", FranchiseKind.UNIVERSE, "English", art(R.drawable.sample_orbit),
+        "One story told across eleven films. Start anywhere, or follow the order below.",
+        story = listOf(4, 1, 2, 5, 3, 6, 8, 7, 9, 10, 11), watchedFirst = 3,
+        parts = listOf(
+          Part(3), Part(4), Part(name = "The Green Titan", year = 2008), Part(5), Part(0), Part(0, series = true),
+          Part(6), Part(name = "Star Wardens", year = 2014), Part(7), Part(8), Part(name = "Orbit Rising", year = 2027, upcoming = true),
         ),
       ),
-      SampleFranchise(
-        "harbour", "Harbour Cop Universe", FranchiseKind.UNIVERSE, "Hindi", "Seven films that share one harbour city.", false,
-        listOf(on(films[10]), on(films[11]), on(films[12]), on(films[13]), missing("Harbour Cop 5", 2022)),
-      ),
-      SampleFranchise(
-        "ash", "Kingdom of Ash", FranchiseKind.SERIES, "Telugu", "A kingdom, three films.", false,
-        listOf(on(films[15]), on(films[16]), on(films[17])),
-      ),
-      SampleFranchise(
-        "rudra", "Detective Rudra", FranchiseKind.SERIES, "Bangla", "The detective of the old quarter.", false,
-        listOf(on(films[20]), on(films[21]), missing("Rudra and the River", 2019), on(films[22])),
-      ),
+      Spec("harbour", "Harbour Cop Universe", FranchiseKind.UNIVERSE, "Hindi", placeholder(1), null, watchedFirst = 3, parts = slice(10, 7)),
+      Spec("night", "Night Market Universe", FranchiseKind.UNIVERSE, "Tamil", placeholder(2), null, watchedFirst = 1, parts = slice(17, 4)),
+      Spec("spy", "Spy Wing Universe", FranchiseKind.UNIVERSE, "Hindi", placeholder(3), null, parts = slice(21, 5)),
+      Spec("rudra", "Detective Rudra", FranchiseKind.SERIES, "Bangla", placeholder(4), null, watchedFirst = 2, parts = slice(26, 6)),
+      Spec("ghost", "Ghost Train", FranchiseKind.SERIES, "Korean", placeholder(5), null, watchedFirst = 2, parts = slice(32, 2)),
+      Spec("kingdom", "Kingdom of Ash", FranchiseKind.SERIES, "Telugu", placeholder(6), null, parts = slice(34, 3)),
+      Spec("madroad", "Mad Road", FranchiseKind.SERIES, "English", placeholder(7), null, watchedFirst = 1, parts = slice(37, 4)),
     )
   }
 
-  private fun State.detail(def: SampleFranchise): FranchiseDetail {
-    val entries = def.parts.mapIndexed { index, part ->
-      val card = part.card?.let { decorate(it) }
+  private fun Spec.detail(s: State): FranchiseDetail {
+    var onServerSeen = 0
+    val entries = parts.mapIndexed { i, part ->
+      val base = part.index?.let { if (part.series) series[it] else films[it] }
+      val card = base?.let { s.decorate(it) }
+      val presetWatched = base != null && !part.series && onServerSeen < watchedFirst
+      if (base != null) onServerSeen++
       val status = when {
         part.upcoming -> FranchiseStatus.UPCOMING
         card == null -> FranchiseStatus.NOT_ON_SERVERS
-        card.watched -> FranchiseStatus.WATCHED
+        card.watched || presetWatched -> FranchiseStatus.WATCHED
         card.resume != null -> FranchiseStatus.IN_PROGRESS
         else -> FranchiseStatus.UNWATCHED
       }
       FranchiseEntry(
-        position = index + 1, storyPosition = if (def.story) def.parts.size - index else null, tmdbId = 1000 + index,
-        titleId = card?.id, title = part.title, year = part.year, status = status,
-        progress = card?.resume?.progress, isSeries = card?.kind == TitleKind.Series, card = card,
+        position = i + 1, storyPosition = story?.getOrNull(i), tmdbId = "$id${i + 1}".hashCode(), titleId = card?.id,
+        title = card?.title ?: part.name.orEmpty(), year = card?.year ?: part.year, status = status,
+        progress = card?.resume?.progress, isSeries = part.series, card = card?.let { c ->
+          if (status == FranchiseStatus.WATCHED) c.copy(watched = true) else c
+        },
       )
     }
-    val onServer = entries.filter { it.titleId != null }
-    val next = onServer.firstOrNull { it.status != FranchiseStatus.WATCHED }
+    val years = entries.mapNotNull { it.year }
+    val next = nextEntry(entries)
     return FranchiseDetail(
-      id = def.id, name = def.name, kind = def.kind, art = def.parts.first { it.card != null }.card!!.backdrop,
-      languageLabel = def.language, onServer = onServer.size, watched = onServer.count { it.status == FranchiseStatus.WATCHED },
-      nextTitleId = next?.titleId, nextLabel = next?.title, overview = def.overview,
-      years = "${entries.filter { it.status != FranchiseStatus.UPCOMING }.minOf { it.year!! }} \u2013 ${entries.filter { it.status != FranchiseStatus.UPCOMING }.maxOf { it.year!! }}",
-      hasStoryOrder = def.story, entries = entries,
+      id = id, name = name, kind = kind, art = art, languageLabel = language,
+      onServer = entries.count { it.titleId != null }, watched = entries.count { it.status == FranchiseStatus.WATCHED },
+      nextTitleId = next?.titleId, nextLabel = next?.title, overview = overview,
+      years = years.takeIf { it.size > 1 }?.let { "${it.min()} \u2013 ${it.max()}" }, hasStoryOrder = story != null, entries = entries,
+      firstYear = years.minOrNull(), lastYear = years.maxOrNull(),
     )
   }
 
-  override fun franchises(): Flow<List<FranchiseCard>> = state.map { s ->
-    sampleFranchises.filter { it.id !in s.hiddenFranchises }.map { s.detail(it).card }
-  }
+  override fun franchises(): Flow<List<FranchiseCard>> =
+    if (!withFranchises) flowOf(emptyList())
+    else state.map { s -> franchiseSpecs.filter { it.id !in s.hiddenFranchises }.map { it.detail(s).card } }
+
+  override fun hiddenFranchises(): Flow<List<FranchiseCard>> =
+    if (!withFranchises) flowOf(emptyList())
+    else state.map { s -> franchiseSpecs.filter { it.id in s.hiddenFranchises }.map { it.detail(s).card } }
 
   override fun franchise(id: String): Flow<FranchiseDetail?> = state.map { s ->
-    sampleFranchises.firstOrNull { it.id == id }?.let { s.detail(it) }
+    franchiseSpecs.firstOrNull { it.id == id }?.takeIf { withFranchises }?.detail(s)
   }
 
-  override fun titleFranchises(titleId: String): Flow<List<FranchiseLink>> = flowOf(
-    sampleFranchises.mapNotNull { def ->
-      val index = def.parts.indexOfFirst { it.card?.id == titleId }
-      if (index < 0) null else FranchiseLink(def.id, def.name, index + 1, def.parts.size)
-    },
-  )
+  override fun titleFranchises(titleId: String): Flow<List<FranchiseLink>> = state.map { s ->
+    if (!withFranchises) return@map emptyList()
+    franchiseSpecs.filter { it.id !in s.hiddenFranchises }.mapNotNull { spec ->
+      val detail = spec.detail(s)
+      detail.entries.firstOrNull { it.titleId == titleId }?.let { FranchiseLink(spec.id, spec.name, it.position, detail.entries.size) }
+    }.sortedBy { it.franchiseId != "orbital" }
+  }
 
   override suspend fun hideFranchise(id: String, hidden: Boolean) = state.update {
     it.copy(hiddenFranchises = if (hidden) it.hiddenFranchises + id else it.hiddenFranchises - id)

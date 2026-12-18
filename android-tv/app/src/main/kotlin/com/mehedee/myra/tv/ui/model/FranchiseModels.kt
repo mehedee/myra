@@ -38,6 +38,9 @@ data class FranchiseCard(
   val nextLabel: String?,
   /** Added after the first design, last so that positional use keeps working. */
   val total: Int = onServer,
+  /** The release years of the first and the last dated entry, for the year sort; null when none has a date. */
+  val firstYear: Int? = null,
+  val lastYear: Int? = null,
 )
 
 /**
@@ -79,8 +82,11 @@ data class FranchiseDetail(
   val hasStoryOrder: Boolean,
   val entries: List<FranchiseEntry>,
   val total: Int = entries.size,
+  val firstYear: Int? = null,
+  val lastYear: Int? = null,
 ) {
-  val card: FranchiseCard get() = FranchiseCard(id, name, kind, art, languageLabel, onServer, watched, nextTitleId, nextLabel, total)
+  val card: FranchiseCard
+    get() = FranchiseCard(id, name, kind, art, languageLabel, onServer, watched, nextTitleId, nextLabel, total, firstYear, lastYear)
 }
 
 /** "Part of the [name] · #[position]" on a title page. [position] is null when the title has no number. */

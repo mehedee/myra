@@ -609,6 +609,10 @@ class RepositoryLibrary(
     set.listed.filter { it.id !in hidden }.sortedWith(franchiseOrder).map { it.card() }
   }.distinctUntilChanged().flowOn(compute)
 
+  override fun hiddenFranchises(): Flow<List<FranchiseCard>> = combine(franchiseSet, hiddenFlow) { set, hidden ->
+    set.listed.filter { it.id in hidden }.sortedWith(franchiseOrder).map { it.card() }
+  }.distinctUntilChanged().flowOn(compute)
+
   override fun franchise(id: String): Flow<FranchiseDetail?> = channelFlow {
     indexer.start()
     combine(franchiseSet, catalogue, marks, ::Triple).collectLatest { (set, current, marks) ->
@@ -631,9 +635,9 @@ class RepositoryLibrary(
 
   override fun homeChoices(): Flow<HomeChoices> {
     indexer.start()
-    return combine(catalogue, data.personal) { current, personal ->
+    return combine(catalogue, data.personal, hasFranchises) { current, personal, franchises ->
       val preferences = personal.homeCategories ?: HomeCategoryPreferences()
-      val rows = homeRows(current, preferences)
+      val rows = homeRows(current, preferences, franchises)
       // Tonight's moods keep their place, so they can only be shown or hidden.
       val tonight = HomeChoice(
         HomeSection.TONIGHT.id, "Tonight's pick", category = false, shown = preferences.isShown(HomeSection.TONIGHT),
@@ -651,9 +655,13 @@ class RepositoryLibrary(
     }.distinctUntilChanged().flowOn(compute)
   }
 
-  private fun homeRows(current: Catalogue?, preferences: HomeCategoryPreferences): List<HomeRowSpec> {
+  /** True when at least one franchise is listed, hidden or not: Customise Home offers the Franchises row only then. */
+  private val hasFranchises: Flow<Boolean> get() = franchiseSet.map { set -> set.listed.isNotEmpty() }.distinctUntilChanged()
+
+  private fun homeRows(current: Catalogue?, preferences: HomeCategoryPreferences, franchises: Boolean): List<HomeRowSpec> {
     val libraries = current?.index?.records?.flatMapTo(HashSet()) { it.libraries }.orEmpty()
-    return HomeLayout.arrange(HomeLayout.defaults(libraries), preferences)
+    val defaults = HomeLayout.defaults(libraries).filter { franchises || it.id != HomeLayout.FRANCHISES }
+    return HomeLayout.arrange(defaults, preferences)
   }
 
   override suspend fun setHomeShown(choice: HomeChoice, shown: Boolean) = data.updateHomeCategories { preferences ->
@@ -663,8 +671,9 @@ class RepositoryLibrary(
 
   override suspend fun moveHomeChoice(choice: HomeChoice, offset: Int) {
     if (!choice.category) return
+    val franchises = hasFranchises.first()
     data.updateHomeCategories { preferences ->
-      val ids = homeRows(catalogue.value, preferences).map { it.id }
+      val ids = homeRows(catalogue.value, preferences, franchises).map { it.id }
       val index = ids.indexOf(choice.id)
       if (index < 0) preferences else HomeLayout.moving(preferences, choice.id, index + offset, ids)
     }

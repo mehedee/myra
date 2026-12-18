@@ -1,5 +1,15 @@
 # Myra TV changelog
 
+## Unreleased
+
+Franchises: films and series that belong together, in one place.
+
+- A "Franchises" row on Home after "New on your servers" (move or hide it in Customise Home) and a Franchises tab in Movies, with region chips, Universes and Film series, "Unwatched only" and a sort by most recent, most titles, release year or name. Movies has the tabs only when at least one franchise exists. Customise Home lists the Franchises row only when at least one franchise exists.
+- A franchise page lists every entry in release order, or in story order when the franchise has one. It shows how many titles on your servers you watched, greys what is not on your servers or not out yet, and "Play next unwatched" skips the missing ones. Cards say how many films the franchise has in all.
+- A film's page says "Part of <franchise> · #n" and shows what comes next.
+- Hold OK on a franchise card for Mark all watched or Hide this franchise. Hidden franchises are listed under Filters on the Franchises tab and in Customise Home; OK on one shows it again.
+- Franchises come from a curated list and from TMDB collections, and need a TMDB token. The facts are looked up in the background and kept on this device.
+
 ## 0.3.0
 
 A new player: English audio and subtitles first, remembered track choices, quick controls, subtitle styles, sleep timer, Skip buttons and an Info panel. VLC now plays from Myra and keeps your progress.

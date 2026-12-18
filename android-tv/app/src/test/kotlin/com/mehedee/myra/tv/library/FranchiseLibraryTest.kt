@@ -147,6 +147,44 @@ class FranchiseLibraryTest {
     assertEquals(listOf("orbit"), next.last().map { it.id })
   }
 
+  @Test fun hiddenFranchisesListTheHiddenOnesUntilTheyAreShownAgain() = runTest {
+    val (data, _) = fixture()
+    val library = library(data)
+    val hidden = record(library.hiddenFranchises())
+    settle()
+    assertTrue(hidden.last().isEmpty())
+    library.hideFranchise("orbit", true)
+    settle()
+    assertEquals(listOf("orbit"), hidden.last().map { it.id })
+    library.hideFranchise("orbit", false)
+    settle()
+    assertTrue(hidden.last().isEmpty())
+  }
+
+  @Test fun cardsCarryTheFirstAndLastYearOfTheirDatedEntries() = runTest {
+    val (data, _) = fixture()
+    val list = record(library(data).franchises())
+    settle()
+    val detail = record(library(data).franchise("orbit"))
+    settle()
+    val orbit = list.last().first { it.id == "orbit" }
+    val years = detail.last()!!.entries.mapNotNull { it.year }
+    assertEquals(years.min(), orbit.firstYear)
+    assertEquals(years.max(), orbit.lastYear)
+    assertEquals(orbit, detail.last()!!.card)
+  }
+
+  @Test fun customiseHomeOffersTheFranchisesRowOnlyWhenAFranchiseExists() = runTest {
+    val (data, _) = fixture()
+    val with = record(library(data).homeChoices())
+    settle()
+    assertTrue(with.last().categories.any { it.id == "franchises" })
+    val none = FakeData(listOf(movie("A", "2000"), movie("B", "2001")))
+    val without = record(library(none).homeChoices())
+    settle()
+    assertTrue(without.last().categories.none { it.id == "franchises" })
+  }
+
   @Test fun detailHasEntriesInReleaseOrderWithStatesAndCards() = runTest {
     val (data, _) = fixture()
     val details = record(library(data).franchise("orbit"))

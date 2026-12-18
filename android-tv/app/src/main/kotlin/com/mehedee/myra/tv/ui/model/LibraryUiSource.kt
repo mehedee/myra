@@ -75,6 +75,9 @@ interface LibraryUiSource {
    */
   fun franchises(): Flow<List<FranchiseCard>> = flowOf(emptyList())
 
+  /** The franchises the user hid, so that the Franchises page can bring one back. Same order as [franchises]. */
+  fun hiddenFranchises(): Flow<List<FranchiseCard>> = flowOf(emptyList())
+
   /** One franchise with all its entries, also a hidden one. Emits null when it does not exist. */
   fun franchise(id: String): Flow<FranchiseDetail?> = flowOf(null)
 

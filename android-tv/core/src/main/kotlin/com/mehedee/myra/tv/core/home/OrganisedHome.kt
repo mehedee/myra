@@ -50,6 +50,7 @@ data class HomeRowSpec(val id: String, val title: String)
 object HomeLayout {
   const val CONTINUE = "continueWatching"
   const val NEW = "recent"
+  const val FRANCHISES = "franchises"
   const val TOP_RATED = "topRated"
   const val NEW_EPISODES = "newEpisodes"
   const val RECOMMENDED = "recommended"
@@ -87,6 +88,7 @@ object HomeLayout {
     listOf(
       HomeRowSpec(CONTINUE, "Continue Watching"),
       HomeRowSpec(NEW, "New on your servers"),
+      HomeRowSpec(FRANCHISES, "Franchises"),
       HomeRowSpec(TOP_RATED, "Top rated"),
     ) +
       libraryRows(libraries.filterNot { it in WorldLanguage.libraries }).map { (id, library) -> HomeRowSpec(id, library) } +

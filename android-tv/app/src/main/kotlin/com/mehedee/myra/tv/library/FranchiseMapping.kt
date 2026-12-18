@@ -42,6 +42,8 @@ internal fun Franchise.card() = FranchiseCard(
   nextTitleId = nextTitleId,
   nextLabel = nextTitle,
   total = total,
+  firstYear = entries.mapNotNull { it.year }.minOrNull(),
+  lastYear = entries.mapNotNull { it.year }.maxOrNull(),
 )
 
 private fun EntryStatus.ui() = when (this) {
@@ -83,6 +85,8 @@ internal fun Franchise.detail(cards: Map<String, TitleCard>): FranchiseDetail {
       )
     },
     total = total,
+    firstYear = card.firstYear,
+    lastYear = card.lastYear,
   )
 }
 

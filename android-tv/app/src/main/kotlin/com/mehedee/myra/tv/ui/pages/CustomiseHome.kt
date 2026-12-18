@@ -13,6 +13,7 @@ import androidx.tv.material3.Text
 import com.mehedee.myra.tv.ui.components.FocusSurface
 import com.mehedee.myra.tv.ui.components.MyraIcons
 import com.mehedee.myra.tv.ui.components.ReturnLabel
+import com.mehedee.myra.tv.ui.franchise.showHiddenFranchises
 import com.mehedee.myra.tv.ui.model.HomeChoice
 import com.mehedee.myra.tv.ui.model.HomeChoices
 import com.mehedee.myra.tv.ui.model.HomeCustomiser
@@ -33,6 +34,7 @@ internal fun CustomiseHomeScreen() {
   val source = shell.source as? HomeCustomiser ?: return
   val (load, _) = rememberLoad("homeChoices") { source.homeChoices() }
   val choices = (load as? Load.Ready<HomeChoices>)?.value ?: return
+  val hidden = (rememberLoad("hiddenFranchises") { shell.source.hiddenFranchises() }.first as? Load.Ready)?.value.orEmpty()
   val memory = rememberFocusMemory("section:tonight")
   val scope = rememberCoroutineScope()
   fun close() = shell.close(false, scope)
@@ -84,6 +86,9 @@ internal fun CustomiseHomeScreen() {
       }
       items(choices.categories, key = { "category:${it.id}" }) {
         row("category:${it.id}", it.title, state(it)) { actions(it) }()
+      }
+      if (hidden.isNotEmpty()) {
+        item { row("hidden", "Hidden franchises", "${hidden.size} hidden") { shell.showHiddenFranchises(hidden, scope) }() }
       }
       item { row(RESET, "Reset to default", "Show all, default order, no pins") { scope.launch { source.resetHome() } }() }
     }

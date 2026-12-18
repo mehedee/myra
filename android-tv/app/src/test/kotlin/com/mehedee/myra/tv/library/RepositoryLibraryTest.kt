@@ -684,6 +684,8 @@ class RepositoryLibraryTest {
     settle()
     val saved = data.data.value.homeCategories!!
     assertEquals(listOf("english-movies", "anime"), saved.order.filter { it == "english-movies" || it == "anime" })
+    // This library has no franchise, so Customise Home lists no Franchises row; one step up passes New on your servers.
+    assertTrue(choices.last().categories.none { it.id == "franchises" })
     assertTrue(saved.order.indexOf("topRated") < saved.order.indexOf("recent"))
     library.setHomeShown(choices.last().categories.first { it.id == "recent" }, false)
     assertEquals(setOf("recent"), data.data.value.homeCategories!!.hiddenSections)

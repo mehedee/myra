@@ -43,6 +43,9 @@ object MyraIcons {
   val plus = icon("plus", "M12 3v18M3 12h18")
   val back = icon("back", "M21 12H3l8 -8M3 12l8 8")
   val next = icon("next", "M9 5l7 7 -7 7")
+  val hide = icon("hide", "M3 3l18 18M10.6 6.1A9.5 9.5 0 0 1 12 6c5 0 9 6 9 6a15 15 0 0 1 -3 3.5M6.5 7.5C4 9.2 3 12 3 12s4 6 9 6c1.3 0 2.5 -.3 3.5 -.8M9.9 10a3 3 0 0 0 4.1 4.1")
+  val lock = icon("lock", "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4")
+  val franchise = icon("franchise", "M2 7l10 -5 10 5 -10 5zM2 12l10 5 10 -5M2 17l10 5 10 -5")
 
   private fun nodes(path: String) = PathParser().parsePathString(path).toNodes()
 
