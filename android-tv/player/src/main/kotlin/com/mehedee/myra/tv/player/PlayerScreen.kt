@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -38,9 +39,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.ui.PlayerView
-import androidx.media3.ui.SubtitleView
 import androidx.tv.material3.Text
 import com.mehedee.myra.tv.player.engine.PlayerController
+import com.mehedee.myra.tv.player.subtitles.applyStyle
+import com.mehedee.myra.tv.player.viewing.SleepTimerState
+import com.mehedee.myra.tv.player.viewing.StillWatchingState
+import com.mehedee.myra.tv.player.viewing.ViewingSession
 import com.mehedee.myra.tv.player.ui.ControlsOverlay
 import com.mehedee.myra.tv.player.ui.MessagePanel
 import com.mehedee.myra.tv.player.ui.OptionsPanel
@@ -64,6 +68,9 @@ private const val VLC_REFUSED = "VLC could not open this file."
  *
  * [onSwitchVersion] reports a choice on the Version tab. The caller then passes a new request
  * with that URL, starting at the given position.
+ *
+ * [viewing] holds what outlives one episode: the sleep timer, the "Still watching?" prompt, the
+ * remembered track choices and the subtitle style. The caller keeps it for the whole session.
  */
 @Composable
 fun PlayerScreen(
@@ -76,6 +83,7 @@ fun PlayerScreen(
   progress: PlayerProgress? = null,
   onSwitchVersion: (VersionOption, positionMs: Long) -> Unit = { _, _ -> },
   onHoldingMedia: (Boolean) -> Unit = {},
+  viewing: ViewingSession = remember { ViewingSession(initialStyle = preferences.subtitleStyle) },
 ) {
   val context = LocalContext.current
   val view = LocalView.current
@@ -90,7 +98,13 @@ fun PlayerScreen(
     repeat(depth) { item = item.nextUp?.request ?: item }
     item
   }
-  val next = current.nextUp
+  // "End of this episode" stops the chain: the next item never starts by itself.
+  val sleepState by viewing.sleepTimer.state.collectAsState()
+  val stillWatching by viewing.stillWatching.state.collectAsState()
+  val subtitleStyle by viewing.subtitleStyle.collectAsState()
+  val stopsHere = (sleepState as? SleepTimerState.EndOfItem)?.itemId == current.url
+  var stoppedBySleep by remember(current.url) { mutableStateOf(false) }
+  val next = current.nextUp.takeIf { !stopsHere && !stoppedBySleep }
 
   var resumeMs by rememberSaveable(current.url) { mutableLongStateOf(current.startPositionMs) }
   var startPaused by rememberSaveable(current.url) { mutableStateOf(false) }
@@ -134,6 +148,7 @@ fun PlayerScreen(
 
   fun playNext(countdownFinished: Boolean = false) {
     if (next == null || controller == null) return
+    if (countdownFinished) viewing.stillWatching.onAutoPlayed()
     closePlayer(playedNext = true, countdownFinished = countdownFinished)
     controlsVisible = true
     depth++
@@ -175,6 +190,7 @@ fun PlayerScreen(
           }
         },
         vlcInstalled = { vlc.isInstalled },
+        trackChoices = viewing.trackChoices,
         onNotice = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() },
         onSeek = { target ->
           // Seeking back out of the window offers Up Next again.
@@ -189,7 +205,12 @@ fun PlayerScreen(
     val observer = LifecycleEventObserver { _, event ->
       when (event) {
         Lifecycle.Event.ON_START -> start()
-        Lifecycle.Event.ON_STOP -> closePlayer()
+        Lifecycle.Event.ON_STOP -> {
+          // Nothing plays while Myra is in the background, so no timer keeps running.
+          viewing.sleepTimer.cancel()
+          viewing.stillWatching.reset()
+          closePlayer()
+        }
         else -> Unit
       }
     }
@@ -234,8 +255,14 @@ fun PlayerScreen(
   LaunchedEffect(active) {
     while (active != null) {
       active.update()
+      if (viewing.sleepTimer.tick()) active.pause()
+      if (active.isPlaying && viewing.stillWatching.tick()) active.pause()
       delay(500)
     }
+  }
+  LaunchedEffect(current.url) { viewing.sleepTimer.onItemChanged(current.url) }
+  LaunchedEffect(ended) {
+    if (ended && viewing.sleepTimer.onItemEnded(current.url)) stoppedBySleep = true
   }
   LaunchedEffect(interaction, controlsVisible, panelOpen, scrubMs, active?.wantsToPlay, active?.isBuffering) {
     if (controlsVisible && !panelOpen && scrubMs == null &&
@@ -252,6 +279,8 @@ fun PlayerScreen(
     if (!showUpNext || countdownHeld) return@LaunchedEffect
     while (upNextElapsed < UpNext.COUNTDOWN_MS) {
       delay(100)
+      // A timer that paused playback is not answered yet: nobody is watching.
+      if (viewing.sleepTimer.state.value is SleepTimerState.Fired) continue
       if (controller?.isPlaying == true || controller?.ended == true) upNextElapsed += 100
     }
     playNext(countdownFinished = true)
@@ -314,6 +343,14 @@ fun PlayerScreen(
 
   var backDown by remember { mutableStateOf(false) }
   fun onKey(event: KeyEvent): Boolean {
+    if (event.action == KeyEvent.ACTION_DOWN) {
+      viewing.sleepTimer.dismiss()
+      // Any key, Back too, answers "Still watching?" and resumes; it does nothing else.
+      if (viewing.stillWatching.onKeyPress()) {
+        controller?.play()
+        return true
+      }
+    }
     // Taken before Compose, which otherwise spends presses on moving focus out of nested groups.
     if (event.keyCode == KeyEvent.KEYCODE_BACK) {
       if (event.action == KeyEvent.ACTION_DOWN) backDown = true
@@ -390,9 +427,7 @@ fun PlayerScreen(
         },
         update = {
           it.player = controller?.player
-          it.subtitleView?.setFractionalTextSize(
-            SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * preferences.subtitleSize.scale,
-          )
+          it.subtitleView?.applyStyle(subtitleStyle)
         },
         onRelease = { it.player = null },
       )
@@ -405,6 +440,14 @@ fun PlayerScreen(
           speed = active?.speed ?: 1f,
           paused = active?.wantsToPlay == false,
           scrubbing = scrubMs != null,
+        )
+      }
+      if (stillWatching == StillWatchingState.PROMPT && message == null) {
+        // Plain text until the designed prompt replaces it.
+        Text(
+          "Still watching? Press any button to continue.",
+          color = Color.White,
+          modifier = Modifier.align(Alignment.Center),
         )
       }
       if (active?.isBuffering == true && message == null) {

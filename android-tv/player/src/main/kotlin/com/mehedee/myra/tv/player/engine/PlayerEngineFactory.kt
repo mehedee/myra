@@ -106,11 +106,13 @@ internal object PlayerEngineFactory {
     val subtitles = if (!withSubtitles) emptyList() else {
       request.externalSubtitleUrls.mapNotNull { url ->
         ExternalSubtitle.mimeType(url)?.let { mime -> url to mime }
-      }.mapIndexed { index, (url, mime) ->
+      }.map { (url, mime) ->
         MediaItem.SubtitleConfiguration.Builder(Uri.parse(url))
           .setMimeType(mime)
           .setLabel(ExternalSubtitle.name(url))
-          .setSelectionFlags(if (index == 0) C.SELECTION_FLAG_DEFAULT else 0)
+          .setLanguage(ExternalSubtitle.language(url))
+          // Which one shows is decided by the track rules, not by the order of the files.
+          .setSelectionFlags(0)
           .build()
       }
     }

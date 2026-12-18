@@ -27,8 +27,20 @@ import com.mehedee.myra.tv.player.PlaybackResult
 import com.mehedee.myra.tv.player.PlayerPreferences
 import com.mehedee.myra.tv.player.PlayerTime
 import com.mehedee.myra.tv.player.Seek
+import com.mehedee.myra.tv.player.tracks.PlayerTrack
+import com.mehedee.myra.tv.player.tracks.RememberedTrack
+import com.mehedee.myra.tv.player.tracks.TrackChoices
+import com.mehedee.myra.tv.player.tracks.TrackDecision
+import com.mehedee.myra.tv.player.tracks.TrackFacts
+import com.mehedee.myra.tv.player.tracks.TrackKind
+import com.mehedee.myra.tv.player.tracks.TrackList
+import com.mehedee.myra.tv.player.tracks.TrackModel
+import com.mehedee.myra.tv.player.tracks.TrackPolicy
 import com.mehedee.myra.tv.player.vlc.VlcHandoff
 import java.util.UUID
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 private const val SUBTITLE_DEBOUNCE_MS = 400L
 
@@ -49,6 +61,8 @@ internal class PlayerController(
   private val vlcInstalled: () -> Boolean = { false },
   /** A short message that does not block playback. */
   private val onNotice: (String) -> Unit = {},
+  /** What the user picked before; a pick made here is added to it and saved. */
+  private val trackChoices: TrackChoices = TrackChoices(),
 ) {
   private val offset = SubtitleOffset()
   val player = PlayerEngineFactory.create(context, request, offset)
@@ -58,6 +72,13 @@ internal class PlayerController(
   private var released = false
   private val main = Handler(Looper.getMainLooper())
   private var handOffRequested = false
+  /** The track rules run once for each prepare, when the tracks are first known. */
+  private var rulesApplied = false
+  private var slots = emptyMap<String, TrackSlot>()
+  private val trackList = MutableStateFlow(TrackList.EMPTY)
+
+  /** Audio and subtitle tracks that this device can play. Updates when the tracks or the picks change. */
+  val tracks: StateFlow<TrackList> = trackList.asStateFlow()
   /** The start position that the next ready state must confirm; null when nothing is pending. */
   private var resumeCheckMs: Long? = startPositionMs
   /** Set when the start position was ignored. The saved position stays what it was. */
@@ -131,6 +152,8 @@ internal class PlayerController(
 
     override fun onTracksChanged(tracks: Tracks) {
       tracksVersion++
+      applyTrackRules(tracks)
+      publishTracks(tracks)
       val unplayable = VlcHandoff.hasUnplayableTracks(
         hasAudio = tracks.containsType(C.TRACK_TYPE_AUDIO),
         audioSupported = tracks.isTypeSupported(C.TRACK_TYPE_AUDIO, true),
@@ -145,6 +168,7 @@ internal class PlayerController(
 
   init {
     applyTunneling()
+    applyLanguageBaseline()
     player.addListener(listener)
     player.setMediaItem(PlayerEngineFactory.mediaItem(request, withSubtitles), startPositionMs)
     player.playWhenReady = playWhenReady
@@ -207,6 +231,7 @@ internal class PlayerController(
   private fun restart(subtitles: Boolean) {
     val position = player.currentPosition.takeIf { it > 0 } ?: positionMs
     if (resumeFailedAt == null) resumeCheckMs = position
+    rulesApplied = false
     player.setMediaItem(PlayerEngineFactory.mediaItem(request, subtitles), position)
     player.prepare()
   }
@@ -214,6 +239,7 @@ internal class PlayerController(
   fun retry() {
     errorMessage = null
     withSubtitles = true
+    rulesApplied = false
     restart(true)
     player.play()
   }
@@ -274,46 +300,114 @@ internal class PlayerController(
     }
   }
 
-  fun audioChoices(): List<TrackChoice> = choices(C.TRACK_TYPE_AUDIO)
+  fun audioChoices(): List<TrackChoice> =
+    tracks.value.audio.map { track -> TrackChoice(track.summary.ifEmpty { "Track" }, track.selected) { select(track) } }
 
   fun subtitleChoices(): List<TrackChoice> {
-    val tracks = choices(C.TRACK_TYPE_TEXT)
-    val off = C.TRACK_TYPE_TEXT in player.trackSelectionParameters.disabledTrackTypes ||
-      tracks.none { it.selected }
-    val none = TrackChoice("Off", off) {
-      player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-        .build()
+    val list = tracks.value
+    val none = TrackChoice("Off", list.subtitlesOff) { selectSubtitlesOff() }
+    return listOf(none) + list.subtitles.map { track ->
+      TrackChoice(track.summary.ifEmpty { "Track" }, track.selected) { select(track) }
     }
-    return listOf(none) + tracks.map { if (off) it.copy(selected = false) else it }
   }
 
-  private fun choices(type: Int): List<TrackChoice> {
-    var number = 0
-    return player.currentTracks.groups.filter { it.type == type }.flatMap { group ->
-      (0 until group.length).filter { group.isTrackSupported(it, true) }.map { index ->
-        number++
-        TrackChoice(label(group.getTrackFormat(index), number), group.isTrackSelected(index)) {
-          player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-            .setTrackTypeDisabled(type, false)
-            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, index))
-            .build()
-        }
+  /** The user picks [track]. It is remembered for this title, and for a series for its next episodes. */
+  fun select(track: PlayerTrack) {
+    val slot = slots[track.id] ?: return
+    chooseTrack(slot, if (track.kind == TrackKind.AUDIO) C.TRACK_TYPE_AUDIO else C.TRACK_TYPE_TEXT)
+    trackChoices.remember(RememberedTrack.of(track))
+    refreshTracks()
+  }
+
+  /** The user switches subtitles off. It is remembered like a track. */
+  fun selectSubtitlesOff() {
+    disableSubtitles()
+    trackChoices.remember(RememberedTrack.subtitlesOff())
+    refreshTracks()
+  }
+
+  private class TrackSlot(val group: Tracks.Group, val index: Int)
+
+  private fun chooseTrack(slot: TrackSlot, type: Int) {
+    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+      .setTrackTypeDisabled(type, false)
+      .setOverrideForType(TrackSelectionOverride(slot.group.mediaTrackGroup, slot.index))
+      .build()
+  }
+
+  private fun disableSubtitles() {
+    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+      .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+      .build()
+  }
+
+  /** Media3's own picks until the rules run: the preferred languages, and no subtitles when none is preferred. */
+  private fun applyLanguageBaseline() {
+    val languages = preferences.languages
+    val builder = player.trackSelectionParameters.buildUpon()
+      .setPreferredAudioLanguages(*listOfNotNull(languages.audio).toTypedArray())
+      .setPreferredTextLanguages(*listOfNotNull(languages.subtitles).toTypedArray())
+      .setSelectUndeterminedTextLanguage(false)
+      .setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED)
+    if (languages.subtitles == null) builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+    player.trackSelectionParameters = builder.build()
+  }
+
+  private fun factsOf(tracks: Tracks): List<TrackFacts> {
+    val found = HashMap<String, TrackSlot>()
+    val facts = ArrayList<TrackFacts>()
+    tracks.groups.forEachIndexed { groupIndex, group ->
+      val kind = when (group.type) {
+        C.TRACK_TYPE_AUDIO -> TrackKind.AUDIO
+        C.TRACK_TYPE_TEXT -> TrackKind.SUBTITLE
+        else -> return@forEachIndexed
+      }
+      for (index in 0 until group.length) {
+        if (!group.isTrackSupported(index, true)) continue
+        val format = group.getTrackFormat(index)
+        val id = "$groupIndex:$index"
+        found[id] = TrackSlot(group, index)
+        facts += TrackFacts(
+          id = id,
+          kind = kind,
+          language = format.language,
+          label = format.label,
+          mimeType = if (kind == TrackKind.SUBTITLE && format.codecs?.contains('/') == true) format.codecs else format.sampleMimeType,
+          channelCount = format.channelCount.takeIf { it > 0 },
+          forced = format.selectionFlags and C.SELECTION_FLAG_FORCED != 0,
+          default = format.selectionFlags and C.SELECTION_FLAG_DEFAULT != 0,
+          commentary = format.roleFlags and C.ROLE_FLAG_COMMENTARY != 0,
+          selected = group.isTrackSelected(index),
+        )
       }
     }
+    slots = found
+    return facts
   }
 
-  private fun label(format: Format, number: Int): String {
-    val language = format.language?.takeIf { it != "und" }
-      ?.let { java.util.Locale.forLanguageTag(it).displayLanguage }
-    val codec = format.sampleMimeType?.substringAfter('/')?.removePrefix("x-")?.uppercase()
-      ?.takeIf { format.sampleMimeType?.startsWith("audio/") == true }
-    val channels = format.channelCount.takeIf { it > 0 }?.let { "$it ch" }
-    return listOfNotNull(format.label, language, codec, channels)
-      .filter { it.isNotBlank() }
-      .distinct()
-      .joinToString(" · ")
-      .ifEmpty { "Track $number" }
+  private fun publishTracks(tracks: Tracks) {
+    val enabled = C.TRACK_TYPE_TEXT !in player.trackSelectionParameters.disabledTrackTypes
+    trackList.value = TrackModel.build(factsOf(tracks), enabled)
+  }
+
+  private fun refreshTracks() = publishTracks(player.currentTracks)
+
+  /** Once per prepare: the remembered picks, else the preferred languages. */
+  private fun applyTrackRules(tracks: Tracks) {
+    if (rulesApplied || tracks.groups.none { it.type == C.TRACK_TYPE_AUDIO || it.type == C.TRACK_TYPE_TEXT }) return
+    rulesApplied = true
+    val facts = factsOf(tracks)
+    val decision: TrackDecision = TrackPolicy.decide(
+      facts, preferences.languages, trackChoices.current, request.originalLanguage,
+    )
+    decision.audioId?.let { id ->
+      val chosen = facts.firstOrNull { it.id == id }
+      if (chosen != null && !chosen.selected) slots[id]?.let { chooseTrack(it, C.TRACK_TYPE_AUDIO) }
+    }
+    when {
+      decision.subtitlesOff -> disableSubtitles()
+      decision.subtitleId != null -> slots[decision.subtitleId]?.let { chooseTrack(it, C.TRACK_TYPE_TEXT) }
+    }
   }
 
   fun result(playedNext: Boolean = false, countdownFinished: Boolean = false): PlaybackResult {

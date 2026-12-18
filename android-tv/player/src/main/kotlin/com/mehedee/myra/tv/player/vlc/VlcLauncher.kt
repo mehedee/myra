@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.result.contract.ActivityResultContract
 import com.mehedee.myra.tv.player.PlaybackRequest
+import com.mehedee.myra.tv.player.engine.ExternalSubtitle
 
 const val VLC_PACKAGE = "org.videolan.vlc"
 
@@ -39,7 +40,9 @@ class VlcContract : ActivityResultContract<PlaybackRequest, VlcReturn>() {
       putExtra("title", input.title) // Verify on device.
       putExtra("position", input.startPositionMs) // Long, ms: VLC 3.7 reads it.
       putExtra("from_start", input.startPositionMs <= 0)
-      input.externalSubtitleUrls.firstOrNull()?.let {
+      // VLC's intent has no language extras (VideoPlayerActivity reads title, position, from_start and
+      // subtitles_location only), so the preferred language can only choose which sidecar it is given.
+      ExternalSubtitle.inLanguage(input.externalSubtitleUrls, input.preferredSubtitleLanguage)?.let {
         putExtra("subtitles_location", it) // Verify on device with an http URL.
       }
     }

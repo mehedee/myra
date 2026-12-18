@@ -1,5 +1,8 @@
 package com.mehedee.myra.tv.player
 
+import com.mehedee.myra.tv.player.subtitles.SubtitleStyle
+import com.mehedee.myra.tv.player.tracks.PreferredLanguages
+
 /** One playable item. The app maps its catalogue types to this. */
 data class PlaybackRequest(
   val url: String,
@@ -20,6 +23,13 @@ data class PlaybackRequest(
   val creditsStartMs: Long? = null,
   /** The releases of this item, including this one. The player offers a choice when there are two or more. */
   val versions: List<VersionOption> = emptyList(),
+  /** The language the title was made in (TMDB, "hi"), for "original audio". Null when unknown. */
+  val originalLanguage: String? = null,
+  /**
+   * The language of the subtitles to give VLC, whose intent has no language extra: of
+   * [externalSubtitleUrls] only the one in this language is passed. Null passes none.
+   */
+  val preferredSubtitleLanguage: String? = null,
 )
 
 /** One release of an item, for example label "2160p · HDR · 14.2 GB". */
@@ -45,12 +55,13 @@ data class PlaybackResult(
 
 enum class PlayerEngine { MYRA, VLC }
 
-enum class SubtitleSize(val scale: Float) { SMALL(0.8f), MEDIUM(1f), LARGE(1.3f), EXTRA_LARGE(1.6f) }
-
 data class PlayerPreferences(
   val defaultEngine: PlayerEngine = PlayerEngine.MYRA,
   val autoSwitchToVlc: Boolean = true,
-  val subtitleSize: SubtitleSize = SubtitleSize.MEDIUM,
+  /** The starting style. [com.mehedee.myra.tv.player.viewing.ViewingSession.subtitleStyle] follows changes. */
+  val subtitleStyle: SubtitleStyle = SubtitleStyle.DEFAULT,
+  /** English audio and English subtitles unless the file has none. */
+  val languages: PreferredLanguages = PreferredLanguages(),
 )
 
 /** The external player. Its result goes to whoever launched it, not to [PlayerScreen]. */
