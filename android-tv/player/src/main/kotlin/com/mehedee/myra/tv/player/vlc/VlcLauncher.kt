@@ -1,6 +1,7 @@
 package com.mehedee.myra.tv.player.vlc
 
 import android.app.Activity
+import android.content.ComponentName
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
@@ -12,18 +13,28 @@ import com.mehedee.myra.tv.player.PlaybackRequest
 const val VLC_PACKAGE = "org.videolan.vlc"
 
 /**
+ * VLC's player screen. Myra opens it directly: through VLC's start screen, VLC 3.7 on the TV
+ * relaunched its player twice and both loads of a film from an HTTP server failed with "cannot
+ * seek", while the same film opened here played.
+ */
+const val VLC_PLAYER_ACTIVITY = "org.videolan.vlc.gui.video.VideoPlayerActivity"
+
+/**
  * The VLC intent API. Verify on device: every extra below, with the VLC version on the TV.
  */
 /** Register it when the activity is created, so that a result still arrives after process death. */
 class VlcContract : ActivityResultContract<PlaybackRequest, VlcReturn>() {
   override fun createIntent(context: Context, input: PlaybackRequest): Intent =
     Intent(Intent.ACTION_VIEW).apply {
-      setPackage(VLC_PACKAGE)
+      val player = ComponentName(VLC_PACKAGE, VLC_PLAYER_ACTIVITY)
+      // An older or newer VLC without that screen still gets the film through its start screen.
+      if (canOpen(context, player)) component = player else setPackage(VLC_PACKAGE)
       val uri = Uri.parse(input.url)
       setDataAndType(uri, "video/*")
       if (uri.scheme == ContentResolver.SCHEME_CONTENT) addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
       putExtra("title", input.title) // Verify on device.
-      putExtra("position", input.startPositionMs) // Long, ms. Verify on device.
+      putExtra("position", input.startPositionMs) // Long, ms: VLC 3.7 reads it.
+      putExtra("from_start", input.startPositionMs <= 0)
       input.externalSubtitleUrls.firstOrNull()?.let {
         putExtra("subtitles_location", it) // Verify on device with an http URL.
       }
@@ -34,6 +45,13 @@ class VlcContract : ActivityResultContract<PlaybackRequest, VlcReturn>() {
     durationMs = intent.longExtra("extra_duration"), // Verify on device.
     success = resultCode == Activity.RESULT_OK,
   )
+
+  private fun canOpen(context: Context, player: ComponentName): Boolean = try {
+    @Suppress("DEPRECATION")
+    context.packageManager.getActivityInfo(player, 0).exported
+  } catch (_: PackageManager.NameNotFoundException) {
+    false
+  }
 
   @Suppress("DEPRECATION")
   private fun Intent?.longExtra(name: String): Long? = (this?.extras?.get(name) as? Number)?.toLong()
