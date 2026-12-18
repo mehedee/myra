@@ -132,7 +132,7 @@ class NavigationTest : TvTest() {
   fun railOpensAPageAndBackReturnsHome() {
     launch()
     press(Key.DirectionLeft)
-    press(Key.DirectionDown, 3)
+    press(Key.DirectionDown, 4)
     press(Key.DirectionCenter)
     rule.onNodeWithText("Watchlist").assertExists()
     back()

@@ -208,6 +208,7 @@ fun MyraApp(
           composable("search") { SearchScreen(micRequest) }
           composable("movies") { BrowseScreen(TitleKind.Movie) }
           composable("series") { BrowseScreen(TitleKind.Series) }
+          composable("world") { WorldScreen() }
           composable("pick/{mood}") { PickScreen(it.arguments?.getString("mood") ?: "any") }
           composable("setup") { SetupScreen(setup) { nav.popBackStack() } }
           composable("watchlist") { WatchlistScreen() }

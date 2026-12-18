@@ -16,6 +16,7 @@ import androidx.paging.cachedIn
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
 import androidx.tv.material3.Text
+import com.mehedee.myra.tv.core.home.WorldLanguage
 import com.mehedee.myra.tv.ui.components.*
 import com.mehedee.myra.tv.ui.model.*
 import com.mehedee.myra.tv.ui.shell.*
@@ -25,44 +26,63 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 
-private class BrowseModel(source: LibraryUiSource, kind: TitleKind) : ViewModel() {
+private class BrowseModel(source: LibraryUiSource, kind: TitleKind, world: WorldLanguage?) : ViewModel() {
   /** Null until the saved order is read, so the grid is not drawn twice. */
   val filter = MutableStateFlow<BrowseFilter?>(null)
   @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
   val pages = filter.filterNotNull().flatMapLatest { source.browse(kind, it) }.cachedIn(viewModelScope)
 
   init {
-    viewModelScope.launch { filter.value = BrowseFilter(sort = source.browseSort(kind)) }
+    viewModelScope.launch {
+      // A World page lists films and series together and keeps no saved order.
+      filter.value = BrowseFilter(sort = if (world == null) source.browseSort(kind) else BrowseSort.RECENT, world = world)
+    }
   }
 }
 
 @Composable
 fun BrowseScreen(kind: TitleKind) {
+  BrowseContent(kind, null, if (kind == TitleKind.Movie) "Movies" else "Series")
+}
+
+/**
+ * The grid, filters and focus of a Movies, Series or World page. With a [world] it lists that
+ * language's films and series together. [tabs] draw under the header, in the page's focus.
+ */
+@Composable
+internal fun BrowseContent(
+  kind: TitleKind,
+  world: WorldLanguage?,
+  title: String,
+  tabs: (@Composable (FocusMemory) -> Unit)? = null,
+  initialFocus: String = "All",
+) {
   val shell = LocalShell.current
   val scope = rememberCoroutineScope()
-  val title = if (kind == TitleKind.Movie) "Movies" else "Series"
-  val model = viewModel { BrowseModel(shell.source, kind) }
+  val model = viewModel(key = world?.name ?: kind.name) { BrowseModel(shell.source, kind, world) }
   val saved by model.filter.collectAsState()
-  val filter = saved ?: BrowseFilter()
-  val (facets, retry) = rememberLoad("facets") { shell.source.facets(kind) }
+  val filter = saved ?: BrowseFilter(world = world)
+  val (facets, retry) = rememberLoad("facets:${world?.name}") { shell.source.facets(kind, world) }
   val options = (facets as? Load.Ready)?.value.orEmpty()
   val cards = model.pages.collectAsLazyPagingItems()
   // Nothing is loading yet while the saved order is read.
   val refresh = if (saved == null) LoadState.Loading else cards.loadState.refresh
-  val memory = rememberFocusMemory("All")
+  val memory = rememberFocusMemory(initialFocus)
   val grid = rememberLazyGridState()
+  // Another tab starts at the top of its own grid.
+  LaunchedEffect(world) { grid.scrollToItem(0) }
   fun apply(next: BrowseFilter) {
     model.filter.value = next
     scope.launch { grid.scrollToItem(0) }
     if (shell.menu != null) shell.close(false, scope)
   }
   /** Everything off, in the same order. */
-  fun cleared() = BrowseFilter(sort = filter.sort)
+  fun cleared() = BrowseFilter(sort = filter.sort, world = world)
   fun sorts() {
     shell.showMenu(MenuSpec("Sort", items = BrowseSort.entries.map { sort ->
       MenuItem(sort.label, if (sort == filter.sort) MyraIcons.check else null) {
         apply(filter.copy(sort = sort))
-        scope.launch { shell.source.saveBrowseSort(kind, sort) }
+        if (world == null) scope.launch { shell.source.saveBrowseSort(kind, sort) }
       }
     }))
   }
@@ -85,7 +105,7 @@ fun BrowseScreen(kind: TitleKind) {
     panel = MenuSpec("Filters", items = items)
     shell.showMenu(panel)
   }
-  val categories = listOf("All") + options[Facet.Genre].orEmpty() + "Other Languages"
+  val categories = listOf("All") + options[Facet.Genre].orEmpty() + listOf("Other Languages").filter { world == null }
   val libraries = listOf("All") + options[Facet.Library].orEmpty()
   val chosenLibrary = filter.values[Facet.Library] ?: "All"
   Column(Modifier.fillMaxSize().padding(top = 32.dp, bottom = Layout.safeY)) {
@@ -95,6 +115,7 @@ fun BrowseScreen(kind: TitleKind) {
       Spacer(Modifier.width(9.dp))
       PillButton("Filters", ::filters, Modifier.remembersFocus(memory, "filters").testTag("filters"), MyraIcons.settings)
     }
+    if (tabs != null) ChipRow(Modifier.padding(top = 9.dp)) { tabs(memory) }
     ChipRow(Modifier.padding(top = 9.dp)) {
       libraries.forEach { library ->
         val key = "library:$library"
@@ -116,7 +137,7 @@ fun BrowseScreen(kind: TitleKind) {
       refresh is LoadState.Error -> ErrorState("Could not load $title.", cards::retry)
       refresh is LoadState.Loading && cards.itemCount == 0 -> PageSkeleton()
       cards.itemCount == 0 -> EmptyState(MyraIcons.movie, "No matches", "Try another category or filter.",
-        "Reset filters", { apply(cleared()); memory.key = "All"; scope.launch { memory.restore() } })
+        "Reset filters", { apply(cleared()); memory.key = initialFocus; scope.launch { memory.restore() } })
       else -> {
         Pivot(12.dp) {
           LazyVerticalGrid(GridCells.Fixed(6), Modifier.fillMaxSize(), state = grid,
@@ -138,7 +159,7 @@ fun BrowseScreen(kind: TitleKind) {
   }
   LaunchedEffect(refresh, cards.itemCount) {
     if (refresh is LoadState.NotLoading && memory.key !in categories && memory.key != "filters" &&
-      memory.key != "sort" && !memory.key.startsWith("library:") &&
+      memory.key != "sort" && !memory.key.startsWith("library:") && !memory.key.startsWith("tab:") &&
       shell.menu == null && cards.itemSnapshotList.items.none { it.id == memory.key }) {
       memory.key = cards.itemSnapshotList.items.firstOrNull()?.id ?: "All"
       memory.restore()
@@ -148,7 +169,7 @@ fun BrowseScreen(kind: TitleKind) {
 }
 
 @Composable
-private fun ChipRow(modifier: Modifier = Modifier, chips: @Composable () -> Unit) {
+internal fun ChipRow(modifier: Modifier = Modifier, chips: @Composable () -> Unit) {
   Row(
     modifier.fillMaxWidth().padding(start = 106.dp, end = 50.dp).horizontalScroll(rememberScrollState())
       .padding(horizontal = 6.dp, vertical = 4.dp).focusGroup(),

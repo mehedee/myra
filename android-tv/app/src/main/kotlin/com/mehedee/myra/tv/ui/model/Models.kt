@@ -1,6 +1,7 @@
 package com.mehedee.myra.tv.ui.model
 
 import androidx.compose.runtime.Immutable
+import com.mehedee.myra.tv.core.home.WorldLanguage
 
 /** Plain UI models. They carry display-ready values only; no Room, core or network types. */
 
@@ -170,4 +171,6 @@ data class BrowseFilter(
   val values: Map<Facet, String> = emptyMap(),
   val unwatchedOnly: Boolean = false,
   val sort: BrowseSort = BrowseSort.RECENT,
+  /** Only titles of this World language, films and series together. */
+  val world: WorldLanguage? = null,
 )

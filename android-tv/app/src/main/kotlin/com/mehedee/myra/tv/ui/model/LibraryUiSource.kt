@@ -1,7 +1,9 @@
 package com.mehedee.myra.tv.ui.model
 
 import androidx.paging.PagingData
+import com.mehedee.myra.tv.core.home.WorldLanguage
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * Everything the screens read and write. The UI knows nothing about the storage behind it.
@@ -37,7 +39,11 @@ interface LibraryUiSource {
   fun pick(moodId: String?, excluded: Set<String>): Flow<Pick?>
   suspend fun deferPick(titleId: String)
 
-  fun facets(kind: TitleKind): Flow<Map<Facet, List<String>>>
+  /** The options of a browse page. With [world], those of its films and series together; [kind] is ignored. */
+  fun facets(kind: TitleKind, world: WorldLanguage? = null): Flow<Map<Facet, List<String>>>
+
+  /** The World languages that have a title, in tab order. Empty when the servers have none. */
+  fun worlds(): Flow<List<WorldLanguage>> = flowOf(emptyList())
   fun browse(kind: TitleKind, filter: BrowseFilter): Flow<PagingData<TitleCard>>
 
   /** The saved order of one browse page. */

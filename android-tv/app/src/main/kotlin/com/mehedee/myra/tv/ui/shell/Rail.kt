@@ -62,6 +62,7 @@ enum class Destination(val route: String, val label: String, val icon: ImageVect
   Home("home", "Home", MyraIcons.home),
   Movies("movies", "Movies", MyraIcons.movie),
   Series("series", "Series", MyraIcons.series),
+  World("world", "World", MyraIcons.globe),
   Watchlist("watchlist", "Watchlist", MyraIcons.bookmark),
   Settings("settings", "Settings", MyraIcons.settings),
 }

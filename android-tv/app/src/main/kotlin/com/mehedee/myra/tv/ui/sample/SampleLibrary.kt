@@ -2,6 +2,7 @@ package com.mehedee.myra.tv.ui.sample
 
 import androidx.paging.*
 import com.mehedee.myra.tv.R
+import com.mehedee.myra.tv.core.home.WorldLanguage
 import com.mehedee.myra.tv.ui.model.Art
 import com.mehedee.myra.tv.ui.model.BrowseFilter
 import com.mehedee.myra.tv.ui.model.EpisodeItem
@@ -161,6 +162,15 @@ class SampleLibrary : LibraryUiSource, RatingWriter {
     }
   }
 
+  /** The World page of a title; null for what Home shows. */
+  private fun worldOf(card: TitleCard): WorldLanguage? = when (library(card)) {
+    "Hindi" -> WorldLanguage.HINDI
+    "South Indian" -> WorldLanguage.SOUTH_INDIAN
+    "Bangla" -> WorldLanguage.BANGLA
+    "Korean" -> WorldLanguage.KOREAN
+    else -> null
+  }
+
   private fun episodeId(titleId: String, season: Int, episode: Int) = "$titleId#s${season}e$episode"
 
   /** Fixed in-progress state: (title, progress, minutes left, episode). */
@@ -207,15 +217,18 @@ class SampleLibrary : LibraryUiSource, RatingWriter {
   override fun home(): Flow<HomeFeed> = state.map { s ->
     val upNext = inProgress.keys.map { s.decorate(byId.getValue(it)) }.filter { it.resume != null }
     fun cards(list: List<TitleCard>) = list.map { s.decorate(it) }
-    val recommended = listOf(films[0], series[2], films[1], films[2], films[3], series[1]) + films.drop(20).take(12)
-    fun posters(id: String, title: String, list: List<TitleCard>) = HomeRow(id, title, RowStyle.Poster, cards(list))
+    // World titles have their own page, so Home rows never hold them. Continue Watching and Watchlist may.
+    val recommended = (listOf(films[0], series[2], films[1], films[2], films[3], series[1]) + films.drop(20).take(12))
+      .filter { worldOf(it) == null }
+    fun posters(id: String, title: String, list: List<TitleCard>) =
+      HomeRow(id, title, RowStyle.Poster, cards(list.filter { worldOf(it) == null }))
     // The order of the real Home: what is new and well rated, then each library, then genres.
     val rows = listOf(
       HomeRow("upnext", "Continue Watching", RowStyle.Landscape, upNext.drop(1)),
       posters("recent", "New on your servers", recommended),
       posters("topRated", "Top rated", catalogue.filter { (it.score?.toDoubleOrNull() ?: 0.0) >= 7.5 } + series.drop(3).take(6)),
       HomeRow("moods", "Tonight's pick", RowStyle.Moods, moods = pickMoods.map { it.copy(selected = it.id == s.mood) }),
-    ) + libraryNames.map { name ->
+    ) + libraryNames.filter { name -> films.any { library(it) == name && worldOf(it) == null } }.map { name ->
       posters("lib-${name.lowercase().replace(' ', '-')}", name, films.filter { library(it) == name }.take(20))
     } + listOf("Action", "Thriller", "Comedy", "Drama", "Sci-Fi").map { genre ->
       val label = if (genre == "Sci-Fi") "Science Fiction" else genre
@@ -355,7 +368,7 @@ class SampleLibrary : LibraryUiSource, RatingWriter {
 
   override fun pick(moodId: String?, excluded: Set<String>) = state.map { s ->
     val card = films.firstOrNull {
-      it.id !in excluded && it.id !in s.deferred && it.id !in s.watched && when (moodId) {
+      it.id !in excluded && it.id !in s.deferred && it.id !in s.watched && worldOf(it) == null && when (moodId) {
         "cosy", "feelGood" -> it.genre in listOf("Romance", "Comedy", "Adventure")
         "thrilling" -> it.genre in listOf("Thriller", "Adventure", "Action")
         "funny" -> it.genre == "Comedy"
@@ -385,8 +398,10 @@ class SampleLibrary : LibraryUiSource, RatingWriter {
     Facet.Source -> if (quality == "720p") "Archive" else "Living room server"
   }
 
-  override fun facets(kind: TitleKind) = flowOf(Facet.entries.associateWith { facet ->
-    catalogue.filter { it.kind == kind }.mapNotNull { it.value(facet) }.distinct().sorted().let { values ->
+  override fun worlds() = flowOf(WorldLanguage.entries.filter { language -> catalogue.any { worldOf(it) == language } })
+
+  override fun facets(kind: TitleKind, world: WorldLanguage?) = flowOf(Facet.entries.associateWith { facet ->
+    catalogue.filter { if (world == null) it.kind == kind else worldOf(it) == world }.mapNotNull { it.value(facet) }.distinct().sorted().let { values ->
       if (facet == Facet.Library) libraryNames.filter { it in values } else values
     }
   })
@@ -401,7 +416,7 @@ class SampleLibrary : LibraryUiSource, RatingWriter {
           val start = if (params is LoadParams.Prepend) (offset - params.loadSize).coerceAtLeast(0) else offset
           val count = if (params is LoadParams.Prepend) offset - start else params.loadSize
           val results = catalogue.asSequence().filter { card ->
-            card.kind == kind && (!filter.unwatchedOnly || card.id !in s.watched) &&
+            (if (filter.world == null) card.kind == kind else worldOf(card) == filter.world) && (!filter.unwatchedOnly || card.id !in s.watched) &&
               filter.values.all { (facet, value) -> card.value(facet) == value } &&
               when (filter.category) {
                 "All" -> true
