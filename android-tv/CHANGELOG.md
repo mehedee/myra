@@ -1,8 +1,12 @@
 # Myra TV changelog
 
-## Unreleased
+## 0.2.1
 
-Myra opens faster on slow TVs.
+Hindi, South Indian, Bangla and Korean titles move to their own World page, and Myra opens faster on slow TVs.
+
+- A new World item in the side rail has a tab for each of Hindi, South Indian, Bangla and Korean. A title belongs there if its server library is one of them, or TMDB gives its language as Hindi, Tamil, Telugu, Malayalam, Kannada, Bengali or Korean.
+- Home no longer shows these titles in any row or as Tonight's pick. Continue Watching and Watchlist still show them. Movies, Series and Search still list them.
+- Back from a title page keeps your place in the Movies, Series and World grids.
 
 - Myra saves the library it built. The next launch shows Home and Search straight away and rebuilds in the background only if your servers' list changed.
 - The first launch after an install or update shows "Building your library…" with its progress, in place of grey cards.
