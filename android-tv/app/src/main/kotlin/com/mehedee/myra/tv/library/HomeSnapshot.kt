@@ -38,6 +38,8 @@ internal data class HomeSnapshot(
         value.order.joinToString(), value.hidden.sorted().joinToString(), value.pinned.sorted().joinToString(),
         value.hiddenSections.orEmpty().sorted().joinToString(), value.sectionOrder.orEmpty().joinToString(),
         filters.hideBelow720p.toString(), filters.hideBefore2000.toString(),
+        // Home no longer holds World-language titles. A snapshot saved before that is stale.
+        "world2",
       ).joinToString("|")
     }
 

@@ -384,7 +384,10 @@ class RepositoryLibrary(
         HomeLayout.WATCHLIST ->
           add(spec.id, spec.title, index.records.filter { it.id in personal.watchlist }.map { it.id }.take(HomeShelves.ROW))
         HomeLayout.NEW_EPISODES -> {
-          val followed = personal.followed.filter { index.record(it)?.kind == Kind.SERIES }.take(FOLLOWED)
+          // World series have their own page.
+          val followed = personal.followed
+            .filter { index.record(it)?.let { record -> record.kind == Kind.SERIES && !record.isWorld } == true }
+            .take(FOLLOWED)
           val fresh = HomeRows.newEpisodeTitleIds(followed.mapNotNull { data.title(it)?.title }, personal)
           add(spec.id, spec.title, fresh.take(HomeShelves.ROW))
         }
@@ -392,7 +395,7 @@ class RepositoryLibrary(
           for (collection in personal.collections) {
             add(
               "collection-${collection.id}", collection.name,
-              index.records.filter { it.id in collection.titleIDs }.map { it.id }.take(HomeShelves.ROW),
+              index.records.filter { it.id in collection.titleIDs && !it.isWorld }.map { it.id }.take(HomeShelves.ROW),
             )
           }
         else -> add(
@@ -625,8 +628,9 @@ class RepositoryLibrary(
       val seed = Random(LocalDate.parse(today()).toEpochDay() * 31 + moodId.hashCode()).nextLong()
       val context = MyraViewingContext.of(marks.personal, now, zone(), moodId?.let(MyraMood::fromId), seed, weekend)
       // Each title once, in its best release, and nothing that exists only in 3D.
+      // World titles have their own page, so they are never suggested.
       val records = HomeShelves.deduplicate(current.index.records)
-        .filter { !it.isOnly3D && it.id !in excluded }
+        .filter { !it.isOnly3D && !it.isWorld && it.id !in excluded }
       val best = MyraRecommender.recommend(records, marks.personal, context, 1).firstOrNull() ?: return@mapLatest null
       val card = cards(listOf(best.id), current, marks).firstOrNull() ?: return@mapLatest null
       Pick(card, best.reasons.first(), best.record.runtimeMinutes)
@@ -636,11 +640,25 @@ class RepositoryLibrary(
 
   private fun kindOf(kind: TitleKind) = if (kind == TitleKind.Movie) Kind.MOVIE else Kind.SERIES
 
-  override fun facets(kind: TitleKind): Flow<Map<Facet, List<String>>> = ready.map { current ->
+  override fun worlds(): Flow<List<WorldLanguage>> = ready.map { current ->
+    var present = 0
+    for (record in current.index.records) {
+      present = present or record.worldMask
+      if (present == ALL_WORLDS) break
+    }
+    WorldLanguage.fromMask(present)
+  }.distinctUntilChanged().flowOn(compute)
+
+  override fun facets(kind: TitleKind, world: WorldLanguage?): Flow<Map<Facet, List<String>>> = ready.map { current ->
     val values = Facet.entries.associateWith { HashSet<String>() }
     val wanted = kindOf(kind)
     for (record in current.index.records) {
-      if (record.kind != wanted) continue
+      // A World page lists films and series together.
+      if (world == null) {
+        if (record.kind != wanted) continue
+      } else if (!WorldLanguage.has(record.worldMask, world)) {
+        continue
+      }
       val traits = record.traits
       values.getValue(Facet.Library).addAll(record.libraries)
       traits.genres.forEach { values.getValue(Facet.Genre).add(HomeGenre.canonical(it)) }
@@ -666,8 +684,10 @@ class RepositoryLibrary(
     val library = filter.values[Facet.Library]
     val genre = filter.values[Facet.Genre]
     fun one(facet: Facet) = setOfNotNull(filter.values[facet])
+    // A World page lists films and series together.
+    val world = filter.world
     val selection = LibraryFilterSelection(
-      kind = if (kind == TitleKind.Movie) LibraryKind.MOVIES else LibraryKind.SERIES,
+      kind = if (world != null) LibraryKind.ALL else if (kind == TitleKind.Movie) LibraryKind.MOVIES else LibraryKind.SERIES,
       languages = language?.let { label -> languages.filterTo(HashSet()) { TitleFacetDerivation.languageLabel(it) == label } }
         .orEmpty(),
       years = one(Facet.Year),
@@ -678,7 +698,8 @@ class RepositoryLibrary(
     fun TitleRecord.has(name: String) = traits.genres.any { HomeGenre.canonical(it) == name }
     val found = current.index.filtered(marks.personal, HomeFilter(selection = selection)).asSequence()
       // An unselected kind filter returns everything, so the kind is checked here too.
-      .filter { it.kind == kindOf(kind) }
+      .filter { world != null || it.kind == kindOf(kind) }
+      .filter { world == null || WorldLanguage.has(it.worldMask, world) }
       .filter { library == null || library in it.libraries }
       .filter { genre == null || it.has(genre) }
       .filter {
@@ -928,6 +949,7 @@ class RepositoryLibrary(
   private companion object {
     /** Batches read ahead of the record builder. */
     const val PIPELINE = 2
+    val ALL_WORLDS = (1 shl WorldLanguage.entries.size) - 1
     const val UP_NEXT = 20
     const val UP_NEXT_ROW = "upnext"
     const val MOODS_ROW = "moods"

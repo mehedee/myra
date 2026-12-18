@@ -314,18 +314,18 @@ class OrganisedHomeTest {
   }
 
   @Test fun rowsArrangeByPinThenOrderThenDefault() {
-    val rows = HomeLayout.defaults(listOf("Hindi", "English 1080p"))
+    val rows = HomeLayout.defaults(listOf("Animation", "English 1080p"))
     assertEquals(
-      listOf("continueWatching", "recent", "topRated", "lib-english-1080p", "lib-hindi", "genre-action"),
+      listOf("continueWatching", "recent", "topRated", "lib-english-1080p", "lib-animation", "genre-action"),
       rows.take(6).map { it.id },
     )
-    val chosen = HomeCategoryPreferences(order = listOf("topRated", "continueWatching", "recent"), pinned = setOf("lib-hindi"))
+    val chosen = HomeCategoryPreferences(order = listOf("topRated", "continueWatching", "recent"), pinned = setOf("lib-animation"))
     assertEquals(
-      listOf("lib-hindi", "topRated", "lib-english-1080p", "genre-action"),
+      listOf("lib-animation", "topRated", "lib-english-1080p", "genre-action"),
       HomeLayout.arrange(rows, chosen).map { it.id }.take(4),
     )
     val hidden = HomeLayout.settingShown(HomeCategoryPreferences(hiddenSections = setOf("recent")), "recent", true)
     assertTrue(HomeLayout.isShown(hidden, "recent"))
-    assertFalse(HomeLayout.isShown(HomeLayout.settingShown(hidden, "lib-hindi", false), "lib-hindi"))
+    assertFalse(HomeLayout.isShown(HomeLayout.settingShown(hidden, "lib-animation", false), "lib-animation"))
   }
 }
