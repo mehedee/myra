@@ -11,9 +11,12 @@ import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.HomeCategoryPreferences
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.SeriesOutline
+import com.mehedee.myra.tv.core.Trailers
 import com.mehedee.myra.tv.core.home.*
 import com.mehedee.myra.tv.core.franchise.FranchiseCatalogue
 import com.mehedee.myra.tv.core.franchise.FranchiseSet
+import com.mehedee.myra.tv.core.recommend.Discovery
+import com.mehedee.myra.tv.core.recommend.DiscoveryRow
 import com.mehedee.myra.tv.core.recommend.MyraMood
 import com.mehedee.myra.tv.core.recommend.MyraRecommender
 import com.mehedee.myra.tv.core.recommend.MyraViewingContext
@@ -478,11 +481,12 @@ class RepositoryLibrary(
         HomeLayout.CONTINUE -> add(UP_NEXT_ROW, spec.title, watching.filter { it != resumed }, RowStyle.Landscape)
         HomeLayout.NEW -> add(spec.id, spec.title, shelves.newOnServers())
         HomeLayout.TOP_RATED -> add(spec.id, spec.title, shelves.topRated())
-        HomeLayout.RECOMMENDED -> {
-          val ids = MyraRecommender.recommend(shelves.suggestible, personal, context, HomeShelves.ROW + 1)
-            .map { it.id }.filter { it != hero }.take(HomeShelves.ROW)
-          if (ids.size >= 3) add(spec.id, spec.title, ids)
-        }
+        // Discovery's rows share the place, and the Customise Home switch, of "Recommended for You".
+        HomeLayout.RECOMMENDED ->
+          for (row in discoveryRows(index.records, shelves, personal, context, evening, hero)) {
+            val id = if (row.id == TOP_PICKS) spec.id else "${spec.id}:${row.id}"
+            add(id, row.title, row.items.map { it.id })
+          }
         HomeLayout.WATCHLIST ->
           add(spec.id, spec.title, index.records.filter { it.id in personal.watchlist }.map { it.id }.take(HomeShelves.ROW))
         HomeLayout.NEW_EPISODES -> {
@@ -518,6 +522,27 @@ class RepositoryLibrary(
     }
     return HomeSnapshot(hero, if (resumed != null) CONTINUE_EYEBROW else "Tonight's pick", rows, choices, evening)
   }
+
+  /** The Discovery rows of Home, from what Home may suggest. Taste learns from the whole library. */
+  private suspend fun discoveryRows(
+    records: List<TitleRecord>, shelves: HomeShelves, personal: EntertainmentPersonalData,
+    context: MyraViewingContext, evening: String, hero: String?,
+  ): List<DiscoveryRow> {
+    // A newer library or personal data cancels this pass.
+    val job = currentCoroutineContext().job
+    val day = LocalDate.parse(evening).toEpochDay()
+    val discovery = Discovery(records, personal, context.now, day) { job.ensureActive() }
+    // Another release of a film that was seen or turned down is that film too.
+    val seen = records.filter(discovery::isExcluded).mapNotNullTo(HashSet(), ::filmKey)
+    val suggestible = shelves.suggestible.associateBy { it.id }
+    return discovery.rows {
+      // "Not tonight" lasts until 5 in the morning here, which can be longer than Discovery's 18 hours.
+      it.id in suggestible && it.id != hero && it.id !in context.dismissed && filmKey(it) !in seen
+    }
+  }
+
+  private fun filmKey(record: TitleRecord): String? =
+    record.providerId.takeIf { it > 0 }?.let { "${record.kind.id}|$it" }
 
   /**
    * One pick per evening. It stays through every rebuild until 5 in the morning for as long as it
@@ -756,9 +781,9 @@ class RepositoryLibrary(
       cast = metadata?.credits.orEmpty().filter { it.role != "Director" }.map { it.name }.take(4),
       userStars = stored.state.rating ?: 0,
       hasNote = stored.state.note != null,
-      hasTrailer = metadata?.openableTrailerUrl != null,
+      hasTrailer = metadata?.let(Trailers::key) != null,
       versions = versions,
-      moreLikeThis = current?.let { cards(similar(it, record), it, marks) }.orEmpty(),
+      moreLikeThis = current?.let { cards(similar(it, record, marks.personal), it, marks) }.orEmpty(),
       otherFiles = outline?.otherFiles.orEmpty().map { it.info().copy(label = it.media.entry.name) },
       nextEpisode = next?.item(card.backdrop, start(next, title.id, marks.personal)),
       note = stored.state.note,
@@ -769,18 +794,18 @@ class RepositoryLibrary(
   private fun start(entry: SeriesOutline.Entry, titleId: String, personal: EntertainmentPersonalData) =
     entry.played?.takeIf(Releases::resumable) ?: Releases.choose(entry.versions, titleId, personal)
 
-  private fun similar(current: Catalogue, record: TitleRecord): List<String> {
-    val genres = record.traits.genres.toHashSet()
-    if (genres.isEmpty()) return emptyList()
-    return current.index.records.asSequence()
-      .filter { it.kind == record.kind && it.id != record.id && !it.isOnly3D }
-      .map { it to it.traits.genres.count(genres::contains) }
-      .filter { it.second > 0 }
-      .sortedWith(compareByDescending<Pair<TitleRecord, Int>> { it.second }
-        .thenByDescending { it.first.traits.language == record.traits.language }
-        .thenByDescending { it.first.shelfRating })
-      .take(SIMILAR).map { it.first.id }.toList()
+  private suspend fun similar(current: Catalogue, record: TitleRecord, personal: EntertainmentPersonalData): List<String> {
+    val index = current.index
+    val own = filmKey(record)
+    val job = currentCoroutineContext().job
+    val ids = Discovery(index.records, personal, clock()) { job.ensureActive() }
+      .moreLikeThis(record, SIMILAR * 2) { !it.isOnly3D && (own == null || filmKey(it) != own) }
+    // One release of each film.
+    return ids.distinctBy { id -> index.record(id)?.let(::filmKey) ?: id }.take(SIMILAR)
   }
+
+  /** The YouTube key of a title's trailer, a film or a series; null when it has none. */
+  suspend fun trailerKey(titleId: String): String? = data.title(titleId)?.title?.metadata?.let(Trailers::key)
 
   private fun today() = java.time.Instant.ofEpochMilli(clock()).atZone(zone()).toLocalDate().toString()
 
@@ -834,15 +859,17 @@ class RepositoryLibrary(
     combine(ready, marks, weekendDays, ::Triple).mapLatest { (current, marks, weekend) ->
       val now = clock()
       // One order per day, so that "Suggest Another" is stable through an evening.
-      val seed = Random(LocalDate.parse(today()).toEpochDay() * 31 + moodId.hashCode()).nextLong()
+      val day = LocalDate.parse(HomeShelves.evening(now, zone())).toEpochDay()
+      val seed = Random(day * 31 + moodId.hashCode()).nextLong()
       val context = MyraViewingContext.of(marks.personal, now, zone(), moodId?.let(MyraMood::fromId), seed, weekend)
       // Each title once, in its best release, and nothing that exists only in 3D.
       // World titles have their own page, so they are never suggested.
       val records = HomeShelves.deduplicate(current.index.records)
-        .filter { !it.isOnly3D && !it.isWorld && it.id !in excluded }
-      val best = MyraRecommender.recommend(records, marks.personal, context, 1).firstOrNull() ?: return@mapLatest null
+      val best = MyraRecommender.recommend(records, marks.personal, context, 1) {
+        !it.isOnly3D && !it.isWorld && it.id !in excluded
+      }.firstOrNull() ?: return@mapLatest null
       val card = cards(listOf(best.id), current, marks).firstOrNull() ?: return@mapLatest null
-      Pick(card, best.reasons.first(), best.record.runtimeMinutes)
+      Pick(card, best.reasons.first(), best.record.metadataRuntime ?: best.record.runtimeMinutes)
     }.distinctUntilChanged().flowOn(compute)
 
   override suspend fun deferPick(titleId: String) = data.notTonight(titleId)
@@ -1239,7 +1266,8 @@ class RepositoryLibrary(
     const val UP_NEXT_ROW = "upnext"
     const val MOODS_ROW = "moods"
     const val FOLLOWED = 100
-    const val SIMILAR = 12
+    const val SIMILAR = Discovery.ROW_LENGTH
+    const val TOP_PICKS = "topPicks"
     const val WATCHLIST = 200
     const val PAGE = 24
     const val SEARCH_RESULTS = 30
