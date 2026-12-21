@@ -21,6 +21,7 @@ class TmdbTest {
   private var time = 1_000_000_000_000L
   private var status = 200
   private val requests = ArrayList<String>()
+  private var movieDetails: String? = null
   private var onRequest: (String) -> Unit = {}
   private val tmdb = MockWebServer().apply {
     dispatcher = object : Dispatcher() {
@@ -33,7 +34,7 @@ class TmdbTest {
         val body = when {
           path.startsWith("/3/search/movie?query=Dune") ->
             """{"results":[{"id":1,"title":"Dune!","release_date":"2021-09-01"},{"id":2,"title":"Dune World","release_date":"2021-01-01"}]}"""
-          path.startsWith("/3/movie/1") ->
+          path.startsWith("/3/movie/1") -> movieDetails ?:
             """{"id":1,"title":"Dune","overview":"Sand","poster_path":"/p.jpg","backdrop_path":"/b.jpg",
               "vote_average":7.8,"vote_count":10,"release_date":"2021-09-01","genres":[{"name":"Science Fiction"}],"runtime":155,
               "credits":{"cast":[{"name":"A","character":"Paul"}],"crew":[{"name":"D","job":"Director"}]},
@@ -181,6 +182,61 @@ class TmdbTest {
     assertTrue(requests.none { it.startsWith("/3/tv/9/season/2") })
     assertNull(library.db.metadata().get("series|show|"))
     assertEquals(1, library.db.titles().needingMetadata(time, 10).size)
+  }
+
+  @Test
+  fun discoveryDetailsAreReadFromTheOneDetailsRequest() = runBlocking<Unit> {
+    scan("Dune.2021.mkv")
+    repository.setToken("read-token")
+    movieDetails = """{"id":1,"title":"Dune","tagline":"","vote_average":7.8,
+      "credits":{"cast":[{"id":22,"name":"B","character":"Chani","order":1},{"id":21,"name":"A","character":"Paul","order":0}],
+        "crew":[{"id":30,"name":"D","job":"Director"},{"id":30,"name":"D","job":"Director"},{"id":31,"name":"W","job":"Writer"}]},
+      "keywords":{"keywords":[{"id":5,"name":"desert"},{"id":5,"name":"desert"},{"id":6,"name":"spice"}]},
+      "release_dates":{"results":[{"iso_3166_1":"GB","release_dates":[{"certification":"12A","type":3}]},
+        {"iso_3166_1":"US","release_dates":[{"certification":"TV","type":6},{"certification":"","type":3},
+          {"certification":"PG-13","type":4},{"certification":"R","type":3}]}]},
+      "recommendations":{"results":[{"id":2},{"id":3}]},"similar":{"results":[{"id":4}]}}"""
+    val metadata = repository.loadMetadata("movie|dune|2021")!!
+    assertEquals(
+      "/3/movie/1?append_to_response=videos%2Ccredits%2Ckeywords%2Crelease_dates%2Crecommendations%2Csimilar",
+      requests.last(),
+    )
+    assertNull(metadata.tagline)
+    assertEquals("R", metadata.certification)
+    assertEquals(listOf("desert", "spice"), metadata.keywords.map { it.name })
+    assertEquals(listOf(30), metadata.directors.map { it.id })
+    assertEquals(listOf("Paul", "Chani"), metadata.cast.map { it.character })
+    assertEquals(listOf(2, 3), metadata.tmdbRecommendationIds)
+    assertEquals(listOf(4), metadata.tmdbSimilarIds)
+    assertNull(metadata.trailerKey)
+    assertEquals(metadata, repository.title("movie|dune|2021")!!.title.metadata)
+  }
+
+  @Test
+  fun staleDetailsAreAskedForAgainByTheQueueAndAFailureWaitsADay() = runBlocking<Unit> {
+    scan("Dune.2021.mkv")
+    repository.setToken("read-token")
+    assertEquals(1, repository.enrichPending())
+    requests.clear()
+    assertEquals(0, repository.enrichPending())
+    assertTrue(requests.isEmpty())
+    time += 7 * 86_400_000L
+    // Opening the page uses what is stored; only the queue refreshes.
+    repository.loadMetadata("movie|dune|2021")
+    assertTrue(requests.isEmpty())
+    assertEquals(1, repository.enrichPending())
+    // The id is known, so there is no new search.
+    assertTrue(requests.single().startsWith("/3/movie/1?"))
+    time += 7 * 86_400_000L
+    requests.clear()
+    status = 404
+    assertEquals(0, repository.enrichPending())
+    assertEquals(0, repository.enrichPending())
+    assertEquals(1, requests.size)
+    assertEquals("Dune", repository.title("movie|dune|2021")!!.title.metadata!!.title)
+    time += 86_400_000L
+    status = 200
+    assertEquals(1, repository.enrichPending())
   }
 
   @Test
