@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Myra.App.Services;
 using Myra.App.Torrents;
+using Myra.App.HomeUi;
 using Myra.Core;
 
 namespace Myra.App.ViewModels;
@@ -867,6 +868,26 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void OpenDownloadFolder() => Shell.Reveal(Store.Settings.DownloadDirectory);
 
+    // ---------- Post-play ----------
+
+    /// The "Did you like ...?" card, or null.
+    [ObservableProperty] private PostPlayViewModel? _postPlay;
+
+    /// Asks for a thumb after a movie, or the last available episode of a series. Not asked again once rated.
+    public void OfferPostPlay(GlobalSearchResult media)
+    {
+        var id = media.Entry.Url.AbsoluteUri;
+        var title = Entertainment.Catalogue.FirstOrDefault(t => t.Versions.Any(v => v.Id == id));
+        if (title is null || MyraThumbs.Chosen(Entertainment.Personal, title.Id) is not null) return;
+        if (title.Kind == EntertainmentKind.Series)
+        {
+            var finished = title.Versions.First(v => v.Id == id);
+            var order = (finished.Season ?? 0, finished.Episode ?? 0);
+            if (title.Versions.Any(v => (v.Season ?? 0, v.Episode ?? 0).CompareTo(order) > 0)) return;
+        }
+        PostPlay = new PostPlayViewModel(Entertainment, title, () => PostPlay = null);
+    }
+
     // ---------- Home titles ----------
 
     public async Task ShowDetailsAsync(EntertainmentTitle title)
@@ -1155,7 +1176,9 @@ public sealed partial class MainViewModel : ObservableObject
         // A torrent stream has a temporary loopback address, so its history stays with the torrent service.
         player.PlaybackEnded += media =>
         {
-            if (!_torrentPlayer.IsTorrentStream(media)) Entertainment.MarkPlaybackEnded(media);
+            if (_torrentPlayer.IsTorrentStream(media)) return;
+            Entertainment.MarkPlaybackEnded(media);
+            OfferPostPlay(media);
         };
         player.PositionSaved += (media, seconds, duration, persist) =>
         {

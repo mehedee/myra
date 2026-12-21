@@ -3,6 +3,7 @@
         xmlns:vm="using:Myra.App.ViewModels"
         xmlns:core="using:Myra.Core"
         xmlns:views="using:Myra.App.Views"
+        xmlns:home="using:Myra.App.HomeUi"
         xmlns:pages="using:Myra.App.Pages"
         xmlns:chrome="using:Myra.App.Chrome"
         x:Class="Myra.App.Views.MainWindow"
@@ -77,8 +78,21 @@
       </Border>
     </Grid>
 
+    <StackPanel Grid.Row="1" Grid.ColumnSpan="2">
+    <!-- Post-play: its own row, so the native video surface never covers it. -->
+    <Border x:Name="PostPlayCard" IsVisible="{Binding PostPlay, Converter={x:Static ObjectConverters.IsNotNull}}" HorizontalAlignment="Right"
+            Margin="10,6" Padding="14,8" CornerRadius="10" Background="{DynamicResource MyraContentBrush}"
+            BorderBrush="{DynamicResource MyraLineBrush}" BorderThickness="1">
+      <StackPanel Orientation="Horizontal" Spacing="12" DataContext="{Binding PostPlay}" x:DataType="home:PostPlayViewModel">
+        <TextBlock x:Name="PostPlayQuestion" Text="{Binding Question}" FontWeight="SemiBold" VerticalAlignment="Center"
+                   MaxWidth="420" TextTrimming="CharacterEllipsis" />
+        <home:ThumbBar x:Name="PostPlayThumbs" DataContext="{Binding Thumbs}" />
+        <Button x:Name="PostPlayDismiss" Content="Dismiss" Command="{Binding DismissCommand}" />
+      </StackPanel>
+    </Border>
+
     <!-- ===== Manual refresh completion ===== -->
-    <Border Grid.Row="1" Grid.ColumnSpan="2" IsVisible="{Binding ShowIndexCompletion}" Padding="14,6"
+    <Border IsVisible="{Binding ShowIndexCompletion}" Padding="14,6"
             Background="{DynamicResource SystemControlBackgroundBaseLowBrush}">
       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
         <PathIcon Data="{StaticResource IconInfo}" Width="14" Height="14" />
@@ -89,5 +103,6 @@
         <Button Grid.Column="2" Content="OK" Command="{Binding DismissIndexCompletionCommand}" VerticalAlignment="Center" />
       </Grid>
     </Border>
+    </StackPanel>
   </Grid>
 </Window>
