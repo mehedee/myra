@@ -485,17 +485,21 @@ class MyraRepository internal constructor(
   }
 
   /** Like and dislike are exclusive toggles; "Not tonight" hides a title for one evening. */
-  suspend fun react(titleId: String, reaction: Reaction) = change {
+  suspend fun react(titleId: String, reaction: Reaction) {
     val kind = when (reaction) {
       Reaction.LIKE -> RecommendationReaction.LIKE
       Reaction.DISLIKE -> RecommendationReaction.DISLIKE
       Reaction.NOT_TONIGHT -> RecommendationReaction.NOT_TONIGHT
     }
-    it.reacting(kind, titleId, clock())
+    if (kind != RecommendationReaction.NOT_TONIGHT) withContext(Dispatchers.IO) { archives.backupBeforeThumbs() }
+    change { it.reacting(kind, titleId, clock()) }
   }
 
   /** Thumbs down, up or love; null clears it, and the stars apply again. */
-  suspend fun setThumb(titleId: String, thumb: Thumb?) = change { it.settingThumb(titleId, thumb) }
+  suspend fun setThumb(titleId: String, thumb: Thumb?) {
+    withContext(Dispatchers.IO) { archives.backupBeforeThumbs() }
+    change { it.settingThumb(titleId, thumb) }
+  }
 
   suspend fun setTitleQuality(titleId: String, quality: String?) = change {
     val map = it.titleQualities.orEmpty()

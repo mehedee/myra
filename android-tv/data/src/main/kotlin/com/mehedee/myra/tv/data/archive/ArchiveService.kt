@@ -16,6 +16,9 @@ import com.mehedee.myra.tv.core.PlayerPersonalState
 import com.mehedee.myra.tv.core.PortableIds
 import com.mehedee.myra.tv.core.RecommendationFeedback
 import com.mehedee.myra.tv.core.SkipMarkers
+import com.mehedee.myra.tv.core.recommend.effectiveThumb
+import com.mehedee.myra.tv.core.recommend.effectiveThumbs
+import com.mehedee.myra.tv.core.recommend.settingThumb
 import com.mehedee.myra.tv.core.Title
 import com.mehedee.myra.tv.data.LibraryWriter
 import com.mehedee.myra.tv.data.PersonalStore
@@ -85,6 +88,7 @@ internal class ArchiveService(
         } else local
       val result = if (mode == ImportMode.REPLACE) incoming else merge(mine, incoming)
       ArchiveReader.read(ArchiveReader.write(archive.copy(personal = result, sources = emptyList())))
+      if (!result.thumbs.isNullOrEmpty()) backupBeforeThumbs()
       personal.save(result)
       personal.replaceHistory(result.history)
       storeExtras(archive, mode)
@@ -148,6 +152,14 @@ internal class ArchiveService(
       }
       writeBackup("auto-", AUTO_BACKUP, KEPT_BACKUPS)
     }
+  }
+
+  /**
+   * A copy of the personal data as it was before the first thumb was stored. Written once and never
+   * rotated away; older builds can import it.
+   */
+  suspend fun backupBeforeThumbs() = db.withTransaction {
+    if (backupsNamed(THUMBS_BACKUP).isEmpty()) writeBackup("personal-pre-discovery-v2-")
   }
 
   /** A copy of the personal data before a change that moves it to other title ids. */
@@ -303,6 +315,7 @@ internal class ArchiveService(
     private const val AUTO_INTERVAL_MILLIS = 60 * 60 * 1000L
     private val AUTO_BACKUP = Regex("auto-[0-9]+\\.json")
     private val IMPORT_BACKUP = Regex("personal-before-(merge|replace)-[0-9]+\\.json")
+    private val THUMBS_BACKUP = Regex("personal-pre-discovery-v2-[0-9]+\\.json")
     private val CORRECTION_BACKUP = Regex("personal-before-correction-[0-9]+\\.json")
 
     /**
@@ -337,7 +350,7 @@ internal class ArchiveService(
       val smart = local.smartCollections?.let { mine ->
         mine + imported.smartCollections.orEmpty().filter { other -> mine.none { it.id == other.id } }
       } ?: imported.smartCollections
-      return local.copy(
+      val merged = local.copy(
         watchlist = local.watchlist + imported.watchlist,
         watched = local.watched + imported.watched,
         followed = local.followed + imported.followed,
@@ -358,6 +371,12 @@ internal class ArchiveService(
         // Null means the pre-5.0 migration is still pending, so either side keeps it pending.
         identityVersion = local.identityVersion?.takeIf { imported.identityVersion != null },
       )
+      // Each side's thumb in effect is settled first and this device's wins, so that an imported
+      // thumb does not outrank a like or a star rating given here.
+      val wanted = imported.effectiveThumbs() + local.effectiveThumbs()
+      return wanted.entries.fold(merged) { data, (id, thumb) ->
+        if (data.effectiveThumb(id) == thumb) data else data.settingThumb(id, thumb)
+      }
     }
   }
 }

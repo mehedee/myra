@@ -1,5 +1,11 @@
 package com.mehedee.myra.tv.data
 
+import org.junit.Assert.assertFalse
+import com.mehedee.myra.tv.core.RecommendationFeedback
+import com.mehedee.myra.tv.data.archive.ArchiveService
+import com.mehedee.myra.tv.core.recommend.effectiveThumb
+import com.mehedee.myra.tv.core.recommend.Thumb
+import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.AppleDate
 import com.mehedee.myra.tv.core.ArchiveException
 import com.mehedee.myra.tv.core.ArchiveReader
@@ -304,5 +310,64 @@ class ArchiveServiceTest {
       assertEquals(5, automatic().size)
       assertEquals(5, timed.repository.backupFiles().count { it.name.startsWith("personal-before-merge-") })
     }
+  }
+
+  @Test
+  fun thumbsMergePerIdWithThisDeviceWinningAndNothingElseIsRewritten() {
+    val local = EntertainmentPersonalData(ratings = mapOf("a" to 5), thumbs = mapOf("a" to "down"))
+    val imported = EntertainmentPersonalData(thumbs = mapOf("a" to "love", "b" to "up"), ratings = mapOf("b" to 1))
+    val merged = ArchiveService.merge(local, imported)
+    assertEquals(mapOf("a" to "down", "b" to "up"), merged.thumbs)
+    assertEquals(mapOf("a" to 5, "b" to 1), merged.ratings)
+    assertEquals(null, ArchiveService.merge(EntertainmentPersonalData(), EntertainmentPersonalData()).thumbs)
+  }
+
+  @Test
+  fun aThumbIsStoredExportedAndReadBack() = runBlocking<Unit> {
+    repository.setRating("movie|dune|2021", 1)
+    repository.setThumb("movie|dune|2021", Thumb.LOVE)
+    val data = ArchiveReader.read(repository.exportArchive()).personal
+    assertEquals(mapOf("movie|dune|2021" to "love"), data.thumbs)
+    assertEquals(setOf("movie|dune|2021"), data.recommendationFeedback!!.liked)
+    assertEquals(mapOf("movie|dune|2021" to 1), data.ratings)
+    repository.setThumb("movie|dune|2021", null)
+    val cleared = ArchiveReader.read(repository.exportArchive()).personal
+    assertEquals(null, cleared.thumbs)
+    assertEquals(emptySet<String>(), cleared.recommendationFeedback!!.liked)
+    assertEquals(Thumb.DOWN, cleared.effectiveThumb("movie|dune|2021"))
+  }
+
+  @Test
+  fun aMergeSettlesEachSidesThumbFirst() {
+    val local = EntertainmentPersonalData(
+      ratings = mapOf("stars" to 5, "low" to 1),
+      recommendationFeedback = RecommendationFeedback(liked = setOf("liked")),
+    )
+    val imported = EntertainmentPersonalData(
+      thumbs = mapOf("stars" to "down", "liked" to "down"),
+      recommendationFeedback = RecommendationFeedback(liked = setOf("low"), disliked = setOf("stars", "liked")),
+    )
+    val merged = ArchiveService.merge(local, imported)
+    assertEquals(Thumb.LOVE, merged.effectiveThumb("stars"))
+    assertEquals(Thumb.UP, merged.effectiveThumb("liked"))
+    assertEquals(Thumb.DOWN, merged.effectiveThumb("low"))
+    assertEquals(setOf("stars", "liked"), merged.recommendationFeedback!!.liked)
+    assertEquals(setOf("low"), merged.recommendationFeedback!!.disliked)
+  }
+
+  /** A build without thumbs rewrites every plain personal row and deletes the ones it does not write. */
+  @Test
+  fun thumbsAreKeptApartAndTheDataIsCopiedOnceBeforeTheFirstOne() = runBlocking<Unit> {
+    repository.setRating("movie|dune|2021", 2)
+    repository.setThumb("movie|dune|2021", Thumb.LOVE)
+    repository.setThumb("movie|heat|1995", Thumb.UP)
+    val keys = library.db.personal().all().map { it.key }
+    assertTrue("extra:thumbs" in keys)
+    assertFalse("thumbs" in keys)
+    assertTrue("recommendationFeedback" in keys)
+    val copy = repository.backupFiles().single { it.name.startsWith("personal-pre-discovery-v2-") }
+    val before = ArchiveReader.read(copy.readBytes()).personal
+    assertEquals(null, before.thumbs)
+    assertEquals(mapOf("movie|dune|2021" to 2), before.ratings)
   }
 }
