@@ -63,6 +63,8 @@ FuzzySearch, MyraRecommender, DirectoryService) as JUnit tests.
 
 - Room database `myra.db`. Tables: sources, files, titles, versions, metadata, history,
   personal (key-value JSON blobs for sets and maps), home snapshot.
+- `myra.db` stays at a schema that the released build can open. Discovery v2 TMDB details and their
+  fetch time are in `myra-discovery.db` (`DiscoveryDatabase`), joined in memory by title ID and TMDB id.
 - A source's Home library is `sources.library`; null derives it from the name and address
   (`core` `SourceLibraries`).
 - While the Myra player or VLC plays (`PlaybackGate`), indexing, TMDB lookups and catalogue

@@ -11,6 +11,8 @@ import com.mehedee.myra.tv.core.Title
 import com.mehedee.myra.tv.core.Version
 import com.mehedee.myra.tv.data.db.CatalogueFile
 import com.mehedee.myra.tv.data.db.CatalogueRow
+import com.mehedee.myra.tv.data.db.DiscoveryDao
+import com.mehedee.myra.tv.data.db.DiscoveryEntity
 import com.mehedee.myra.tv.data.db.MyraDatabase
 import com.mehedee.myra.tv.data.db.SourceEntity
 import com.mehedee.myra.tv.data.tmdb.MetadataService
@@ -25,7 +27,7 @@ import kotlinx.serialization.builtins.serializer
  * are most of the JSON a library holds. It reads the short lists that recommendations compare:
  * keywords, directors, eight actors and related TMDB ids. A title opened by id still gets all.
  */
-internal class CatalogueReader(private val db: MyraDatabase) {
+internal class CatalogueReader(private val db: MyraDatabase, private val discovery: DiscoveryDao) {
   suspend fun forEach(batchSize: Int, block: suspend (List<Title>) -> Unit) {
     var sortKey = ""
     var id = ""
@@ -34,21 +36,25 @@ internal class CatalogueReader(private val db: MyraDatabase) {
         val sources = db.sources().all().associateBy { it.id }
         val rows = db.titles().catalogueAfter(sortKey, id, batchSize)
         if (rows.isEmpty()) return@withTransaction null
-        val files = db.files().forTitles(rows.map { it.id }).groupBy { it.titleId }
-        rows to rows.map { title(it, files[it.id].orEmpty(), sources) }
+        Triple(rows, db.files().forTitles(rows.map { it.id }).groupBy { it.titleId }, sources)
       } ?: break
-      val last = batch.first.last()
+      val (rows, files, sources) = batch
+      // Another database, so outside the transaction.
+      val details = discovery.get(rows.map { it.id }).associateBy { it.titleId }
+      val last = rows.last()
       sortKey = last.sortKey
       id = last.id
-      block(batch.second)
+      block(rows.map { title(it, files[it.id].orEmpty(), sources, details[it.id]) })
     }
   }
 
-  private fun title(row: CatalogueRow, files: List<CatalogueFile>, sources: Map<String, SourceEntity>) =
+  private fun title(
+    row: CatalogueRow, files: List<CatalogueFile>, sources: Map<String, SourceEntity>, details: DiscoveryEntity?,
+  ) =
     Title(
       row.id, row.name, row.year, if (row.kind == "series") Kind.SERIES else Kind.MOVIE,
       EntertainmentGrouping.orderVersions(files.map { version(it, sources[it.sourceId]) }),
-      metadata(row),
+      metadata(row, details?.takeIf { it.providerId == row.providerId }),
     )
 
   private fun version(file: CatalogueFile, source: SourceEntity?) = Version(
@@ -66,7 +72,7 @@ internal class CatalogueReader(private val db: MyraDatabase) {
   )
 
   /** Null for a row that only records a failed lookup. */
-  private fun metadata(row: CatalogueRow): Metadata? {
+  private fun metadata(row: CatalogueRow, details: DiscoveryEntity?): Metadata? {
     val provider = row.providerId ?: return null
     return Metadata(
       providerId = provider,
@@ -83,11 +89,11 @@ internal class CatalogueReader(private val db: MyraDatabase) {
         dataJson.decodeFromString(MapSerializer(String.serializer(), String.serializer()), it)
       },
       backdropUrl = MetadataService.image("w1280", row.backdropPath),
-      keywords = MetadataService.keywords(row.keywords),
-      directors = MetadataService.directors(row.directors),
-      cast = MetadataService.cast(row.castMembers),
-      tmdbRecommendationIds = MetadataService.idList(row.recommendationIds),
-      tmdbSimilarIds = MetadataService.idList(row.similarIds),
+      keywords = MetadataService.keywords(details?.keywords),
+      directors = MetadataService.directors(details?.directors),
+      cast = MetadataService.cast(details?.castMembers),
+      tmdbRecommendationIds = MetadataService.idList(details?.recommendationIds),
+      tmdbSimilarIds = MetadataService.idList(details?.similarIds),
     )
   }
 }

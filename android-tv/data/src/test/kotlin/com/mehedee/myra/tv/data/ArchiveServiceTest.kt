@@ -1,5 +1,6 @@
 package com.mehedee.myra.tv.data
 
+import com.mehedee.myra.tv.data.db.HistoryEntity
 import org.junit.Assert.assertFalse
 import com.mehedee.myra.tv.core.RecommendationFeedback
 import com.mehedee.myra.tv.data.archive.ArchiveService
@@ -338,36 +339,69 @@ class ArchiveServiceTest {
   }
 
   @Test
-  fun aMergeSettlesEachSidesThumbFirst() {
+  fun aMergeNeverTurnsLikesOrStarsIntoThumbs() {
     val local = EntertainmentPersonalData(
       ratings = mapOf("stars" to 5, "low" to 1),
       recommendationFeedback = RecommendationFeedback(liked = setOf("liked")),
     )
     val imported = EntertainmentPersonalData(
-      thumbs = mapOf("stars" to "down", "liked" to "down"),
-      recommendationFeedback = RecommendationFeedback(liked = setOf("low"), disliked = setOf("stars", "liked")),
+      thumbs = mapOf("stars" to "down"),
+      recommendationFeedback = RecommendationFeedback(liked = setOf("low"), disliked = setOf("liked")),
     )
     val merged = ArchiveService.merge(local, imported)
-    assertEquals(Thumb.LOVE, merged.effectiveThumb("stars"))
-    assertEquals(Thumb.UP, merged.effectiveThumb("liked"))
-    assertEquals(Thumb.DOWN, merged.effectiveThumb("low"))
-    assertEquals(setOf("stars", "liked"), merged.recommendationFeedback!!.liked)
-    assertEquals(setOf("low"), merged.recommendationFeedback!!.disliked)
+    // Only the explicit thumb is stored; it wins over this device's stars.
+    assertEquals(mapOf("stars" to "down"), merged.thumbs)
+    assertEquals(Thumb.DOWN, merged.effectiveThumb("stars"))
+    // The older sets merge by their own rule, and stay fallbacks when read.
+    assertEquals(setOf("liked", "low"), merged.recommendationFeedback!!.liked)
+    assertEquals(emptySet<String>(), merged.recommendationFeedback!!.disliked)
+    assertEquals(Thumb.UP, merged.effectiveThumb("low"))
+    assertEquals(local.ratings, merged.ratings)
+    assertEquals(null, ArchiveService.merge(local, local).thumbs)
   }
 
   /** A build without thumbs rewrites every plain personal row and deletes the ones it does not write. */
   @Test
-  fun thumbsAreKeptApartAndTheDataIsCopiedOnceBeforeTheFirstOne() = runBlocking<Unit> {
-    repository.setRating("movie|dune|2021", 2)
+  fun thumbsAreKeptApartFromTheRowsAnOlderBuildRewrites() = runBlocking<Unit> {
     repository.setThumb("movie|dune|2021", Thumb.LOVE)
-    repository.setThumb("movie|heat|1995", Thumb.UP)
     val keys = library.db.personal().all().map { it.key }
     assertTrue("extra:thumbs" in keys)
     assertFalse("thumbs" in keys)
     assertTrue("recommendationFeedback" in keys)
-    val copy = repository.backupFiles().single { it.name.startsWith("personal-pre-discovery-v2-") }
-    val before = ArchiveReader.read(copy.readBytes()).personal
+  }
+
+  private fun preDiscoveryCopies() =
+    repository.backupFiles().filter { it.name.startsWith("personal-pre-discovery-v2-") }
+
+  /** Data as the older build left it, written by a store that takes no copy. */
+  private suspend fun olderData() {
+    PersonalStore(library.db).save(EntertainmentPersonalData(watchlist = setOf("movie|dune|2021")))
+    library.db.history().put(listOf(HistoryEntity("http://library.test/a.mkv", 5.0, 100.0, 1_000)))
+  }
+
+  @Test
+  fun theDataIsCopiedOnceBeforeTheFirstWriteOfAnyKind() = runBlocking<Unit> {
+    olderData()
+    repository.setRating("movie|dune|2021", 2)
+    repository.setThumb("movie|dune|2021", Thumb.LOVE)
+    val before = ArchiveReader.read(preDiscoveryCopies().single().readBytes()).personal
+    assertEquals(setOf("movie|dune|2021"), before.watchlist)
+    assertEquals(null, before.ratings)
     assertEquals(null, before.thumbs)
-    assertEquals(mapOf("movie|dune|2021" to 2), before.ratings)
+  }
+
+  @Test
+  fun aFirstPlaybackPositionIsAlsoPrecededByTheCopy() = runBlocking<Unit> {
+    olderData()
+    repository.saveProgress("http://library.test/a.mkv", 90.0, 100.0)
+    val before = ArchiveReader.read(preDiscoveryCopies().single().readBytes()).personal
+    assertEquals(5.0, before.history.getValue("http://library.test/a.mkv").seconds, 0.0)
+  }
+
+  @Test
+  fun aNewDeviceTakesNoCopyLaterEither() = runBlocking<Unit> {
+    repository.toggleWatchlist("movie|dune|2021")
+    repository.toggleWatchlist("movie|heat|1995")
+    assertTrue(preDiscoveryCopies().isEmpty())
   }
 }

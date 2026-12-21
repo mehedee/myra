@@ -16,8 +16,11 @@ import com.mehedee.myra.tv.core.franchise.FranchiseFacts
 import com.mehedee.myra.tv.core.home.TitleYears
 import com.mehedee.myra.tv.data.MatchCandidate
 import com.mehedee.myra.tv.data.dataJson
+import com.mehedee.myra.tv.data.db.DiscoveryDao
+import com.mehedee.myra.tv.data.db.DiscoveryEntity
 import com.mehedee.myra.tv.data.db.MetadataDao
 import com.mehedee.myra.tv.data.db.MetadataEntity
+import java.io.InterruptedIOException
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -42,12 +45,27 @@ class AmbiguousMatchException :
  */
 internal class NotIdleException : Exception("Playback or indexing started.")
 
-/** TMDB lookup and matching, ported from Swift `DiscoveryService`. Results live in Room. */
+/**
+ * Failures that are remembered for this title, which then waits a day: it is missing, its answer
+ * cannot be read, or the server failed. Token and quota problems say nothing about a title.
+ */
+internal val TmdbException.waitsADay: Boolean get() = status == 404 || status in 200..299 || status in 500..599
+
+/**
+ * TMDB lookup and matching, ported from Swift `DiscoveryService`. Results live in Room: the
+ * Discovery v2 details in [details], everything else in [dao].
+ */
 internal class MetadataService(
   private val client: TmdbClient,
   private val dao: MetadataDao,
+  private val details: DiscoveryDao,
+  /** Marks the saved catalogue out of date. */
+  private val advanceCatalogue: suspend () -> Unit,
   private val clock: () -> Long = System::currentTimeMillis,
 ) {
+  /** The stored metadata of a row, with its Discovery details. */
+  suspend fun read(row: MetadataEntity?): Metadata? = row?.toMetadata(row.providerId?.let { details.get(row.titleId) })
+
   /**
    * The cached answer, or a new lookup. Returns null when a recent failure says to wait.
    * [refresh] asks again even for a cached title. [idle] is asked before every TMDB request, a
@@ -66,24 +84,36 @@ internal class MetadataService(
     val now = clock()
     if (row != null && !refresh) {
       if (row.cacheKey == key) {
-        if (row.retryAt != null && row.retryAt > now) return row.toMetadata()
-        if (row.retryAt == null) return row.toMetadata()
+        if (row.retryAt != null && row.retryAt > now) return read(row)
+        if (row.retryAt == null) return read(row)
       }
     }
-    if (token.isEmpty()) return row?.toMetadata()
+    if (token.isEmpty()) return read(row)
     return try {
       val metadata = fetch(title, correction, token, row?.providerId, idle)
+      // The details go first, so that whoever sees the new row finds them.
+      store(discovery(title.id, metadata, now))
       dao.put(entity(title.id, key, metadata, now))
       metadata
     } catch (error: AmbiguousMatchException) {
       dao.put(failure(row, title.id, key, now, now + AMBIGUOUS_RETRY))
       throw error
     } catch (error: TmdbException) {
-      // Token, quota and server problems say nothing about this title.
-      // An answer that cannot be read is about this title too, so it waits a day like a missing one.
-      if (error.status == 404 || error.status in 200..299) dao.put(failure(row, title.id, key, now, now + FAILURE_RETRY))
+      if (error.waitsADay) dao.put(failure(row, title.id, key, now, now + FAILURE_RETRY))
+      throw error
+    } catch (error: InterruptedIOException) {
+      // A timeout. Being offline is another IOException, and marks nothing.
+      dao.put(failure(row, title.id, key, now, now + FAILURE_RETRY))
       throw error
     }
+  }
+
+  /** Stores the details, and advances the catalogue when what it reads of them changed. */
+  private suspend fun store(next: DiscoveryEntity) {
+    fun DiscoveryEntity.read() = listOf(providerId, keywords, directors, castMembers, recommendationIds, similarIds)
+    val old = details.get(next.titleId)
+    details.put(next)
+    if (old?.read() != next.read()) advanceCatalogue()
   }
 
   private fun failure(row: MetadataEntity?, id: String, key: String, now: Long, retryAt: Long) =
@@ -356,6 +386,11 @@ internal class MetadataService(
       companyIds = metadata.franchise?.let { ids(it.companyIds) },
       keywordIds = metadata.franchise?.let { ids(it.keywordIds) },
       franchiseAt = if (metadata.franchise != null) now else null,
+    )
+
+    fun discovery(titleId: String, metadata: Metadata, now: Long) = DiscoveryEntity(
+      titleId = titleId,
+      providerId = metadata.providerId,
       tagline = metadata.tagline,
       certification = metadata.certification,
       keywords = dataJson.encodeToString(keywordList, metadata.keywords),
@@ -364,14 +399,16 @@ internal class MetadataService(
       trailerKey = metadata.trailerKey,
       recommendationIds = ids(metadata.tmdbRecommendationIds),
       similarIds = ids(metadata.tmdbSimilarIds),
-      discoveryFetchedAt = now,
+      fetchedAt = now,
     )
   }
 }
 
 /** Null for a row that only records a failed lookup. */
-internal fun MetadataEntity.toMetadata(): Metadata? {
+internal fun MetadataEntity.toMetadata(details: DiscoveryEntity? = null): Metadata? {
   val id = providerId ?: return null
+  // Details of another match, for example from before a correction, do not count.
+  val extra = details?.takeIf { it.providerId == id }
   return Metadata(
     providerId = id,
     title = title.orEmpty(),
@@ -399,14 +436,14 @@ internal fun MetadataEntity.toMetadata(): Metadata? {
       }
     },
     trailerUrl = trailerUrl,
-    tagline = tagline,
-    certification = certification,
-    keywords = MetadataService.keywords(keywords),
-    directors = MetadataService.directors(directors),
-    cast = MetadataService.cast(castMembers),
-    trailerKey = trailerKey,
-    tmdbRecommendationIds = MetadataService.idList(recommendationIds),
-    tmdbSimilarIds = MetadataService.idList(similarIds),
+    tagline = extra?.tagline,
+    certification = extra?.certification,
+    keywords = MetadataService.keywords(extra?.keywords),
+    directors = MetadataService.directors(extra?.directors),
+    cast = MetadataService.cast(extra?.castMembers),
+    trailerKey = extra?.trailerKey,
+    tmdbRecommendationIds = MetadataService.idList(extra?.recommendationIds),
+    tmdbSimilarIds = MetadataService.idList(extra?.similarIds),
     seasonCounts = seasonCounts?.let {
       dataJson.decodeFromString(MapSerializer(String.serializer(), Int.serializer()), it)
     },

@@ -23,6 +23,9 @@ import kotlinx.serialization.json.jsonObject
  * leaves prefixed rows alone, so a rollback keeps them.
  */
 internal class PersonalStore(private val db: MyraDatabase) {
+  /** Runs inside the transaction of every write of personal data, before it changes anything. */
+  var beforeWrite: suspend () -> Unit = {}
+
   /** Everything but history, which is large and keyed by file. */
   suspend fun load(): EntertainmentPersonalData = decode(db.personal().all())
 
@@ -59,6 +62,7 @@ internal class PersonalStore(private val db: MyraDatabase) {
   /** Writes changed members only. History is ignored here. */
   suspend fun save(data: EntertainmentPersonalData) {
     db.withTransaction {
+      beforeWrite()
       val encoded: JsonObject =
         dataJson.encodeToJsonElement(data.copy(history = emptyMap())).jsonObject
       val old = db.personal().all().filter { !it.key.startsWith(EXTRA) }.associate { it.key to it.value }
@@ -76,18 +80,22 @@ internal class PersonalStore(private val db: MyraDatabase) {
 
   suspend fun replaceHistory(history: Map<String, PlaybackRecord>) {
     db.withTransaction {
+      beforeWrite()
       db.history().clear()
       putHistory(history)
     }
   }
 
   suspend fun putHistory(history: Map<String, PlaybackRecord>) {
-    for (chunk in history.entries.chunked(SQL_CHUNK)) {
-      db.history().put(
-        chunk.map { (url, record) ->
-          HistoryEntity(url, record.seconds, record.duration, record.updated.epochMillis)
-        }
-      )
+    db.withTransaction {
+      beforeWrite()
+      for (chunk in history.entries.chunked(SQL_CHUNK)) {
+        db.history().put(
+          chunk.map { (url, record) ->
+            HistoryEntity(url, record.seconds, record.duration, record.updated.epochMillis)
+          }
+        )
+      }
     }
   }
 

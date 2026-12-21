@@ -115,18 +115,6 @@ data class MetadataEntity(
   /** The backfill failed to read the facts this many times in a row, and waits until [franchiseRetryAt]. */
   @ColumnInfo(defaultValue = "0") val franchiseFailures: Int = 0,
   val franchiseRetryAt: Long? = null,
-  val tagline: String? = null,
-  val certification: String? = null,
-  /** JSON arrays of Discovery v2. All these are null in a row written before them. */
-  val keywords: String? = null,
-  val directors: String? = null,
-  val castMembers: String? = null,
-  val trailerKey: String? = null,
-  /** TMDB ids as "1,2,3". */
-  val recommendationIds: String? = null,
-  val similarIds: String? = null,
-  /** When the Discovery v2 details were fetched; null asks for them again in the background. */
-  val discoveryFetchedAt: Long? = null,
 )
 
 /** A TMDB collection and when its part list was fetched. A failed fetch keeps [retryAt] and the old parts. */
@@ -293,11 +281,6 @@ data class CatalogueRow(
   val runtimeMinutes: Int?,
   /** JSON object; read for series only. */
   val episodeReleaseDates: String?,
-  val keywords: String? = null,
-  val directors: String? = null,
-  val castMembers: String? = null,
-  val recommendationIds: String? = null,
-  val similarIds: String? = null,
 )
 
 /** A file with its playback record, for building a title's versions. */
