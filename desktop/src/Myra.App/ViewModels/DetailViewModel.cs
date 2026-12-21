@@ -67,6 +67,7 @@ public sealed partial class DetailViewModel : ObservableObject, IDisposable
     public string Overview => Metadata is { Overview.Length: > 0 } m ? m.Overview : "No synopsis available.";
     public IReadOnlyList<string> Genres => Metadata?.Genres.Select(g => g.ToUpperInvariant()).ToList() ?? [];
     public string GenresText => Metadata is { } m ? string.Join(" · ", m.Genres) : "";
+    public bool HasTrailer => Metadata?.TrailerUrl is not null;
     public bool HasRelease => Metadata?.ReleaseDate is { Length: > 0 };
     public string ReleaseText => $"Released: {Metadata?.ReleaseDate}";
     public string LanguageText => $"Original language: {Metadata?.Language}";
@@ -112,6 +113,13 @@ public sealed partial class DetailViewModel : ObservableObject, IDisposable
     [RelayCommand] private void ToggleWatched() => _main.Entertainment.ToggleWatched(Title.Id);
     [RelayCommand] private void ToggleFollow() => _main.Entertainment.ToggleFollow(Title.Id);
     [RelayCommand] private void ToggleCollection(Guid id) => _main.Entertainment.ToggleCollection(Title.Id, id);
+
+    /// Opens the trailer in the system browser. Runs only on a user action.
+    [RelayCommand]
+    private void PlayTrailer()
+    {
+        if (Metadata?.TrailerUrl is { } url) ShellLinks.Open(url);
+    }
 
     [RelayCommand]
     private void OpenTmdb()

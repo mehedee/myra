@@ -80,6 +80,10 @@ public sealed partial class HomeViewModel : ObservableObject
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasMoodShelf))] private HomeShelfViewModel? _moodShelf;
     public bool HasMoodShelf => MoodShelf is not null;
 
+    /// Discovery v2 rows (Top Picks, Because you watched, genres, Short on Time) for the current filters.
+    /// No view shows them yet. Kept while a search is shown, like the other rankings.
+    [ObservableProperty] private IReadOnlyList<DiscoveryRow> _discoveryRows = [];
+
     /// The mood chosen in "In the mood for", or null.
     [ObservableProperty] private MyraMood? _selectedMood;
 
@@ -271,7 +275,7 @@ public sealed partial class HomeViewModel : ObservableObject
             {
                 cancellation.Token.ThrowIfCancellationRequested();
                 session = new TonightSession();
-                session.Refresh(projection.Filtered, personal, mood);
+                session.Refresh(projection.Filtered, personal, mood, library: catalogue);
                 if (keep is not null)
                     for (var i = 0; i < session.Recommendations.Count && session.Pick?.Id != keep; i++) session.Another();
                 moodCards = MoodCards(session, personal, newEpisodes);
@@ -285,8 +289,26 @@ public sealed partial class HomeViewModel : ObservableObject
                 if (cancellation.IsCancellationRequested) return;
                 Apply(task.Result, catalogue.Count, personal, newEpisodes, filter, mood, revision);
                 IsPreparing = false;
+                if (task.Result.Ranked) BuildDiscoveryRows(catalogue, personal, task.Result.Projection.Filtered, cancellation.Token);
             });
         }, TaskScheduler.Default);
+    }
+
+    /// Runs after Home is on screen, so the rows never delay it. A newer projection cancels it.
+    private void BuildDiscoveryRows(
+        IReadOnlyList<EntertainmentTitle> catalogue, EntertainmentPersonalData personal, IReadOnlyList<EntertainmentTitle> filtered,
+        CancellationToken cancellationToken)
+    {
+        _ = Task.Run(() =>
+        {
+            var now = DateTimeOffset.Now;
+            var rows = new DiscoveryEngine(catalogue, personal, now, DiscoveryEngine.EpochDay(now))
+                .Rows(pool: filtered, cancellationToken: cancellationToken);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!cancellationToken.IsCancellationRequested) DiscoveryRows = rows;
+            });
+        }, cancellationToken);
     }
 
     /// The Home rows in order: automatic category shelves, then Top Rated Movies, Recently Added, Series to
