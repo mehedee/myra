@@ -1,5 +1,6 @@
 package com.mehedee.myra.tv.ui.shell
 
+import com.mehedee.myra.tv.ui.model.BrowseRequest
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -77,7 +78,11 @@ class Shell(
   val showFranchises: () -> Unit = {},
   /** The long-press menu of a franchise card: Mark all watched, Hide this franchise. */
   val showFranchiseMenu: (FranchiseCard) -> Unit = {},
+  /** Opens a browse page on the titles of one Home row. */
+  val showBrowse: (BrowseRequest) -> Unit = {},
 ) {
+  /** Set by [showBrowse] and read by the page. */
+  var browse: BrowseRequest? = null
   /** The Movies tab to open on, set by [showFranchises] and read once by the page. */
   var moviesTab by mutableStateOf<String?>(null)
   var recent by mutableStateOf(listOf<String>())

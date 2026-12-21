@@ -16,6 +16,11 @@ import com.mehedee.myra.tv.core.home.*
 import com.mehedee.myra.tv.core.franchise.FranchiseCatalogue
 import com.mehedee.myra.tv.core.franchise.FranchiseSet
 import com.mehedee.myra.tv.core.recommend.Discovery
+import com.mehedee.myra.tv.core.recommend.DiscoveryFilter
+import com.mehedee.myra.tv.core.recommend.Thumb
+import com.mehedee.myra.tv.core.recommend.comparator
+import com.mehedee.myra.tv.core.recommend.effectiveThumb
+import com.mehedee.myra.tv.core.recommend.filtered
 import com.mehedee.myra.tv.core.recommend.DiscoveryRow
 import com.mehedee.myra.tv.core.recommend.MyraMood
 import com.mehedee.myra.tv.core.recommend.MyraRecommender
@@ -134,6 +139,29 @@ class RepositoryLibrary(
   /** What players found in the releases that played, by file URL. The record factory reads it. */
   private val releaseTracks = java.util.concurrent.ConcurrentHashMap<String, ReleaseTracks>()
   private val tracksOf: (Version) -> ReleaseTracks? = { releaseTracks[it.id] }
+
+  /** One [Discovery] per library, personal data and hour; it is not thread-safe, so [ranking] guards it. */
+  private var cachedDiscovery: Triple<Catalogue, Pair<EntertainmentPersonalData, Long>, Discovery>? = null
+  private val ranking = Mutex()
+  @Volatile private var rankingJob: Job? = null
+  /** Titles finished after this have not been asked about yet. */
+  private var promptedSince = clock()
+
+  private suspend fun <T> ranked(current: Catalogue, personal: EntertainmentPersonalData, use: (Discovery) -> T): T =
+    ranking.withLock {
+      rankingJob = currentCoroutineContext().job
+      val key = personal to clock() / 3_600_000
+      val cached = cachedDiscovery?.takeIf { it.first === current && it.second == key }?.third
+      use(cached ?: newDiscovery(current, personal) { rankingJob?.ensureActive() }.also {
+        cachedDiscovery = Triple(current, key, it)
+      })
+    }
+
+  private fun newDiscovery(current: Catalogue, personal: EntertainmentPersonalData, checkCancelled: () -> Unit = {}) =
+    Discovery(
+      current.index.records, personal, clock(),
+      LocalDate.parse(HomeShelves.evening(clock(), zone())).toEpochDay(), zone(), checkCancelled,
+    )
 
   /** Orders patches against the publication of a rebuild, which must not lose them. */
   private val writing = Mutex()
@@ -474,7 +502,15 @@ class RepositoryLibrary(
     fun add(id: String, title: String, ids: List<String>, style: RowStyle = RowStyle.Poster) {
       if (ids.isNotEmpty()) rows.add(HomeSnapshot.Row(id, title, style, ids))
     }
-    for (spec in HomeLayout.arrange(HomeLayout.defaults(libraries), preferences)) {
+    val specs = arranged(HomeLayout.arrange(HomeLayout.defaults(libraries), preferences), preferences)
+    val discovered =
+      if (!HomeLayout.isShown(preferences, HomeLayout.RECOMMENDED)) emptyList()
+      else discoveryRows(index.records, shelves, personal, context, evening, hero)
+        .filter { row -> subRow(row.id).let { it == null || HomeLayout.isShown(preferences, it) } }
+    // A genre of its own makes the fixed row of the same genre a repeat.
+    val suggestedGenres = discovered.filter { it.id.startsWith(GENRE_PREFIX) }
+      .mapTo(HashSet()) { HomeGenre.canonical(it.title.removeSuffix(" for You")).lowercase() }
+    for (spec in specs) {
       if (!HomeLayout.isShown(preferences, spec.id)) continue
       when (spec.id) {
         // The hero is the first of them that is not World; every other one stays, World titles included.
@@ -483,9 +519,11 @@ class RepositoryLibrary(
         HomeLayout.TOP_RATED -> add(spec.id, spec.title, shelves.topRated())
         // Discovery's rows share the place, and the Customise Home switch, of "Recommended for You".
         HomeLayout.RECOMMENDED ->
-          for (row in discoveryRows(index.records, shelves, personal, context, evening, hero)) {
+          for (row in discovered) {
             val id = if (row.id == TOP_PICKS) spec.id else "${spec.id}:${row.id}"
-            add(id, row.title, row.items.map { it.id })
+            rows.add(HomeSnapshot.Row(
+              id, row.title, RowStyle.Poster, row.items.map { it.id }, row.items.associate { it.id to (it.match to it.reason) },
+            ))
           }
         HomeLayout.WATCHLIST ->
           add(spec.id, spec.title, index.records.filter { it.id in personal.watchlist }.map { it.id }.take(HomeShelves.ROW))
@@ -504,10 +542,11 @@ class RepositoryLibrary(
               index.records.filter { it.id in collection.titleIDs && !it.isWorld }.map { it.id }.take(HomeShelves.ROW),
             )
           }
-        else -> add(
-          spec.id, spec.title,
-          libraryIds[spec.id]?.let { shelves.library(it) } ?: genres[spec.id]?.let { shelves.genre(it) }.orEmpty(),
-        )
+        else -> {
+          val genre = genres[spec.id]
+          if (genre != null && genre.label.lowercase() in suggestedGenres) continue
+          add(spec.id, spec.title, libraryIds[spec.id]?.let { shelves.library(it) } ?: genre?.let { shelves.genre(it) }.orEmpty())
+        }
       }
     }
     // The hero and what is being watched first: they are the first thing on screen and sit in no row
@@ -552,11 +591,33 @@ class RepositoryLibrary(
     return pick
   }
 
+  /** Without an order of the viewer's own, Discovery's rows come right after Continue Watching. */
+  private fun arranged(specs: List<HomeRowSpec>, preferences: HomeCategoryPreferences): List<HomeRowSpec> {
+    if (preferences.order.isNotEmpty()) return specs
+    val suggested = specs.firstOrNull { it.id == HomeLayout.RECOMMENDED } ?: return specs
+    val rest = specs - suggested
+    val at = rest.indexOfFirst { it.id == HomeLayout.CONTINUE } + 1
+    return rest.take(at) + suggested + rest.drop(at)
+  }
+
+  /** The Customise Home switch of a Discovery row other than Top Picks. */
+  private fun subRow(id: String): String? = when {
+    id.startsWith("because:") -> BECAUSE_SWITCH
+    id.startsWith(GENRE_PREFIX) -> GENRES_SWITCH
+    id == SHORT_ROW -> SHORT_SWITCH
+    else -> null
+  }
+
   private suspend fun feed(snapshot: HomeSnapshot, current: Catalogue?, marks: Marks): HomeFeed {
     val cards = cards(snapshot.titleIds, current, marks).associateBy { it.id }
+    val libraryNames = HomeLayout.libraryRows(current?.index?.records?.flatMapTo(HashSet()) { it.libraries }.orEmpty())
     val rows = snapshot.rows.map { row ->
       if (row.style == RowStyle.Moods) UiRow(row.id, row.title, row.style, moods = pickMoods)
-      else UiRow(row.id, row.title, row.style, row.ids.mapNotNull(cards::get))
+      else UiRow(
+        row.id, row.title, row.style,
+        row.ids.mapNotNull { id -> cards[id]?.let { card -> row.notes[id]?.let { card.copy(match = it.first, reason = it.second) } ?: card } },
+        seeAll = seeAll(row.id, row.title, libraryNames),
+      )
     }.filter { it.style == RowStyle.Moods || it.items.isNotEmpty() }
     val hero = snapshot.hero?.let(cards::get)?.let { HeroItem(it, snapshot.eyebrow) }
     return HomeFeed(hero, if (cards.isEmpty()) emptyList() else rows)
@@ -694,7 +755,9 @@ class RepositoryLibrary(
       )
       HomeChoices(listOf(tonight), rows.mapIndexed { index, row ->
         val pinned = row.id in preferences.pinned
-        fun samePart(other: HomeRowSpec?) = other != null && (other.id in preferences.pinned) == pinned
+        // The switches under "Recommended for You" move with it.
+        fun samePart(other: HomeRowSpec?) =
+          other != null && (other.id in preferences.pinned) == pinned && other.id !in SWITCHES && row.id !in SWITCHES
         HomeChoice(
           row.id, row.title, category = true, shown = HomeLayout.isShown(preferences, row.id), pinned = pinned,
           // Pinned rows stay above the rest, so a move never crosses that line.
@@ -711,7 +774,12 @@ class RepositoryLibrary(
   private fun homeRows(current: Catalogue?, preferences: HomeCategoryPreferences, franchises: Boolean): List<HomeRowSpec> {
     val libraries = current?.index?.records?.flatMapTo(HashSet()) { it.libraries }.orEmpty()
     val defaults = HomeLayout.defaults(libraries).filter { franchises || it.id != HomeLayout.FRANCHISES }
-    return HomeLayout.arrange(defaults, preferences)
+    return arranged(HomeLayout.arrange(defaults, preferences), preferences).flatMap { spec ->
+      if (spec.id != HomeLayout.RECOMMENDED) listOf(spec) else listOf(
+        spec, HomeRowSpec(BECAUSE_SWITCH, "Because you watched"), HomeRowSpec(GENRES_SWITCH, "Genres for you"),
+        HomeRowSpec(SHORT_SWITCH, "Short on Time"),
+      )
+    }
   }
 
   override suspend fun setHomeShown(choice: HomeChoice, shown: Boolean) = data.updateHomeCategories { preferences ->
@@ -723,7 +791,7 @@ class RepositoryLibrary(
     if (!choice.category) return
     val franchises = hasFranchises.first()
     data.updateHomeCategories { preferences ->
-      val ids = homeRows(catalogue.value, preferences, franchises).map { it.id }
+      val ids = homeRows(catalogue.value, preferences, franchises).map { it.id }.filter { it !in SWITCHES }
       val index = ids.indexOf(choice.id)
       if (index < 0) preferences else HomeLayout.moving(preferences, choice.id, index + offset, ids)
     }
@@ -791,15 +859,62 @@ class RepositoryLibrary(
   private suspend fun similar(current: Catalogue, record: TitleRecord, personal: EntertainmentPersonalData): List<String> {
     val index = current.index
     val own = Discovery.filmKey(record)
-    val job = currentCoroutineContext().job
-    val discovery = Discovery(index.records, personal, clock(), zone = zone()) { job.ensureActive() }
-    val turnedDown = discovery.turnedDownFilms()
-    val ids = discovery.moreLikeThis(record, SIMILAR * 2) {
-      val film = Discovery.filmKey(it)
-      !it.isOnly3D && (film == null || film != own && film !in turnedDown)
+    val ids = ranked(current, personal) { discovery ->
+      val turnedDown = discovery.turnedDownFilms()
+      discovery.moreLikeThis(record, SIMILAR * 2) {
+        val film = Discovery.filmKey(it)
+        !it.isOnly3D && (film == null || film != own && film !in turnedDown)
+      }
     }
     // One release of each film.
     return ids.distinctBy { id -> index.record(id)?.let(Discovery::filmKey) ?: id }.take(SIMILAR)
+  }
+
+  override fun insight(titleId: String): Flow<TitleInsight?> =
+    combine(data.observeTitle(titleId), catalogue, marks) { stored, current, marks -> Triple(stored, current, marks) }
+      .mapLatest { (stored, current, marks) ->
+        val title = stored?.title ?: return@mapLatest null
+        val metadata = title.metadata
+        val record = current?.index?.record(title.id)
+        val (match, reason) = if (current == null || record == null) null to null
+        else ranked(current, marks.personal) {
+          it.match(record) to it.reason(record).takeUnless { _ -> record.id in it.watched }
+        }
+        val minutes = metadata?.runtimeMinutes?.takeIf { it > 0 }
+        TitleInsight(
+          id = title.id,
+          match = match,
+          reason = reason,
+          tagline = metadata?.tagline,
+          overview = metadata?.overview.orEmpty(),
+          certification = metadata?.certification,
+          tmdbRating = metadata?.rating?.takeIf { it > 0 }?.let { String.format(Locale.US, "%.1f", it) },
+          year = record?.year ?: metadata?.releaseDate?.take(4)?.toIntOrNull(),
+          runtime = minutes?.let(::durationLabel),
+          genres = metadata?.genres.orEmpty(),
+          directors = metadata?.directors.orEmpty().map { it.name },
+          cast = metadata?.cast.orEmpty().map { it.name }.take(8),
+          hasTrailer = metadata?.let(Trailers::key) != null,
+          thumb = Thumb.of(marks.personal.thumbs?.get(title.id)),
+        )
+      }.distinctUntilChanged().flowOn(compute)
+
+  override suspend fun setThumb(titleId: String, thumb: Thumb?) = data.setThumb(titleId, thumb)
+
+  override suspend fun thumbPrompt(): ThumbPrompt? = withContext(compute) {
+    val since = promptedSince
+    val played = data.lastPlayedByTitle().filterValues { it > since }.entries.sortedByDescending { it.value }
+    promptedSince = maxOf(since, played.firstOrNull()?.value ?: since)
+    val thumbs = data.personal.first().thumbs.orEmpty()
+    played.firstNotNullOfOrNull { (id, _) ->
+      val title = data.title(id)?.title ?: return@firstNotNullOfOrNull null
+      if (id in thumbs) return@firstNotNullOfOrNull null
+      val finished = if (title.kind == Kind.MOVIE) TitleRecordFactory().record(title).completed
+      else SeriesOutline(title, today()).seasons.flatMap { it.entries }.lastOrNull { !it.isMissing }?.let {
+        it.isFinished && (it.played?.lastPlayed ?: 0) > since
+      } == true
+      if (finished) ThumbPrompt(id, title.displayName) else null
+    }
   }
 
   /** The YouTube key of a title's trailer, a film or a series; null when it has none. */
@@ -914,30 +1029,33 @@ class RepositoryLibrary(
   }.distinctUntilChanged().flowOn(compute)
 
   /** Ids of one browse page, in the chosen order. */
-  internal fun matching(current: Catalogue, kind: TitleKind, filter: BrowseFilter, marks: Marks): List<String> {
+  internal fun matching(
+    current: Catalogue, kind: TitleKind, filter: BrowseFilter, marks: Marks,
+    discovery: Discovery = newDiscovery(current, marks.personal),
+  ): List<String> {
     val languages = current.index.records.asSequence().mapNotNull { it.traits.language }.toSet()
-    val language = filter.values[Facet.Language]
-    val library = filter.values[Facet.Library]
-    val genre = filter.values[Facet.Genre]
-    fun one(facet: Facet) = setOfNotNull(filter.values[facet])
+    val chosenLanguages = filter.values[Facet.Language].orEmpty()
+    val chosenLibraries = filter.values[Facet.Library].orEmpty()
+    val chosenGenres = filter.values[Facet.Genre].orEmpty()
+    fun chosen(facet: Facet) = filter.values[facet].orEmpty()
     // A World page lists films and series together.
     val world = filter.world
+    val both = world != null || filter.allKinds
     val selection = LibraryFilterSelection(
-      kind = if (world != null) LibraryKind.ALL else if (kind == TitleKind.Movie) LibraryKind.MOVIES else LibraryKind.SERIES,
-      languages = language?.let { label -> languages.filterTo(HashSet()) { TitleFacetDerivation.languageLabel(it) == label } }
-        .orEmpty(),
-      years = one(Facet.Year),
-      qualities = one(Facet.Quality).map(::qualityValue).toSet(),
-      sources = one(Facet.Source),
-      hideWatched = filter.unwatchedOnly,
+      kind = if (both) LibraryKind.ALL else if (kind == TitleKind.Movie) LibraryKind.MOVIES else LibraryKind.SERIES,
+      languages = if (chosenLanguages.isEmpty()) emptySet()
+        else languages.filterTo(HashSet()) { TitleFacetDerivation.languageLabel(it) in chosenLanguages },
+      years = chosen(Facet.Year),
+      qualities = chosen(Facet.Quality).map(::qualityValue).toSet(),
+      sources = chosen(Facet.Source),
     )
     fun TitleRecord.has(name: String) = traits.genres.any { HomeGenre.canonical(it) == name }
-    val found = current.index.filtered(marks.personal, HomeFilter(selection = selection)).asSequence()
+    var found = current.index.filtered(marks.personal, HomeFilter(selection = selection)).asSequence()
       // An unselected kind filter returns everything, so the kind is checked here too.
-      .filter { world != null || it.kind == kindOf(kind) }
+      .filter { both || it.kind == kindOf(kind) }
       .filter { world == null || WorldLanguage.has(it.worldMask, world) }
-      .filter { library == null || library in it.libraries }
-      .filter { genre == null || it.has(genre) }
+      .filter { chosenLibraries.isEmpty() || it.libraries.any(chosenLibraries::contains) }
+      .filter { chosenGenres.isEmpty() || chosenGenres.any(it::has) }
       .filter {
         when (filter.category) {
           "All" -> true
@@ -945,28 +1063,42 @@ class RepositoryLibrary(
           else -> it.has(filter.category)
         }
       }.toList()
-    // The catalogue is in name order, and sorting keeps that order among equals.
-    val sorted = when (filter.sort) {
-      BrowseSort.NAME -> found
-      BrowseSort.RECENT -> found.sortedByDescending { it.latestDiscovered }
-      BrowseSort.YEAR -> found.sortedByDescending { it.year ?: 0 }
-      BrowseSort.RATING -> found.sortedByDescending {
-        val rating = it.metadataRating?.takeIf { value -> value > 0 } ?: return@sortedByDescending 0.0
-        (it.voteCount * rating + 50 * 6.5) / (it.voteCount + 50)
-      }
+    found = discovery.filtered(
+      DiscoveryFilter(
+        runtimeMin = filter.runtime?.min, runtimeMax = filter.runtime?.max,
+        minRating = filter.minRating?.toDouble(), unwatchedOnly = filter.unwatchedOnly,
+      ),
+      found,
+    )
+    val seed = filter.similarTo?.let(current.index::record)
+    if (seed != null) {
+      val byId = found.associateBy { it.id }
+      found = discovery.moreLikeThis(seed, Int.MAX_VALUE).mapNotNull(byId::get)
+      if (filter.sort == BrowseSort.RECOMMENDED && !filter.reverse) return found.map { it.id }
     }
-    return sorted.map { it.id }
+    val order = discovery.comparator(filter.sort.key, filter.reverse, marks.personal.ratings.orEmpty())
+    return found.sortedWith(order).map { it.id }
   }
 
-  override suspend fun browseSort(kind: TitleKind): BrowseSort =
-    data.appSetting("browse.sort.${kind.name}").let { saved -> BrowseSort.entries.firstOrNull { it.name == saved } }
-      ?: BrowseSort.RECENT
+  private suspend fun savedSort(kind: TitleKind) = BrowseSort.saved(data.appSetting("browse.sort.${kind.name}"))
 
-  override suspend fun saveBrowseSort(kind: TitleKind, sort: BrowseSort) =
-    data.setAppSetting("browse.sort.${kind.name}", sort.name)
+  override suspend fun browseSort(kind: TitleKind): BrowseSort = savedSort(kind).first
+
+  override suspend fun browseReverse(kind: TitleKind): Boolean = savedSort(kind).second
+
+  override suspend fun saveBrowseSort(kind: TitleKind, sort: BrowseSort, reverse: Boolean) =
+    data.setAppSetting("browse.sort.${kind.name}", sort.name + if (reverse) ":reverse" else "")
+
+  private fun matches(kind: TitleKind, filter: BrowseFilter) =
+    combine(ready, marks, ::Pair).mapLatest { (current, marks) ->
+      Triple(ranked(current, marks.personal) { matching(current, kind, filter, marks, it) }, current, marks)
+    }
+
+  override fun browseCount(kind: TitleKind, filter: BrowseFilter): Flow<Int?> =
+    matches(kind, filter).map<Triple<List<String>, Catalogue, Marks>, Int?> { it.first.size }.distinctUntilChanged().flowOn(compute)
 
   override fun browse(kind: TitleKind, filter: BrowseFilter): Flow<PagingData<TitleCard>> =
-    combine(ready, marks) { current, marks -> Triple(matching(current, kind, filter, marks), current, marks) }
+    matches(kind, filter)
       // A rebuild that changes nothing here must not reset the grid.
       .distinctUntilChanged { old, new -> old.first == new.first && old.third == new.third }
       .flowOn(compute)
@@ -1268,6 +1400,12 @@ class RepositoryLibrary(
     const val FOLLOWED = 100
     const val SIMILAR = Discovery.ROW_LENGTH
     const val TOP_PICKS = "topPicks"
+    const val GENRE_PREFIX = "genre:"
+    const val SHORT_ROW = "shortOnTime"
+    const val BECAUSE_SWITCH = "recommended-because"
+    const val GENRES_SWITCH = "recommended-genres"
+    const val SHORT_SWITCH = "recommended-short"
+    val SWITCHES = setOf(BECAUSE_SWITCH, GENRES_SWITCH, SHORT_SWITCH)
     const val WATCHLIST = 200
     const val PAGE = 24
     const val SEARCH_RESULTS = 30

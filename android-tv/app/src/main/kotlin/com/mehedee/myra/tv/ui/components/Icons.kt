@@ -20,6 +20,9 @@ object MyraIcons {
   val delete = icon("delete", "M8 4h14v16H8L1 12zM11 8l7 8m0 -8l-7 8")
   val search = icon("search", "M2.5 10a7.5 7.5 0 1 0 15 0a7.5 7.5 0 1 0 -15 0 M16 16l6 6")
   val home = icon("home", "M3 10l9 -8 9 8v11h-6v-7H9v7H3z")
+  val thumbUp = icon("thumbUp", "M7 10v11H3V10zM7 10l5 -8q3 0 2.5 3L14 9h6q2 0 1.5 2.5l-2 8q-.5 1.5 -2 1.5H7")
+  val thumbDown = icon("thumbDown", "M7 14V3H3v11zM7 14l5 8q3 0 2.5 -3L14 15h6q2 0 1.5 -2.5l-2 -8q-.5 -1.5 -2 -1.5H7")
+  val heart = icon("heart", "M12 21L3.5 12.5a5.5 5.5 0 0 1 8.5 -7a5.5 5.5 0 0 1 8.5 7z")
   val movie = icon("movie", "M2 10h20v10H2zM2 10L1 5l20 -4 1 5zM6 4l4 4m3 -5 4 4")
   val series = icon("series", "M3.5 4h17q2 0 2 2v10q0 2 -2 2h-17q-2 0 -2 -2V6q0 -2 2 -2zM8 21h8")
   private const val bookmarkPath = "M5 3h14v19l-7 -5 -7 5z"

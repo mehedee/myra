@@ -26,8 +26,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.combine
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-private class BrowseModel(source: LibraryUiSource, kind: TitleKind, world: WorldLanguage?) : ViewModel() {
+private class BrowseModel(source: LibraryUiSource, kind: TitleKind, world: WorldLanguage?, preset: BrowseFilter?) : ViewModel() {
   /** Null until the saved order is read, so the grid is not drawn twice. */
   val filter = MutableStateFlow<BrowseFilter?>(null)
   @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -36,7 +40,8 @@ private class BrowseModel(source: LibraryUiSource, kind: TitleKind, world: World
   init {
     viewModelScope.launch {
       // A World page lists films and series together and keeps no saved order.
-      filter.value = BrowseFilter(sort = if (world == null) source.browseSort(kind) else BrowseSort.RECENT, world = world)
+      filter.value = preset ?: if (world != null) BrowseFilter(world = world)
+      else BrowseFilter(sort = source.browseSort(kind), reverse = source.browseReverse(kind))
     }
   }
 }
@@ -44,6 +49,12 @@ private class BrowseModel(source: LibraryUiSource, kind: TitleKind, world: World
 @Composable
 fun BrowseScreen(kind: TitleKind) {
   BrowseContent(kind, null, if (kind == TitleKind.Movie) "Movies" else "Series")
+}
+
+/** The titles of one Home row, with the sort and filters it starts with. */
+@Composable
+fun SeeAllScreen(request: BrowseRequest) {
+  BrowseContent(request.kind ?: TitleKind.Movie, null, request.title, preset = request.filter)
 }
 
 /**
@@ -57,13 +68,24 @@ internal fun BrowseContent(
   title: String,
   tabs: (@Composable (FocusMemory) -> Unit)? = null,
   initialFocus: String = "All",
+  preset: BrowseFilter? = null,
 ) {
   val shell = LocalShell.current
   val scope = rememberCoroutineScope()
-  val model = viewModel(key = world?.name ?: kind.name) { BrowseModel(shell.source, kind, world) }
+  val model = viewModel(key = preset?.let { "seeAll:$title" } ?: world?.name ?: kind.name) {
+    BrowseModel(shell.source, kind, world, preset)
+  }
   val saved by model.filter.collectAsState()
   val filter = saved ?: BrowseFilter(world = world)
-  val (facets, retry) = rememberLoad("facets:${world?.name}") { shell.source.facets(kind, world) }
+  val allKinds = preset?.allKinds == true
+  val (facets, retry) = rememberLoad("facets:${world?.name}:$allKinds") {
+    if (!allKinds) shell.source.facets(kind, world)
+    else combine(shell.source.facets(TitleKind.Movie), shell.source.facets(TitleKind.Series)) { films, series ->
+      Facet.entries.associateWith { (films[it].orEmpty() + series[it].orEmpty()).distinct() }
+    }
+  }
+  val count by remember(filter) { saved?.let { shell.source.browseCount(kind, it) } ?: flowOf(null) }
+    .collectAsStateWithLifecycle(null)
   val options = (facets as? Load.Ready)?.value.orEmpty()
   val cards = model.pages.collectAsLazyPagingItems()
   // Nothing is loading yet while the saved order is read.
@@ -84,40 +106,85 @@ internal fun BrowseContent(
     if (shell.menu != null) shell.close(false, scope)
   }
   /** Everything off, in the same order. */
-  fun cleared() = BrowseFilter(sort = filter.sort, world = world)
+  fun cleared() = filter.cleared()
+  fun order(next: BrowseFilter) {
+    apply(next)
+    if (world == null && preset == null) scope.launch { shell.source.saveBrowseSort(kind, next.sort, next.reverse) }
+  }
   fun sorts() {
     shell.showMenu(MenuSpec("Sort", items = BrowseSort.entries.map { sort ->
-      MenuItem(sort.label, if (sort == filter.sort) MyraIcons.check else null) {
-        apply(filter.copy(sort = sort))
-        if (world == null) scope.launch { shell.source.saveBrowseSort(kind, sort) }
-      }
-    }))
+      MenuItem(sort.label, if (sort == filter.sort) MyraIcons.check else null) { order(filter.copy(sort = sort, reverse = false)) }
+    } + MenuItem("Reverse order", detail = if (filter.reverse) "On" else "Off") { order(filter.copy(reverse = !filter.reverse)) }))
   }
   fun filters() {
-    lateinit var panel: MenuSpec
-    val items = Facet.entries.map { facet ->
-      val current = filter.values[facet]
-      MenuItem(facet.name, detail = current ?: "All") {
-        val choices = listOf("All") + options[facet].orEmpty()
-        shell.showMenu(MenuSpec(facet.name, parent = panel, items = choices.map { value ->
-          MenuItem(value, if (value == (current ?: "All")) MyraIcons.check else null) {
-            val values = if (value == "All") filter.values - facet else filter.values + (facet to value)
-            apply(filter.copy(values = values))
-          }
-        }))
-      }
-    } + MenuItem("Unwatched only", detail = if (filter.unwatchedOnly) "On" else "Off") {
-      apply(filter.copy(unwatchedOnly = !filter.unwatchedOnly))
+    // The panels stay open while values are picked, so each one reads the filter as it is now.
+    fun now() = model.filter.value ?: filter
+    fun change(next: BrowseFilter) {
+      model.filter.value = next
+      scope.launch { grid.scrollToItem(0) }
     }
-    panel = MenuSpec("Filters", items = items)
-    shell.showMenu(panel)
+    fun panel(at: Int): MenuSpec {
+      lateinit var root: MenuSpec
+      fun values(parent: MenuSpec, facet: Facet, index: Int): MenuSpec {
+        val chosen = now().values[facet].orEmpty()
+        val choices = listOf("All") + options[facet].orEmpty()
+        return MenuSpec(facet.name, parent = parent, initialIndex = index, items = choices.mapIndexed { i, value ->
+          val on = if (value == "All") chosen.isEmpty() else value in chosen
+          MenuItem(value, if (on) MyraIcons.check else null) {
+            val next = when {
+              value == "All" -> emptySet()
+              value in chosen -> chosen - value
+              else -> chosen + value
+            }
+            change(now().copy(values = if (next.isEmpty()) now().values - facet else now().values + (facet to next)))
+            shell.showMenu(values(panel(facet.ordinal), facet, i))
+          }
+        })
+      }
+      val current = now()
+      val items = Facet.entries.map { facet ->
+        MenuItem(facet.name, detail = current.values[facet]?.joinToString(", ") ?: "All") {
+          shell.showMenu(values(root, facet, 0))
+        }
+      } + listOf(
+        MenuItem("Runtime", detail = current.runtime?.label ?: "Any") {
+          val ranges = listOf(null) + RuntimeRange.entries
+          change(current.copy(runtime = ranges[(ranges.indexOf(current.runtime) + 1) % ranges.size]))
+          shell.showMenu(panel(Facet.entries.size))
+        },
+        MenuItem("Minimum rating", detail = current.minRating?.let { "$it+" } ?: "Any") {
+          val ratings = listOf(null, 6, 7, 8)
+          change(current.copy(minRating = ratings[(ratings.indexOf(current.minRating) + 1) % ratings.size]))
+          shell.showMenu(panel(Facet.entries.size + 1))
+        },
+        MenuItem("Unwatched only", detail = if (current.unwatchedOnly) "On" else "Off") {
+          change(current.copy(unwatchedOnly = !current.unwatchedOnly))
+          shell.showMenu(panel(Facet.entries.size + 2))
+        },
+      )
+      root = MenuSpec("Filters", items = items, initialIndex = at)
+      return root
+    }
+    shell.showMenu(panel(0))
   }
   val categories = listOf("All") + options[Facet.Genre].orEmpty() + listOf("Other Languages").filter { world == null }
   val libraries = listOf("All") + options[Facet.Library].orEmpty()
-  val chosenLibrary = filter.values[Facet.Library] ?: "All"
+  val chosenLibraries = filter.values[Facet.Library].orEmpty()
   Column(Modifier.fillMaxSize().padding(top = 32.dp, bottom = Layout.safeY)) {
     Row(Modifier.fillMaxWidth().padding(start = Layout.contentStart, end = 140.dp), verticalAlignment = Alignment.CenterVertically) {
-      Text(title, Modifier.weight(1f), style = MyraType.headline)
+      Text(title, style = MyraType.headline, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 300.dp))
+      Text(
+        count?.let { "$it ${if (it == 1) "title" else "titles"}" }.orEmpty(),
+        Modifier.padding(start = 12.dp).weight(1f).testTag("count"), style = MyraType.label, color = MyraColors.text2,
+      )
+      if (filter.filtered) {
+        PillButton("Clear filters", {
+          apply(cleared())
+          memory.key = initialFocus
+          scope.launch { memory.restore() }
+        }, Modifier.remembersFocus(memory, "clear").testTag("clear"))
+        Spacer(Modifier.width(9.dp))
+      }
       PillButton("Sort: ${filter.sort.label}", ::sorts, Modifier.remembersFocus(memory, "sort").testTag("sort"))
       Spacer(Modifier.width(9.dp))
       PillButton("Filters", ::filters, Modifier.remembersFocus(memory, "filters").testTag("filters"), MyraIcons.settings)
@@ -127,8 +194,8 @@ internal fun BrowseContent(
     if (showLibraryRow(world, libraries)) ChipRow(Modifier.padding(top = 9.dp)) {
       libraries.forEach { library ->
         val key = "library:$library"
-        Chip(if (library == "All") "All libraries" else library, chosenLibrary == library, {
-          val values = if (library == "All") filter.values - Facet.Library else filter.values + (Facet.Library to library)
+        Chip(if (library == "All") "All libraries" else library, if (library == "All") chosenLibraries.isEmpty() else library in chosenLibraries, {
+          val values = if (library == "All") filter.values - Facet.Library else filter.values + (Facet.Library to setOf(library))
           apply(filter.copy(values = values))
         }, Modifier.leftOpensRail(library == "All").remembersFocus(memory, key).testTag(key))
       }
@@ -168,7 +235,7 @@ internal fun BrowseContent(
   }
   LaunchedEffect(refresh, cards.itemCount) {
     if (refresh is LoadState.NotLoading && memory.key !in categories && memory.key != "filters" &&
-      memory.key != "sort" && !memory.key.startsWith("library:") && !memory.key.startsWith("tab:") &&
+      memory.key != "sort" && memory.key != "clear" && !memory.key.startsWith("library:") && !memory.key.startsWith("tab:") &&
       shell.menu == null && cards.itemSnapshotList.items.none { it.id == memory.key }) {
       memory.key = cards.itemSnapshotList.items.firstOrNull()?.id ?: "All"
       memory.restore()

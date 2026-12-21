@@ -88,6 +88,15 @@ import com.mehedee.myra.tv.ui.theme.MyraColors
 import com.mehedee.myra.tv.ui.theme.MyraType
 import com.mehedee.myra.tv.ui.theme.Spacing
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.flowOf
+import com.mehedee.myra.tv.ui.model.TitleInsight
+import com.mehedee.myra.tv.ui.components.ThumbButtons
+import com.mehedee.myra.tv.ui.components.InsightBlock
 import kotlin.math.roundToInt
 
 private const val HERO_KEY = "hero:play"
@@ -95,10 +104,13 @@ private val rowTitleHeight = 39.dp
 
 private fun cardKey(row: String, id: String) = "$row:$id"
 
+/** How long a card holds focus before its details are read and shown. */
+private const val DETAIL_DELAY = 600L
+
 private fun HomeRow.keys(): List<String> = when (style) {
   RowStyle.Moods -> moods.map { cardKey(id, it.id) }
   RowStyle.Franchises -> franchises.map { cardKey(id, it.id) } + cardKey(id, SEE_ALL)
-  else -> items.map { cardKey(id, it.id) }
+  else -> items.map { cardKey(id, it.id) } + listOfNotNull(seeAll?.let { cardKey(id, SEE_ALL) })
 }
 
 private fun HomeFeed.firstRowKey(): String = rows.firstOrNull()?.keys()?.firstOrNull() ?: HERO_KEY
@@ -233,10 +245,25 @@ private fun HomeContent(feed: HomeFeed) {
     label = "hero",
   )
 
+  val heroId = feed.hero?.card?.id
+  val heroInsight by remember(heroId) { heroId?.let(shell.source::insight) ?: flowOf(null) }.collectAsStateWithLifecycle(null)
+  // Details are read only for a card that keeps the focus.
+  var settled by remember { mutableStateOf<String?>(null) }
+  LaunchedEffect(memory) {
+    snapshotFlow { preview.value?.id?.takeIf { inRows.value && memory.key in currentCards } }.collectLatest {
+      settled = null
+      delay(DETAIL_DELAY)
+      settled = it
+    }
+  }
+  val settledInsight by remember(settled) { settled?.let(shell.source::insight) ?: flowOf(null) }.collectAsStateWithLifecycle(null)
   Box(Modifier.fillMaxSize()) {
     HomeBackdrop(feed.hero, inRows, preview, franchisePreview)
     Column(Modifier.fillMaxSize()) {
-      Header(feed.hero, memory, inRows, preview, franchisePreview, heroFraction)
+      Header(
+        feed.hero, memory, inRows, preview, franchisePreview, heroFraction, heroInsight,
+        { card -> settledInsight?.takeIf { it.id == card.id && settled == card.id } },
+      )
       Pivot(rowTitleHeight) {
         LazyColumn(
           state = list,
@@ -273,6 +300,8 @@ private fun Header(
   preview: androidx.compose.runtime.State<TitleCard?>,
   franchise: androidx.compose.runtime.State<FranchiseCard?>,
   fraction: androidx.compose.runtime.State<Float>,
+  insight: TitleInsight?,
+  focusedInsight: (TitleCard) -> TitleInsight?,
 ) {
   Box(
     Modifier
@@ -293,39 +322,48 @@ private fun Header(
           .wrapContentHeight(Alignment.Bottom, unbounded = true)
           .graphicsLayer { alpha = if (inRows.value) 0f else 1f },
       ) {
-        Summary(hero.card, compact = false)
+        Summary(hero.card, compact = false, insight?.takeIf { it.id == hero.card.id })
         hero.card.resume?.let { resume ->
-          Spacer(Modifier.height(16.dp))
+          Spacer(Modifier.height(8.dp))
           Row(verticalAlignment = Alignment.CenterVertically) {
             ProgressBar(resume.progress, Modifier.width(128.dp))
             TvClock(Modifier.padding(start = 11.dp), resume.remainingMinutes)
           }
         }
-        Spacer(Modifier.height(17.5.dp))
-        HeroButtons(hero.card, memory)
+        Spacer(Modifier.height(10.dp))
+        HeroButtons(hero.card, memory, insight?.takeIf { it.id == hero.card.id })
       }
     }
     if (inRows.value) {
       val focused = franchise.value
       if (focused != null) Column(Modifier.padding(bottom = 13.dp).testTag("franchise:header")) { FranchiseSummary(focused) }
-      else preview.value?.let { Column(Modifier.padding(bottom = 13.dp)) { Summary(it, compact = true) } }
+      else preview.value?.let { Column(Modifier.padding(bottom = 13.dp)) { Summary(it, compact = true, focusedInsight(it)) } }
     }
   }
 }
 
 @Composable
-private fun Summary(card: TitleCard, compact: Boolean) {
+private fun Summary(card: TitleCard, compact: Boolean, insight: TitleInsight?) {
   if (!compact) {
     Text("NOW", style = MyraType.section, color = MyraColors.section)
     Spacer(Modifier.height(3.dp))
   }
   val long = card.title.length > 26
   Text(
-    card.title, Modifier.widthIn(max = 580.dp), style = if (compact || long) MyraType.compact else MyraType.display,
+    card.title, Modifier.widthIn(max = 580.dp), style = if (compact || long || insight != null) MyraType.compact else MyraType.display,
     maxLines = 2, overflow = TextOverflow.Ellipsis,
   )
-  Spacer(Modifier.height(if (compact) 9.dp else 8.dp))
+  Spacer(Modifier.height(if (compact) 7.dp else 3.dp))
   val episode = card.resume?.episodeLabel
+  // Before the details arrive, and for titles without them, the card's own facts stand in.
+  if (insight != null && (episode == null || !compact) && (insight.overview.isNotEmpty() || insight.match != null)) {
+    if (episode != null) {
+      Text(listOfNotNull(episode, card.resume.episodeTitle).joinToString("  \u00b7  "), style = MyraType.label, color = MyraColors.metadata, maxLines = 1)
+      Spacer(Modifier.height(4.dp))
+    }
+    InsightBlock(insight, card.synopsis, if (compact) 420.dp else 450.dp, card.match, card.reason, if (compact && long) 2 else 3)
+    return
+  }
   MetadataLine(
     if (episode != null) listOfNotNull(episode, card.resume.episodeTitle, card.rating)
     else listOfNotNull(card.year?.toString(), card.lengthLabel, card.genre, card.rating),
@@ -363,7 +401,7 @@ private fun FranchiseSummary(card: FranchiseCard) {
 }
 
 @Composable
-private fun HeroButtons(card: TitleCard, memory: FocusMemory) {
+private fun HeroButtons(card: TitleCard, memory: FocusMemory, insight: TitleInsight?) {
   val shell = LocalShell.current
   val play = remember { FocusRequester() }
   Row(
@@ -381,18 +419,17 @@ private fun HeroButtons(card: TitleCard, memory: FocusMemory) {
       icon = MyraIcons.play,
       modifier = Modifier.leftOpensRail().focusRequester(play).remembersFocus(memory, HERO_KEY).testTag("hero:play"),
     )
-    PillButton("Details", { shell.open(card) }, Modifier.remembersFocus(memory, "hero:details"), MyraIcons.info)
     val scope = rememberCoroutineScope()
-    PillButton(
-      if (card.watchlisted) "In Watchlist" else "Watchlist",
-      onClick = { scope.launch { shell.source.toggleWatchlist(card.id) } },
-      modifier = Modifier.remembersFocus(memory, "hero:watchlist"),
-      icon = if (card.watchlisted) MyraIcons.bookmarkFilled else MyraIcons.plus,
-    )
+    if (insight?.hasTrailer == true) {
+      PillButton("Trailer", { shell.play.onTrailer(card.id) }, Modifier.remembersFocus(memory, "hero:trailer").testTag("hero:trailer"), MyraIcons.trailer)
+    }
+    ThumbButtons(insight?.thumb, { scope.launch { shell.source.setThumb(card.id, it) } }) {
+      Modifier.remembersFocus(memory, "hero:thumb:${it.value}")
+    }
     // Only a suggestion can be turned down; what is half watched stays.
     if (card.resume == null) {
       PillButton(
-        "Not tonight",
+        "Not Tonight",
         onClick = {
           scope.launch {
             // The button may go with the hero, so focus returns to Play first.
@@ -403,6 +440,13 @@ private fun HeroButtons(card: TitleCard, memory: FocusMemory) {
         modifier = Modifier.remembersFocus(memory, "hero:dismiss").testTag("hero:dismiss"),
       )
     }
+    PillButton("More Info", { shell.open(card) }, Modifier.remembersFocus(memory, "hero:details").testTag("hero:details"), MyraIcons.info)
+    PillButton(
+      if (card.watchlisted) "In Watchlist" else "Watchlist",
+      onClick = { scope.launch { shell.source.toggleWatchlist(card.id) } },
+      modifier = Modifier.remembersFocus(memory, "hero:watchlist"),
+      icon = if (card.watchlisted) MyraIcons.bookmarkFilled else MyraIcons.plus,
+    )
   }
 }
 
@@ -497,6 +541,15 @@ private fun RowSection(row: HomeRow, page: FocusMemory) {
                 modifier = modifier,
                 onLongClick = { shell.showCardMenu(card) },
                 onPlayKey = { shell.playCard(card) },
+              )
+            }
+          }
+          row.seeAll?.let { request ->
+            item(key = SEE_ALL) {
+              val key = cardKey(row.id, SEE_ALL)
+              SeeAllTile(
+                "See All", { shell.showBrowse(request) },
+                Modifier.remembersFocus(page, key).remembersFocus(inRow, key).testTag(key),
               )
             }
           }

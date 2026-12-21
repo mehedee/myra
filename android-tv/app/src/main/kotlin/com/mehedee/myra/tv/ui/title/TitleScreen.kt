@@ -76,6 +76,8 @@ import com.mehedee.myra.tv.ui.theme.MyraColors
 import com.mehedee.myra.tv.ui.theme.MyraType
 import com.mehedee.myra.tv.ui.theme.Spacing
 import kotlinx.coroutines.launch
+import com.mehedee.myra.tv.ui.components.ThumbButtons
+import com.mehedee.myra.tv.ui.components.FactsLine
 
 @Composable
 fun TitleScreen(titleId: String, showSimilar: Boolean, from: String = "Home") {
@@ -115,6 +117,7 @@ private fun Content(detail: TitleDetail, showSimilar: Boolean, from: String) {
   // The franchise this title is part of: a link under the metadata line, and a row of what comes next.
   val links by remember(card.id) { shell.source.titleFranchises(card.id) }.collectAsStateWithLifecycle(emptyList())
   val link = links.firstOrNull()
+  val insight by remember(card.id) { shell.source.insight(card.id) }.collectAsStateWithLifecycle(null)
   val franchise by remember(link?.franchiseId) { link?.let { shell.source.franchise(it.franchiseId) } ?: flowOf(null) }
     .collectAsStateWithLifecycle(null)
   val following = remember(franchise, card.id, link) {
@@ -139,10 +142,27 @@ private fun Content(detail: TitleDetail, showSimilar: Boolean, from: String) {
           maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(9.dp))
+        // What the facts line below says is not said here too.
         MetadataLine(
-          listOfNotNull(card.year?.toString(), card.lengthLabel, card.language, card.rating),
-          quality = card.quality, score = card.score, badges = listOfNotNull(card.languages?.tag),
+          listOfNotNull(
+            card.year?.toString().takeIf { insight?.year == null }, card.lengthLabel.takeIf { insight?.runtime == null },
+            card.language, card.rating.takeIf { insight?.certification == null },
+          ),
+          quality = card.quality, score = card.score.takeIf { insight?.tmdbRating == null },
+          badges = listOfNotNull(card.languages?.tag),
         )
+        insight?.let {
+          Spacer(Modifier.height(8.dp))
+          it.tagline?.let { line ->
+            Text(line, style = MyraType.label, color = MyraColors.text2, maxLines = 1)
+            Spacer(Modifier.height(5.dp))
+          }
+          FactsLine(it.copy(genres = emptyList()))
+          it.reason?.let { why -> Text(why, Modifier.padding(top = 4.dp), style = MyraType.caption, color = MyraColors.text3) }
+          if (it.directors.isNotEmpty()) {
+            Text("Directed by ${it.directors.joinToString(", ")}", Modifier.padding(top = 4.dp), style = MyraType.label, color = MyraColors.text2)
+          }
+        }
         if (link != null) {
           Spacer(Modifier.height(10.dp))
           FranchiseLinkRow(link, links.drop(1), onOpen = { shell.openFranchise(link.franchiseId, card.id) }, play, memory)
@@ -157,17 +177,24 @@ private fun Content(detail: TitleDetail, showSimilar: Boolean, from: String) {
           LanguageLine(it)
         }
         Spacer(Modifier.height(14.dp))
-        if (detail.cast.isNotEmpty()) {
+        val cast = insight?.cast?.takeIf { it.isNotEmpty() } ?: detail.cast
+        if (cast.isNotEmpty()) {
           Row {
             Text("With   ", style = MyraType.label, color = MyraColors.text2)
             Text(
-              detail.cast.joinToString(", "), Modifier.widthIn(max = 600.dp), style = MyraType.action,
+              cast.joinToString(", "), Modifier.widthIn(max = 700.dp), style = MyraType.action,
               color = MyraColors.text2, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
           }
         }
         Spacer(Modifier.height(14.dp))
-        Rating(detail, memory)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Rating(detail, memory)
+          Spacer(Modifier.width(14.dp))
+          ThumbButtons(insight?.thumb, { thumb -> scope.launch { shell.source.setThumb(card.id, thumb) } }) {
+            Modifier.remembersFocus(memory, "thumb:${it.value}")
+          }
+        }
       }
       Spacer(Modifier.height(18.dp))
       Buttons(detail, memory, play)

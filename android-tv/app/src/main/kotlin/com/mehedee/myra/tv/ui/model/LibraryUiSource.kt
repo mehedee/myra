@@ -2,6 +2,7 @@ package com.mehedee.myra.tv.ui.model
 
 import androidx.paging.PagingData
 import com.mehedee.myra.tv.core.home.WorldLanguage
+import com.mehedee.myra.tv.core.recommend.Thumb
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
@@ -22,6 +23,18 @@ interface LibraryUiSource {
 
   /** Title or series summary. Emits null when the title no longer exists. */
   fun title(titleId: String): Flow<TitleDetail?>
+
+  /** The Discovery facts of one title; null when there are none. */
+  fun insight(titleId: String): Flow<TitleInsight?> = flowOf(null)
+
+  /** Thumbs down, up or love; null clears it. */
+  suspend fun setThumb(titleId: String, thumb: Thumb?) {}
+
+  /** A title finished since the last call that still wants a thumb. */
+  suspend fun thumbPrompt(): ThumbPrompt? = null
+
+  /** How many titles [browse] lists, or null when the source cannot count. */
+  fun browseCount(kind: TitleKind, filter: BrowseFilter): Flow<Int?> = flowOf(null)
 
   /** Seasons of a series in order. Empty for a film. */
   fun seasons(titleId: String): Flow<List<SeasonInfo>>
@@ -48,7 +61,8 @@ interface LibraryUiSource {
 
   /** The saved order of one browse page. */
   suspend fun browseSort(kind: TitleKind): BrowseSort = BrowseSort.RECENT
-  suspend fun saveBrowseSort(kind: TitleKind, sort: BrowseSort) {}
+  suspend fun browseReverse(kind: TitleKind): Boolean = false
+  suspend fun saveBrowseSort(kind: TitleKind, sort: BrowseSort, reverse: Boolean = false) {}
 
   /** Short indexing status ("Indexing 1,240 files"), or null when idle. */
   fun indexingStatus(): Flow<String?>

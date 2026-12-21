@@ -58,6 +58,15 @@ import com.mehedee.myra.tv.ui.title.TitleScreen
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.delay
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.Lifecycle
+import androidx.compose.runtime.mutableIntStateOf
+import com.mehedee.myra.tv.ui.model.ThumbPrompt
+import com.mehedee.myra.tv.ui.components.label
+import com.mehedee.myra.tv.ui.components.icon
+import com.mehedee.myra.tv.core.recommend.Thumb
 
 @Composable
 fun MyraApp(
@@ -90,7 +99,7 @@ fun MyraApp(
         val encoded = Uri.encode(id)
         val from = Uri.encode(shell.sourceLabel ?: if (kind == TitleKind.Series) "Series" else "Home")
         shell.sourceLabel = null
-        nav.navigate(if (kind == TitleKind.Series) "show/$encoded?from=$from" else "title/$encoded?similar=$showSimilar&from=$from")
+        nav.navigate(if (kind == TitleKind.Series) "show/$encoded?similar=$showSimilar" else "title/$encoded?similar=$showSimilar&from=$from")
       }
       fun action(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, run: suspend () -> Unit) =
         MenuItem(label, icon) {
@@ -102,6 +111,7 @@ fun MyraApp(
       fun cardMenu(card: TitleCard) {
         scope.launch {
           val versions = source.versions(card.id)
+          val insight = source.insight(card.id).firstOrNull()
           lateinit var context: MenuSpec
           val items = buildList {
             add(action(
@@ -132,6 +142,17 @@ fun MyraApp(
             add(MenuItem("More like this", MyraIcons.similar) {
               shell.menu = null
               openTitle(card.id, card.kind, true)
+            })
+            Thumb.entries.reversed().forEach { thumb ->
+              val on = insight?.thumb == thumb
+              add(action(if (on) "${thumb.label} (selected)" else thumb.label, if (on) MyraIcons.check else thumb.icon) {
+                source.setThumb(card.id, thumb.takeUnless { on })
+              })
+            }
+            add(action("Not Tonight", MyraIcons.moon) { source.deferPick(card.id) })
+            if (insight?.hasTrailer == true) add(MenuItem("Trailer", MyraIcons.trailer) {
+              closeMenu()
+              play.onTrailer(card.id)
             })
           }
           val summary = listOfNotNull(card.year?.toString(), card.lengthLabel, card.quality).joinToString("   ·   ")
@@ -176,6 +197,10 @@ fun MyraApp(
           }
         },
         showFranchiseMenu = ::franchiseMenu,
+        showBrowse = {
+          shell.browse = it
+          nav.navigate("browse")
+        },
       )
       shell
     }
@@ -244,7 +269,10 @@ fun MyraApp(
           composable("title/{id}?similar={similar}&from={from}") {
             TitleScreen(it.arguments?.getString("id").orEmpty(), it.arguments?.getString("similar") == "true", it.arguments?.getString("from") ?: "Home")
           }
-          composable("show/{id}") { SeriesScreen(it.arguments?.getString("id").orEmpty()) }
+          composable("show/{id}?similar={similar}") {
+            SeriesScreen(it.arguments?.getString("id").orEmpty(), it.arguments?.getString("similar") == "true")
+          }
+          composable("browse") { shell.browse?.let { SeeAllScreen(it) } }
           composable("franchise/{id}?focus={focus}") {
             FranchiseScreen(it.arguments?.getString("id").orEmpty(), it.arguments?.getString("focus"))
           }
@@ -309,6 +337,36 @@ fun MyraApp(
             },
           )
         }
+        // Asked when playback ends and when the app comes back from another player.
+        var prompt by remember { mutableStateOf<ThumbPrompt?>(null) }
+        var resumed by remember { mutableIntStateOf(0) }
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumed++ }
+        LaunchedEffect(playing, resumed) {
+          if (playing) prompt = null
+          else {
+            // The last position is written as the player closes.
+            delay(PROMPT_DELAY)
+            source.thumbPrompt()?.let { prompt = it }
+          }
+        }
+        prompt?.takeIf { route != "play" && shell.menu == null && shell.fix == null }?.let { asked ->
+          fun dismiss() {
+            prompt = null
+            scope.launch {
+              withFrameNanos { }
+              shell.page?.restore()
+            }
+          }
+          PostPlayCard(
+            asked,
+            onThumb = {
+              scope.launch { source.setThumb(asked.titleId, it) }
+              dismiss()
+            },
+            onDismiss = ::dismiss,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 27.dp),
+          )
+        }
         shell.menu?.let { menu ->
           SidePanel(menu) {
             val parent = menu.parent
@@ -320,3 +378,5 @@ fun MyraApp(
     }
   }
 }
+
+private const val PROMPT_DELAY = 800L

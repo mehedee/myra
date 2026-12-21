@@ -2,6 +2,8 @@ package com.mehedee.myra.tv.ui.model
 
 import androidx.compose.runtime.Immutable
 import com.mehedee.myra.tv.core.home.WorldLanguage
+import com.mehedee.myra.tv.core.recommend.DiscoverySort
+import com.mehedee.myra.tv.core.recommend.Thumb
 
 /** Plain UI models. They carry display-ready values only; no Room, core or network types. */
 
@@ -46,7 +48,34 @@ data class TitleCard(
   val tile: Art? = null,
   /** Audio and subtitle languages of the release that plays; null when nothing is known. */
   val languages: LanguageInfo? = null,
+  /** Discovery: how well it suits the viewer, 50 to 99, and why. Set on Discovery rows. */
+  val match: Int? = null,
+  val reason: String? = null,
 )
+
+/** What the hero, a focused card and a detail page say about one title. */
+@Immutable
+data class TitleInsight(
+  val id: String,
+  val match: Int? = null,
+  val reason: String? = null,
+  val tagline: String? = null,
+  val overview: String = "",
+  val certification: String? = null,
+  val tmdbRating: String? = null,
+  val year: Int? = null,
+  val runtime: String? = null,
+  val genres: List<String> = emptyList(),
+  val directors: List<String> = emptyList(),
+  val cast: List<String> = emptyList(),
+  val hasTrailer: Boolean = false,
+  /** The viewer's explicit thumb; stars alone leave this null. */
+  val thumb: Thumb? = null,
+)
+
+/** A title that has just been finished and has no thumb yet. */
+@Immutable
+data class ThumbPrompt(val titleId: String, val title: String)
 
 /**
  * Display-ready languages of one release. [audio] lists display names, the original language first.
@@ -99,7 +128,13 @@ data class HomeRow(
   val items: List<TitleCard> = emptyList(),
   val moods: List<Mood> = emptyList(),
   val franchises: List<FranchiseCard> = emptyList(),
+  /** What the "See All" tile at the end of the row opens; null for a row without one. */
+  val seeAll: BrowseRequest? = null,
 )
+
+/** A browse page opened on one row's titles. A null [kind] lists films and series together. */
+@Immutable
+data class BrowseRequest(val title: String, val kind: TitleKind?, val filter: BrowseFilter)
 
 /** Home content: hero (null when the library is empty) and rows in Customise Home order. */
 @Immutable
@@ -190,15 +225,58 @@ data class Pick(val card: TitleCard, val reason: String, val minutes: Int?)
 
 enum class Facet { Library, Genre, Language, Year, Quality, Source }
 
-/** The order of a browse page. */
-enum class BrowseSort(val label: String) { RECENT("Recently added"), RATING("Rating"), YEAR("Year"), NAME("Name") }
+/** The order of a browse page, as Discovery v2 names them. The names are what is saved. */
+enum class BrowseSort(val label: String, val key: DiscoverySort) {
+  RECOMMENDED("Recommended", DiscoverySort.RECOMMENDED),
+  MATCH("Match", DiscoverySort.MATCH),
+  YOUR_RATING("Your rating", DiscoverySort.YOUR_RATING),
+  TMDB_RATING("TMDB rating", DiscoverySort.TMDB_RATING),
+  RECENT("Recently added", DiscoverySort.RECENTLY_ADDED),
+  RELEASE_DATE("Release date", DiscoverySort.RELEASE_DATE),
+  RUNTIME("Runtime", DiscoverySort.RUNTIME),
+  NAME("A–Z", DiscoverySort.TITLE);
+
+  companion object {
+    /** A saved value: a name, ":reverse" after it when turned round. Older names map to their successors. */
+    fun saved(value: String?): Pair<BrowseSort, Boolean> {
+      val name = value?.substringBefore(':')
+      val sort = when (name) {
+        "RATING" -> TMDB_RATING
+        "YEAR" -> RELEASE_DATE
+        else -> entries.firstOrNull { it.name == name } ?: RECENT
+      }
+      return sort to (value?.endsWith(":reverse") == true)
+    }
+  }
+}
+
+enum class RuntimeRange(val label: String, val min: Int?, val max: Int?) {
+  SHORT("Under 90 min", null, 89),
+  FEATURE("90–120 min", 90, 120),
+  LONG("Over 2 hours", 121, null),
+  UP_TO_100("100 min or less", null, 100),
+}
 
 data class BrowseFilter(
   /** A genre chip, or "All". */
   val category: String = "All",
-  val values: Map<Facet, String> = emptyMap(),
+  /** Facets combine with AND, the values within one with OR. */
+  val values: Map<Facet, Set<String>> = emptyMap(),
   val unwatchedOnly: Boolean = false,
   val sort: BrowseSort = BrowseSort.RECENT,
   /** Only titles of this World language, films and series together. */
   val world: WorldLanguage? = null,
-)
+  val reverse: Boolean = false,
+  val runtime: RuntimeRange? = null,
+  /** The lowest TMDB vote average. */
+  val minRating: Int? = null,
+  /** Films and series together, for a "See All" page. */
+  val allKinds: Boolean = false,
+  /** Only titles like this one, the closest first while the sort stays Recommended. */
+  val similarTo: String? = null,
+) {
+  val filtered: Boolean get() = category != "All" || values.isNotEmpty() || unwatchedOnly || runtime != null || minRating != null
+
+  /** Everything off, in the same order and on the same set of titles. */
+  fun cleared() = BrowseFilter(sort = sort, reverse = reverse, world = world, allKinds = allKinds, similarTo = similarTo)
+}
