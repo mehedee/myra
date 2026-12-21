@@ -213,7 +213,7 @@ internal static class HomeChecks
         // ---------- Tonight's pick: banner with a reason ----------
         var frame = Named<Border>(banner, "BannerFrame")!;
         var reasonText = Named<TextBlock>(banner, "ReasonText")!;
-        check(tonight.HasPick && frame.IsEffectivelyVisible && frame.Bounds.Height == 290 && frame.Bounds.Width > 900,
+        check(tonight.HasPick && frame.IsEffectivelyVisible && frame.Bounds.Height == 380 && frame.Bounds.Width > 900,
             $"Tonight's pick is a wide banner ({frame.Bounds.Width:0}×{frame.Bounds.Height:0})");
         check(!string.IsNullOrWhiteSpace(reasonText.Text) && reasonText.Text == tonight.Reason && reasonText.IsEffectivelyVisible,
             "the banner always shows a reason: " + reasonText.Text);
@@ -269,7 +269,7 @@ internal static class HomeChecks
         check(banner.WhyFlyout is { IsOpen: true }, "clicking Why? opens the popover");
         banner.WhyFlyout?.Hide();
         var bannerMenu = HomeMenus.BannerItems(home).OfType<MenuItem>().Select(i => i.Header as string).ToList();
-        check(bannerMenu.SequenceEqual(["Another Pick", "More Like This", "Less Like This", "Not Tonight"]), "the banner menu: " + string.Join(", ", bannerMenu));
+        check(bannerMenu.SequenceEqual(["Another Pick", "Love it", "I like it", "Not for me", "Not Tonight", "More Like This"]), "the banner menu: " + string.Join(", ", bannerMenu));
 
         // ---------- Screenshots: wide window, light and dark ----------
         // Titles of the new library only: earlier checks left history on the fixture titles.
@@ -379,30 +379,30 @@ internal static class HomeChecks
             cycle.Add(tonight.TitleId);
         }
         check(!cycle.Contains(victim) && cycle.Count >= 2, "a dismissed title is never suggested again tonight");
-        // More Like This on the banner is a toggle shown on the button.
+        // Thumbs up on the banner is a toggle shown on the button.
         var likedPick = tonight.TitleId;
         var likeButton = Named<Button>(banner, "LikeButton")!;
         ClickAt(likeButton);
         await pump(() => store.Personal.RecommendationFeedback?.Liked.Contains(likedPick) == true && likeButton.Classes.Contains("on"), 3000);
-        check(store.Personal.RecommendationFeedback?.Liked.Contains(likedPick) == true && likeButton.Classes.Contains("on"), "More Like This is saved and shown as on");
+        check(store.Personal.RecommendationFeedback?.Liked.Contains(likedPick) == true && likeButton.Classes.Contains("on"), "thumbs up is saved and shown as on");
         await pump(() => !home.IsPreparing, 3000);
         var likedAgain = tonight.TitleId;
         ClickAt(likeButton);
         await pump(() => store.Personal.RecommendationFeedback?.Liked.Contains(likedAgain) != true, 3000);
-        check(store.Personal.RecommendationFeedback?.Liked.Contains(likedAgain) != true, "More Like This toggles off");
+        check(store.Personal.RecommendationFeedback?.Liked.Contains(likedAgain) != true, "thumbs up toggles off");
         await pump(() => !home.IsPreparing, 3000);
-        // Card menu: Less Like This hides the title from the pick and the mood shelf.
+        // Card menu: Not for me hides the title from the pick and the mood shelf.
         var card = home.Shelves.First(s => s.Cards.Count > 3).Cards.First(c => c.Title.Id != tonight.TitleId);
         var cardMenu = HomeMenus.CardItems(home, card);
         var headers = cardMenu.OfType<MenuItem>().Select(i => i.Header as string).ToList();
         var expected = new List<string> { "Play", "Details and Versions", "Add to Watchlist", "Mark Watched" };
         if (card.Title.Kind == EntertainmentKind.Series) expected.Add("Follow Series");
         if (home.Collections.Count > 0) expected.Add("Collections");
-        expected.AddRange(["More Like This", "Less Like This", "Not Tonight"]);
+        expected.AddRange(["Love it", "I like it", "Not for me", "Not Tonight", "More Like This"]);
         check(headers.SequenceEqual(expected) && cardMenu.OfType<Separator>().Count() == 1, "card menu: " + string.Join(", ", headers));
-        cardMenu.OfType<MenuItem>().First(i => Equals(i.Header, "Less Like This")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        cardMenu.OfType<MenuItem>().First(i => Equals(i.Header, "Not for me")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         check(store.Personal.RecommendationFeedback?.Disliked.Contains(card.Title.Id) == true
-            && HomeMenus.CardItems(home, card).OfType<MenuItem>().First(i => Equals(i.Header, "Less Like This")).IsChecked, "Less Like This from a card menu is saved and shown checked");
+            && HomeMenus.CardItems(home, card).OfType<MenuItem>().First(i => Equals(i.Header, "Not for me")).IsChecked, "Not for me from a card menu is saved and shown checked");
         ClickAt(chips.First(c => Equals(c.Tag, MyraMood.Thrilling)));
         await pump(() => home.SelectedMood == MyraMood.Thrilling && !home.IsPreparing && home.MoodShelf is not null, 5000);
         await pump(() => !home.IsPreparing, 3000);
@@ -413,7 +413,7 @@ internal static class HomeChecks
         await pump(() => home.SelectedMood is null, 3000);
         var feedbackJson = File.ReadAllText(store.StoragePath);
         check(feedbackJson.Contains("recommendationFeedback") && feedbackJson.Contains(card.Title.Id.Replace("\\", "\\\\")) , "feedback is stored in personal data");
-        foreach (var id in store.Personal.RecommendationFeedback!.Disliked.ToList()) store.React(MyraReaction.Dislike, id);
+        foreach (var id in store.Personal.RecommendationFeedback!.Disliked.ToList()) store.SetThumb(id, null);
 
         // ---------- Automatic shelves, Browse by and Customise Home ----------
         await pump(() => !home.IsPreparing && home.BrowseChips.Count >= 2, 5000);
@@ -598,8 +598,10 @@ internal static class HomeChecks
         vm.Section = ShellSection.Home;
         await pump(() => !home.IsPreparing, 3000);
 
+        await DiscoveryChecks.RunAsync(window, vm, services, output, check, pump);
+
         // ---------- Restore ----------
-        foreach (var id in store.Personal.RecommendationFeedback?.Liked.ToList() ?? []) store.React(MyraReaction.Like, id);
+        foreach (var id in store.Personal.RecommendationFeedback?.Liked.ToList() ?? []) store.SetThumb(id, null);
         App.ApplyTheme(AppThemeMode.System);
         window.Width = originalWidth;
         window.Height = originalHeight;
