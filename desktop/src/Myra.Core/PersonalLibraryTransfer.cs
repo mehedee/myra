@@ -219,6 +219,8 @@ public sealed partial class PersonalLibraryTransfer(AppStore store, Entertainmen
         currentPlayer.Save(Path.Combine(folder, "PlayerPreferences.json"));
         if (File.Exists(entertainment.StoragePath))
             File.Copy(entertainment.StoragePath, Path.Combine(folder, Path.GetFileName(entertainment.StoragePath)));
+        if (File.Exists(entertainment.DiscoveryPath))
+            File.Copy(entertainment.DiscoveryPath, Path.Combine(folder, EntertainmentStore.DiscoveryFileName));
         try
         {
             AtomicFile.WriteAllBytes(Path.Combine(folder, "PersonalLibrary-export.json"), Export());

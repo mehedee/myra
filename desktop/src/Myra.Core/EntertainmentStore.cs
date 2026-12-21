@@ -57,11 +57,14 @@ public sealed partial class EntertainmentStore
         _discovery = discovery ?? new DiscoveryService();
         _automaticEnrichment = automaticEnrichment;
         _isIndexing = isIndexing ?? (() => false);
-        if (!File.Exists(StoragePath)) return;
+        _keepOriginal = File.Exists(StoragePath) && !File.Exists(DiscoveryPath);
         try
         {
-            var loaded = JsonSerializer.Deserialize<EntertainmentPersonalData>(File.ReadAllText(StoragePath), SwiftJson.Options)
-                         ?? throw new InvalidImportException("Empty personal library.");
+            var loaded = !File.Exists(StoragePath)
+                ? new EntertainmentPersonalData()
+                : JsonSerializer.Deserialize<EntertainmentPersonalData>(File.ReadAllText(StoragePath), SwiftJson.Options)
+                  ?? throw new InvalidImportException("Empty personal library.");
+            LoadDiscovery(loaded);
             loaded.Validate();
             _personal = loaded;
         }
@@ -727,7 +730,7 @@ public sealed partial class EntertainmentStore
 
     private void Write(EntertainmentPersonalData data)
     {
-        AtomicFile.WriteAllText(StoragePath, JsonSerializer.Serialize(data, SwiftJson.Options));
+        WriteProfile(data);
         _lastWrite = Environment.TickCount64;
         _personalDirty = false;
     }
@@ -842,6 +845,8 @@ public sealed partial class EntertainmentStore
                 backup = Path.Combine(Path.GetDirectoryName(StoragePath)!,
                     Path.GetFileNameWithoutExtension(StoragePath) + $".backup-{Guid.NewGuid().ToString().ToUpperInvariant()}.json");
                 File.Copy(StoragePath, backup);
+                if (File.Exists(DiscoveryPath))
+                    File.Copy(DiscoveryPath, Path.ChangeExtension(backup, null) + "." + DiscoveryFileName);
             }
             var result = replace ? archive.Personal.Clone() : Merge(_personal, archive.Personal);
             result.Validate();
@@ -870,9 +875,9 @@ public sealed partial class EntertainmentStore
             if (!result.History.TryGetValue(key, out var old) || old.Updated <= value.Updated) result.History[key] = value;
         if (incoming.RecommendationFeedback is { } feedback)
             result.RecommendationFeedback = MyraRecommendationFeedback.Merge(result.RecommendationFeedback, feedback);
-        foreach (var (id, thumb) in incoming.Thumbs ?? [])
-            if (MyraThumbs.Chosen(current, id) is null && current.Thumbs?.ContainsKey(id) != true)
-                (result.Thumbs ??= []).TryAdd(id, thumb);
+        // An explicit thumb from either side beats liked, disliked and stars; the current thumb beats the incoming one.
+        foreach (var (id, thumb) in incoming.Thumbs ?? []) (result.Thumbs ??= []).TryAdd(id, thumb);
+        MyraThumbs.Mirror(result);
         foreach (var (id, stars) in incoming.Ratings ?? []) (result.Ratings ??= []).TryAdd(id, stars);
         foreach (var (id, note) in incoming.Notes ?? []) (result.Notes ??= []).TryAdd(id, note);
         return result;

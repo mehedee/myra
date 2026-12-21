@@ -46,6 +46,27 @@ public static class MyraThumbs
         Chosen(personal, titleId)
         ?? (personal.Ratings is { } ratings && ratings.TryGetValue(titleId, out var stars) ? FromStars(stars) : null);
 
+    /// True when liked and disliked still say what Write recorded with this thumb.
+    internal static bool Agrees(MyraRecommendationFeedback? feedback, string titleId, string thumb)
+    {
+        if (Parse(thumb) is not { } value) return true;
+        var liked = feedback?.Liked.Contains(titleId) == true;
+        var disliked = feedback?.Disliked.Contains(titleId) == true;
+        return value == MyraThumb.Down ? disliked && !liked : liked && !disliked;
+    }
+
+    /// Mirrors every explicit thumb into liked and disliked for older versions.
+    internal static void Mirror(EntertainmentPersonalData data)
+    {
+        foreach (var (id, raw) in data.Thumbs ?? [])
+        {
+            if (Parse(raw) is not { } thumb) continue;
+            var feedback = data.RecommendationFeedback ??= new MyraRecommendationFeedback();
+            (thumb == MyraThumb.Down ? feedback.Liked : feedback.Disliked).Remove(id);
+            (thumb == MyraThumb.Down ? feedback.Disliked : feedback.Liked).Add(id);
+        }
+    }
+
     /// Changes personal data in place (see EntertainmentStore.SetThumb, which saves it).
     internal static void Write(EntertainmentPersonalData data, string titleId, MyraThumb? thumb)
     {

@@ -155,6 +155,7 @@ MYRA_LINUX_NATIVE_ONLY=1 MYRA_VLC_ARGS='--aout=dummy' dotnet run --project tools
 | Search index, resume points | `%APPDATA%\Myra\LibraryIndex.sqlite` | `~/.config/Myra/LibraryIndex.sqlite` |
 | Player preferences | `%APPDATA%\Myra\PlayerPreferences.json` | `~/.config/Myra/PlayerPreferences.json` |
 | Personal library, folder schedules | `%APPDATA%\Myra\EntertainmentPersonal.json`, `IndexPolicies.json` | `~/.config/Myra/` |
+| Thumbs, ratings and notes (the one-time `EntertainmentPersonal.json.pre-discovery-v2.bak` sits beside them) | `%APPDATA%\Myra\DiscoveryPersonal.json` | `~/.config/Myra/DiscoveryPersonal.json` |
 | API keys | `%APPDATA%\Myra\Secrets\` | `~/.config/Myra/Secrets/` |
 | AI settings (provider, model, permissions, limits; never API keys) | `%APPDATA%\Myra\MyraAI.json` | `~/.config/Myra/MyraAI.json` |
 | AI requests counted today | `%APPDATA%\Myra\MyraAIUsage.json` | `~/.config/Myra/MyraAIUsage.json` |
