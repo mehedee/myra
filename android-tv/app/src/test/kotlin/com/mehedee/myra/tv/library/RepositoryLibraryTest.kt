@@ -85,9 +85,9 @@ class RepositoryLibraryTest {
     settle()
     var feed = feeds.last()
     assertEquals("Tonight's pick", feed.hero!!.eyebrow)
-    assertEquals(listOf("recent", "moods"), feed.rows.take(2).map { it.id })
+    assertEquals(listOf("recommended", "recent", "moods"), feed.rows.take(3).map { it.id })
     assertEquals(5, feed.rows.first { it.id == "recent" }.items.size)
-    assertTrue(feed.rows.none { it.id == "upnext" || ':' in it.id })
+    assertTrue(feed.rows.none { it.id == "upnext" })
 
     val films = data.library.value.values.toList()
     data.watching.value = listOf(watching(films[2]), watching(films[3]))
@@ -96,7 +96,7 @@ class RepositoryLibraryTest {
     assertEquals("Continue watching", feed.hero!!.eyebrow)
     assertEquals(films[2].id, feed.hero!!.card.id)
     assertEquals(90, feed.hero!!.card.resume!!.remainingMinutes)
-    assertEquals(listOf("upnext", "recent", "moods"), feed.rows.take(3).map { it.id })
+    assertEquals("upnext", feed.rows.first().id)
     assertEquals(listOf(films[3].id), feed.rows.first().items.map { it.id })
   }
 
@@ -353,6 +353,7 @@ class RepositoryLibraryTest {
       "movie|${name.lowercase()}|$year", name, year, Kind.MOVIE, listOf(version(file).copy(firstDiscovered = added)),
       Metadata(
         providerId = (name.hashCode() and 0x7fffffff) + 1, title = name, overview = "", rating = rating, voteCount = 900, genres = listOf("Action"),
+        releaseDate = "$year-01-01",
         backdropUrl = "https://image.tmdb.org/t/p/w1280/$name.jpg",
       ),
     )
@@ -521,6 +522,58 @@ class RepositoryLibraryTest {
     assertEquals(HomeHiding(false, false), library(data).homeHiding())
   }
 
+  @Test fun aDiscoveryGenreRowHidesTheFixedRowAndItsSeeAllIsFiltered() = runTest {
+    val data = FakeData((10..69).map { rated("Film$it") })
+    data.data.value = EntertainmentPersonalData(watched = setOf("movie|film10|2020"))
+    val library = library(data)
+    val feeds = record(library.home())
+    settle()
+    val rows = feeds.last().rows
+    val genre = rows.first { it.id == "recommended:genre:action" }
+    assertTrue(rows.none { it.id == "genre-action" })
+    assertTrue(genre.items.all { it.match != null && it.reason != null })
+    val request = genre.seeAll!!
+    assertEquals(null, request.kind)
+    assertEquals(mapOf(Facet.Genre to setOf("Action")), request.filter.values)
+    assertEquals(BrowseSort.RECOMMENDED, request.filter.sort)
+    val listed = library.matching(library.currentCatalogue!!, TitleKind.Movie, request.filter, Marks(data.data.value, emptyMap()))
+    assertEquals(59, listed.size)
+    // Its Customise Home switch brings the fixed row back.
+    assertTrue(library.homeChoices().first().categories.any { it.id == "recommended-genres" })
+  }
+
+  @Test fun unwatchedOnlyLeavesOutAFinishedFilmAndOldSortsMigrate() = runTest {
+    val done = movie("Done").let { it.copy(versions = listOf(it.versions.single().copy(progressSeconds = 950.0, duration = 1_000.0, lastPlayed = 1_000))) }
+    val data = FakeData(listOf(done, movie("Fresh")))
+    val library = library(data)
+    record(library.home())
+    settle()
+    val listed = library.matching(library.currentCatalogue!!, TitleKind.Movie, BrowseFilter(unwatchedOnly = true), Marks(data.data.value, emptyMap()))
+    assertEquals(listOf("movie|fresh|2020"), listed)
+    data.settings["browse.sort.Movie"] = "YEAR"
+    assertEquals(BrowseSort.RELEASE_DATE, library.browseSort(TitleKind.Movie))
+    library.saveBrowseSort(TitleKind.Movie, BrowseSort.RUNTIME, reverse = true)
+    assertEquals(BrowseSort.RUNTIME to true, library.browseSort(TitleKind.Movie) to library.browseReverse(TitleKind.Movie))
+  }
+
+  @Test fun onlyAFinishedFilmWithoutAThumbIsAskedAbout() = runTest {
+    fun played(name: String, seconds: Double) = movie(name).let {
+      it.copy(versions = listOf(it.versions.single().copy(progressSeconds = seconds, duration = 1_000.0, lastPlayed = 1_700_000_000_001)))
+    }
+    suspend fun asked(title: Title, personal: EntertainmentPersonalData = EntertainmentPersonalData()): String? {
+      val data = FakeData(listOf(title))
+      data.data.value = personal
+      return library(data).thumbPrompt()?.titleId
+    }
+    assertEquals("movie|end|2020", asked(played("End", 950.0)))
+    assertEquals(null, asked(played("Half", 500.0)))
+    assertEquals(null, asked(played("End", 950.0), EntertainmentPersonalData(thumbs = mapOf("movie|end|2020" to "up"))))
+    // Once only.
+    val library = library(FakeData(listOf(played("End", 950.0))))
+    assertEquals("movie|end|2020", library.thumbPrompt()?.titleId)
+    assertEquals(null, library.thumbPrompt())
+  }
+
   @Test fun browseSortsAndFiltersByLibrary() = runTest {
     val data = FakeData(listOf(rated("Alpha", 6.0, "2001", added = 3), rated("Bravo", 9.0, "2010", added = 1), rated("Charlie", 7.0, "2024", added = 2)))
     val library = library(data)
@@ -530,13 +583,13 @@ class RepositoryLibraryTest {
       library.matching(library.currentCatalogue!!, TitleKind.Movie, filter, Marks(data.data.value, emptyMap()))
         .map { library.currentCatalogue!!.index.record(it)!!.displayName }
     assertEquals(listOf("Alpha", "Charlie", "Bravo"), ids(BrowseFilter()))
-    assertEquals(listOf("Bravo", "Charlie", "Alpha"), ids(BrowseFilter(sort = BrowseSort.RATING)))
-    assertEquals(listOf("Charlie", "Bravo", "Alpha"), ids(BrowseFilter(sort = BrowseSort.YEAR)))
+    assertEquals(listOf("Bravo", "Charlie", "Alpha"), ids(BrowseFilter(sort = BrowseSort.TMDB_RATING)))
+    assertEquals(listOf("Charlie", "Bravo", "Alpha"), ids(BrowseFilter(sort = BrowseSort.RELEASE_DATE)))
     assertEquals(listOf("Alpha", "Bravo", "Charlie"), ids(BrowseFilter(sort = BrowseSort.NAME)))
-    assertEquals(3, ids(BrowseFilter(values = mapOf(Facet.Library to "Living room", Facet.Genre to "Action"))).size)
-    assertTrue(ids(BrowseFilter(values = mapOf(Facet.Library to "Hindi"))).isEmpty())
-    library.saveBrowseSort(TitleKind.Movie, BrowseSort.YEAR)
-    assertEquals(BrowseSort.YEAR, library(data).browseSort(TitleKind.Movie))
+    assertEquals(3, ids(BrowseFilter(values = mapOf(Facet.Library to setOf("Living room"), Facet.Genre to setOf("Action")))).size)
+    assertTrue(ids(BrowseFilter(values = mapOf(Facet.Library to setOf("Hindi")))).isEmpty())
+    library.saveBrowseSort(TitleKind.Movie, BrowseSort.RELEASE_DATE)
+    assertEquals(BrowseSort.RELEASE_DATE, library(data).browseSort(TitleKind.Movie))
     assertEquals(BrowseSort.RECENT, library(data).browseSort(TitleKind.Series))
   }
 

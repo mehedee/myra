@@ -95,7 +95,7 @@ class RemoteFixesTest : TvTest() {
 
   private fun dismissTheHero() {
     launch(NoSecondPick())
-    repeat(3) { press(Key.DirectionRight) }
+    press(Key.DirectionRight, 5)
     assertFocused("hero:dismiss")
     press(Key.DirectionCenter)
     rule.onNodeWithTag("hero:play").assertDoesNotExist()
@@ -157,7 +157,7 @@ class RemoteFixesTest : TvTest() {
       }
     }
     launch(source)
-    press(Key.DirectionRight, 3)
+    press(Key.DirectionRight, 5)
     assertFocused("hero:dismiss")
     press(Key.DirectionCenter)
     assertEquals(1, deferred.size)

@@ -60,7 +60,7 @@ class ScreenshotTest : TvTest() {
   @Test
   fun seriesPage() {
     launch()
-    press(Key.DirectionRight)
+    press(Key.DirectionRight, 5)
     press(Key.DirectionCenter)
     shot("series_page")
   }

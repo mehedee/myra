@@ -140,7 +140,7 @@ class FixMatchTest : TvTest() {
   @Test
   fun theSeriesPageReachesTheFormWithTheRemote() {
     launch(Fixer())
-    press(Key.DirectionRight)
+    press(Key.DirectionRight, 5)
     press(Key.DirectionCenter)
     // Up from the episodes reaches the season tabs, and Up again the button.
     press(Key.DirectionUp, 5)
