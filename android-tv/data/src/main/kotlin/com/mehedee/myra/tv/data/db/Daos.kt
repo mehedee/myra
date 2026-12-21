@@ -70,6 +70,23 @@ interface TitleDao {
   )
   suspend fun stillNeedingMetadata(ids: List<String>, now: Long): List<String>
 
+  /** Matched titles whose details are from before [cutoff] or from before Discovery v2. */
+  @Query(
+    """SELECT t.id FROM titles t JOIN metadata m ON m.titleId = t.id
+    WHERE m.providerId IS NOT NULL AND m.retryAt IS NULL
+      AND (m.discoveryFetchedAt IS NULL OR m.discoveryFetchedAt <= :cutoff)
+    ORDER BY m.discoveryFetchedAt, t.latestAdded DESC, t.sortKey LIMIT :limit"""
+  )
+  suspend fun staleMetadata(cutoff: Long, limit: Int): List<String>
+
+  /** Those of [ids] that are stale, as [staleMetadata] counts it. */
+  @Query(
+    """SELECT t.id FROM titles t JOIN metadata m ON m.titleId = t.id
+    WHERE t.id IN (:ids) AND m.providerId IS NOT NULL AND m.retryAt IS NULL
+      AND (m.discoveryFetchedAt IS NULL OR m.discoveryFetchedAt <= :cutoff)"""
+  )
+  suspend fun staleAmong(ids: List<String>, cutoff: Long): List<String>
+
   @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(titles: List<TitleEntity>)
   @Upsert suspend fun upsert(titles: List<TitleEntity>)
 
@@ -94,7 +111,9 @@ interface TitleDao {
     m.posterPath AS posterPath, m.backdropPath AS backdropPath, m.rating AS rating,
     m.voteCount AS voteCount, m.releaseDate AS releaseDate, m.genres AS genres,
     m.language AS language, m.runtimeMinutes AS runtimeMinutes,
-    CASE WHEN t.kind = 'series' THEN m.episodeReleaseDates END AS episodeReleaseDates
+    CASE WHEN t.kind = 'series' THEN m.episodeReleaseDates END AS episodeReleaseDates,
+    m.keywords AS keywords, m.directors AS directors, m.castMembers AS castMembers,
+    m.recommendationIds AS recommendationIds, m.similarIds AS similarIds
     FROM titles t LEFT JOIN metadata m ON m.titleId = t.id
     WHERE (t.sortKey, t.id) > (:sortKey, :id)
     ORDER BY t.sortKey, t.id LIMIT :limit"""

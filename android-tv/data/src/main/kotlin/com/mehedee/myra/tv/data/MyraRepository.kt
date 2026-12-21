@@ -564,11 +564,13 @@ class MyraRepository internal constructor(
       lookingUp.value = true
       try {
         var found = 0
-        for (id in pendingLookups(limit, priority)) {
+        val fresh = pendingLookups(limit, priority)
+        val stale = staleLookups(minOf(limit - fresh.size, STALE_PER_BATCH), priority).toSet()
+        for (id in fresh + stale) {
           if (!isIdle()) break
           val title = title(id)?.title ?: continue
           try {
-            if (metadata.lookup(title, correction(title), token, idle = ::isIdle) != null) found++
+            if (metadata.lookup(title, correction(title), token, refresh = id in stale, idle = ::isIdle) != null) found++
           } catch (_: NotIdleException) {
             break
           } catch (_: AmbiguousMatchException) {
@@ -604,6 +606,29 @@ class MyraRepository internal constructor(
       chunk.filterTo(first) { it in due }
     }
     return (first + db.titles().needingMetadata(now, limit)).distinct().take(limit)
+  }
+
+  /**
+   * Stale details to ask for again, at most a few per batch so that an upgrade never refetches the
+   * library at once. Titles of [priority] and titles the viewer watched or judged go first, since
+   * recommendations learn from them.
+   */
+  private suspend fun staleLookups(limit: Int, priority: List<String>): List<String> {
+    if (limit <= 0) return emptyList()
+    val cutoff = clock() - MetadataService.FRESHNESS
+    val data = personal.load()
+    val known = LinkedHashSet(priority)
+    known += data.watched
+    known += data.ratings.orEmpty().keys
+    known += data.recommendationFeedback?.liked.orEmpty()
+    known += db.history().lastPlayedByTitle().map { it.titleId }
+    val first = ArrayList<String>()
+    for (chunk in known.toList().chunked(SQL_CHUNK)) {
+      if (first.size >= limit) break
+      val due = db.titles().staleAmong(chunk, cutoff).toHashSet()
+      chunk.filterTo(first) { it in due }
+    }
+    return (first + db.titles().staleMetadata(cutoff, limit)).distinct().take(limit)
   }
 
   /**
@@ -749,6 +774,7 @@ class MyraRepository internal constructor(
   companion object {
     private const val MAXIMUM_NOTE = 5_000
     private const val HISTORY_WINDOW = 500
+    private const val STALE_PER_BATCH = 5
     private const val AUDIO_KIND = 0
     private const val SUBTITLE_KIND = 1
     private val yearPattern = Regex("(19|20)[0-9]{2}")

@@ -1,6 +1,10 @@
 package com.mehedee.myra.tv.data.tmdb
 
 import com.mehedee.myra.tv.core.Credit
+import com.mehedee.myra.tv.core.Trailers
+import com.mehedee.myra.tv.core.Keyword
+import com.mehedee.myra.tv.core.Director
+import com.mehedee.myra.tv.core.CastMember
 import com.mehedee.myra.tv.core.EntertainmentGrouping
 import com.mehedee.myra.tv.core.EpisodeInfo
 import com.mehedee.myra.tv.core.Kind
@@ -76,7 +80,8 @@ internal class MetadataService(
       throw error
     } catch (error: TmdbException) {
       // Token, quota and server problems say nothing about this title.
-      if (error.status == 404) dao.put(failure(row, title.id, key, now, now + FAILURE_RETRY))
+      // An answer that cannot be read is about this title too, so it waits a day like a missing one.
+      if (error.status == 404 || error.status in 200..299) dao.put(failure(row, title.id, key, now, now + FAILURE_RETRY))
       throw error
     }
   }
@@ -95,9 +100,9 @@ internal class MetadataService(
     val category = if (title.kind == Kind.MOVIE) "movie" else "tv"
     val id = correction?.providerID ?: known ?: search(title, category, token, idle)
     if (!idle()) throw NotIdleException()
-    val item = client.get(
-      "$category/$id", token, Item.serializer(), mapOf("append_to_response" to "videos,credits,keywords"), idle,
-    )
+    val append = if (title.kind == Kind.MOVIE) APPEND_MOVIE else APPEND_SERIES
+    val item = client.get("$category/$id", token, Item.serializer(), mapOf("append_to_response" to append), idle)
+    val trailerKey = trailerKey(item.videos?.results.orEmpty())
     var result = Metadata(
       providerId = item.id,
       title = item.title ?: item.name ?: title.name,
@@ -111,8 +116,19 @@ internal class MetadataService(
       runtimeMinutes = item.runtime ?: item.episodeRunTime?.firstOrNull(),
       backdropUrl = image("w1280", item.backdropPath),
       credits = people(item.credits),
-      trailerUrl = trailer(item.videos?.results.orEmpty()),
+      trailerUrl = trailerKey?.let(Trailers::webUrl),
       franchise = facts(item),
+      tagline = item.tagline?.takeIf { it.isNotBlank() },
+      certification = certification(item, title.kind),
+      keywords = item.keywords?.let { it.keywords ?: it.results }.orEmpty()
+        .distinctBy { it.id }.take(KEYWORDS).map { Keyword(it.id, it.name.orEmpty()) },
+      directors = directors(item, title.kind),
+      cast = item.credits?.cast.orEmpty().sortedBy { it.order ?: Int.MAX_VALUE }
+        .mapNotNull { person -> person.id?.let { CastMember(it, person.name.orEmpty(), person.character.orEmpty()) } }
+        .take(CAST),
+      trailerKey = trailerKey,
+      tmdbRecommendationIds = item.recommendations?.results.orEmpty().map { it.id }.take(RELATED),
+      tmdbSimilarIds = item.similar?.results.orEmpty().map { it.id }.take(RELATED),
     )
     if (title.kind != Kind.SERIES) return result
     val dates = LinkedHashMap<String, String>()
@@ -194,7 +210,14 @@ internal class MetadataService(
   companion object {
     private const val AMBIGUOUS_RETRY = 7 * 86_400_000L
     private const val FAILURE_RETRY = 86_400_000L
-    private val youTubeKey = Regex("[A-Za-z0-9_-]{6,20}")
+    /** Details older than this are stale: still used, and asked for again by the background queue. */
+    const val FRESHNESS = 7 * 86_400_000L
+    private const val APPEND_MOVIE = "videos,credits,keywords,release_dates,recommendations,similar"
+    private const val APPEND_SERIES = "videos,credits,keywords,content_ratings,recommendations,similar,external_ids"
+    private const val KEYWORDS = 20
+    private const val DIRECTORS = 3
+    private const val CAST = 8
+    private const val RELATED = 20
     private val imagePath = Regex("/[A-Za-z0-9._-]+")
 
     /** Names compare without case, accents or punctuation. */
@@ -227,12 +250,33 @@ internal class MetadataService(
     fun imagePathOf(url: String?): String? = url?.let { it.substring(it.lastIndexOf('/')) }
 
     /** An official Trailer, then any Trailer, then a Teaser. */
-    private fun trailer(videos: List<Video>): String? {
-      val usable = videos.filter { it.site == "YouTube" && it.key != null && youTubeKey.matches(it.key) }
+    private fun trailerKey(videos: List<Video>): String? {
+      val usable = videos.filter { it.site == "YouTube" && Trailers.validKey(it.key) != null }
       val chosen = usable.firstOrNull { it.type == "Trailer" && it.official == true }
         ?: usable.firstOrNull { it.type == "Trailer" }
         ?: usable.firstOrNull { it.type == "Teaser" }
-      return chosen?.let { "https://www.youtube.com/watch?v=${it.key}" }
+      return chosen?.key
+    }
+
+    /** The US rating only: a theatrical one first for a film, else none. */
+    private fun certification(item: Item, kind: Kind): String? {
+      if (kind == Kind.SERIES) {
+        return item.contentRatings?.results.orEmpty()
+          .firstOrNull { it.country == "US" && !it.rating.isNullOrEmpty() }?.rating
+      }
+      val releases = item.releaseDates?.results.orEmpty()
+        .filter { it.country == "US" }.flatMap { it.releases.orEmpty() }
+      // Theatrical (3) first, then digital (4), then the rest; each group keeps TMDB's order.
+      return releases.sortedBy { when (it.type) { 3 -> 0; 4 -> 1; else -> 2 } }
+        .firstNotNullOfOrNull { it.certification?.takeIf(String::isNotEmpty) }
+    }
+
+    private fun directors(item: Item, kind: Kind): List<Director> {
+      val people: List<Pair<Int?, String?>> =
+        if (kind == Kind.SERIES) item.createdBy.orEmpty().map { it.id to it.name }
+        else item.credits?.crew.orEmpty().filter { it.job == "Director" }.map { it.id to it.name }
+      return people.mapNotNull { (id, name) -> id?.let { Director(it, name.orEmpty()) } }
+        .distinctBy { it.id }.take(DIRECTORS)
     }
 
     /** Directors first, then the leading cast, at most eight people. */
@@ -248,6 +292,13 @@ internal class MetadataService(
     }
 
     private val strings = ListSerializer(String.serializer())
+    private val keywordList = ListSerializer(Keyword.serializer())
+    private val directorList = ListSerializer(Director.serializer())
+    private val castList = ListSerializer(CastMember.serializer())
+
+    fun keywords(text: String?): List<Keyword> = text?.let { dataJson.decodeFromString(keywordList, it) }.orEmpty()
+    fun directors(text: String?): List<Director> = text?.let { dataJson.decodeFromString(directorList, it) }.orEmpty()
+    fun cast(text: String?): List<CastMember> = text?.let { dataJson.decodeFromString(castList, it) }.orEmpty()
     private val counts = MapSerializer(String.serializer(), Int.serializer())
     private val texts = MapSerializer(String.serializer(), String.serializer())
 
@@ -305,6 +356,15 @@ internal class MetadataService(
       companyIds = metadata.franchise?.let { ids(it.companyIds) },
       keywordIds = metadata.franchise?.let { ids(it.keywordIds) },
       franchiseAt = if (metadata.franchise != null) now else null,
+      tagline = metadata.tagline,
+      certification = metadata.certification,
+      keywords = dataJson.encodeToString(keywordList, metadata.keywords),
+      directors = dataJson.encodeToString(directorList, metadata.directors),
+      castMembers = dataJson.encodeToString(castList, metadata.cast),
+      trailerKey = metadata.trailerKey,
+      recommendationIds = ids(metadata.tmdbRecommendationIds),
+      similarIds = ids(metadata.tmdbSimilarIds),
+      discoveryFetchedAt = now,
     )
   }
 }
@@ -339,6 +399,14 @@ internal fun MetadataEntity.toMetadata(): Metadata? {
       }
     },
     trailerUrl = trailerUrl,
+    tagline = tagline,
+    certification = certification,
+    keywords = MetadataService.keywords(keywords),
+    directors = MetadataService.directors(directors),
+    cast = MetadataService.cast(castMembers),
+    trailerKey = trailerKey,
+    tmdbRecommendationIds = MetadataService.idList(recommendationIds),
+    tmdbSimilarIds = MetadataService.idList(similarIds),
     seasonCounts = seasonCounts?.let {
       dataJson.decodeFromString(MapSerializer(String.serializer(), Int.serializer()), it)
     },

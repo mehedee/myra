@@ -20,9 +20,10 @@ import kotlinx.serialization.builtins.serializer
 
 /**
  * Reads the whole library for the catalogue in a few queries per batch. A page of titles with their
- * TMDB columns, then the files and playback records of those titles in one more query. Cast,
+ * TMDB columns, then the files and playback records of those titles in one more query. Credits,
  * episodes, season counts and the trailer are not read: the catalogue never uses them, and they
- * are most of the JSON a library holds. A title opened by id still gets all of it.
+ * are most of the JSON a library holds. It reads the short lists that recommendations compare:
+ * keywords, directors, eight actors and related TMDB ids. A title opened by id still gets all.
  */
 internal class CatalogueReader(private val db: MyraDatabase) {
   suspend fun forEach(batchSize: Int, block: suspend (List<Title>) -> Unit) {
@@ -82,6 +83,11 @@ internal class CatalogueReader(private val db: MyraDatabase) {
         dataJson.decodeFromString(MapSerializer(String.serializer(), String.serializer()), it)
       },
       backdropUrl = MetadataService.image("w1280", row.backdropPath),
+      keywords = MetadataService.keywords(row.keywords),
+      directors = MetadataService.directors(row.directors),
+      cast = MetadataService.cast(row.castMembers),
+      tmdbRecommendationIds = MetadataService.idList(row.recommendationIds),
+      tmdbSimilarIds = MetadataService.idList(row.similarIds),
     )
   }
 }

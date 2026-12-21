@@ -17,7 +17,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     MetadataEntity::class, HistoryEntity::class, PersonalEntity::class, CatalogueStateEntity::class,
     TrackChoiceEntity::class, ReleaseTracksEntity::class, CollectionEntity::class, CollectionPartEntity::class,
   ],
-  version = 9,
+  version = 10,
   exportSchema = true,
 )
 abstract class MyraDatabase : RoomDatabase() {
@@ -59,7 +59,7 @@ abstract class MyraDatabase : RoomDatabase() {
             "CREATE TABLE IF NOT EXISTS `catalogue_state` (`id` INTEGER NOT NULL, `generation` INTEGER NOT NULL, " +
               "PRIMARY KEY(`id`))"
           )
-          addGeneration(db)
+          addGeneration(db, METADATA_BEFORE_DISCOVERY)
         }
       }
 
@@ -141,9 +141,32 @@ abstract class MyraDatabase : RoomDatabase() {
         }
       }
 
+    /**
+     * Discovery v2: new TMDB details, all null until a lookup reads them. Existing rows keep every
+     * value. The update trigger of `metadata` is made again, so that the columns the catalogue now
+     * reads also advance the generation.
+     */
+    private val MIGRATION_9_10 =
+      object : Migration(9, 10) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          for (column in listOf(
+            "tagline TEXT", "certification TEXT", "keywords TEXT", "directors TEXT", "castMembers TEXT",
+            "trailerKey TEXT", "recommendationIds TEXT", "similarIds TEXT", "discoveryFetchedAt INTEGER",
+          )) db.execSQL("ALTER TABLE `metadata` ADD COLUMN $column")
+          db.execSQL("DROP TRIGGER IF EXISTS `catalogue_generation_metadata_update`")
+          addGeneration(db)
+        }
+      }
+
     val MIGRATIONS = arrayOf<Migration>(
       MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-      MIGRATION_8_9,
+      MIGRATION_8_9, MIGRATION_9_10,
+    )
+
+    /** The `metadata` columns that the catalogue read up to version 9. */
+    private val METADATA_BEFORE_DISCOVERY = listOf(
+      "providerId", "title", "overview", "posterPath", "backdropPath", "rating", "voteCount", "releaseDate",
+      "genres", "language", "runtimeMinutes", "episodeReleaseDates",
     )
 
     /**
@@ -157,10 +180,8 @@ abstract class MyraDatabase : RoomDatabase() {
         "sourceId", "titleId", "name", "relativePath", "artworkUrl", "season", "episode", "size", "modified",
         "firstDiscovered",
       ),
-      "metadata" to listOf(
-        "providerId", "title", "overview", "posterPath", "backdropPath", "rating", "voteCount", "releaseDate",
-        "genres", "language", "runtimeMinutes", "episodeReleaseDates",
-      ),
+      "metadata" to METADATA_BEFORE_DISCOVERY +
+        listOf("keywords", "directors", "castMembers", "recommendationIds", "similarIds"),
     )
 
     private const val ADVANCE = "UPDATE `catalogue_state` SET `generation` = `generation` + 1 WHERE `id` = 0;"
@@ -194,9 +215,11 @@ abstract class MyraDatabase : RoomDatabase() {
      * The generation row and the triggers that advance it. Room does not know triggers, so a new
      * database and a migrated one both run this.
      */
-    internal fun addGeneration(db: SupportSQLiteDatabase) {
+    internal fun addGeneration(db: SupportSQLiteDatabase, metadataColumns: List<String>? = null) {
       db.execSQL("INSERT OR IGNORE INTO `catalogue_state` (`id`, `generation`) VALUES (0, 1)")
-      for ((table, columns) in WATCHED) {
+      for ((table, watched) in WATCHED) {
+        // A migration from before a column existed must not name it in a trigger.
+        val columns = metadataColumns?.takeIf { table == "metadata" } ?: watched
         for (event in listOf("INSERT", "DELETE")) {
           db.execSQL(
             "CREATE TRIGGER IF NOT EXISTS `catalogue_generation_${table}_${event.lowercase()}` " +
