@@ -2,6 +2,7 @@ using System.Globalization;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Myra.App.HomeUi;
 using Myra.Core;
 
 namespace Myra.App.ViewModels;
@@ -10,7 +11,7 @@ namespace Myra.App.ViewModels;
 public sealed partial class DetailViewModel : ObservableObject, IDisposable
 {
     private readonly MainViewModel _main;
-    private readonly string _titleId;
+    private string _titleId;
 
     public DetailViewModel(MainViewModel main, EntertainmentTitle title, string? pickFilters = null)
     {
@@ -19,8 +20,66 @@ public sealed partial class DetailViewModel : ObservableObject, IDisposable
         _title = main.Entertainment.Catalogue.FirstOrDefault(t => t.Id == title.Id) ?? title;
         PickFilters = pickFilters;
         Episodes = BuildEpisodes();
+        Thumbs = new ThumbsViewModel(() => MyraThumbs.Effective(Personal, _titleId), thumb => main.Entertainment.SetThumb(_titleId, thumb));
         main.Entertainment.Changed += OnStoreChanged;
+        InsightsTask = LoadInsightsAsync();
     }
+
+    public ThumbsViewModel Thumbs { get; }
+
+    /// Match, reason and local similarity, ranked off the UI thread.
+    public Task InsightsTask { get; private set; }
+
+    [ObservableProperty] private string _matchText = "";
+    [ObservableProperty] private string _reasonText = "";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasSimilar))] private IReadOnlyList<SimilarTitle> _similar = [];
+    public bool HasSimilar => Similar.Count > 0;
+
+    private async Task LoadInsightsAsync()
+    {
+        var library = _main.Entertainment.Catalogue;
+        var personal = Personal;
+        var id = _titleId;
+        var title = _title;
+        var (match, reason, similar) = await Task.Run(() =>
+        {
+            var now = DateTimeOffset.Now;
+            var engine = new DiscoveryEngine(library, personal, now, DiscoveryEngine.EpochDay(now));
+            return (engine.Match(title), engine.Reason(title), engine.MoreLikeThis(id, 12));
+        });
+        if (id != _titleId) return;
+        MatchText = TitleFacts.MatchText(match);
+        ReasonText = reason;
+        if (!Similar.Select(s => s.Title.Id).SequenceEqual(similar.Select(t => t.Id)))
+            Similar = similar.Select(t => new SimilarTitle(t)).ToList();
+    }
+
+    /// A "More Like This" poster: the same Details now shows that title.
+    [RelayCommand]
+    private void ShowSimilar(SimilarTitle similar)
+    {
+        _titleId = similar.Title.Id;
+        Episodes = null;
+        Title = similar.Title;
+        MatchText = ReasonText = "";
+        Similar = [];
+        Episodes = BuildEpisodes();
+        Thumbs.Refresh();
+        InsightsTask = LoadInsightsAsync();
+    }
+
+    public string Tagline => Metadata?.Tagline ?? "";
+    public bool HasTagline => Tagline.Length > 0;
+    public string Certification => Metadata?.Certification ?? "";
+    public bool HasCertification => Certification.Length > 0;
+    public string Ratings => TitleFacts.Ratings(Metadata);
+    public string FactsText => AiContext.Runtime(Title) is { } minutes ? MyraRecommender.Duration(minutes) : "";
+    public string VotesText => Metadata is { } m ? $"{m.VoteCount} TMDB votes" : "";
+    public string DirectorsText => Metadata is { Directors.Count: > 0 } m
+        ? (IsSeries ? "Created by: " : "Directed by: ") + string.Join(", ", m.Directors.Select(d => d.Name)) : "";
+    public bool HasDirectors => DirectorsText.Length > 0;
+    public string CastText => Metadata is { Cast.Count: > 0 } m ? "Cast: " + string.Join(", ", m.Cast.Take(8).Select(c => c.Name)) : "";
+    public bool HasCast => CastText.Length > 0;
 
     /// Play (or Resume) was chosen. The host closes the window, then starts playback.
     public event Action<EntertainmentTitle>? PlayRequested;
@@ -63,7 +122,6 @@ public sealed partial class DetailViewModel : ObservableObject, IDisposable
     public bool IsSeries => Title.Kind == EntertainmentKind.Series;
     public bool HasMetadata => Metadata is not null;
     public bool LacksMetadata => Metadata is null;
-    public string RatingText => Metadata is { } m ? $"TMDB {m.Rating.ToString("0.0", CultureInfo.CurrentCulture)} / 10 • {m.VoteCount} votes" : "";
     public string Overview => Metadata is { Overview.Length: > 0 } m ? m.Overview : "No synopsis available.";
     public IReadOnlyList<string> Genres => Metadata?.Genres.Select(g => g.ToUpperInvariant()).ToList() ?? [];
     public string GenresText => Metadata is { } m ? string.Join(" · ", m.Genres) : "";
@@ -91,6 +149,8 @@ public sealed partial class DetailViewModel : ObservableObject, IDisposable
         Message = _main.Entertainment.ErrorMessage;
         Episodes = BuildEpisodes();
         OnPropertyChanged(string.Empty);
+        Thumbs.Refresh();
+        InsightsTask = LoadInsightsAsync();
     }
 
     private DetailEpisodeListViewModel BuildEpisodes()
@@ -135,6 +195,12 @@ public sealed partial class DetailViewModel : ObservableObject, IDisposable
     }
 
     public void Dispose() => _main.Entertainment.Changed -= OnStoreChanged;
+}
+
+public sealed record SimilarTitle(EntertainmentTitle Title)
+{
+    public string DisplayName => Title.DisplayName;
+    public IReadOnlyList<ArtworkCandidate> PosterCandidates => ArtworkResolver.PosterCandidates(Title);
 }
 
 /// Pick Something window state: the current pick (or none) and Another Pick.

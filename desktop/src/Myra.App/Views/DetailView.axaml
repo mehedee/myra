@@ -3,6 +3,7 @@
              xmlns:vm="using:Myra.App.ViewModels"
              xmlns:views="using:Myra.App.Views"
              xmlns:core="using:Myra.Core"
+             xmlns:home="using:Myra.App.HomeUi"
              x:Class="Myra.App.Views.DetailView"
              x:DataType="vm:DetailViewModel">
   <!-- Title Details (macOS EntertainmentDetailView). Pick Something shows it with a pick header. -->
@@ -39,12 +40,27 @@
         </Border>
         <StackPanel Grid.Column="1" Spacing="12">
           <TextBlock Text="{Binding InfoLine}" FontSize="12" Foreground="{DynamicResource MyraText2Brush}" />
+          <WrapPanel ItemSpacing="10">
+            <TextBlock x:Name="DetailMatch" Text="{Binding MatchText}" FontWeight="Bold" Foreground="{DynamicResource MyraMatchBrush}" />
+            <TextBlock x:Name="DetailReason" Text="{Binding ReasonText}" FontStyle="Italic" Foreground="{DynamicResource MyraText2Brush}" />
+          </WrapPanel>
           <StackPanel Spacing="12" IsVisible="{Binding HasMetadata}">
+            <TextBlock Text="{Binding Tagline}" FontStyle="Italic" FontSize="14" TextWrapping="Wrap" IsVisible="{Binding HasTagline}" x:Name="DetailTagline" />
+            <WrapPanel ItemSpacing="10">
+              <Border BorderBrush="{DynamicResource MyraText3Brush}" BorderThickness="1" CornerRadius="3" Padding="5,0"
+                      IsVisible="{Binding HasCertification}">
+                <TextBlock Text="{Binding Certification}" FontSize="11" />
+              </Border>
+              <TextBlock Text="{Binding FactsText}" FontSize="12" Foreground="{DynamicResource MyraText2Brush}" />
+            </WrapPanel>
             <StackPanel Orientation="Horizontal" Spacing="6">
               <PathIcon Data="{StaticResource IconStar}" Width="14" Height="14" Foreground="#E8B500" />
-              <TextBlock Text="{Binding RatingText}" Foreground="#C99A00" />
+              <TextBlock Text="{Binding Ratings}" x:Name="DetailRatings" />
+              <TextBlock Text="{Binding VotesText}" FontSize="11" Foreground="{DynamicResource MyraText3Brush}" VerticalAlignment="Center" />
             </StackPanel>
             <SelectableTextBlock Text="{Binding Overview}" TextWrapping="Wrap" FontSize="13" LineHeight="19" />
+            <TextBlock Text="{Binding DirectorsText}" TextWrapping="Wrap" IsVisible="{Binding HasDirectors}" />
+            <TextBlock Text="{Binding CastText}" TextWrapping="Wrap" IsVisible="{Binding HasCast}" />
             <ItemsControl ItemsSource="{Binding Genres}">
               <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
@@ -68,6 +84,9 @@
                 <TextBlock Text="{Binding PlayLabel}" />
               </StackPanel>
             </Button>
+            <Button x:Name="DetailTrailer" Content="Trailer" Command="{Binding PlayTrailerCommand}" IsVisible="{Binding HasTrailer}"
+                    ToolTip.Tip="Open the trailer in your browser" />
+            <home:ThumbBar x:Name="DetailThumbs" DataContext="{Binding Thumbs}" />
             <Button Content="{Binding WatchlistLabel}" Command="{Binding ToggleWatchlistCommand}" />
             <Button Content="{Binding WatchedLabel}" Command="{Binding ToggleWatchedCommand}" />
             <Button Content="{Binding FollowLabel}" Command="{Binding ToggleFollowCommand}" IsVisible="{Binding IsSeries}" />
@@ -83,7 +102,7 @@
         <Button Grid.Column="2" Content="AI tools" x:Name="AiToolsButton">
           <Button.Flyout>
             <MenuFlyout>
-              <MenuItem Header="More Like This" Command="{Binding AskAiCommand}" CommandParameter="{x:Static core:AiFeature.Similar}" />
+              <MenuItem Header="Ask AI for similar" Command="{Binding AskAiCommand}" CommandParameter="{x:Static core:AiFeature.Similar}" />
               <MenuItem Header="Compare Titles" Command="{Binding AskAiCommand}" CommandParameter="{x:Static core:AiFeature.Compare}" />
               <MenuItem Header="Short Summary" Command="{Binding AskAiCommand}" CommandParameter="{x:Static core:AiFeature.Summary}" />
               <MenuItem Header="Why This Title?" Command="{Binding AskAiCommand}" CommandParameter="{x:Static core:AiFeature.Explain}" />
@@ -96,6 +115,28 @@
           </Button.Flyout>
         </Button>
       </Grid>
+      <StackPanel Spacing="10" IsVisible="{Binding HasSimilar}" x:Name="SimilarSection">
+        <TextBlock Text="More Like This" Classes="sectionTitle" />
+        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Padding="0,0,0,8">
+          <ItemsControl ItemsSource="{Binding Similar}" x:Name="SimilarList">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="12" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:SimilarTitle">
+                <Button Padding="0" Background="Transparent" Width="100" VerticalContentAlignment="Top"
+                        Command="{Binding $parent[ItemsControl].((vm:DetailViewModel)DataContext).ShowSimilarCommand}" CommandParameter="{Binding}"
+                        ToolTip.Tip="{Binding DisplayName}" AutomationProperties.Name="{Binding DisplayName}">
+                  <StackPanel Spacing="5">
+                    <Border Width="100" Height="150" CornerRadius="8" ClipToBounds="True" Background="{DynamicResource MyraFill2Brush}">
+                      <home:ArtworkView Title="{Binding DisplayName}" Candidates="{Binding PosterCandidates}" DecodeWidth="200" />
+                    </Border>
+                    <TextBlock Text="{Binding DisplayName}" FontSize="12" MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </StackPanel>
       <TextBlock Text="{Binding VersionsHeading}" Classes="sectionTitle" />
       <ScrollViewer MaxHeight="380" HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding IsSeries}">
         <views:DetailEpisodeList DataContext="{Binding Episodes}" />
