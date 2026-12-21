@@ -9,7 +9,10 @@ namespace Myra.Core;
 /// grouping but metadata freshness is re-read.
 public static class EntertainmentCatalogue
 {
-    public const int SnapshotFormat = 2;
+    public const int SnapshotFormat = 3;
+    /// The "tmdb-attempt" payload for a request that failed; it is retried after FailureRetry.
+    internal const string FailedAttempt = "failed";
+    internal static readonly TimeSpan FailureRetry = TimeSpan.FromDays(1);
     private const int MetadataBatch = 200;
 
     public sealed record Prepared(IReadOnlyList<EntertainmentTitle> Titles, IReadOnlySet<string> EnrichmentIds, int MetadataQueryCount, bool RestoredFromSnapshot);
@@ -51,8 +54,12 @@ public static class EntertainmentCatalogue
                 var (key, baseKey) = Keys(titles[i], personal);
                 var cached = records.GetValueOrDefault(key) ?? records.GetValueOrDefault(baseKey);
                 if (cached is not null) titles[i] = titles[i] with { Metadata = EntertainmentMetadata.Decode(cached.Payload) };
-                if (records.GetValueOrDefault(key)?.IsFresh(current) != true && records.GetValueOrDefault("tmdb-attempt|" + key)?.IsFresh(current) != true)
-                    enrichment.Add(titles[i].Id);
+                // A current record needs both a fresh row and a fresh Discovery v2 fetch time.
+                var exact = records.GetValueOrDefault(key);
+                var fresh = exact?.IsFresh(current) == true && titles[i].Metadata?.IsDiscoveryFresh(current) == true;
+                var attempted = records.GetValueOrDefault("tmdb-attempt|" + key) is { } attempt
+                    && (attempt.Payload == FailedAttempt ? attempt.IsFresh(FailureRetry, current) : attempt.IsFresh(current));
+                if (!fresh && !attempted) enrichment.Add(titles[i].Id);
             }
         }
 

@@ -81,6 +81,97 @@ public sealed class DiscoveryService
         [JsonPropertyName("genres")] public List<GenreReply>? Genres { get; set; }
         [JsonPropertyName("runtime")] public int? Runtime { get; set; }
         [JsonPropertyName("episode_run_time")] public List<int>? EpisodeRunTime { get; set; }
+        // Appended to the details request (append_to_response).
+        [JsonPropertyName("tagline")] public string? Tagline { get; set; }
+        [JsonPropertyName("created_by")] public List<PersonReply?>? CreatedBy { get; set; }
+        [JsonPropertyName("credits")] public CreditsReply? Credits { get; set; }
+        [JsonPropertyName("keywords")] public KeywordsReply? Keywords { get; set; }
+        [JsonPropertyName("videos")] public ListReply<VideoReply>? Videos { get; set; }
+        [JsonPropertyName("release_dates")] public ListReply<ReleaseCountryReply>? ReleaseDates { get; set; }
+        [JsonPropertyName("content_ratings")] public ListReply<ContentRatingReply>? ContentRatings { get; set; }
+        [JsonPropertyName("recommendations")] public ListReply<IdReply>? Recommendations { get; set; }
+        [JsonPropertyName("similar")] public ListReply<IdReply>? Similar { get; set; }
+    }
+
+    private sealed class ListReply<T>
+    {
+        [JsonPropertyName("results")] public List<T?>? Results { get; set; }
+    }
+
+    private sealed class IdReply
+    {
+        [JsonPropertyName("id")] public int Id { get; set; }
+    }
+
+    private sealed class PersonReply
+    {
+        [JsonPropertyName("id")] public int Id { get; set; }
+        [JsonPropertyName("name")] public string? Name { get; set; }
+        [JsonPropertyName("job")] public string? Job { get; set; }
+        [JsonPropertyName("character")] public string? Character { get; set; }
+        [JsonPropertyName("order")] public int? Order { get; set; }
+    }
+
+    private sealed class CreditsReply
+    {
+        [JsonPropertyName("cast")] public List<PersonReply?>? Cast { get; set; }
+        [JsonPropertyName("crew")] public List<PersonReply?>? Crew { get; set; }
+    }
+
+    /// Movies list keywords under "keywords", series under "results".
+    private sealed class KeywordsReply
+    {
+        [JsonPropertyName("keywords")] public List<PersonReply?>? Keywords { get; set; }
+        [JsonPropertyName("results")] public List<PersonReply?>? Results { get; set; }
+    }
+
+    private sealed class VideoReply
+    {
+        [JsonPropertyName("site")] public string? Site { get; set; }
+        [JsonPropertyName("key")] public string? Key { get; set; }
+        [JsonPropertyName("type")] public string? Type { get; set; }
+        [JsonPropertyName("official")] public bool? Official { get; set; }
+    }
+
+    private sealed class ReleaseCountryReply
+    {
+        [JsonPropertyName("iso_3166_1")] public string? Country { get; set; }
+        [JsonPropertyName("release_dates")] public List<ReleaseDateReply?>? Dates { get; set; }
+    }
+
+    private sealed class ReleaseDateReply
+    {
+        [JsonPropertyName("certification")] public string? Certification { get; set; }
+        [JsonPropertyName("type")] public int? Type { get; set; }
+    }
+
+    private sealed class ContentRatingReply
+    {
+        [JsonPropertyName("iso_3166_1")] public string? Country { get; set; }
+        [JsonPropertyName("rating")] public string? Rating { get; set; }
+    }
+
+    internal const string MovieAppend = "videos,credits,keywords,release_dates,recommendations,similar";
+    internal const string SeriesAppend = "videos,credits,keywords,content_ratings,recommendations,similar,external_ids";
+
+    private static IEnumerable<T> Present<T>(IEnumerable<T?>? items) where T : class => items?.OfType<T>() ?? [];
+
+    private static string? Certification(Item item, EntertainmentKind kind)
+    {
+        if (kind == EntertainmentKind.Series)
+            return Present(item.ContentRatings?.Results).FirstOrDefault(r => r.Country == "US" && r.Rating is { Length: > 0 })?.Rating;
+        // Theatrical (3), then digital (4), then the rest, each in TMDB order (OrderBy is stable).
+        return Present(item.ReleaseDates?.Results).Where(r => r.Country == "US").SelectMany(r => Present(r.Dates))
+            .OrderBy(d => d.Type == 3 ? 0 : d.Type == 4 ? 1 : 2)
+            .FirstOrDefault(d => d.Certification is { Length: > 0 })?.Certification;
+    }
+
+    private static string? TrailerKey(Item item)
+    {
+        var videos = Present(item.Videos?.Results).Where(v => v.Site == "YouTube" && TrailerLink.IsValidKey(v.Key)).ToList();
+        return (videos.FirstOrDefault(v => v.Type == "Trailer" && v.Official == true)
+            ?? videos.FirstOrDefault(v => v.Type == "Trailer")
+            ?? videos.FirstOrDefault(v => v.Type == "Teaser"))?.Key;
     }
 
     private async Task<T> RequestAsync<T>(string path, IEnumerable<(string Name, string Value)> query, string token, CancellationToken cancellationToken)
@@ -139,7 +230,8 @@ public sealed class DiscoveryService
         CancellationToken cancellationToken = default)
     {
         var cacheKey = title.MetadataCacheKey(correction?.ProviderId);
-        if (index.CachedMetadata(cacheKey) is { } cached && EntertainmentMetadata.Decode(cached) is { } hit) return hit;
+        if (index.CachedMetadata(cacheKey) is { } cached && EntertainmentMetadata.Decode(cached) is { } hit
+            && hit.IsDiscoveryFresh(DateTimeOffset.UtcNow)) return hit;
         if (string.IsNullOrWhiteSpace(token)) throw new DiscoveryException(DiscoveryErrorKind.MissingToken);
         token = token.Trim();
         var category = title.Kind == EntertainmentKind.Movie ? "movie" : "tv";
@@ -161,7 +253,8 @@ public sealed class DiscoveryService
             id = exact[0].Id;
         }
 
-        var item = await RequestAsync<Item>($"{category}/{id}", [], token, cancellationToken).ConfigureAwait(false);
+        var append = title.Kind == EntertainmentKind.Movie ? MovieAppend : SeriesAppend;
+        var item = await RequestAsync<Item>($"{category}/{id}", [("append_to_response", append)], token, cancellationToken).ConfigureAwait(false);
         Dictionary<string, string>? dates = null;
         if (title.Kind == EntertainmentKind.Series)
         {
@@ -205,6 +298,18 @@ public sealed class DiscoveryService
             Language = item.OriginalLanguage ?? "",
             RuntimeMinutes = RuntimeMinutes(item.Runtime, item.EpisodeRunTime),
             EpisodeReleaseDates = dates,
+            Tagline = string.IsNullOrWhiteSpace(item.Tagline) ? null : item.Tagline,
+            Certification = Certification(item, title.Kind),
+            Keywords = Present(item.Keywords?.Keywords ?? item.Keywords?.Results)
+                .DistinctBy(k => k.Id).Take(20).Select(k => new MetadataKeyword(k.Id, k.Name ?? "")).ToList(),
+            Directors = Present(title.Kind == EntertainmentKind.Movie ? item.Credits?.Crew?.Where(p => p?.Job == "Director") : item.CreatedBy)
+                .DistinctBy(p => p.Id).Take(3).Select(p => new MetadataPerson(p.Id, p.Name ?? "")).ToList(),
+            Cast = Present(item.Credits?.Cast).OrderBy(p => p.Order ?? int.MaxValue).Take(8)
+                .Select(p => new MetadataCastMember(p.Id, p.Name ?? "", p.Character)).ToList(),
+            TrailerKey = TrailerKey(item),
+            TmdbRecommendationIds = Present(item.Recommendations?.Results).Select(r => r.Id).Take(20).ToList(),
+            TmdbSimilarIds = Present(item.Similar?.Results).Select(r => r.Id).Take(20).ToList(),
+            DiscoveryFetchedAt = DateTimeOffset.UtcNow,
         };
         var json = JsonSerializer.Serialize(result, SwiftJson.Options);
         index.SaveMetadata(cacheKey, json);

@@ -395,7 +395,10 @@ public sealed partial class EntertainmentStore
             if (token.Length == 0) throw new DiscoveryException(DiscoveryErrorKind.MissingToken);
             var index = _index();
             List<EntertainmentTitle> targets;
-            lock (_lock) targets = _catalogue.Where(t => _enrichmentIds.Contains(t.Id)).Take(EnrichmentBatch).ToList();
+            // Titles without any metadata go first, so an upgrade's stale records never hold up new titles.
+            lock (_lock)
+                targets = _catalogue.Where(t => _enrichmentIds.Contains(t.Id)).OrderBy(t => t.Metadata is null ? 0 : 1)
+                    .Take(EnrichmentBatch).ToList();
             var uncertain = 0;
             foreach (var target in targets)
             {
@@ -418,6 +421,13 @@ public sealed partial class EntertainmentStore
                     uncertain++;
                     await Task.Run(() => index.SaveMetadata("tmdb-attempt|" + target.MetadataCacheKey(correction?.ProviderId), "ambiguous"), cancellationToken).ConfigureAwait(false);
                     lock (_lock) _enrichmentIds.Remove(target.Id);
+                }
+                catch (DiscoveryException error) when (error.Kind == DiscoveryErrorKind.InvalidResponse)
+                {
+                    // Skip this title for a day, then stop the run as before.
+                    index.SaveMetadata("tmdb-attempt|" + target.MetadataCacheKey(correction?.ProviderId), EntertainmentCatalogue.FailedAttempt);
+                    lock (_lock) _enrichmentIds.Remove(target.Id);
+                    throw;
                 }
             }
             if (uncertain > 0)

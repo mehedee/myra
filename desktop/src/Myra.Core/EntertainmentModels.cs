@@ -43,6 +43,29 @@ public sealed record EntertainmentMetadata
     /// "season|episode" → air date (yyyy-MM-dd), only for episodes present in the index.
     public Dictionary<string, string>? EpisodeReleaseDates { get; init; }
 
+    // Discovery v2 fields. All are optional: payloads cached before them decode as absent or empty.
+    public string? Tagline { get; init; }
+    /// US certification only; null hides the badge.
+    public string? Certification { get; init; }
+    public IReadOnlyList<MetadataKeyword> Keywords { get; init => field = value ?? []; } = [];
+    public IReadOnlyList<MetadataPerson> Directors { get; init => field = value ?? []; } = [];
+    public IReadOnlyList<MetadataCastMember> Cast { get; init => field = value ?? []; } = [];
+    public string? TrailerKey { get; init; }
+    public IReadOnlyList<int> TmdbRecommendationIds { get; init => field = value ?? []; } = [];
+    public IReadOnlyList<int> TmdbSimilarIds { get; init => field = value ?? []; } = [];
+    /// OMDb ratings, for display only; never used in scores.
+    public double? ImdbRating { get; init; }
+    public int? RottenTomatoes { get; init; }
+    /// When the Discovery v2 details were fetched. Null marks a record from an older version.
+    public DateTimeOffset? DiscoveryFetchedAt { get; init; }
+
+    public static readonly TimeSpan DiscoveryFreshness = TimeSpan.FromDays(7);
+
+    /// Stale metadata stays usable; it is only queued for a new fetch.
+    public bool IsDiscoveryFresh(DateTimeOffset now) => DiscoveryFetchedAt is { } fetched && now - fetched < DiscoveryFreshness;
+
+    [JsonIgnore] public string? TrailerUrl => TrailerLink.WebUrl(TrailerKey);
+
     /// Null for unreadable payloads (such as the "ambiguous" attempt marker).
     public static EntertainmentMetadata? Decode(string payload)
     {
