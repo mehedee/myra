@@ -1,0 +1,41 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:home="using:Myra.App.HomeUi"
+             xmlns:core="using:Myra.Core"
+             x:Class="Myra.App.HomeUi.ThumbBar"
+             x:DataType="home:ThumbsViewModel">
+  <!-- Thumbs down, up and love. The chosen one is filled with the accent. -->
+  <UserControl.Styles>
+    <Style Selector="Button.thumb">
+      <Setter Property="Padding" Value="9,6" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="CornerRadius" Value="8" />
+    </Style>
+    <Style Selector="Button.thumb PathIcon">
+      <Setter Property="Width" Value="13" />
+      <Setter Property="Height" Value="13" />
+    </Style>
+    <Style Selector="Button.thumb.on">
+      <Setter Property="Background" Value="{DynamicResource MyraAccentBrush}" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="Button.thumb.on:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource MyraAccentBrush}" />
+      <Setter Property="TextElement.Foreground" Value="White" />
+    </Style>
+  </UserControl.Styles>
+  <StackPanel Orientation="Horizontal" Spacing="4">
+    <Button Classes="thumb" x:Name="DownButton" Classes.on="{Binding IsDown}" Command="{Binding ChooseCommand}"
+            CommandParameter="{x:Static core:MyraThumb.Down}" ToolTip.Tip="Not for me" AutomationProperties.Name="Not for me">
+      <PathIcon Data="{x:Static home:HomeIcons.ThumbDown}" />
+    </Button>
+    <Button Classes="thumb" x:Name="LikeButton" Classes.on="{Binding IsUp}" Command="{Binding ChooseCommand}"
+            CommandParameter="{x:Static core:MyraThumb.Up}" ToolTip.Tip="I like it" AutomationProperties.Name="I like it">
+      <PathIcon Data="{x:Static home:HomeIcons.ThumbUp}" />
+    </Button>
+    <Button Classes="thumb" x:Name="LoveButton" Classes.on="{Binding IsLove}" Command="{Binding ChooseCommand}"
+            CommandParameter="{x:Static core:MyraThumb.Love}" ToolTip.Tip="Love it" AutomationProperties.Name="Love it">
+      <PathIcon Data="{x:Static home:HomeIcons.Heart}" />
+    </Button>
+  </StackPanel>
+</UserControl>

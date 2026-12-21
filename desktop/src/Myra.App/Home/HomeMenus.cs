@@ -45,7 +45,7 @@ public static class HomeMenus
             items.Add(collections);
         }
         items.Add(new Separator());
-        items.AddRange(FeedbackItems(home, title.Id));
+        items.AddRange(FeedbackItems(home, title));
         return items;
     }
 
@@ -66,30 +66,34 @@ public static class HomeMenus
             new MenuItem { Header = "Another Pick", Command = tonight.AnotherCommand },
             new Separator(),
         };
-        if (tonight.HasPick) items.AddRange(FeedbackItems(home, tonight.TitleId));
+        if (tonight.Title is { } title) items.AddRange(FeedbackItems(home, title));
         return items;
     }
 
-    /// More Like This, Less Like This and Not Tonight. The first two show a check mark while chosen.
-    public static List<Control> FeedbackItems(HomeViewModel home, string titleId)
+    /// Thumbs (a check mark shows the chosen one), Not Tonight, More Like This and Trailer.
+    public static List<Control> FeedbackItems(HomeViewModel home, EntertainmentTitle title)
     {
-        var like = new MenuItem
+        MenuItem Thumb(string header, MyraThumb thumb)
         {
-            Header = "More Like This",
-            ToggleType = MenuItemToggleType.CheckBox,
-            IsChecked = home.IsLiked(titleId),
-        };
-        like.Click += (_, _) => home.React(MyraReaction.Like, titleId);
-        var dislike = new MenuItem
-        {
-            Header = "Less Like This",
-            ToggleType = MenuItemToggleType.CheckBox,
-            IsChecked = home.IsDisliked(titleId),
-        };
-        dislike.Click += (_, _) => home.React(MyraReaction.Dislike, titleId);
+            var item = new MenuItem { Header = header, ToggleType = MenuItemToggleType.CheckBox, IsChecked = home.ThumbOf(title.Id) == thumb };
+            item.Click += (_, _) => home.SetThumb(title.Id, home.ThumbOf(title.Id) == thumb ? null : thumb);
+            return item;
+        }
         var notTonight = new MenuItem { Header = "Not Tonight" };
-        notTonight.Click += (_, _) => home.React(MyraReaction.NotTonight, titleId);
-        return [like, dislike, notTonight];
+        notTonight.Click += (_, _) => home.NotTonight(title.Id);
+        var similar = new MenuItem { Header = "More Like This" };
+        similar.Click += (_, _) => home.ShowSimilar(title);
+        var items = new List<Control>
+        {
+            Thumb("Love it", MyraThumb.Love), Thumb("I like it", MyraThumb.Up), Thumb("Not for me", MyraThumb.Down), notTonight, similar,
+        };
+        if (title.Metadata?.TrailerUrl is not null)
+        {
+            var trailer = new MenuItem { Header = "Trailer" };
+            trailer.Click += (_, _) => home.OpenTrailer(title);
+            items.Add(trailer);
+        }
+        return items;
     }
 
     /// Opens a menu on a control (for the ⋯ button and the right click).

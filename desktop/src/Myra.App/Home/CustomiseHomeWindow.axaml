@@ -6,7 +6,7 @@
         x:DataType="home:CustomiseHomeViewModel"
         Title="Customise Home"
         Icon="/Assets/Myra.ico"
-        Width="620" Height="520" MinWidth="560" MinHeight="460"
+        Width="620" Height="600" MinWidth="560" MinHeight="520"
         WindowStartupLocation="CenterOwner">
   <Window.Styles>
     <StyleInclude Source="avares://Myra/Home/HomeStyles.axaml" />
@@ -23,6 +23,19 @@
     <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,14,0,0">
       <Button Content="Restore Defaults" Command="{Binding RestoreDefaultsCommand}" x:Name="RestoreButton"
               ToolTip.Tip="Show every shelf again, in the default order, with no pins" />
+    </StackPanel>
+    <StackPanel DockPanel.Dock="Bottom" Spacing="4" Margin="0,10,0,0">
+      <TextBlock Text="Recommendation rows" FontWeight="SemiBold" />
+      <ItemsControl ItemsSource="{Binding Recommendations}" x:Name="RecommendationList">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><WrapPanel ItemSpacing="16" /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="home:DiscoveryGroupRow">
+            <CheckBox Content="{Binding Name}" IsChecked="{Binding IsShown}" ToolTip.Tip="{Binding ShowTip}" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
     </StackPanel>
     <StackPanel IsVisible="{Binding IsEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" Margin="0,40" x:Name="EmptyState">
       <PathIcon Data="{StaticResource IconStack}" Width="40" Height="40" Opacity="0.5" />

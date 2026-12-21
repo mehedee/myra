@@ -49,6 +49,15 @@
 
       <home:UpNextRow x:Name="UpNextView" DataContext="{Binding UpNext}" IsVisible="{Binding HasTiles}" />
 
+      <!-- Discovery v2 rows: Top Picks, Because you watched, genres, Short on Time. -->
+      <ItemsControl ItemsSource="{Binding DiscoveryShelves}" IsVisible="{Binding ShowTonight}" x:Name="DiscoveryList">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:HomeShelfViewModel">
+            <views:HomeShelfView />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
       <!-- Browse by: jump to an automatic shelf. Customise Home stays reachable without shelves. -->
       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Margin="0,26,0,0" IsVisible="{Binding HasCatalogue}" x:Name="BrowseRow">
         <TextBlock Text="Browse by" FontSize="13" Foreground="{DynamicResource MyraText2Brush}" VerticalAlignment="Center"

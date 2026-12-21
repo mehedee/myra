@@ -81,7 +81,7 @@ public sealed partial class HomeViewModel : ObservableObject
     public bool HasMoodShelf => MoodShelf is not null;
 
     /// Discovery v2 rows (Top Picks, Because you watched, genres, Short on Time) for the current filters.
-    /// No view shows them yet. Kept while a search is shown, like the other rankings.
+    /// DiscoveryShelves shows them. Kept while a search is shown, like the other rankings.
     [ObservableProperty] private IReadOnlyList<DiscoveryRow> _discoveryRows = [];
 
     /// The mood chosen in "In the mood for", or null.
@@ -177,6 +177,7 @@ public sealed partial class HomeViewModel : ObservableObject
         OnPropertyChanged(nameof(HasQuery));
         OnPropertyChanged(nameof(IsSearching));
         OnPropertyChanged(nameof(ShowTonight));
+        if (value.Trim().Length > 0) Browse = null;
         OnPropertyChanged(nameof(HasNoSearchResults));
         OnPropertyChanged(nameof(CanPick));
         Schedule();
@@ -289,27 +290,34 @@ public sealed partial class HomeViewModel : ObservableObject
                 if (cancellation.IsCancellationRequested) return;
                 Apply(task.Result, catalogue.Count, personal, newEpisodes, filter, mood, revision);
                 IsPreparing = false;
-                if (task.Result.Ranked) BuildDiscoveryRows(catalogue, personal, task.Result.Projection.Filtered, cancellation.Token);
+                if (task.Result.Ranked) BuildDiscoveryRows(catalogue, personal, newEpisodes, task.Result.Projection.Filtered, cancellation.Token);
             });
         }, TaskScheduler.Default);
     }
 
     /// Runs after Home is on screen, so the rows never delay it. A newer projection cancels it.
     private void BuildDiscoveryRows(
-        IReadOnlyList<EntertainmentTitle> catalogue, EntertainmentPersonalData personal, IReadOnlyList<EntertainmentTitle> filtered,
-        CancellationToken cancellationToken)
+        IReadOnlyList<EntertainmentTitle> catalogue, EntertainmentPersonalData personal, IReadOnlySet<string> newEpisodes,
+        IReadOnlyList<EntertainmentTitle> filtered, CancellationToken cancellationToken)
     {
+        IsRanking = true;
         _ = Task.Run(() =>
         {
             var now = DateTimeOffset.Now;
-            var rows = new DiscoveryEngine(catalogue, personal, now, DiscoveryEngine.EpochDay(now))
-                .Rows(pool: filtered, cancellationToken: cancellationToken);
+            var engine = new DiscoveryEngine(catalogue, personal, now, DiscoveryEngine.EpochDay(now));
+            var rows = engine.Rows(pool: filtered, cancellationToken: cancellationToken);
+            var cards = DiscoveryCards(rows, personal, newEpisodes);
             Dispatcher.UIThread.Post(() =>
             {
-                if (!cancellationToken.IsCancellationRequested) DiscoveryRows = rows;
+                if (cancellationToken.IsCancellationRequested) return;
+                PublishDiscovery(engine, catalogue, rows, cards);
+                IsRanking = false;
             });
         }, cancellationToken);
     }
+
+    /// The recommendation rows are still being ranked.
+    public bool IsRanking { get; private set; }
 
     /// The Home rows in order: automatic category shelves, then Top Rated Movies, Recently Added, Series to
     /// Watch, Latest Releases, Watchlist, New Episodes and the collections (macOS HomeView). Up Next and the
@@ -367,7 +375,7 @@ public sealed partial class HomeViewModel : ObservableObject
     public async Task WaitForProjectionAsync(int timeoutMs = 5000)
     {
         var started = Environment.TickCount64;
-        while (IsPreparing && Environment.TickCount64 - started < timeoutMs) await Task.Delay(20);
+        while ((IsPreparing || IsRanking) && Environment.TickCount64 - started < timeoutMs) await Task.Delay(20);
     }
 
     private void Apply(Prepared prepared, int count, EntertainmentPersonalData personal, IReadOnlySet<string> newEpisodes,
@@ -554,10 +562,8 @@ public sealed partial class HomeViewModel : ObservableObject
     // ---------- Feedback ----------
 
     public MyraRecommendationFeedback? Feedback => Store.Personal.RecommendationFeedback;
-    public bool IsLiked(string titleId) => Feedback?.Liked.Contains(titleId) == true;
-    public bool IsDisliked(string titleId) => Feedback?.Disliked.Contains(titleId) == true;
 
-    /// More Like This, Less Like This and Not Tonight. The next projection ranks again without the title.
+    /// Session feedback (Not Tonight). The next projection ranks again without the title.
     public void React(MyraReaction reaction, string titleId)
     {
         if (titleId.Length == 0) return;
@@ -618,6 +624,8 @@ public enum HomeShelfRole
     Automatic,
     /// The ranked mood shelf.
     Mood,
+    /// A recommendation row.
+    Discovery,
 }
 
 /// What one Home row shows. Key is stable, so an expanded row stays expanded across projections.
@@ -655,6 +663,8 @@ public sealed partial class HomeShelfViewModel(HomeViewModel home, string key) :
 
     public HomeViewModel Home => home;
     public string Key => key;
+    /// Every title of the row, including cards not created yet.
+    public IReadOnlyList<EntertainmentTitle> Titles => _cards?.Shelf.Titles ?? [];
     public ObservableCollection<HomeCardViewModel> Cards { get; } = [];
     [ObservableProperty] private string _name = "";
     [ObservableProperty] private string _subtitle = "";
@@ -710,7 +720,7 @@ public sealed partial class HomeShelfViewModel(HomeViewModel home, string key) :
 /// Slim poster card (macOS MediaCard): poster, title, year and genre, rating and watched marks. Play and
 /// Watchlist appear on hover; every other action is in the card menu. Every displayed value is computed
 /// once, off the UI thread.
-public sealed class HomeCardViewModel : IHomeTitleItem
+public sealed class HomeCardViewModel : ObservableObject, IHomeTitleItem
 {
     private readonly Display _display;
 
@@ -755,6 +765,15 @@ public sealed class HomeCardViewModel : IHomeTitleItem
     public bool HasRating => _display.HasRating;
     public string RatingText => "★ " + _display.RatingText;
     public string RatingTip => _display.RatingTip;
+    public bool HasMatch => Home.Match(Title) is not null;
+    public string MatchText => TitleFacts.MatchText(Home.Match(Title));
+
+    internal void RefreshInsight()
+    {
+        OnPropertyChanged(nameof(HasMatch));
+        OnPropertyChanged(nameof(MatchText));
+    }
+
     public bool IsWatched => _display.IsWatched;
     public bool InWatchlist => _display.InWatchlist;
     public string WatchlistTip => InWatchlist ? "Remove from Watchlist" : "Add to Watchlist";

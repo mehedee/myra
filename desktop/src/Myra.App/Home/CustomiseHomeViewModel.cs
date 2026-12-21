@@ -15,8 +15,12 @@ public sealed partial class CustomiseHomeViewModel : ObservableObject, IDisposab
     {
         _store = store;
         _store.Changed += OnChanged;
+        Recommendations = ViewModels.HomeViewModel.DiscoveryGroups.Select(g => new DiscoveryGroupRow(this, g.Id, g.Name)).ToList();
         Load();
     }
+
+    /// Show or hide the recommendation rows.
+    public IReadOnlyList<DiscoveryGroupRow> Recommendations { get; }
 
     public ObservableCollection<CustomiseHomeRow> Rows { get; } = [];
     public bool HasRows => Rows.Count > 0;
@@ -41,6 +45,8 @@ public sealed partial class CustomiseHomeViewModel : ObservableObject, IDisposab
             else if (at != i) Rows.Move(at, i);
         }
         while (Rows.Count > arranged.Count) Rows.RemoveAt(Rows.Count - 1);
+        var hidden = _store.HomeCategoryPreferences.Hidden;
+        foreach (var group in Recommendations) group.Update(!hidden.Contains(group.Id));
         OnPropertyChanged(nameof(HasRows));
         OnPropertyChanged(nameof(IsEmpty));
     }
@@ -102,4 +108,25 @@ public sealed partial class CustomiseHomeRow(CustomiseHomeViewModel owner, strin
 
     partial void OnCanMoveUpChanged(bool value) => MoveUpCommand.NotifyCanExecuteChanged();
     partial void OnCanMoveDownChanged(bool value) => MoveDownCommand.NotifyCanExecuteChanged();
+}
+
+public sealed partial class DiscoveryGroupRow(CustomiseHomeViewModel owner, string id, string name) : ObservableObject
+{
+    private bool _updating;
+    public string Id => id;
+    public string Name => name;
+    public string ShowTip => $"Show {name} on Home";
+    [ObservableProperty] private bool _isShown = true;
+
+    internal void Update(bool shown)
+    {
+        _updating = true;
+        IsShown = shown;
+        _updating = false;
+    }
+
+    partial void OnIsShownChanged(bool value)
+    {
+        if (!_updating) owner.SetHidden(id, !value);
+    }
 }
