@@ -48,7 +48,7 @@ internal fun CustomiseHomeScreen() {
       MenuItem("Move up") { run { source.moveHomeChoice(choice, -1) } }.takeIf { choice.canMoveUp },
       MenuItem("Move down") { run { source.moveHomeChoice(choice, 1) } }.takeIf { choice.canMoveDown },
       MenuItem(if (choice.pinned) "Unpin" else "Pin to top") { run { source.setHomePinned(choice.id, !choice.pinned) } }
-        .takeIf { choice.category },
+        .takeIf { choice.category && choice.pinnable },
     )
     shell.showMenu(MenuSpec(choice.title, state(choice), items))
   }

@@ -521,7 +521,7 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
     TitleInsight(
       id = titleId, match = 95, reason = "You often watch science fiction", tagline = "Some journeys only go one way.",
       overview = card.synopsis, certification = "PG-13", tmdbRating = card.score, year = card.year,
-      runtime = card.lengthLabel, genres = listOfNotNull(card.genre), directors = listOf("Ana Rahman"),
+      runtime = if (card.kind == TitleKind.Series) "44 min" else card.lengthLabel, genres = listOfNotNull(card.genre), directors = listOf("Ana Rahman"),
       cast = listOf("Mira Sen", "Jon Hale", "Ravi Das"), hasTrailer = true, thumb = picked[titleId],
     )
   }

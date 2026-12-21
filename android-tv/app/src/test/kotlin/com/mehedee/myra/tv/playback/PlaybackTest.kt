@@ -2,6 +2,8 @@
 
 package com.mehedee.myra.tv.playback
 
+import com.mehedee.myra.tv.player.vlc.VlcResults
+import com.mehedee.myra.tv.ui.shell.Completion
 import androidx.lifecycle.SavedStateHandle
 import com.mehedee.myra.tv.data.index.PlaybackGate
 import com.mehedee.myra.tv.core.EntertainmentPersonalData
@@ -637,6 +639,11 @@ class PlaybackTest {
   /** The fake with resume positions in the titles it returns, and a gate on lookups. */
   private class StoredData(titles: List<Title>, val fake: FakeData = FakeData(titles)) : LibraryData by fake {
     var gate: CompletableDeferred<Unit>? = null
+    var saveGate: CompletableDeferred<Unit>? = null
+    override suspend fun saveProgress(fileUrl: String, seconds: Double, duration: Double) {
+      saveGate?.await()
+      fake.saveProgress(fileUrl, seconds, duration)
+    }
     override suspend fun title(titleId: String): TitleDetail? {
       gate?.await()
       val stored = fake.title(titleId) ?: return null
@@ -646,5 +653,54 @@ class PlaybackTest {
       }
       return stored.copy(title = stored.title.copy(versions = versions))
     }
+  }
+
+  @Test fun onlyThePlayersOwnCompletionAsksForAThumb() = runTest {
+    val data = FakeData(listOf(dune(hd)))
+    val recorder = PlaybackRecorder(data, Rows(), backgroundScope, { 1 }, { TODAY })
+    val twoHoursForty = 9_600_000L
+    // 90 percent of a long film: the player does not count it as finished.
+    val stopped = VlcResults.toResult(
+      hd.id, 0, twoHoursForty, VlcSnapshot(8_640_000, twoHoursForty, playing = false, updatedAt = 1), 1,
+    )
+    assertFalse(stopped.completed)
+    recorder.record("movie|dune|2021", stopped, 1)
+    recorder.flush()
+    assertNull(recorder.completion.value)
+    // Marking it watched by hand is no playback.
+    data.data.value = data.data.value.copy(watched = setOf("movie|dune|2021"))
+    recorder.flush()
+    assertNull(recorder.completion.value)
+    val ended = PlaybackResult(hd.id, twoHoursForty, twoHoursForty, true)
+    recorder.record("movie|dune|2021", ended, 2)
+    recorder.flush()
+    val completion = recorder.completion.value!!
+    assertEquals(Completion("movie|dune|2021", hd.id), completion)
+    recorder.consume(completion)
+    // The same run reports again as the player closes.
+    recorder.record("movie|dune|2021", ended, 2)
+    recorder.flush()
+    assertNull(recorder.completion.value)
+  }
+
+  @Test fun aVlcReturnAnnouncesCompletionOnceItIsSaved() = runTest {
+    val data = StoredData(listOf(dune(hd)))
+    val controller = controller(
+      data.fake, data2 = data, watch = FakeWatch(VlcSnapshot(6_000_000, 6_000_000, playing = false, updatedAt = 20_000)),
+    )
+    controller.play("movie|dune|2021", null, vlc = true)
+    testScheduler.runCurrent()
+    val launched = controller.session!!
+    assertTrue(controller.launchVlc(launched, launched.request) { true })
+    data.saveGate = CompletableDeferred()
+    controller.onAppPaused()
+    controller.onAppResumed()
+    testScheduler.runCurrent()
+    // VLC is gone but the write still waits: nothing to ask about yet.
+    assertFalse(controller.active)
+    assertNull(controller.completion.value)
+    data.saveGate!!.complete(Unit)
+    testScheduler.runCurrent()
+    assertEquals(Completion("movie|dune|2021", hd.id), controller.completion.value)
   }
 }

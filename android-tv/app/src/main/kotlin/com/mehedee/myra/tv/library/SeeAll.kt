@@ -7,7 +7,7 @@ import com.mehedee.myra.tv.ui.model.*
 /** What "See All" of a Home row opens; null for Continue Watching, the Watchlist and collections. */
 internal fun seeAll(rowId: String, title: String, libraries: Map<String, String>): BrowseRequest? {
   fun all(filter: BrowseFilter) = BrowseRequest(title, null, filter.copy(allKinds = true))
-  val suggested = BrowseFilter(sort = BrowseSort.RECOMMENDED, unwatchedOnly = true)
+  val suggested = BrowseFilter(sort = BrowseSort.RECOMMENDED, unwatchedOnly = true, suggested = true)
   val row = rowId.removePrefix("${HomeLayout.RECOMMENDED}:")
   return when {
     row == HomeLayout.RECOMMENDED -> all(suggested)

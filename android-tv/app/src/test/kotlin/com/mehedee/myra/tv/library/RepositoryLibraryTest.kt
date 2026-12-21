@@ -556,22 +556,72 @@ class RepositoryLibraryTest {
     assertEquals(BrowseSort.RUNTIME to true, library.browseSort(TitleKind.Movie) to library.browseReverse(TitleKind.Movie))
   }
 
-  @Test fun onlyAFinishedFilmWithoutAThumbIsAskedAbout() = runTest {
-    fun played(name: String, seconds: Double) = movie(name).let {
-      it.copy(versions = listOf(it.versions.single().copy(progressSeconds = seconds, duration = 1_000.0, lastPlayed = 1_700_000_000_001)))
-    }
-    suspend fun asked(title: Title, personal: EntertainmentPersonalData = EntertainmentPersonalData()): String? {
-      val data = FakeData(listOf(title))
-      data.data.value = personal
-      return library(data).thumbPrompt()?.titleId
-    }
-    assertEquals("movie|end|2020", asked(played("End", 950.0)))
-    assertEquals(null, asked(played("Half", 500.0)))
-    assertEquals(null, asked(played("End", 950.0), EntertainmentPersonalData(thumbs = mapOf("movie|end|2020" to "up"))))
-    // Once only.
-    val library = library(FakeData(listOf(played("End", 950.0))))
-    assertEquals("movie|end|2020", library.thumbPrompt()?.titleId)
-    assertEquals(null, library.thumbPrompt())
+  @Test fun onlyAFilmOrALastEpisodeWithoutAThumbIsAskedAbout() = runTest {
+    val film = movie("End")
+    val data = FakeData(listOf(film, show()))
+    val library = library(data)
+    assertEquals("movie|end|2020", library.thumbPrompt(film.id, film.versions.single().id)?.titleId)
+    val series = show()
+    assertNull(library.thumbPrompt(series.id, series.versions.first().id))
+    assertEquals(series.id, library.thumbPrompt(series.id, series.versions.last().id)?.titleId)
+    data.data.value = EntertainmentPersonalData(thumbs = mapOf(film.id to "up"))
+    assertNull(library.thumbPrompt(film.id, film.versions.single().id))
+  }
+
+  @Test fun notTonightAndWatchedLeaveTopPicksSeeAll() = runTest {
+    val data = FakeData((10..39).map { rated("Film$it") })
+    data.data.value = EntertainmentPersonalData(watched = setOf("movie|film10|2020"))
+    val library = library(data)
+    val feeds = record(library.home())
+    settle()
+    val row = feeds.last().rows.first { it.id == "recommended" }
+    val request = row.seeAll!!
+    fun listed() = library.matching(library.currentCatalogue!!, TitleKind.Movie, request.filter, Marks(data.data.value, emptyMap()))
+    // The hero is on screen already, so only the row leaves it out.
+    val hero = feeds.last().hero!!.card.id
+    assertEquals(row.items.map { it.id }, listed().filter { it != hero }.take(row.items.size))
+    val turned = row.items.first().id
+    data.data.value = data.data.value.copy(
+      recommendationFeedback = RecommendationFeedback(dismissed = mapOf(turned to AppleDate.ofEpochMillis(1_700_000_000_000))),
+    )
+    settle()
+    assertFalse(turned in listed())
+    assertFalse("movie|film10|2020" in listed())
+    // Clearing the filters keeps the page's own exclusions.
+    assertTrue(request.filter.cleared().suggested)
+  }
+
+  @Test fun aBrowsePageIsRankedOnceForItsCountAndItsGrid() = runTest {
+    val data = FakeData((10..19).map { rated("Film$it") })
+    val library = library(data)
+    record(library.home())
+    settle()
+    val filter = BrowseFilter(sort = BrowseSort.TMDB_RATING)
+    val counts = record(library.browseCount(TitleKind.Movie, filter))
+    record(library.browse(TitleKind.Movie, filter))
+    settle()
+    assertEquals(10, counts.last())
+    assertEquals(1, library.rankings)
+  }
+
+  @Test fun otherRowsStepOverTheDiscoverySwitches() = runTest {
+    val data = FakeData((10..39).map { rated("Film$it") })
+    val library = library(data)
+    record(library.home())
+    settle()
+    suspend fun rows() = library.homeChoices().first().categories
+    val before = rows()
+    val top = before.indexOfFirst { it.id == "recommended" }
+    val switches = before.subList(top + 1, top + 4)
+    assertTrue(switches.all { !it.pinnable && !it.canMoveUp && !it.canMoveDown })
+    assertTrue(before[top].pinnable)
+    val below = before[top + 4]
+    assertTrue(below.canMoveUp)
+    library.moveHomeChoice(below, -1)
+    settle()
+    val after = rows().map { it.id }
+    assertEquals(after.indexOf(below.id) + 1, after.indexOf("recommended"))
+    assertEquals(after.indexOf("recommended") + 1, after.indexOf("recommended-because"))
   }
 
   @Test fun browseSortsAndFiltersByLibrary() = runTest {

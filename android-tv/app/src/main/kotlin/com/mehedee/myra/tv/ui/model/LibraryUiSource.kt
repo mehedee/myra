@@ -30,8 +30,11 @@ interface LibraryUiSource {
   /** Thumbs down, up or love; null clears it. */
   suspend fun setThumb(titleId: String, thumb: Thumb?) {}
 
-  /** A title finished since the last call that still wants a thumb. */
-  suspend fun thumbPrompt(): ThumbPrompt? = null
+  /**
+   * What to ask after the player finished [url] of a title: a film, or the last episode of a series,
+   * without a thumb yet. Null otherwise.
+   */
+  suspend fun thumbPrompt(titleId: String, url: String): ThumbPrompt? = null
 
   /** How many titles [browse] lists, or null when the source cannot count. */
   fun browseCount(kind: TitleKind, filter: BrowseFilter): Flow<Int?> = flowOf(null)
@@ -142,6 +145,8 @@ data class HomeChoice(
   val pinned: Boolean = false,
   val canMoveUp: Boolean = false,
   val canMoveDown: Boolean = false,
+  /** False for a switch that has no place of its own. */
+  val pinnable: Boolean = true,
 )
 
 data class HomeChoices(val sections: List<HomeChoice>, val categories: List<HomeChoice>)

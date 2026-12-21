@@ -5,11 +5,14 @@ import com.mehedee.myra.tv.player.PlaybackResult
 import com.mehedee.myra.tv.player.SavedProgress
 import com.mehedee.myra.tv.player.watchnext.WatchNextEntry
 import com.mehedee.myra.tv.player.watchnext.WatchNextPublisher
+import com.mehedee.myra.tv.ui.shell.Completion
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -50,6 +53,19 @@ internal class PlaybackRecorder(
   private val queue = Channel<Job>(Channel.UNLIMITED)
   /** The newest session that saved each file. Only the queue's consumer reads it. */
   private val newest = HashMap<String, Long>()
+  /** Runs already announced as finished: the player reports one run more than once. */
+  private val announced = HashSet<Pair<Long, String>>()
+  private val finished = MutableStateFlow<Completion?>(null)
+
+  /**
+   * The latest item that the player itself marked finished, set after its save, so that nothing reads
+   * it too early. Marking a title watched by hand does not come through here. Held until [consume].
+   */
+  val completion: StateFlow<Completion?> = finished
+
+  fun consume(shown: Completion) {
+    finished.compareAndSet(shown, null)
+  }
 
   init {
     scope.launch {
@@ -93,13 +109,20 @@ internal class PlaybackRecorder(
     // Nothing was played, for example when a file could not be opened.
     if (result.positionMs <= 0 && result.durationMs <= 0 && !result.completed) return
     if (session < (newest[result.url] ?: 0)) return
+    // The same run went on and was left unfinished after all.
+    if (!result.completed && announced.remove(session to result.url)) {
+      finished.value?.takeIf { it.url == result.url }?.let(::consume)
+    }
     val before = data.playbackPosition(result.url)
     // A failed or empty result must not replace the progress already saved.
     if (!SavedProgress.shouldSave(before?.first?.let { (it * 1000).toLong() }, result)) return
     newest[result.url] = session
     val duration = if (result.durationMs > 0) result.durationMs / 1000.0 else before?.second ?: 0.0
     data.saveProgress(result.url, result.positionMs.coerceAtLeast(0) / 1000.0, duration)
-    if (result.completed) data.playbackEnded(result.url)
+    if (result.completed) {
+      data.playbackEnded(result.url)
+      if (announced.add(session to result.url)) finished.value = Completion(titleId, result.url)
+    }
     val title = data.title(titleId)?.title ?: return
     when (val action = watchNextAction(title, result, data.personal.first(), today(), clock(), before)) {
       is WatchNextAction.Publish -> watchNext.publish(action.entry)

@@ -409,10 +409,12 @@ class ArchiveServiceTest {
     val data = repository.personalData.first()
     assertEquals(2, data.ratings!!["movie|dune|2021"])
     assertEquals(Thumb.LOVE, data.effectiveThumb("movie|dune|2021"))
-    // The next thumb tries the copy again.
+    // Skipped for good: once the folder works again, neither an older write nor a thumb does backup work.
     library.backups.delete()
+    repository.toggleWatchlist("movie|dune|2021")
     repository.setThumb("movie|dune|2021", Thumb.UP)
-    assertEquals(1, preDiscoveryCopies().size)
+    assertFalse(library.backups.exists())
+    assertTrue(library.db.personal().get("extra:discoveryBackup")!!.startsWith("skipped:"))
   }
 
   @Test

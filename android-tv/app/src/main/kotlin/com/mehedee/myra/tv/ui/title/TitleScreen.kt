@@ -333,13 +333,13 @@ internal fun LanguageLine(languages: LanguageInfo, modifier: Modifier = Modifier
 }
 
 @Composable
-private fun Rating(detail: TitleDetail, memory: FocusMemory) {
+internal fun Rating(detail: TitleDetail, memory: FocusMemory, modifier: Modifier = Modifier) {
   val shell = LocalShell.current
   val scope = rememberCoroutineScope()
   val stars = detail.userStars
   val writer = shell.source as? RatingWriter
   fun close() = shell.close(false, scope)
-  Row(Modifier.padding(start = 1.dp).focusGroup(), verticalAlignment = Alignment.CenterVertically) {
+  Row(modifier.padding(start = 1.dp).focusGroup(), verticalAlignment = Alignment.CenterVertically) {
     FocusSurface(
       onClick = {
         val items = if (writer != null) (5 downTo 0).map { rating ->

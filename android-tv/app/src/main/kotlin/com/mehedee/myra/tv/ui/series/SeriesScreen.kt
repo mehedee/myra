@@ -2,6 +2,8 @@
 
 package com.mehedee.myra.tv.ui.series
 
+import androidx.compose.ui.text.font.FontWeight
+import com.mehedee.myra.tv.ui.title.Rating
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
@@ -152,60 +154,79 @@ private fun Content(detail: TitleDetail, seasons: List<SeasonInfo>, showSimilar:
     Backdrop(detail.seriesBackdrop ?: card.backdrop, series = true)
     Column(Modifier.fillMaxSize().padding(top = 34.dp, bottom = Layout.safeY)) {
       ReturnLabel("Series", Modifier.padding(start = 52.dp))
-      Box {
-      Column(Modifier.align(Alignment.TopEnd).padding(top = 26.dp, end = 56.dp).width(360.dp).testTag("series:about")) {
-        insight?.tagline?.let { Text(it, style = MyraType.label, color = MyraColors.text2, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        Text(
-          detail.description ?: card.synopsis, Modifier.padding(top = 4.dp),
-          style = MyraType.detail, color = MyraColors.body, maxLines = 3, overflow = TextOverflow.Ellipsis,
-        )
-        val cast = insight?.cast?.takeIf { it.isNotEmpty() } ?: detail.cast
-        if (cast.isNotEmpty()) {
-          Text("With ${cast.joinToString(", ")}", Modifier.padding(top = 4.dp), style = MyraType.caption, color = MyraColors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-      }
-      Column(Modifier.padding(start = 56.dp, end = 56.dp, top = 12.dp)) {
-        Text(card.title, Modifier.widthIn(max = 440.dp), style = MyraType.compact, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(9.dp))
-        MetadataLine(
-          listOfNotNull(
-            card.yearRange ?: card.year?.toString(), "${seasons.size} ${if (seasons.size == 1) "season" else "seasons"}",
-            detail.genres.take(3).joinToString(", ").ifEmpty { card.genre }, insight?.certification ?: card.rating,
-          ),
-          quality = card.quality, score = card.score,
-        )
-        if (link != null) {
-          Spacer(Modifier.height(8.dp))
-          FranchiseLinkRow(link, links.drop(1), onOpen = { shell.openFranchise(link.franchiseId, card.id) }, tab, memory)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Text("Season $season", style = MyraType.title)
-          Text(
-            "${selected.watchedCount} of ${selected.episodeCount} watched",
-            Modifier.padding(start = 14.dp), style = MyraType.label, color = MyraColors.text2,
+      // Two columns that cannot overlap, then the season line with the viewer's controls across.
+      Row(Modifier.padding(start = 56.dp, end = 56.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+        Column(Modifier.weight(1f)) {
+          Text(card.title, style = MyraType.compact, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          Spacer(Modifier.height(9.dp))
+          MetadataLine(
+            listOfNotNull(
+              card.yearRange ?: card.year?.toString(), "${seasons.size} ${if (seasons.size == 1) "season" else "seasons"}",
+              detail.genres.take(3).joinToString(", ").ifEmpty { card.genre }, insight?.certification ?: card.rating,
+            ),
+            quality = card.quality, score = card.score,
           )
-          Spacer(Modifier.weight(1f))
-          ThumbButtons(insight?.thumb, { thumb -> scope.launch { shell.source.setThumb(card.id, thumb) } }) {
-            Modifier.focusProperties { down = tab }.remembersFocus(memory, "thumb:${it.value}")
-              .then(if (it == Thumb.UP) Modifier.focusRequester(vote) else Modifier)
+          insight?.match?.let { match ->
+            Row(Modifier.padding(top = 4.dp).testTag("series:match"), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+              Text("$match% match", style = MyraType.label, color = MyraColors.success, fontWeight = FontWeight.Bold, maxLines = 1)
+              insight?.reason?.let { Text(it, style = MyraType.label, color = MyraColors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
           }
-          if (insight?.hasTrailer == true) {
-            Spacer(Modifier.width(10.dp))
-            PillButton(
-              "Trailer", { shell.play.onTrailer(card.id) },
-              Modifier.focusProperties { down = tab }.remembersFocus(memory, "btn:trailer").testTag("btn:trailer"), MyraIcons.trailer,
+          // For a series the runtime is that of one episode.
+          listOfNotNull(
+            insight?.runtime?.let { "$it episodes" },
+            insight?.directors?.takeIf { it.isNotEmpty() }?.let { "Created by ${it.joinToString(", ")}" },
+          ).takeIf { it.isNotEmpty() }?.let {
+            Text(
+              it.joinToString("  \u00b7  "), Modifier.padding(top = 4.dp).testTag("series:credits"), style = MyraType.label,
+              color = MyraColors.text2, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
           }
-          if (fixable) {
-            Spacer(Modifier.width(10.dp))
-            PillButton(
-              "Fix match", { shell.fix = card },
-              Modifier.focusRequester(fix).focusProperties { down = tab }.remembersFocus(memory, "btn:fix").testTag("btn:fix"),
-              MyraIcons.info,
-            )
+          if (link != null) {
+            Spacer(Modifier.height(8.dp))
+            FranchiseLinkRow(link, links.drop(1), onOpen = { shell.openFranchise(link.franchiseId, card.id) }, tab, memory)
+          }
+        }
+        Column(Modifier.width(320.dp).testTag("series:about")) {
+          insight?.tagline?.let { Text(it, style = MyraType.label, color = MyraColors.text2, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+          Text(
+            detail.description ?: card.synopsis, Modifier.padding(top = 4.dp),
+            style = MyraType.detail, color = MyraColors.body, maxLines = 3, overflow = TextOverflow.Ellipsis,
+          )
+          val cast = insight?.cast?.takeIf { it.isNotEmpty() } ?: detail.cast
+          if (cast.isNotEmpty()) {
+            Text("With ${cast.joinToString(", ")}", Modifier.padding(top = 4.dp), style = MyraType.caption, color = MyraColors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
           }
         }
       }
+      Row(Modifier.padding(start = 56.dp, end = 56.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Season $season", style = MyraType.title)
+        Text(
+          "${selected.watchedCount} of ${selected.episodeCount} watched",
+          Modifier.padding(start = 14.dp), style = MyraType.label, color = MyraColors.text2,
+        )
+        Spacer(Modifier.weight(1f))
+        Rating(detail, memory, Modifier.focusProperties { down = tab })
+        Spacer(Modifier.width(12.dp))
+        ThumbButtons(insight?.thumb, { thumb -> scope.launch { shell.source.setThumb(card.id, thumb) } }) {
+          Modifier.focusProperties { down = tab }.remembersFocus(memory, "thumb:${it.value}")
+            .then(if (it == Thumb.UP) Modifier.focusRequester(vote) else Modifier)
+        }
+        if (insight?.hasTrailer == true) {
+          Spacer(Modifier.width(10.dp))
+          PillButton(
+            "Trailer", { shell.play.onTrailer(card.id) },
+            Modifier.focusProperties { down = tab }.remembersFocus(memory, "btn:trailer").testTag("btn:trailer"), MyraIcons.trailer,
+          )
+        }
+        if (fixable) {
+          Spacer(Modifier.width(10.dp))
+          PillButton(
+            "Fix match", { shell.fix = card },
+            Modifier.focusRequester(fix).focusProperties { down = tab }.remembersFocus(memory, "btn:fix").testTag("btn:fix"),
+            MyraIcons.info,
+          )
+        }
       }
       Spacer(Modifier.height(8.dp))
       LazyRow(

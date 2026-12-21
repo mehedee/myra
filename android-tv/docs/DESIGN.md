@@ -129,6 +129,9 @@ Recent searches when empty.
 - Skip Intro button appears during a marked intro.
 - Up Next card in the last 30 s of an episode (or at end credits chapter) with a
   10 s countdown; OK plays now, Back cancels.
+- After the player marks a film or the last episode finished, a "Did you like it?" card shows in
+  the lower right corner. It takes no focus: Up moves to it. It leaves after 15 s unless the viewer
+  is on it. Marking a title watched by hand never shows it.
 
 ### Setup and Settings
 - First run: welcome → "Open this address on your phone" with QR code, URL and 6-digit

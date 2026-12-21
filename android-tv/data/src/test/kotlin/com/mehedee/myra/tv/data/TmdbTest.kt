@@ -291,6 +291,22 @@ class TmdbTest {
   }
 
   @Test
+  fun anyAnswerFromTmdbEndsAnOutageStreak() = runBlocking<Unit> {
+    scan("Alpha.2001.mkv", "Heat.1995.mkv", "Charlie.2003.mkv", "Delta.2004.mkv", "Echo.2005.mkv")
+    repository.setToken("read-token")
+    broken["/3/search/movie?query=Alpha"] = 503
+    broken["/3/search/movie?query=Charlie"] = 503
+    broken["/3/search/movie?query=Delta"] = 0
+    requests.clear()
+    val order = listOf("movie|alpha|2001", "movie|heat|1995", "movie|charlie|2003", "movie|delta|2004")
+    assertEquals(0, repository.enrichPending(4, order))
+    assertEquals(4, requests.size)
+    // No pause: the fifth title is looked up right away.
+    repository.enrichPending()
+    assertEquals(5, requests.size)
+  }
+
+  @Test
   fun aFailingStaleRefreshWaitsADayAndKeepsWhatIsStored() = runBlocking<Unit> {
     scan("Dune.2021.mkv", "Show/Season 1/Show.S01E01.mkv")
     repository.setToken("read-token")

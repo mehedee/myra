@@ -79,12 +79,17 @@ fun FactsLine(insight: TitleInsight, match: Int? = insight.match, modifier: Modi
 @Composable
 fun InsightBlock(
   insight: TitleInsight, fallback: String, width: Dp, match: Int? = null, reason: String? = null, plotLines: Int = 3,
+  /** Leads the facts line, as the hero's "NOW" does. */
+  label: String? = null,
 ) {
   insight.tagline?.let {
     Text(it, style = MyraType.label, color = MyraColors.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
     Spacer(Modifier.height(5.dp))
   }
-  FactsLine(insight, match ?: insight.match)
+  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+    label?.let { Text(it, style = MyraType.section, color = MyraColors.section) }
+    FactsLine(insight, match ?: insight.match)
+  }
   Spacer(Modifier.height(8.dp))
   Text(
     insight.overview.ifEmpty { fallback }, Modifier.widthIn(max = width), style = MyraType.body, color = MyraColors.body,

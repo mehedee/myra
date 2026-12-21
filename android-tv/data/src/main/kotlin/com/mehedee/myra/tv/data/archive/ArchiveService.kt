@@ -169,8 +169,9 @@ internal class ArchiveService(
     } catch (error: CancellationException) {
       throw error
     } catch (error: Exception) {
-      // Not marked as done, so the next such write tries again. The viewer's input is kept.
-      Log.w("Myra", "The backup before the first thumb could not be written.", error)
+      // Tried once only: later writes must not repeat slow, failing file work. The viewer's input is kept.
+      personal.setExtra(DISCOVERY_BACKUP_DONE, "skipped:${clock()}")
+      Log.w("Myra", "The backup before the first thumb could not be written and is skipped.", error)
     }
   }
 

@@ -274,9 +274,11 @@ data class BrowseFilter(
   val allKinds: Boolean = false,
   /** Only titles like this one, the closest first while the sort stays Recommended. */
   val similarTo: String? = null,
+  /** A suggestion row's list: what Home would never suggest (watched, turned down) stays out. */
+  val suggested: Boolean = false,
 ) {
   val filtered: Boolean get() = category != "All" || values.isNotEmpty() || unwatchedOnly || runtime != null || minRating != null
 
   /** Everything off, in the same order and on the same set of titles. */
-  fun cleared() = BrowseFilter(sort = sort, reverse = reverse, world = world, allKinds = allKinds, similarTo = similarTo)
+  fun cleared() = BrowseFilter(sort = sort, reverse = reverse, world = world, allKinds = allKinds, similarTo = similarTo, suggested = suggested)
 }

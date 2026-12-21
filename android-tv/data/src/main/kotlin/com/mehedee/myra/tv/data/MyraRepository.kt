@@ -588,7 +588,8 @@ class MyraRepository internal constructor(
           } catch (_: NotIdleException) {
             break
           } catch (_: AmbiguousMatchException) {
-            // Recorded with a retry time; Correct Match settles it.
+            // Recorded with a retry time; Correct Match settles it. TMDB answered, so it is up.
+            failures = 0
           } catch (error: TmdbException) {
             // A title that now waits a day does not stop the others; a token or quota problem stops all.
             if (!error.waitsADay) break

@@ -144,9 +144,6 @@ class RepositoryLibrary(
   private var cachedDiscovery: Triple<Catalogue, Pair<EntertainmentPersonalData, Long>, Discovery>? = null
   private val ranking = Mutex()
   @Volatile private var rankingJob: Job? = null
-  /** Titles finished after this have not been asked about yet. */
-  private var promptedSince = clock()
-
   private suspend fun <T> ranked(current: Catalogue, personal: EntertainmentPersonalData, use: (Discovery) -> T): T =
     ranking.withLock {
       rankingJob = currentCoroutineContext().job
@@ -753,16 +750,18 @@ class RepositoryLibrary(
       val tonight = HomeChoice(
         HomeSection.TONIGHT.id, "Tonight's pick", category = false, shown = preferences.isShown(HomeSection.TONIGHT),
       )
-      HomeChoices(listOf(tonight), rows.mapIndexed { index, row ->
+      // The switches under "Recommended for You" move with it, as one group that other rows step over.
+      val movable = rows.filter { it.id !in SWITCHES }
+      HomeChoices(listOf(tonight), rows.map { row ->
         val pinned = row.id in preferences.pinned
-        // The switches under "Recommended for You" move with it.
-        fun samePart(other: HomeRowSpec?) =
-          other != null && (other.id in preferences.pinned) == pinned && other.id !in SWITCHES && row.id !in SWITCHES
+        val index = movable.indexOfFirst { it.id == row.id }
+        fun samePart(other: HomeRowSpec?) = index >= 0 && other != null && (other.id in preferences.pinned) == pinned
         HomeChoice(
           row.id, row.title, category = true, shown = HomeLayout.isShown(preferences, row.id), pinned = pinned,
           // Pinned rows stay above the rest, so a move never crosses that line.
-          canMoveUp = samePart(rows.getOrNull(index - 1)),
-          canMoveDown = samePart(rows.getOrNull(index + 1)),
+          canMoveUp = samePart(movable.getOrNull(index - 1)),
+          canMoveDown = samePart(movable.getOrNull(index + 1)),
+          pinnable = row.id !in SWITCHES,
         )
       })
     }.distinctUntilChanged().flowOn(compute)
@@ -901,20 +900,12 @@ class RepositoryLibrary(
 
   override suspend fun setThumb(titleId: String, thumb: Thumb?) = data.setThumb(titleId, thumb)
 
-  override suspend fun thumbPrompt(): ThumbPrompt? = withContext(compute) {
-    val since = promptedSince
-    val played = data.lastPlayedByTitle().filterValues { it > since }.entries.sortedByDescending { it.value }
-    promptedSince = maxOf(since, played.firstOrNull()?.value ?: since)
-    val thumbs = data.personal.first().thumbs.orEmpty()
-    played.firstNotNullOfOrNull { (id, _) ->
-      val title = data.title(id)?.title ?: return@firstNotNullOfOrNull null
-      if (id in thumbs) return@firstNotNullOfOrNull null
-      val finished = if (title.kind == Kind.MOVIE) TitleRecordFactory().record(title).completed
-      else SeriesOutline(title, today()).seasons.flatMap { it.entries }.lastOrNull { !it.isMissing }?.let {
-        it.isFinished && (it.played?.lastPlayed ?: 0) > since
-      } == true
-      if (finished) ThumbPrompt(id, title.displayName) else null
-    }
+  override suspend fun thumbPrompt(titleId: String, url: String): ThumbPrompt? = withContext(compute) {
+    if (titleId in data.personal.first().thumbs.orEmpty()) return@withContext null
+    val title = data.title(titleId)?.title ?: return@withContext null
+    val last = title.kind == Kind.MOVIE || SeriesOutline(title, today()).seasons.flatMap { it.entries }
+      .lastOrNull { !it.isMissing }?.versions?.any { it.id == url } == true
+    if (last) ThumbPrompt(titleId, title.displayName) else null
   }
 
   /** The YouTube key of a title's trailer, a film or a series; null when it has none. */
@@ -1070,6 +1061,11 @@ class RepositoryLibrary(
       ),
       found,
     )
+    if (filter.suggested) {
+      // As the row: by film too, so that another release of one does not come back.
+      val out = discovery.excludedFilms()
+      found = found.filterNot { discovery.isExcluded(it) || Discovery.filmKey(it) in out }
+    }
     val seed = filter.similarTo?.let(current.index::record)
     if (seed != null) {
       val byId = found.associateBy { it.id }
@@ -1089,18 +1085,41 @@ class RepositoryLibrary(
   override suspend fun saveBrowseSort(kind: TitleKind, sort: BrowseSort, reverse: Boolean) =
     data.setAppSetting("browse.sort.${kind.name}", sort.name + if (reverse) ":reverse" else "")
 
-  private fun matches(kind: TitleKind, filter: BrowseFilter) =
-    combine(ready, marks, ::Pair).mapLatest { (current, marks) ->
-      Triple(ranked(current, marks.personal) { matching(current, kind, filter, marks, it) }, current, marks)
-    }
+  private var lastMatches: Pair<Pair<TitleKind, BrowseFilter>, Flow<Result<Matches>>>? = null
+  /** How often a browse page was ranked; for tests. */
+  internal var rankings = 0
+
+  private data class Matches(val ids: List<String>, val catalogue: Catalogue, val marks: Marks)
+
+  /** The ordered ids of a page. Its count and its grid share one pass. */
+  @Synchronized
+  private fun matches(kind: TitleKind, filter: BrowseFilter): Flow<Matches> {
+    val key = kind to filter
+    val shared = lastMatches?.takeIf { it.first == key }?.second ?: combine(ready, marks, ::Pair)
+      .mapLatest { (current, marks) ->
+        try {
+          rankings++
+          Result.success(Matches(ranked(current, marks.personal) { matching(current, kind, filter, marks, it) }, current, marks))
+        } catch (error: CancellationException) {
+          throw error
+        } catch (error: Exception) {
+          // Handed to the page: a failure in the shared pass would end the app.
+          Result.failure(error)
+        }
+      }
+      .flowOn(compute)
+      .shareIn(scope, SharingStarted.WhileSubscribed(5_000, 0), 1)
+      .also { lastMatches = key to it }
+    return shared.map { it.getOrThrow() }
+  }
 
   override fun browseCount(kind: TitleKind, filter: BrowseFilter): Flow<Int?> =
-    matches(kind, filter).map<Triple<List<String>, Catalogue, Marks>, Int?> { it.first.size }.distinctUntilChanged().flowOn(compute)
+    matches(kind, filter).map<Matches, Int?> { it.ids.size }.distinctUntilChanged().flowOn(compute)
 
   override fun browse(kind: TitleKind, filter: BrowseFilter): Flow<PagingData<TitleCard>> =
     matches(kind, filter)
       // A rebuild that changes nothing here must not reset the grid.
-      .distinctUntilChanged { old, new -> old.first == new.first && old.third == new.third }
+      .distinctUntilChanged { old, new -> old.ids == new.ids && old.marks == new.marks }
       .flowOn(compute)
       .flatMapLatest { (ids, current, marks) ->
         Pager(PagingConfig(pageSize = PAGE, initialLoadSize = PAGE * 2, enablePlaceholders = false, maxSize = PAGE * 6)) {

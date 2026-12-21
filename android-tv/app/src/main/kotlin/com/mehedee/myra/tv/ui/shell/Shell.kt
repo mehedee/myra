@@ -15,9 +15,16 @@ import com.mehedee.myra.tv.ui.model.LibraryUiSource
 import com.mehedee.myra.tv.ui.model.TitleCard
 import com.mehedee.myra.tv.ui.model.TitleKind
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 data class TitleLink(val id: String, val kind: TitleKind)
+
+/** An item that the player marked finished, after its result was saved. */
+data class Completion(val titleId: String, val url: String)
+
+private val noCompletion: StateFlow<Completion?> = MutableStateFlow(null)
 
 /** The player route and the pages that links ask for. */
 interface PlaybackHost {
@@ -25,6 +32,8 @@ interface PlaybackHost {
   val active: Boolean
   val titleRequest: TitleLink?
   fun titleShown()
+  val completion: StateFlow<Completion?> get() = noCompletion
+  fun completionShown(shown: Completion) {}
   @Composable fun Screen()
 }
 

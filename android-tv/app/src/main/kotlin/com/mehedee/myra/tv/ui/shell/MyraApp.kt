@@ -1,5 +1,10 @@
 package com.mehedee.myra.tv.ui.shell
 
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import android.net.Uri
 import android.view.KeyEvent
 import android.widget.Toast
@@ -60,9 +65,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.delay
-import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.Lifecycle
-import androidx.compose.runtime.mutableIntStateOf
 import com.mehedee.myra.tv.ui.model.ThumbPrompt
 import com.mehedee.myra.tv.ui.components.label
 import com.mehedee.myra.tv.ui.components.icon
@@ -234,9 +237,17 @@ fun MyraApp(
     }
 
     var checkedSetup by rememberSaveable { mutableStateOf(false) }
+    var prompt by remember { mutableStateOf<ThumbPrompt?>(null) }
+    var promptFocused by remember { mutableStateOf(false) }
+    val promptEntry = remember { FocusRequester() }
+    val promptShown = prompt?.takeIf { route != "play" && shell.menu == null && shell.fix == null }
     CompositionLocalProvider(LocalShell provides shell) {
       Box(
-        Modifier.fillMaxSize().background(MyraColors.bg).onKeyEvent {
+        Modifier.fillMaxSize().background(MyraColors.bg).onPreviewKeyEvent {
+          // Up moves to the "Did you like it?" card while it shows.
+          promptShown != null && !promptFocused && it.type == KeyEventType.KeyDown && it.key == Key.DirectionUp &&
+            runCatching { promptEntry.requestFocus() }.isSuccess
+        }.onKeyEvent {
           if (shell.menu != null || shell.fix != null || route == "play" || it.type != KeyEventType.KeyUp ||
             (it.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_SEARCH && it.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_VOICE_ASSIST)
           ) return@onKeyEvent false
@@ -337,28 +348,31 @@ fun MyraApp(
             },
           )
         }
-        // Asked when playback ends and when the app comes back from another player.
-        var prompt by remember { mutableStateOf<ThumbPrompt?>(null) }
-        var resumed by remember { mutableIntStateOf(0) }
-        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumed++ }
-        LaunchedEffect(playing, resumed) {
+        // Asked once the player reports an item finished and its result is saved, also after VLC.
+        val completion = playback?.completion?.collectAsState()?.value
+        LaunchedEffect(playing, completion) {
           if (playing) prompt = null
-          else {
-            // The last position is written as the player closes.
-            delay(PROMPT_DELAY)
-            source.thumbPrompt()?.let { prompt = it }
+          else if (completion != null) {
+            val asked = source.thumbPrompt(completion.titleId, completion.url)
+            if (asked != null) prompt = asked
+            playback.completionShown(completion)
           }
         }
-        prompt?.takeIf { route != "play" && shell.menu == null && shell.fix == null }?.let { asked ->
+        promptShown?.let { asked ->
           fun dismiss() {
+            val wasOnIt = promptFocused
             prompt = null
-            scope.launch {
+            // A card that nobody moved to leaves the focus where it is.
+            if (wasOnIt) scope.launch {
               withFrameNanos { }
               shell.page?.restore()
             }
           }
           PostPlayCard(
             asked,
+            entry = promptEntry,
+            focused = promptFocused,
+            onFocused = { promptFocused = it },
             onThumb = {
               scope.launch { source.setThumb(asked.titleId, it) }
               dismiss()
@@ -378,5 +392,3 @@ fun MyraApp(
     }
   }
 }
-
-private const val PROMPT_DELAY = 800L
