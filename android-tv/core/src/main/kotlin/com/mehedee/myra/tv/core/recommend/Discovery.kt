@@ -28,6 +28,8 @@ class Discovery(
   val now: Long,
   /** The local evening's epoch day; null leaves the jitter term out. */
   private val jitterSeed: Long? = null,
+  /** Called inside the long loops; throws to give up, as `Job.ensureActive` does. */
+  private val checkCancelled: () -> Unit = {},
 ) {
   /** In catalogue order. */
   val records: List<TitleRecord> = records as? List<TitleRecord> ?: records.toList()
@@ -55,10 +57,13 @@ class Discovery(
   /** Weighted rating, then title, then id: breaks every tie. */
   val standardOrder: Comparator<TitleRecord> = Comparator { a, b ->
     var result = weightedRating(b).compareTo(weightedRating(a))
-    if (result == 0) result = titleKey(a).compareTo(titleKey(b))
+    if (result == 0) result = sortTitle(a).compareTo(sortTitle(b))
     if (result == 0) result = a.id.compareTo(b.id)
     result
   }
+
+  private val titleKeys = HashMap<String, String>()
+  private fun sortTitle(record: TitleRecord) = titleKeys.getOrPut(record.id) { titleKey(record) }
 
   // Taste profile
 
@@ -76,6 +81,7 @@ class Discovery(
     val directors = HashMap<Int, Double>()
     fun <K> MutableMap<K, Double>.add(key: K, weight: Double) { this[key] = (this[key] ?: 0.0) + weight }
     for (record in this.records) {
+      checkCancelled()
       var weight = 0.0
       if (record.id in watched) weight += 1.0
       if (record.playedAt != null) weight += 0.5
@@ -140,27 +146,22 @@ class Discovery(
       .sortedBy { it.id }
   }
 
+  private val index: SimilarityIndex by lazy { SimilarityIndex(positives, checkCancelled) }
+  private val closestMatches = HashMap<String, Closest>()
+
   /** The positive title most like [record], other than itself; ties go to the smaller id. */
-  private fun closest(record: TitleRecord): Pair<TitleRecord?, Double> {
-    var best: TitleRecord? = null
-    var score = 0.0
-    for (positive in positives) {
-      if (positive.id == record.id) continue
-      val similar = similarity(positive, record)
-      if (similar > score) {
-        best = positive
-        score = similar
-      }
+  internal fun closest(record: TitleRecord): Closest =
+    closestMatches.getOrPut(record.id) {
+      checkCancelled()
+      index.closest(record)
     }
-    return best to score
-  }
 
   private val scores = HashMap<String, Double>()
 
   fun personalScore(record: TitleRecord): Double = scores.getOrPut(record.id) {
     val age = (now - record.latestDiscovered) / 1000.0 / DAY_SECONDS
     var score = 0.40 * ((taste(record) + 1.0) / 2.0)
-    score += 0.30 * closest(record).second
+    score += 0.30 * closest(record).similarity
     score += 0.20 * (weightedRating(record) / 10.0)
     score += 0.10 * (1.0 - age / RECENCY_DAYS).coerceIn(0.0, 1.0)
     if (jitterSeed != null) score += 0.05 * (jitter(record.id, jitterSeed) / 1000.0)
@@ -176,6 +177,7 @@ class Discovery(
   /** The one line under a card. */
   fun reason(record: TitleRecord): String {
     val (positive, similar) = closest(record)
+
     if (positive != null && similar >= REASON_SIMILARITY) {
       val verb = if (thumbs[positive.id]?.isPositive == true) "liked" else "watched"
       return "Because you $verb ${positive.displayName}"
@@ -195,7 +197,7 @@ class Discovery(
     records.sortedWith(compareByDescending<TitleRecord>(::personalScore).then(standardOrder))
 
   private fun bySimilarity(to: TitleRecord, candidates: Sequence<TitleRecord>, minimum: Double): List<TitleRecord> =
-    candidates.map { it to similarity(to, it) }.filter { it.second >= minimum }
+    candidates.map { checkCancelled(); it to similarity(to, it) }.filter { it.second >= minimum }
       .sortedWith { a, b ->
         val result = b.second.compareTo(a.second)
         if (result != 0) result else standardOrder.compare(a.first, b.first)
