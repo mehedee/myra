@@ -7,19 +7,22 @@ import androidx.paging.PagingData
 import androidx.paging.map
 import androidx.room.InvalidationTracker
 import androidx.room.withTransaction
-import com.mehedee.myra.tv.core.AppleDate
 import com.mehedee.myra.tv.core.EntertainmentArchive
 import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.HomeCategoryPreferences
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.MatchCorrection
 import com.mehedee.myra.tv.core.Metadata
-import com.mehedee.myra.tv.core.RecommendationFeedback
 import com.mehedee.myra.tv.core.SeriesOutline
 import com.mehedee.myra.tv.core.SkipMarkers
 import com.mehedee.myra.tv.core.Title
 import com.mehedee.myra.tv.core.UrlBoundary
 import com.mehedee.myra.tv.core.home.SourceLibraries
+import com.mehedee.myra.tv.core.recommend.RecommendationReaction
+import com.mehedee.myra.tv.core.recommend.Thumb
+import com.mehedee.myra.tv.core.recommend.effectiveThumb
+import com.mehedee.myra.tv.core.recommend.reacting
+import com.mehedee.myra.tv.core.recommend.settingThumb
 import com.mehedee.myra.tv.data.archive.ArchiveService
 import com.mehedee.myra.tv.data.archive.ImportMode
 import com.mehedee.myra.tv.data.archive.ImportPreview
@@ -483,18 +486,16 @@ class MyraRepository internal constructor(
 
   /** Like and dislike are exclusive toggles; "Not tonight" hides a title for one evening. */
   suspend fun react(titleId: String, reaction: Reaction) = change {
-    val old = it.recommendationFeedback ?: RecommendationFeedback()
-    val next = when (reaction) {
-      Reaction.LIKE -> old.copy(liked = old.liked.toggled(titleId), disliked = old.disliked - titleId)
-      Reaction.DISLIKE -> old.copy(liked = old.liked - titleId, disliked = old.disliked.toggled(titleId))
-      Reaction.NOT_TONIGHT -> {
-        val now = clock()
-        val active = old.activeDismissals(now)
-        old.copy(dismissed = old.dismissed.filterKeys { id -> id in active } + (titleId to AppleDate.ofEpochMillis(now)))
-      }
+    val kind = when (reaction) {
+      Reaction.LIKE -> RecommendationReaction.LIKE
+      Reaction.DISLIKE -> RecommendationReaction.DISLIKE
+      Reaction.NOT_TONIGHT -> RecommendationReaction.NOT_TONIGHT
     }
-    it.copy(recommendationFeedback = next)
+    it.reacting(kind, titleId, clock())
   }
+
+  /** Thumbs down, up or love; null clears it, and the stars apply again. */
+  suspend fun setThumb(titleId: String, thumb: Thumb?) = change { it.settingThumb(titleId, thumb) }
 
   suspend fun setTitleQuality(titleId: String, quality: String?) = change {
     val map = it.titleQualities.orEmpty()
@@ -753,8 +754,8 @@ class MyraRepository internal constructor(
     followed = id in data.followed,
     rating = data.ratings?.get(id),
     note = data.notes?.get(id),
-    liked = data.recommendationFeedback?.liked?.contains(id) == true,
-    disliked = data.recommendationFeedback?.disliked?.contains(id) == true,
+    liked = data.effectiveThumb(id)?.isPositive == true,
+    disliked = data.effectiveThumb(id) == Thumb.DOWN,
     preferredQuality = data.titleQualities?.get(id),
   )
 

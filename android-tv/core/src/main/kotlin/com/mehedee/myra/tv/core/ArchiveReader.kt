@@ -67,6 +67,7 @@ object ArchiveReader {
         } &&
         data.ratings.orEmpty().size <= 100_000 && data.ratings.orEmpty().values.all { it in 1..5 } &&
         data.notes.orEmpty().size <= 100_000 && data.notes.orEmpty().values.all { fits(it, MAXIMUM_NOTE) } &&
+        data.thumbs.orEmpty().size <= 100_000 &&
         data.smartCollections.orEmpty().all { it.isValid } && data.smartCollections.orEmpty().size <= 200,
       "Invalid personal library data.",
     )

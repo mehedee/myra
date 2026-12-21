@@ -114,6 +114,7 @@ internal class ArchiveService(
       notes = data.notes?.let { PortableIds.portableMap(it) },
       // The Mac leaves these as they are, but they are keyed by the same ids, which can hold a URL.
       titleQualities = data.titleQualities?.let { PortableIds.portableMap(it) },
+      thumbs = data.thumbs?.let { PortableIds.portableMap(it) },
       recommendationFeedback = data.recommendationFeedback?.let {
         RecommendationFeedback(
           PortableIds.portableIds(it.liked), PortableIds.portableIds(it.disliked), PortableIds.portableMap(it.dismissed),
@@ -348,6 +349,7 @@ internal class ArchiveService(
         ratings = (imported.ratings.orEmpty() + local.ratings.orEmpty()).ifEmpty { null },
         notes = (imported.notes.orEmpty() + local.notes.orEmpty()).ifEmpty { null },
         titleQualities = (imported.titleQualities.orEmpty() + local.titleQualities.orEmpty()).ifEmpty { null },
+        thumbs = (imported.thumbs.orEmpty() + local.thumbs.orEmpty()).ifEmpty { null },
         smartCollections = smart?.take(200),
         homeCategories = local.homeCategories ?: imported.homeCategories,
         preferences = local.preferences.copy(

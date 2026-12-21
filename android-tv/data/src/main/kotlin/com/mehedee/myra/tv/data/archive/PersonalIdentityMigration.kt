@@ -75,6 +75,7 @@ object PersonalIdentityMigration {
     ids += data.ratings.orEmpty().keys
     ids += data.notes.orEmpty().keys
     ids += data.titleQualities.orEmpty().keys
+    ids += data.thumbs.orEmpty().keys
     data.recommendationFeedback?.let { ids += it.liked; ids += it.disliked; ids += it.dismissed.keys }
     return ids
   }
