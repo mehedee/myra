@@ -135,6 +135,8 @@ public sealed record MyraViewingContext
     public IReadOnlyDictionary<string, IReadOnlyList<string>> MoodTags { get; init; } = new Dictionary<string, IReadOnlyList<string>>();
     /// Varies novelty jitter so "Another" can rotate results deterministically.
     public ulong Seed { get; init; }
+    /// Turns the seeded novelty term off (shared golden fixtures).
+    public bool Jitter { get; init; } = true;
 
     public MyraDayPart DayPart => MyraDayParts.From(Date, Zone);
 

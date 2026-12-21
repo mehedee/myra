@@ -489,10 +489,21 @@ public sealed partial class EntertainmentStore
     /// hides the title for MyraRecommendationFeedback.DismissalLifetime. Saved in personal data.
     public bool React(MyraReaction reaction, string titleId, DateTimeOffset? at = null) => Mutate(data =>
     {
-        var feedback = data.RecommendationFeedback ?? new MyraRecommendationFeedback();
-        feedback.Apply(reaction, titleId, at ?? DateTimeOffset.Now);
-        data.RecommendationFeedback = feedback;
+        if (reaction == MyraReaction.NotTonight)
+        {
+            var feedback = data.RecommendationFeedback ?? new MyraRecommendationFeedback();
+            feedback.Apply(reaction, titleId, at ?? DateTimeOffset.Now);
+            data.RecommendationFeedback = feedback;
+            return;
+        }
+        // Toggles act on what the user chose here or before thumbs, never on star ratings.
+        var chosen = MyraThumbs.Chosen(data, titleId);
+        var on = reaction == MyraReaction.Like ? chosen is MyraThumb.Up or MyraThumb.Love : chosen == MyraThumb.Down;
+        MyraThumbs.Write(data, titleId, on ? null : reaction == MyraReaction.Like ? MyraThumb.Up : MyraThumb.Down);
     });
+
+    /// Sets or clears (null) the thumb and mirrors it into liked and disliked for older versions.
+    public bool SetThumb(string titleId, MyraThumb? thumb) => Mutate(data => MyraThumbs.Write(data, titleId, thumb));
 
     // ---------- Home categories (Customise Home) ----------
 
@@ -748,6 +759,11 @@ public sealed partial class EntertainmentStore
             }
             feedback.Dismissed = dismissed;
         }
+        cleaned.Thumbs = PortableAdvisory(cleaned.Thumbs);
+        cleaned.Ratings = PortableAdvisory(cleaned.Ratings);
+        cleaned.Notes = PortableAdvisory(cleaned.Notes);
+        // Unknown keys can hold library references that cannot be cleaned, so they stay on this computer.
+        cleaned.OtherData = null;
         ArchivePlayerState? player = playerState is null ? null : ArchivePlayerState.From(playerState) with
         {
             Markers = PortableDictionary(playerState.Markers),
@@ -854,6 +870,11 @@ public sealed partial class EntertainmentStore
             if (!result.History.TryGetValue(key, out var old) || old.Updated <= value.Updated) result.History[key] = value;
         if (incoming.RecommendationFeedback is { } feedback)
             result.RecommendationFeedback = MyraRecommendationFeedback.Merge(result.RecommendationFeedback, feedback);
+        foreach (var (id, thumb) in incoming.Thumbs ?? [])
+            if (MyraThumbs.Chosen(current, id) is null && current.Thumbs?.ContainsKey(id) != true)
+                (result.Thumbs ??= []).TryAdd(id, thumb);
+        foreach (var (id, stars) in incoming.Ratings ?? []) (result.Ratings ??= []).TryAdd(id, stars);
+        foreach (var (id, note) in incoming.Notes ?? []) (result.Notes ??= []).TryAdd(id, note);
         return result;
     }
 
@@ -867,6 +888,15 @@ public sealed partial class EntertainmentStore
             throw new InvalidImportException("A library URL could not be prepared for export.");
         return url.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped);
     });
+
+    /// For advisory maps: references that differ only by credentials merge (the first one wins).
+    private static Dictionary<string, TValue>? PortableAdvisory<TValue>(Dictionary<string, TValue>? values)
+    {
+        if (values is null) return null;
+        var result = new Dictionary<string, TValue>();
+        foreach (var (key, value) in values) result.TryAdd(PortableId(key), value);
+        return result;
+    }
 
     private static HashSet<string> PortableIds(HashSet<string> values)
     {

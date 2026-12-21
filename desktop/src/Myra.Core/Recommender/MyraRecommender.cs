@@ -3,87 +3,64 @@ using System.Globalization;
 namespace Myra.Core;
 
 /// Deterministic, on-device ranking for Tonight's pick and the mood shelves. Port of the macOS
-/// MyraRecommender: no network and no AI request. The clock (context.Date) and the novelty seed
-/// (context.Seed) are inputs, so the same inputs always give the same order.
+/// MyraRecommender with Discovery v2 inputs: no network and no AI request. The clock (context.Date) and
+/// the novelty seed (context.Seed) are inputs, so the same inputs always give the same order.
 ///
 /// Hard constraints are never traded for score: watched, disliked and dismissed titles, a different
-/// kind, language or avoided genre, and an explicit time budget. A title without a known runtime is
-/// eligible only when the budget is estimated.
+/// kind, language or avoided genre, and a time budget. A title without a known runtime is judged by
+/// DiscoveryEngine.EffectiveRuntime.
 public static class MyraRecommender
 {
+    /// library is the whole catalogue for the taste profile; it defaults to titles.
     public static List<MyraRecommendation> Recommend(
-        IReadOnlyList<EntertainmentTitle> titles, EntertainmentPersonalData personal, MyraViewingContext context, int limit = 8)
+        IReadOnlyList<EntertainmentTitle> titles, EntertainmentPersonalData personal, MyraViewingContext context, int limit = 8,
+        IReadOnlyList<EntertainmentTitle>? library = null)
     {
-        var taste = TasteProfile(titles, personal, context);
+        var engine = new DiscoveryEngine(library ?? titles, personal, context.Date,
+            extraLiked: context.Liked, extraDisliked: context.Disliked, extraDismissed: context.Dismissed);
         var budget = context.EffectiveMinutes;
         var avoidGenres = context.AvoidGenres.Select(g => g.ToLowerInvariant()).ToHashSet();
         var avoided = new HashSet<string>(avoidGenres);
         if (context.Mood is { } moodValue) avoided.UnionWith(moodValue.AvoidedGenres().Select(g => g.ToLowerInvariant()));
         var recentCutoff = context.Date.AddDays(-3);
         var newCutoff = context.Date.AddDays(-14);
-        var likedGenres = LikedGenres(titles, context.Liked);
         var results = new List<MyraRecommendation>();
 
         foreach (var title in titles)
         {
-            if (personal.Watched.Contains(title.Id) || context.Disliked.Contains(title.Id) || context.Dismissed.Contains(title.Id)) continue;
+            if (engine.IsExcluded(title.Id)) continue;
             if (context.Kind is { } kind && title.Kind != kind) continue;
             if (context.Languages.Count > 0 && !context.Languages.Contains(title.Metadata?.Language ?? "")) continue;
             var genres = title.Metadata is { } metadata
-                ? metadata.Genres.Select(g => g.ToLowerInvariant()).ToHashSet()
+                ? metadata.Genres.Select(g => g.Trim().ToLowerInvariant()).ToHashSet()
                 : [];
             if (avoidGenres.Count > 0 && genres.Overlaps(avoidGenres)) continue;
-            var runtime = AiContext.Runtime(title);
-            if (budget is { } limitMinutes)
-            {
-                if (limitMinutes.Explicit)
-                {
-                    if (runtime is not { } known || known > limitMinutes.Minutes) continue;
-                }
-                else if (runtime is { } known && known > limitMinutes.Minutes)
-                {
-                    continue;
-                }
-            }
+            var runtime = DiscoveryEngine.EffectiveRuntime(title);
+            var knownRuntime = title.Metadata?.RuntimeMinutes is > 0;
+            if (budget is { } limitMinutes && runtime > limitMinutes.Minutes) continue;
 
             var reasons = new List<string>();
             var mood = MoodScore(title, genres, context);
             if (mood >= 0.3 && context.Mood is { } selectedMood) reasons.Add("Fits " + selectedMood.Title().ToLowerInvariant());
-            var tasteScore = 0.0;
-            string? tasteGenre = null;
-            foreach (var genre in genres.Order(StringComparer.Ordinal))
+            var tasteScore = Math.Clamp(engine.Taste(title), 0, 1);
+            var tasteGenre = genres.OrderByDescending(engine.GenreAffinity).ThenBy(g => g, StringComparer.Ordinal).FirstOrDefault();
+            if (tasteGenre is not null && engine.GenreAffinity(tasteGenre) > 0.5) reasons.Add("You often watch " + tasteGenre);
+            var timeFit = 0.7;
+            if (budget is { } fit)
             {
-                var value = taste.GetValueOrDefault(genre);
-                if (tasteGenre is null || value > tasteScore)
-                {
-                    tasteScore = value;
-                    tasteGenre = genre;
-                }
-            }
-            if (tasteScore > 0.5 && tasteGenre is not null) reasons.Add("You often watch " + tasteGenre);
-            var timeFit = 0.5;
-            if (runtime is { } minutes)
-            {
-                if (budget is { } fit)
-                {
-                    timeFit = 1 - (double)(fit.Minutes - minutes) / Math.Max(fit.Minutes, 1) * 0.6;
-                    reasons.Add($"{MyraRecommender.Duration(minutes)} · fits your time");
-                }
-                else
-                {
-                    timeFit = 0.7;
-                }
+                timeFit = 1 - (double)(fit.Minutes - runtime) / Math.Max(fit.Minutes, 1) * 0.6;
+                if (knownRuntime) reasons.Add($"{Duration(runtime)} · fits your time");
             }
             var dayFit = DayPartScore(genres, runtime, context.DayPart);
             var rating = Math.Min(Math.Max((title.Metadata?.Rating ?? 5) / 10, 0), 1);
             if (rating >= 0.8) reasons.Add("Rated " + (rating * 10).ToString("F1", CultureInfo.InvariantCulture));
-            var novelty = (double)(Jitter(title.Id, context.Seed) % 1000) / 1000;
+            var novelty = context.Jitter ? (double)(DiscoveryEngine.Jitter(title.Id, context.Seed) % 1000) / 1000 : 0;
 
-            var score = 0.35 * mood + 0.2 * tasteScore + 0.15 * timeFit + 0.1 * dayFit + 0.1 * rating + 0.1 * novelty;
+            var score = 0.35 * mood + 0.20 * tasteScore + 0.15 * timeFit + 0.1 * dayFit + 0.1 * rating + 0.1 * novelty;
             if (genres.Overlaps(avoided)) score -= 0.5;
-            if (LastPlayed(title) is { } played && played > recentCutoff && title.ResumeVersion is null) score -= 0.2;
-            if (genres.Overlaps(likedGenres)) score += 0.05;
-            if (title.ResumeVersion is not null) reasons.Insert(0, "Continue where you left off");
+            var resumable = engine.IsResumable(title.Id);
+            if (engine.WasPlayedSince(title.Id, recentCutoff) && !resumable) score -= 0.2;
+            if (resumable && title.ResumeVersion is not null) reasons.Insert(0, "Continue where you left off");
             if (reasons.Count == 0)
             {
                 reasons.Add(title.LatestDiscovered > newCutoff ? "New in your library" : "Unwatched in your library");
@@ -92,7 +69,10 @@ public static class MyraRecommender
             results.Add(new MyraRecommendation(title, score, reasons.Take(3).ToList()));
         }
         return results
-            .OrderByDescending(r => r.Score).ThenBy(r => r.Id, StringComparer.Ordinal)
+            .OrderByDescending(r => r.Score)
+            .ThenByDescending(r => DiscoveryEngine.WeightedRating(r.Title))
+            .ThenBy(r => DiscoveryEngine.TitleKey(r.Title), StringComparer.Ordinal)
+            .ThenBy(r => r.Id, StringComparer.Ordinal)
             .Take(limit).ToList();
     }
 
@@ -108,49 +88,6 @@ public static class MyraRecommender
     /// "45m" below an hour, "1h 35m" from an hour (the minutes are not zero padded).
     public static string Duration(int minutes) => MyraFormat.Duration(minutes);
 
-    /// Normalised genre affinity (0...1) from watched titles, playback history and likes.
-    public static Dictionary<string, double> TasteProfile(
-        IReadOnlyList<EntertainmentTitle> titles, EntertainmentPersonalData personal, MyraViewingContext context)
-    {
-        var counts = new Dictionary<string, double>();
-        foreach (var title in titles)
-        {
-            var weight = 0.0;
-            if (personal.Watched.Contains(title.Id)) weight += 1;
-            if (title.Versions.Any(v => v.LastPlayed is not null)) weight += 0.5;
-            if (context.Liked.Contains(title.Id)) weight += 2;
-            if (context.Disliked.Contains(title.Id)) weight -= 1;
-            if (weight == 0 || title.Metadata is null) continue;
-            foreach (var genre in title.Metadata.Genres)
-            {
-                var key = genre.ToLowerInvariant();
-                counts[key] = counts.GetValueOrDefault(key) + weight;
-            }
-        }
-        var maximum = counts.Count == 0 ? 0 : counts.Values.Max();
-        if (maximum <= 0) return [];
-        return counts.ToDictionary(pair => pair.Key, pair => Math.Max(pair.Value, 0) / maximum);
-    }
-
-    private static DateTimeOffset? LastPlayed(EntertainmentTitle title)
-    {
-        DateTimeOffset? latest = null;
-        foreach (var version in title.Versions)
-            if (version.LastPlayed is { } played && (latest is null || played > latest)) latest = played;
-        return latest;
-    }
-
-    /// Lower-cased genres of the liked titles, computed once so the per-title check stays O(genres).
-    private static HashSet<string> LikedGenres(IReadOnlyList<EntertainmentTitle> titles, IReadOnlySet<string> liked)
-    {
-        var result = new HashSet<string>();
-        if (liked.Count == 0) return result;
-        foreach (var title in titles)
-            if (liked.Contains(title.Id) && title.Metadata is { } metadata)
-                foreach (var genre in metadata.Genres) result.Add(genre.ToLowerInvariant());
-        return result;
-    }
-
     private static double MoodScore(EntertainmentTitle title, HashSet<string> genres, MyraViewingContext context)
     {
         if (context.Mood is not { } mood) return 0.5;
@@ -165,7 +102,8 @@ public static class MyraRecommender
             if (tags.Any(tag => tag == raw || tag == name)) tagMatch = 1;
         }
         var overview = (title.Metadata?.Overview ?? "").ToLowerInvariant();
-        var keywordMatch = mood.Keywords().Any(k => overview.Contains(k, StringComparison.Ordinal)) ? 1.0 : 0;
+        var names = title.Metadata?.Keywords.Select(k => k.Name.ToLowerInvariant()).ToHashSet() ?? [];
+        var keywordMatch = mood.Keywords().Any(k => overview.Contains(k, StringComparison.Ordinal) || names.Contains(k)) ? 1.0 : 0;
         return Math.Min(0.6 * genreMatch + 0.3 * tagMatch + 0.2 * keywordMatch, 1);
     }
 
@@ -186,17 +124,5 @@ public static class MyraRecommender
                 if (runtime > 130) score -= 0.3;
                 return score;
         }
-    }
-
-    /// Stable FNV-1a hash so ordering is reproducible for a given seed.
-    private static ulong Jitter(string id, ulong seed)
-    {
-        var hash = 0xcbf29ce484222325UL ^ seed;
-        foreach (var value in System.Text.Encoding.UTF8.GetBytes(id))
-        {
-            hash ^= value;
-            hash = unchecked(hash * 0x00000100000001b3UL);
-        }
-        return hash;
     }
 }
