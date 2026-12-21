@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 
 namespace Myra.Core;
@@ -12,7 +13,7 @@ public sealed record DiscoveryRow(string Id, string Title, IReadOnlyList<Discove
 /// Discovery v2: the taste profile, personal score, match %, similarity and rows, computed on this
 /// computer from one snapshot of the library and personal data. Build a new engine when either changes.
 /// Sums keep the order of the shared spec, so every platform gets the same doubles.
-/// Not thread-safe (scores are cached).
+/// Scores are cached and thread-safe: a worker can score while the UI thread reads cached values.
 public sealed partial class DiscoveryEngine
 {
     public const int RowLength = 20;
@@ -61,10 +62,12 @@ public sealed partial class DiscoveryEngine
     private readonly Dictionary<string, double> _keywordAffinity;
     private readonly Dictionary<string, double> _castAffinity;
     private readonly Dictionary<string, double> _directorAffinity;
-    private readonly Dictionary<string, double> _scores = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, double> _scores = new(StringComparer.Ordinal);
     private readonly Dictionary<string, double> _ratings;
-    private readonly Dictionary<string, (EntertainmentTitle? Title, double Value)> _closest = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, string> _reasons = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (EntertainmentTitle? Title, double Value)> _closest = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, string> _reasons = new(StringComparer.Ordinal);
+    /// Guards the similarity scratch buffers.
+    private readonly Lock _closestLock = new();
     private PositiveIndex? _index;
 
     /// jitterSeed null turns jitter off. The extra sets are session feedback from a viewing context;
@@ -268,6 +271,12 @@ public sealed partial class DiscoveryEngine
     internal (EntertainmentTitle? Title, double Value) ClosestPositive(EntertainmentTitle title, CancellationToken cancellationToken = default)
     {
         if (_closest.TryGetValue(title.Id, out var cached)) return cached;
+        lock (_closestLock) return FindClosestPositive(title, cancellationToken);
+    }
+
+    private (EntertainmentTitle? Title, double Value) FindClosestPositive(EntertainmentTitle title, CancellationToken cancellationToken)
+    {
+        if (_closest.TryGetValue(title.Id, out var cached)) return cached;
         cancellationToken.ThrowIfCancellationRequested();
         var index = _index ??= BuildIndex();
         var features = FeaturesFor(title);
@@ -353,6 +362,24 @@ public sealed partial class DiscoveryEngine
     /// 50 to 99, shown as "95% match".
     public int Match(EntertainmentTitle title) =>
         (int)Math.Floor(50 + 49 * Math.Clamp((PersonalScore(title) - 0.25) / 0.5, 0, 1) + 0.5);
+
+    /// Computes the scores that are not cached yet. Meant for a worker thread.
+    public void Score(IEnumerable<EntertainmentTitle> titles, CancellationToken cancellationToken = default)
+    {
+        foreach (var title in titles)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            PersonalScore(title, cancellationToken);
+        }
+    }
+
+    public bool IsScored(IEnumerable<EntertainmentTitle> titles) => titles.All(t => _scores.ContainsKey(t.Id));
+
+    /// The match % when the title is already scored, else null. Never computes.
+    public int? CachedMatch(EntertainmentTitle title) => _scores.ContainsKey(title.Id) ? Match(title) : null;
+
+    /// The card reason when the title is already scored, else null.
+    public string? CachedReason(EntertainmentTitle title) => _scores.ContainsKey(title.Id) ? Reason(title) : null;
 
     /// Stable FNV-1a hash so ordering is reproducible for a given seed.
     public static ulong Jitter(string id, ulong seed)

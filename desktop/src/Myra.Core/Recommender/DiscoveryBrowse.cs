@@ -39,6 +39,11 @@ public sealed partial class DiscoveryEngine
         DateOnly.TryParseExact(title.Metadata?.ReleaseDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)
             ? day : null;
 
+    /// The year cards show and the year filter uses: the metadata release year, else the year in the file name.
+    public static int? ReleaseYear(EntertainmentTitle title) =>
+        ReleaseDay(title)?.Year
+        ?? (int.TryParse(title.Year, NumberStyles.None, CultureInfo.InvariantCulture, out var year) ? year : null);
+
     /// reverse flips only the primary key: missing values stay last and tie-breaks keep their direction.
     public IReadOnlyList<EntertainmentTitle> Sort(IEnumerable<EntertainmentTitle> titles, DiscoverySortKey key, bool reverse = false)
     {
@@ -84,7 +89,7 @@ public sealed partial class DiscoveryEngine
             if (Any(filter.Languages) && (m is null || !filter.Languages!.Contains(m.Language))) return false;
             if (filter.YearFrom is not null || filter.YearTo is not null)
             {
-                if (ReleaseDay(title)?.Year is not { } year) return false;
+                if (ReleaseYear(title) is not { } year) return false;
                 if (year < filter.YearFrom || year > filter.YearTo) return false;
             }
             if (Any(filter.Qualities) && !title.Versions.Any(v => v.QualityLabel is { } label && filter.Qualities!.Contains(label))) return false;

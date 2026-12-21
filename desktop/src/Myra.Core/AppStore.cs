@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -93,11 +94,56 @@ public sealed class AppStore
     public void Save()
     {
         if (_saveBlocked) throw new IOException("Myra.json could not be read earlier and was left untouched. Restart Myra to retry.");
-        SaveCopy(_path);
+        var order = Interlocked.Increment(ref _saveOrder);
+        Write(Serialize(), order);
+    }
+
+    private readonly Lock _writeLock = new();
+    private long _saveOrder, _written;
+
+    /// Takes the snapshot now, on the caller's thread, and writes it on a worker. A failure is logged,
+    /// never thrown: the next Save writes the whole document again.
+    public Task SaveInBackground()
+    {
+        try
+        {
+            if (_saveBlocked) throw new IOException("Myra.json could not be read earlier and was left untouched.");
+            var order = Interlocked.Increment(ref _saveOrder);
+            var contents = Serialize();
+            return Task.Run(() =>
+            {
+                try
+                {
+                    Write(contents, order);
+                }
+                catch (Exception error)
+                {
+                    Trace.TraceWarning("Settings were not saved: " + error.Message);
+                }
+            });
+        }
+        catch (Exception error)
+        {
+            Trace.TraceWarning("Settings were not saved: " + error.Message);
+            return Task.CompletedTask;
+        }
+    }
+
+    /// One writer at a time, and an older snapshot never replaces a newer one.
+    private void Write(string contents, long order)
+    {
+        lock (_writeLock)
+        {
+            if (order < _written) return;
+            AtomicFile.WriteAllText(_path, contents);
+            _written = order;
+        }
     }
 
     /// Writes the complete current document (including credential-bearing source URLs) to path.
-    public void SaveCopy(string path)
+    public void SaveCopy(string path) => AtomicFile.WriteAllText(path, Serialize());
+
+    private string Serialize()
     {
         var document = new Document
         {
@@ -106,6 +152,6 @@ public sealed class AppStore
             Items = Items,
             Settings = Settings,
         };
-        AtomicFile.WriteAllText(path, JsonSerializer.Serialize(document, Options));
+        return JsonSerializer.Serialize(document, Options);
     }
 }
