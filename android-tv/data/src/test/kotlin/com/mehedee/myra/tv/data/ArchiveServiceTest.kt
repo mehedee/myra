@@ -18,6 +18,7 @@ import com.mehedee.myra.tv.data.archive.ImportPreview
 import com.mehedee.myra.tv.data.setup.SetupServer
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -380,22 +381,38 @@ class ArchiveServiceTest {
   }
 
   @Test
-  fun theDataIsCopiedOnceBeforeTheFirstWriteOfAnyKind() = runBlocking<Unit> {
+  fun theDataIsCopiedOnceBeforeTheFirstThumb() = runBlocking<Unit> {
     olderData()
     repository.setRating("movie|dune|2021", 2)
     repository.setThumb("movie|dune|2021", Thumb.LOVE)
     val before = ArchiveReader.read(preDiscoveryCopies().single().readBytes()).personal
     assertEquals(setOf("movie|dune|2021"), before.watchlist)
-    assertEquals(null, before.ratings)
+    assertEquals(mapOf("movie|dune|2021" to 2), before.ratings)
     assertEquals(null, before.thumbs)
   }
 
   @Test
-  fun aFirstPlaybackPositionIsAlsoPrecededByTheCopy() = runBlocking<Unit> {
+  fun aPlaybackPositionNeitherWaitsForTheCopyNorTakesIt() = runBlocking<Unit> {
     olderData()
     repository.saveProgress("http://library.test/a.mkv", 90.0, 100.0)
-    val before = ArchiveReader.read(preDiscoveryCopies().single().readBytes()).personal
-    assertEquals(5.0, before.history.getValue("http://library.test/a.mkv").seconds, 0.0)
+    assertTrue(preDiscoveryCopies().isEmpty())
+  }
+
+  @Test
+  fun aCopyThatCannotBeWrittenBlocksNoWrite() = runBlocking<Unit> {
+    olderData()
+    // A file where the backup folder belongs.
+    library.backups.deleteRecursively()
+    library.backups.writeText("")
+    repository.setRating("movie|dune|2021", 2)
+    repository.setThumb("movie|dune|2021", Thumb.LOVE)
+    val data = repository.personalData.first()
+    assertEquals(2, data.ratings!!["movie|dune|2021"])
+    assertEquals(Thumb.LOVE, data.effectiveThumb("movie|dune|2021"))
+    // The next thumb tries the copy again.
+    library.backups.delete()
+    repository.setThumb("movie|dune|2021", Thumb.UP)
+    assertEquals(1, preDiscoveryCopies().size)
   }
 
   @Test

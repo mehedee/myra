@@ -1,6 +1,7 @@
 package com.mehedee.myra.tv.data.archive
 
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import androidx.room.withTransaction
 import com.mehedee.myra.tv.core.AppleDate
 import com.mehedee.myra.tv.core.ArchiveException
@@ -59,7 +60,7 @@ internal class ArchiveService(
   private val backingUp = Mutex()
 
   init {
-    personal.beforeWrite = ::backupBeforeDiscovery
+    personal.beforeVersionTwoWrite = ::backupBeforeDiscovery
   }
 
   fun read(bytes: ByteArray): EntertainmentArchive = ArchiveReader.read(bytes)
@@ -155,14 +156,22 @@ internal class ArchiveService(
   }
 
   /**
-   * A copy of the personal data as it was before this build first wrote any of it. Taken once and
+   * A copy of the personal data as it was before the first write of a Discovery v2 field. Taken once and
    * never rotated away; older builds can import it. A device with no personal data needs none.
    */
   private suspend fun backupBeforeDiscovery() = db.withTransaction {
-    if (personal.extra(DISCOVERY_BACKUP_DONE) != null) return@withTransaction
-    val hasData = db.history().count() > 0 || db.personal().all().any { !it.key.startsWith("extra:") }
-    if (hasData && backupsNamed(PRE_DISCOVERY_BACKUP).isEmpty()) writeBackup("personal-pre-discovery-v2-")
-    personal.setExtra(DISCOVERY_BACKUP_DONE, "true")
+    // Caught inside the transaction, so that the write that asked for the copy still commits.
+    try {
+      if (personal.extra(DISCOVERY_BACKUP_DONE) != null) return@withTransaction
+      val hasData = db.history().count() > 0 || db.personal().all().any { !it.key.startsWith("extra:") }
+      if (hasData && backupsNamed(PRE_DISCOVERY_BACKUP).isEmpty()) writeBackup("personal-pre-discovery-v2-")
+      personal.setExtra(DISCOVERY_BACKUP_DONE, "true")
+    } catch (error: CancellationException) {
+      throw error
+    } catch (error: Exception) {
+      // Not marked as done, so the next such write tries again. The viewer's input is kept.
+      Log.w("Myra", "The backup before the first thumb could not be written.", error)
+    }
   }
 
   /** A copy of the personal data before a change that moves it to other title ids. */

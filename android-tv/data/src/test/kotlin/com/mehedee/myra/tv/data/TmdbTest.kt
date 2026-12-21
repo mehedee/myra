@@ -273,6 +273,24 @@ class TmdbTest {
   fun aTimeoutDoesNotStarveTheOtherTitles() = runBlocking<Unit> { aFailingTitleWaitsADayAndTheBatchGoesOn(0) }
 
   @Test
+  fun threeServerErrorsInARowEndTheBatchAsAnOutage() = runBlocking<Unit> {
+    scan("Alpha.2001.mkv", "Bravo.2002.mkv", "Charlie.2003.mkv", "Delta.2004.mkv", "Echo.2005.mkv")
+    repository.setToken("read-token")
+    broken["/3/search/movie"] = 503
+    requests.clear()
+    assertEquals(0, repository.enrichPending())
+    assertEquals(3, requests.size)
+    // The rest rests, and is left unmarked.
+    assertEquals(0, repository.enrichPending())
+    assertEquals(3, requests.size)
+    broken.clear()
+    requests.clear()
+    time += 10 * 60_000L
+    repository.enrichPending()
+    assertEquals(2, requests.size)
+  }
+
+  @Test
   fun aFailingStaleRefreshWaitsADayAndKeepsWhatIsStored() = runBlocking<Unit> {
     scan("Dune.2021.mkv", "Show/Season 1/Show.S01E01.mkv")
     repository.setToken("read-token")

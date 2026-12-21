@@ -108,6 +108,8 @@ class MyraRepository internal constructor(
   private val metadata =
     MetadataService(tmdb, db.metadata(), discovery.discovery(), { db.catalogueState().advance() }, clock)
   private val enriching = Mutex()
+  /** No background lookups before this: TMDB failed too often in a row. */
+  @Volatile private var outageUntil = 0L
   private val franchiseStore = FranchiseStore(db, metadata, clock)
   private val backfilling = Mutex()
   /** How long a burst of changes settles before franchises are derived again; tests set 0. */
@@ -519,7 +521,6 @@ class MyraRepository internal constructor(
   suspend fun saveProgress(fileUrl: String, seconds: Double, duration: Double) = withContext(Dispatchers.IO) {
     if (seconds.isFinite() && duration.isFinite() && seconds >= 0 && duration >= 0) {
       db.withTransaction {
-        personal.beforeWrite()
         db.history().put(listOf(HistoryEntity(fileUrl, seconds, duration, clock())))
       }
     }
@@ -528,7 +529,6 @@ class MyraRepository internal constructor(
   /** Marks the file finished, and a movie watched. */
   suspend fun playbackEnded(fileUrl: String) = withContext(Dispatchers.IO) {
     db.withTransaction {
-      personal.beforeWrite()
       val file = db.files().get(listOf(fileUrl)).firstOrNull()
       if (file != null && db.titles().get(file.titleId)?.kind == Kind.MOVIE.id) {
         personal.update { it.copy(watched = it.watched + file.titleId) }
@@ -572,10 +572,11 @@ class MyraRepository internal constructor(
   suspend fun enrichPending(limit: Int = 50, priority: List<String> = emptyList()): Int = withContext(Dispatchers.IO) {
     enriching.withLock {
       val token = tokens.read()
-      if (token.isEmpty() || playback.isPlaying || tmdb.pausedForMillis() > 0) return@withLock 0
+      if (token.isEmpty() || playback.isPlaying || tmdb.pausedForMillis() > 0 || clock() < outageUntil) return@withLock 0
       lookingUp.value = true
       try {
         var found = 0
+        var failures = 0
         val fresh = pendingLookups(limit, priority)
         val stale = staleLookups(minOf(limit - fresh.size, STALE_PER_BATCH), priority).toSet()
         for (id in fresh + stale) {
@@ -583,6 +584,7 @@ class MyraRepository internal constructor(
           val title = title(id)?.title ?: continue
           try {
             if (metadata.lookup(title, correction(title), token, refresh = id in stale, idle = ::isIdle) != null) found++
+            failures = 0
           } catch (_: NotIdleException) {
             break
           } catch (_: AmbiguousMatchException) {
@@ -590,9 +592,16 @@ class MyraRepository internal constructor(
           } catch (error: TmdbException) {
             // A title that now waits a day does not stop the others; a token or quota problem stops all.
             if (!error.waitsADay) break
+            if (error.status in 500..599) failures++ else failures = 0
           } catch (_: InterruptedIOException) {
             // A timeout: recorded the same way.
+            failures++
           } catch (_: IOException) {
+            break
+          }
+          // This many in a row means TMDB is down: the other titles are left as they were, for later.
+          if (failures >= OUTAGE_FAILURES) {
+            outageUntil = clock() + OUTAGE_PAUSE
             break
           }
         }
@@ -791,6 +800,9 @@ class MyraRepository internal constructor(
   companion object {
     private const val MAXIMUM_NOTE = 5_000
     private const val HISTORY_WINDOW = 500
+    /** Server errors and timeouts in a row that end a batch, and how long lookups then rest. */
+    const val OUTAGE_FAILURES = 3
+    const val OUTAGE_PAUSE = 10 * 60_000L
     private const val STALE_PER_BATCH = 5
     private const val AUDIO_KIND = 0
     private const val SUBTITLE_KIND = 1
