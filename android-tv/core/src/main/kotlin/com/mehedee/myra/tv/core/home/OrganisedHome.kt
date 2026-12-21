@@ -253,7 +253,8 @@ class HomeShelves(
   /** Tonight's pick for the hero, or null when nothing qualifies. */
   fun hero(context: MyraViewingContext): String? {
     fun pick(context: MyraViewingContext) =
-      MyraRecommender.recommend(suggestible, personal, context, 1, ::suitsHero).firstOrNull()?.id
+      MyraRecommender.recommend(unique, personal, context, 1) { it.id in suggestibleById && suitsHero(it) }
+        .firstOrNull()?.id
     // A short evening must not leave the hero empty.
     return pick(context) ?: pick(context.copy(availableMinutes = TitleRecord.MAXIMUM_MINUTES))
   }
@@ -326,9 +327,14 @@ class HomeShelves(
         val best = if (better(record, other)) record else other
         val libraries = (other.libraries + record.libraries).distinct()
         val first = minOf(other.firstDiscovered, record.firstDiscovered)
+        // What was played counts for the title, whichever release it was.
+        val played = if ((other.playedAt ?: Long.MIN_VALUE) >= (record.playedAt ?: Long.MIN_VALUE)) other else record
         kept[key] =
-          if (libraries == best.libraries && first == best.firstDiscovered) best
-          else best.copy(libraries = libraries, firstDiscovered = first)
+          if (libraries == best.libraries && first == best.firstDiscovered && played.playedAt == best.playedAt) best
+          else best.copy(
+            libraries = libraries, firstDiscovered = first,
+            playedAt = played.playedAt, completed = played.completed,
+          )
       }
       return kept.values.toList()
     }

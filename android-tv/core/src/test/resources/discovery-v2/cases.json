@@ -1,0 +1,1239 @@
+{
+  "fixtureVersion": 1,
+  "now": "2026-12-20T20:00:00Z",
+  "timeZone": "UTC",
+  "jitter": false,
+  "tolerance": 5e-05,
+  "effectiveThumbs": {
+    "arrival": "love",
+    "babadook": "down",
+    "dark": "love",
+    "hereditary": "down",
+    "knives-out": "down",
+    "ted-lasso": "up",
+    "zodiac": "up"
+  },
+  "activeDismissals": [
+    "tenet"
+  ],
+  "effectiveWatched": [
+    "arrival",
+    "dark",
+    "hereditary",
+    "paddington-2",
+    "whiplash",
+    "zodiac"
+  ],
+  "excluded": [
+    "arrival",
+    "babadook",
+    "dark",
+    "hereditary",
+    "knives-out",
+    "paddington-2",
+    "tenet",
+    "whiplash",
+    "zodiac"
+  ],
+  "tasteProfile": {
+    "genre:action": 0.0357,
+    "genre:adventure": 0.1429,
+    "genre:comedy": 0.1071,
+    "genre:crime": 0.1071,
+    "genre:drama": 1.0,
+    "genre:family": 0.1071,
+    "genre:horror": -0.1786,
+    "genre:music": 0.1071,
+    "genre:mystery": 0.7143,
+    "genre:science fiction": 0.6786,
+    "genre:thriller": 0.2143,
+    "keyword:9001": 1.0,
+    "keyword:9002": 0.5,
+    "keyword:9003": 0.5556,
+    "keyword:9004": 0.3889,
+    "keyword:9005": 0.1667,
+    "keyword:9006": 0.3889,
+    "keyword:9008": 0.5,
+    "keyword:9009": 0.5,
+    "keyword:9010": 0.0556,
+    "keyword:9011": -0.3333,
+    "keyword:9012": 0.3889,
+    "keyword:9015": 0.2222,
+    "keyword:9016": 0.2222,
+    "keyword:9017": 0.1667,
+    "keyword:9018": 0.1667,
+    "keyword:9022": -0.2778,
+    "keyword:9023": -0.2222,
+    "keyword:9025": -0.0556,
+    "keyword:9029": 0.0556,
+    "keyword:9031": 0.5,
+    "keyword:9032": 0.5,
+    "cast:101": 0.1111,
+    "cast:103": 0.1111,
+    "cast:104": 0.1111,
+    "cast:107": 1.0,
+    "cast:108": 0.7778,
+    "cast:112": -0.5556,
+    "cast:113": -0.4444,
+    "cast:115": 0.3333,
+    "cast:116": 0.3333,
+    "cast:117": 0.3333,
+    "cast:118": 0.3333,
+    "cast:123": 0.4444,
+    "cast:124": 1.0,
+    "cast:126": -0.4444,
+    "director:1": 0.1111,
+    "director:11": 1.0,
+    "director:14": -0.4444,
+    "director:17": 0.4444,
+    "director:2": 0.7778,
+    "director:3": 1.0,
+    "director:4": -0.1111,
+    "director:5": 0.3333,
+    "director:7": -0.4444,
+    "director:9": 0.3333
+  },
+  "tasteAffinity": [
+    {
+      "id": "devs",
+      "value": 0.3913
+    },
+    {
+      "id": "se7en",
+      "value": 0.3507
+    },
+    {
+      "id": "babadook",
+      "value": -0.0249
+    },
+    {
+      "id": "the-bear",
+      "value": 0.2213
+    },
+    {
+      "id": "home-movie-2019",
+      "value": 0.0
+    }
+  ],
+  "similarity": [
+    {
+      "a": "dark",
+      "b": "devs",
+      "value": 0.45
+    },
+    {
+      "a": "devs",
+      "b": "dark",
+      "value": 0.45
+    },
+    {
+      "a": "arrival",
+      "b": "interstellar",
+      "value": 0.3179
+    },
+    {
+      "a": "inception",
+      "b": "tenet",
+      "value": 0.485
+    },
+    {
+      "a": "zodiac",
+      "b": "se7en",
+      "value": 0.7625
+    },
+    {
+      "a": "zodiac",
+      "b": "mindhunter",
+      "value": 0.575
+    },
+    {
+      "a": "dark",
+      "b": "severance",
+      "value": 0.45
+    },
+    {
+      "a": "hereditary",
+      "b": "babadook",
+      "value": 0.3875
+    },
+    {
+      "a": "whiplash",
+      "b": "coco",
+      "value": 0.145
+    },
+    {
+      "a": "paddington-2",
+      "b": "grand-budapest",
+      "value": 0.1875
+    },
+    {
+      "a": "arrival",
+      "b": "home-movie-2019",
+      "value": 0.0
+    },
+    {
+      "a": "primer",
+      "b": "coherence",
+      "value": 0.425
+    }
+  ],
+  "personalScore": [
+    {
+      "id": "dark",
+      "score": 0.6894,
+      "match": 93
+    },
+    {
+      "id": "arrival",
+      "score": 0.6623,
+      "match": 90
+    },
+    {
+      "id": "interstellar",
+      "score": 0.5438,
+      "match": 79
+    },
+    {
+      "id": "inception",
+      "score": 0.4774,
+      "match": 72
+    },
+    {
+      "id": "tenet",
+      "score": 0.5484,
+      "match": 79
+    },
+    {
+      "id": "primer",
+      "score": 0.6023,
+      "match": 85
+    },
+    {
+      "id": "coherence",
+      "score": 0.5737,
+      "match": 82
+    },
+    {
+      "id": "devs",
+      "score": 0.6434,
+      "match": 89
+    },
+    {
+      "id": "severance",
+      "score": 0.6431,
+      "match": 89
+    },
+    {
+      "id": "zodiac",
+      "score": 0.5122,
+      "match": 76
+    },
+    {
+      "id": "gone-girl",
+      "score": 0.7049,
+      "match": 95
+    },
+    {
+      "id": "se7en",
+      "score": 0.6668,
+      "match": 91
+    },
+    {
+      "id": "mindhunter",
+      "score": 0.7142,
+      "match": 95
+    },
+    {
+      "id": "knives-out",
+      "score": 0.4089,
+      "match": 66
+    },
+    {
+      "id": "hereditary",
+      "score": 0.3793,
+      "match": 63
+    },
+    {
+      "id": "babadook",
+      "score": 0.4326,
+      "match": 68
+    },
+    {
+      "id": "paddington-2",
+      "score": 0.4305,
+      "match": 68
+    },
+    {
+      "id": "grand-budapest",
+      "score": 0.6131,
+      "match": 86
+    },
+    {
+      "id": "spirited-away",
+      "score": 0.4802,
+      "match": 73
+    },
+    {
+      "id": "coco",
+      "score": 0.5055,
+      "match": 75
+    },
+    {
+      "id": "whiplash",
+      "score": 0.481,
+      "match": 73
+    },
+    {
+      "id": "free-solo",
+      "score": 0.456,
+      "match": 70
+    },
+    {
+      "id": "planet-earth-2",
+      "score": 0.4712,
+      "match": 72
+    },
+    {
+      "id": "the-bear",
+      "score": 0.6296,
+      "match": 87
+    },
+    {
+      "id": "ted-lasso",
+      "score": 0.5996,
+      "match": 84
+    },
+    {
+      "id": "home-movie-2019",
+      "score": 0.3,
+      "match": 55
+    }
+  ],
+  "seeds": [
+    "dark",
+    "arrival",
+    "whiplash"
+  ],
+  "rows": [
+    {
+      "rowLength": 3,
+      "minRowItems": 2,
+      "rows": [
+        {
+          "id": "topPicks",
+          "title": "Top Picks for You",
+          "items": [
+            {
+              "id": "mindhunter",
+              "match": 95,
+              "reason": "Because you liked Zodiac"
+            },
+            {
+              "id": "gone-girl",
+              "match": 95,
+              "reason": "Because you liked Zodiac"
+            },
+            {
+              "id": "se7en",
+              "match": 91,
+              "reason": "Because you liked Zodiac"
+            }
+          ]
+        },
+        {
+          "id": "because:dark",
+          "title": "Because you loved Dark",
+          "items": [
+            {
+              "id": "severance",
+              "match": 89,
+              "reason": "Because you liked Dark"
+            },
+            {
+              "id": "devs",
+              "match": 89,
+              "reason": "Because you liked Dark"
+            },
+            {
+              "id": "primer",
+              "match": 85,
+              "reason": "You often watch drama"
+            }
+          ]
+        },
+        {
+          "id": "because:arrival",
+          "title": "Because you loved Arrival",
+          "items": [
+            {
+              "id": "interstellar",
+              "match": 79,
+              "reason": "Because you liked Arrival"
+            },
+            {
+              "id": "coherence",
+              "match": 82,
+              "reason": "You often watch mystery"
+            },
+            {
+              "id": "inception",
+              "match": 72,
+              "reason": "You often watch science fiction"
+            }
+          ]
+        },
+        {
+          "id": "genre:drama",
+          "title": "Drama for You",
+          "items": [
+            {
+              "id": "the-bear",
+              "match": 87,
+              "reason": "Because you liked Ted Lasso"
+            },
+            {
+              "id": "grand-budapest",
+              "match": 86,
+              "reason": "Because you liked Ted Lasso"
+            },
+            {
+              "id": "ted-lasso",
+              "match": 84,
+              "reason": "You often watch drama"
+            }
+          ]
+        },
+        {
+          "id": "genre:family",
+          "title": "Family for You",
+          "items": [
+            {
+              "id": "coco",
+              "match": 75,
+              "reason": "Rated 8.2 on TMDB"
+            },
+            {
+              "id": "spirited-away",
+              "match": 73,
+              "reason": "Rated 8.5 on TMDB"
+            }
+          ]
+        },
+        {
+          "id": "shortOnTime",
+          "title": "Short on Time",
+          "items": [
+            {
+              "id": "planet-earth-2",
+              "match": 72,
+              "reason": "Rated 8.9 on TMDB"
+            },
+            {
+              "id": "free-solo",
+              "match": 70,
+              "reason": "Rated 7.9 on TMDB"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "rowLength": 3,
+      "minRowItems": 3,
+      "rows": [
+        {
+          "id": "topPicks",
+          "title": "Top Picks for You",
+          "items": [
+            {
+              "id": "mindhunter",
+              "match": 95,
+              "reason": "Because you liked Zodiac"
+            },
+            {
+              "id": "gone-girl",
+              "match": 95,
+              "reason": "Because you liked Zodiac"
+            },
+            {
+              "id": "se7en",
+              "match": 91,
+              "reason": "Because you liked Zodiac"
+            }
+          ]
+        },
+        {
+          "id": "because:dark",
+          "title": "Because you loved Dark",
+          "items": [
+            {
+              "id": "severance",
+              "match": 89,
+              "reason": "Because you liked Dark"
+            },
+            {
+              "id": "devs",
+              "match": 89,
+              "reason": "Because you liked Dark"
+            },
+            {
+              "id": "primer",
+              "match": 85,
+              "reason": "You often watch drama"
+            }
+          ]
+        },
+        {
+          "id": "because:arrival",
+          "title": "Because you loved Arrival",
+          "items": [
+            {
+              "id": "interstellar",
+              "match": 79,
+              "reason": "Because you liked Arrival"
+            },
+            {
+              "id": "coherence",
+              "match": 82,
+              "reason": "You often watch mystery"
+            },
+            {
+              "id": "inception",
+              "match": 72,
+              "reason": "You often watch science fiction"
+            }
+          ]
+        },
+        {
+          "id": "genre:drama",
+          "title": "Drama for You",
+          "items": [
+            {
+              "id": "the-bear",
+              "match": 87,
+              "reason": "Because you liked Ted Lasso"
+            },
+            {
+              "id": "grand-budapest",
+              "match": 86,
+              "reason": "Because you liked Ted Lasso"
+            },
+            {
+              "id": "ted-lasso",
+              "match": 84,
+              "reason": "You often watch drama"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "rowLength": 20,
+      "minRowItems": 4,
+      "rows": [
+        {
+          "id": "topPicks",
+          "title": "Top Picks for You",
+          "items": [
+            {
+              "id": "mindhunter",
+              "match": 95,
+              "reason": "Because you liked Zodiac"
+            },
+            {
+              "id": "gone-girl",
+              "match": 95,
+              "reason": "Because you liked Zodiac"
+            },
+            {
+              "id": "se7en",
+              "match": 91,
+              "reason": "Because you liked Zodiac"
+            },
+            {
+              "id": "devs",
+              "match": 89,
+              "reason": "Because you liked Dark"
+            },
+            {
+              "id": "severance",
+              "match": 89,
+              "reason": "Because you liked Dark"
+            },
+            {
+              "id": "the-bear",
+              "match": 87,
+              "reason": "Because you liked Ted Lasso"
+            },
+            {
+              "id": "grand-budapest",
+              "match": 86,
+              "reason": "Because you liked Ted Lasso"
+            },
+            {
+              "id": "primer",
+              "match": 85,
+              "reason": "You often watch drama"
+            },
+            {
+              "id": "ted-lasso",
+              "match": 84,
+              "reason": "You often watch drama"
+            },
+            {
+              "id": "coherence",
+              "match": 82,
+              "reason": "You often watch mystery"
+            },
+            {
+              "id": "interstellar",
+              "match": 79,
+              "reason": "Because you liked Arrival"
+            },
+            {
+              "id": "coco",
+              "match": 75,
+              "reason": "Rated 8.2 on TMDB"
+            },
+            {
+              "id": "spirited-away",
+              "match": 73,
+              "reason": "Rated 8.5 on TMDB"
+            },
+            {
+              "id": "inception",
+              "match": 72,
+              "reason": "You often watch science fiction"
+            },
+            {
+              "id": "planet-earth-2",
+              "match": 72,
+              "reason": "Rated 8.9 on TMDB"
+            },
+            {
+              "id": "free-solo",
+              "match": 70,
+              "reason": "Rated 7.9 on TMDB"
+            },
+            {
+              "id": "home-movie-2019",
+              "match": 55,
+              "reason": "New in your library"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "moreLikeThis": [
+    {
+      "id": "inception",
+      "items": [
+        "interstellar",
+        "severance",
+        "coherence",
+        "arrival"
+      ]
+    },
+    {
+      "id": "zodiac",
+      "items": [
+        "se7en",
+        "mindhunter",
+        "gone-girl",
+        "devs",
+        "dark",
+        "severance",
+        "arrival",
+        "coherence",
+        "primer"
+      ]
+    }
+  ],
+  "moodPicks": [
+    {
+      "mood": "thrilling",
+      "availableMinutes": 120,
+      "seed": 0,
+      "items": [
+        {
+          "id": "mindhunter",
+          "score": 0.4499
+        },
+        {
+          "id": "primer",
+          "score": 0.4435
+        },
+        {
+          "id": "coherence",
+          "score": 0.4386
+        },
+        {
+          "id": "grand-budapest",
+          "score": 0.4062
+        },
+        {
+          "id": "ted-lasso",
+          "score": 0.3381
+        },
+        {
+          "id": "severance",
+          "score": 0.3334
+        },
+        {
+          "id": "devs",
+          "score": 0.3235
+        },
+        {
+          "id": "coco",
+          "score": 0.2935
+        }
+      ]
+    },
+    {
+      "mood": "mindBending",
+      "availableMinutes": null,
+      "seed": 0,
+      "items": [
+        {
+          "id": "severance",
+          "score": 0.6247
+        },
+        {
+          "id": "primer",
+          "score": 0.6058
+        },
+        {
+          "id": "coherence",
+          "score": 0.5918
+        },
+        {
+          "id": "gone-girl",
+          "score": 0.5683
+        },
+        {
+          "id": "se7en",
+          "score": 0.5391
+        },
+        {
+          "id": "devs",
+          "score": 0.5373
+        },
+        {
+          "id": "inception",
+          "score": 0.4775
+        },
+        {
+          "id": "interstellar",
+          "score": 0.4403
+        }
+      ]
+    }
+  ],
+  "sorts": [
+    {
+      "key": "recommended",
+      "reverse": false,
+      "ids": [
+        "mindhunter",
+        "gone-girl",
+        "dark",
+        "se7en",
+        "arrival",
+        "devs",
+        "severance",
+        "the-bear",
+        "grand-budapest",
+        "primer",
+        "ted-lasso",
+        "coherence",
+        "tenet",
+        "interstellar",
+        "zodiac",
+        "coco",
+        "whiplash",
+        "spirited-away",
+        "inception",
+        "planet-earth-2",
+        "free-solo",
+        "babadook",
+        "paddington-2",
+        "knives-out",
+        "hereditary",
+        "home-movie-2019"
+      ]
+    },
+    {
+      "key": "match",
+      "reverse": false,
+      "ids": [
+        "mindhunter",
+        "gone-girl",
+        "dark",
+        "se7en",
+        "arrival",
+        "devs",
+        "severance",
+        "the-bear",
+        "grand-budapest",
+        "primer",
+        "ted-lasso",
+        "coherence",
+        "tenet",
+        "interstellar",
+        "zodiac",
+        "coco",
+        "whiplash",
+        "spirited-away",
+        "inception",
+        "planet-earth-2",
+        "free-solo",
+        "babadook",
+        "paddington-2",
+        "knives-out",
+        "hereditary",
+        "home-movie-2019"
+      ]
+    },
+    {
+      "key": "yourRating",
+      "reverse": false,
+      "ids": [
+        "arrival",
+        "hereditary",
+        "zodiac",
+        "paddington-2",
+        "knives-out",
+        "planet-earth-2",
+        "spirited-away",
+        "inception",
+        "interstellar",
+        "se7en",
+        "whiplash",
+        "dark",
+        "ted-lasso",
+        "severance",
+        "coco",
+        "the-bear",
+        "mindhunter",
+        "grand-budapest",
+        "gone-girl",
+        "free-solo",
+        "devs",
+        "tenet",
+        "coherence",
+        "primer",
+        "babadook",
+        "home-movie-2019"
+      ]
+    },
+    {
+      "key": "tmdbRating",
+      "reverse": false,
+      "ids": [
+        "planet-earth-2",
+        "spirited-away",
+        "inception",
+        "interstellar",
+        "se7en",
+        "whiplash",
+        "dark",
+        "ted-lasso",
+        "severance",
+        "coco",
+        "the-bear",
+        "mindhunter",
+        "grand-budapest",
+        "gone-girl",
+        "free-solo",
+        "knives-out",
+        "arrival",
+        "zodiac",
+        "paddington-2",
+        "devs",
+        "hereditary",
+        "tenet",
+        "coherence",
+        "primer",
+        "babadook",
+        "home-movie-2019"
+      ]
+    },
+    {
+      "key": "recentlyAdded",
+      "reverse": false,
+      "ids": [
+        "home-movie-2019",
+        "free-solo",
+        "coherence",
+        "grand-budapest",
+        "planet-earth-2",
+        "coco",
+        "primer",
+        "ted-lasso",
+        "mindhunter",
+        "tenet",
+        "the-bear",
+        "gone-girl",
+        "devs",
+        "babadook",
+        "spirited-away",
+        "severance",
+        "dark",
+        "arrival",
+        "interstellar",
+        "inception",
+        "whiplash",
+        "zodiac",
+        "se7en",
+        "knives-out",
+        "hereditary",
+        "paddington-2"
+      ]
+    },
+    {
+      "key": "releaseDate",
+      "reverse": false,
+      "ids": [
+        "the-bear",
+        "severance",
+        "tenet",
+        "ted-lasso",
+        "devs",
+        "knives-out",
+        "free-solo",
+        "hereditary",
+        "dark",
+        "paddington-2",
+        "coco",
+        "mindhunter",
+        "arrival",
+        "planet-earth-2",
+        "interstellar",
+        "whiplash",
+        "gone-girl",
+        "babadook",
+        "grand-budapest",
+        "coherence",
+        "inception",
+        "zodiac",
+        "primer",
+        "spirited-away",
+        "se7en",
+        "home-movie-2019"
+      ]
+    },
+    {
+      "key": "runtime",
+      "reverse": false,
+      "ids": [
+        "the-bear",
+        "ted-lasso",
+        "severance",
+        "planet-earth-2",
+        "dark",
+        "devs",
+        "mindhunter",
+        "primer",
+        "coherence",
+        "babadook",
+        "grand-budapest",
+        "free-solo",
+        "paddington-2",
+        "coco",
+        "whiplash",
+        "home-movie-2019",
+        "arrival",
+        "spirited-away",
+        "se7en",
+        "hereditary",
+        "knives-out",
+        "inception",
+        "gone-girl",
+        "tenet",
+        "zodiac",
+        "interstellar"
+      ]
+    },
+    {
+      "key": "title",
+      "reverse": false,
+      "ids": [
+        "arrival",
+        "coco",
+        "coherence",
+        "dark",
+        "devs",
+        "free-solo",
+        "gone-girl",
+        "hereditary",
+        "home-movie-2019",
+        "inception",
+        "interstellar",
+        "knives-out",
+        "mindhunter",
+        "paddington-2",
+        "planet-earth-2",
+        "primer",
+        "se7en",
+        "severance",
+        "spirited-away",
+        "ted-lasso",
+        "tenet",
+        "babadook",
+        "the-bear",
+        "grand-budapest",
+        "whiplash",
+        "zodiac"
+      ]
+    },
+    {
+      "key": "runtime",
+      "reverse": true,
+      "ids": [
+        "interstellar",
+        "zodiac",
+        "tenet",
+        "gone-girl",
+        "inception",
+        "knives-out",
+        "se7en",
+        "hereditary",
+        "spirited-away",
+        "arrival",
+        "home-movie-2019",
+        "whiplash",
+        "coco",
+        "paddington-2",
+        "grand-budapest",
+        "free-solo",
+        "babadook",
+        "coherence",
+        "primer",
+        "mindhunter",
+        "dark",
+        "devs",
+        "planet-earth-2",
+        "ted-lasso",
+        "severance",
+        "the-bear"
+      ]
+    },
+    {
+      "key": "title",
+      "reverse": true,
+      "ids": [
+        "zodiac",
+        "whiplash",
+        "grand-budapest",
+        "the-bear",
+        "babadook",
+        "tenet",
+        "ted-lasso",
+        "spirited-away",
+        "severance",
+        "se7en",
+        "primer",
+        "planet-earth-2",
+        "paddington-2",
+        "mindhunter",
+        "knives-out",
+        "interstellar",
+        "inception",
+        "home-movie-2019",
+        "hereditary",
+        "gone-girl",
+        "free-solo",
+        "devs",
+        "dark",
+        "coherence",
+        "coco",
+        "arrival"
+      ]
+    },
+    {
+      "key": "releaseDate",
+      "reverse": true,
+      "ids": [
+        "se7en",
+        "spirited-away",
+        "primer",
+        "zodiac",
+        "inception",
+        "coherence",
+        "grand-budapest",
+        "babadook",
+        "gone-girl",
+        "whiplash",
+        "interstellar",
+        "planet-earth-2",
+        "arrival",
+        "mindhunter",
+        "coco",
+        "paddington-2",
+        "dark",
+        "hereditary",
+        "free-solo",
+        "knives-out",
+        "devs",
+        "ted-lasso",
+        "tenet",
+        "severance",
+        "the-bear",
+        "home-movie-2019"
+      ]
+    }
+  ],
+  "filters": [
+    {
+      "name": "seriesUnwatched",
+      "filter": {
+        "kind": [
+          "series"
+        ],
+        "unwatchedOnly": true
+      },
+      "sort": "title",
+      "ids": [
+        "devs",
+        "mindhunter",
+        "planet-earth-2",
+        "severance",
+        "ted-lasso",
+        "the-bear"
+      ]
+    },
+    {
+      "name": "sciFiOrMystery2010s",
+      "filter": {
+        "genre": [
+          "Science Fiction",
+          "Mystery"
+        ],
+        "yearFrom": 2010,
+        "yearTo": 2019
+      },
+      "sort": "releaseDate",
+      "ids": [
+        "knives-out",
+        "hereditary",
+        "dark",
+        "arrival",
+        "interstellar",
+        "gone-girl",
+        "coherence",
+        "inception"
+      ]
+    },
+    {
+      "name": "fourKOnNas",
+      "filter": {
+        "quality": [
+          "2160p"
+        ],
+        "source": [
+          "Home NAS"
+        ]
+      },
+      "sort": "tmdbRating",
+      "ids": [
+        "planet-earth-2",
+        "interstellar",
+        "severance",
+        "coco",
+        "arrival"
+      ]
+    },
+    {
+      "name": "shortAndGood",
+      "filter": {
+        "runtimeMax": 100,
+        "minRating": 7.5
+      },
+      "sort": "runtime",
+      "ids": [
+        "the-bear",
+        "ted-lasso",
+        "severance",
+        "planet-earth-2",
+        "dark",
+        "mindhunter",
+        "grand-budapest",
+        "free-solo"
+      ]
+    },
+    {
+      "name": "nonEnglish",
+      "filter": {
+        "language": [
+          "de",
+          "ja"
+        ]
+      },
+      "sort": "recentlyAdded",
+      "ids": [
+        "spirited-away",
+        "dark"
+      ]
+    },
+    {
+      "name": "movies720pOrSeedbox",
+      "filter": {
+        "kind": [
+          "movie"
+        ],
+        "quality": [
+          "720p"
+        ],
+        "source": [
+          "Seedbox"
+        ]
+      },
+      "sort": "title",
+      "ids": [
+        "gone-girl",
+        "primer",
+        "babadook"
+      ]
+    }
+  ],
+  "jitterVectors": [
+    {
+      "id": "dark",
+      "seed": 0,
+      "value": 229
+    },
+    {
+      "id": "dark",
+      "seed": 1,
+      "value": 240
+    },
+    {
+      "id": "home-movie-2019",
+      "seed": 20444,
+      "value": 834
+    },
+    {
+      "id": "",
+      "seed": 0,
+      "value": 37
+    }
+  ],
+  "trailerUrls": [
+    {
+      "id": "dark",
+      "web": "https://www.youtube.com/watch?v=ESEUoa-mz2c",
+      "android": "vnd.youtube:ESEUoa-mz2c"
+    },
+    {
+      "id": "arrival",
+      "web": "https://www.youtube.com/watch?v=tFMo3UJ4B4g",
+      "android": "vnd.youtube:tFMo3UJ4B4g"
+    },
+    {
+      "id": "interstellar",
+      "web": "https://www.youtube.com/watch?v=zSWdZVtXT7E",
+      "android": "vnd.youtube:zSWdZVtXT7E"
+    }
+  ]
+}

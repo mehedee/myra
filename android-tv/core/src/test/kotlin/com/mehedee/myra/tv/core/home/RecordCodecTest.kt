@@ -51,6 +51,12 @@ class RecordCodecTest {
     libraries = listOf("Hindi", "Korean"), height = 2160, hasBackdrop = true, firstDiscovered = 1_600_000_000_000,
     providerId = 99_999, isOnly3D = true,
     languages = AudioLanguages(listOf("en", "hi"), listOf("en"), multiUnnamed = false),
+    genreNames = listOf("Drama", "Crime"), releaseDate = "2019-03-04", metadataRuntime = 44,
+    facts = DiscoveryFacts(
+      keywords = IdSet.of(listOf(9, 3, 100_000)), cast = IdSet.of(listOf(5)), directors = IdSet.of(listOf(7, 8)),
+      related = IdSet.of(listOf(1234567)),
+    ),
+    playedAt = 1_700_000_300_000, completed = true,
   )
 
   @Test
@@ -65,6 +71,8 @@ class RecordCodecTest {
       traits = TitleTraits(), categories = HomeCategoryAssignment(null, null, emptySet()), genres = emptyList(),
       metadataLanguage = null, metadataRating = null, latestReleaseDate = null, runtimeMinutes = null,
       minutesNeeded = null, lastPlayed = null, resumePlayed = null, libraries = emptyList(), providerId = 0,
+      genreNames = emptyList(), releaseDate = null, metadataRuntime = null, facts = DiscoveryFacts.NONE,
+      playedAt = null, completed = false,
     )
     assertEquals(listOf(bare), roundTrip(listOf(bare)))
   }
