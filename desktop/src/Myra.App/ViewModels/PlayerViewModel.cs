@@ -280,6 +280,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         IsScrubbing = false;
         IsBuffering = false;
         _completion.Reset();
+        _played.Reset();
         _userChoseAudio = false;
         _userChoseSubtitle = false;
         AudioTracks.Clear();
@@ -327,6 +328,11 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     }
 
     private int _loadGeneration;
+
+    private readonly PlayedTime _played = new();
+
+    /// The part of the runtime this session really played, 0 to 1. Valid while PlaybackEnded is raised.
+    public double PlayedFraction => _played.Fraction(Duration);
 
     private async Task ShowSavedResumePointAsync(Uri url, int load)
     {
@@ -383,6 +389,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         var now = Now;
         var time = Math.Max(0, MediaPlayer.Time / 1000.0);
         if (!IsScrubbing) Position = time;
+        _played.Observe(time, now, State == PlayerState.Playing, Speed);
         if (Duration <= 0 && MediaPlayer.Length > 0) Duration = MediaPlayer.Length / 1000.0;
         IsSeekable = MediaPlayer.IsSeekable;
         IsBuffering = _stall.Update(State, time, now, IsScrubbing);
@@ -697,6 +704,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     {
         if (!IsSeekable || Duration <= 0) return;
         seconds = Math.Clamp(seconds, 0, Math.Max(0, Duration - 1));
+        _played.Interrupt();
         MediaPlayer.Time = (long)(seconds * 1000);
         Position = seconds;
         _stall.Reset(Now);

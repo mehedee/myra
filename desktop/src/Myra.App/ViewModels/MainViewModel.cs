@@ -873,9 +873,14 @@ public sealed partial class MainViewModel : ObservableObject
     /// The "Did you like ...?" card, or null.
     [ObservableProperty] private PostPlayViewModel? _postPlay;
 
-    /// Asks for a thumb after a movie, or the last available episode of a series. Not asked again once rated.
-    public void OfferPostPlay(GlobalSearchResult media)
+    /// The part of the runtime a session must play before the thumb question.
+    private const double PostPlayMinimum = 0.7;
+
+    /// Asks for a thumb after a movie, or the last available episode of a series, that was mostly played.
+    /// Not asked again once rated.
+    public void OfferPostPlay(GlobalSearchResult media, double playedFraction)
     {
+        if (playedFraction < PostPlayMinimum) return;
         var id = media.Entry.Url.AbsoluteUri;
         var title = Entertainment.Catalogue.FirstOrDefault(t => t.Versions.Any(v => v.Id == id));
         if (title is null || MyraThumbs.Chosen(Entertainment.Personal, title.Id) is not null) return;
@@ -1178,7 +1183,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             if (_torrentPlayer.IsTorrentStream(media)) return;
             Entertainment.MarkPlaybackEnded(media);
-            OfferPostPlay(media);
+            OfferPostPlay(media, player.PlayedFraction);
         };
         player.PositionSaved += (media, seconds, duration, persist) =>
         {

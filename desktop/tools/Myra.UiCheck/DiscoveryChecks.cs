@@ -132,6 +132,30 @@ internal static class DiscoveryChecks
         poster.GetVisualDescendants().OfType<Button>().First().Focus(NavigationMethod.Tab);
         await pump(() => poster.Preview is not null, 2000);
         check(poster.Preview is not null, "keyboard focus opens the same preview");
+
+        // Down moves into the preview, Escape returns to the card, Tab past the end closes it.
+        Control? Focused() => TopLevel.GetTopLevel(window)!.FocusManager!.GetFocusedElement() as Control;
+        bool InPreview() => poster.Preview?.Child is Control { IsKeyboardFocusWithin: true };
+        void Press(PhysicalKey key)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+        }
+        var tile = Focused()!;
+        Press(PhysicalKey.ArrowDown);
+        await pump(InPreview, 2000);
+        await pump(() => false, 500);
+        check(InPreview() && Focused() is Button, "Down on a focused card moves into the preview");
+        Press(PhysicalKey.Escape);
+        await pump(() => false, 700);
+        check(poster.Preview is null && ReferenceEquals(Focused(), tile), "Escape returns to the card and the preview stays closed");
+        Press(PhysicalKey.ArrowDown);
+        await pump(InPreview, 2000);
+        var presses = 0;
+        while (InPreview() && presses++ < 12) Press(PhysicalKey.Tab);
+        check(presses > 1 && poster.Preview is null && Focused() is { } after && !ReferenceEquals(after, tile),
+            $"tabbing out of the preview closes it ({presses} presses)");
         poster.ClosePreview();
         scroller.Offset = default;
 
@@ -161,6 +185,52 @@ internal static class DiscoveryChecks
         check(home.Browse!.Sort.Key == DiscoverySortKey.Title && home.Browse.IsReversed, "reopening the page restores its sort");
         home.CloseBrowseCommand.Execute(null);
 
+        // ---------- See All follows changes ----------
+        home.SeeAllCommand.Execute(home.DiscoveryShelves.First(s => s.Name == "Top Picks for You"));
+        var page = home.Browse!;
+        page.Sort = page.SortChoices.First(c => c.Key == DiscoverySortKey.Title);
+        var disliked = page.Results[0].Id;
+        store.SetThumb(disliked, MyraThumb.Down);
+        await Settle();
+        check(ReferenceEquals(home.Browse, page) && page.Results.All(t => t.Id != disliked) && page.Cards.All(c => c.Title.Id != disliked),
+            "a thumbs-down title leaves Top Picks See All");
+        store.SetThumb(disliked, null);
+        await Settle();
+        home.CloseBrowseCommand.Execute(null);
+
+        var listed = library.Skip(1).Take(2).Select(t => t.Id).ToList();
+        foreach (var id in listed.Where(id => !store.Personal.Watchlist.Contains(id))) store.ToggleWatchlist(id);
+        await Settle();
+        home.SeeAllCommand.Execute(home.PersonalShelves.First(s => s.Name == "Watchlist"));
+        page = home.Browse!;
+        var kept = page.Cards.First(c => c.Title.Id == listed[1]);
+        store.ToggleWatchlist(listed[0]);
+        await Settle();
+        check(page.Cards.All(c => c.Title.Id != listed[0]) && page.Cards.Any(c => ReferenceEquals(c, kept)),
+            "removing from the watchlist removes only that card");
+        store.ToggleWatchlist(listed[1]);
+        await Settle();
+        check(page.IsEmpty && page.Cards.Count == 0, "an emptied watchlist empties its See All page");
+        home.CloseBrowseCommand.Execute(null);
+
+        // ---------- Sorting and saving stay off the UI thread ----------
+        var fresh = new DiscoveryEngine(store.Catalogue, store.Personal, DateTimeOffset.Now);
+        // A folder where the settings file should be makes every save fail.
+        var unwritable = Path.Combine(output, "unwritable-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(unwritable);
+        var sorting = new BrowseViewModel(home, AppStore.Load(unwritable), "check:sort", "Check", _ => store.Catalogue, fresh);
+        check(sorting.IsSorting && sorting.Results.Count == store.Catalogue.Count,
+            "an unranked page shows its titles at once and sorts in the background");
+        await pump(() => sorting.Sorting.IsCompleted, 5000);
+        check(!sorting.IsSorting && sorting.Results.Select(t => t.Id).SequenceEqual(fresh.Sort(store.Catalogue, DiscoverySortKey.Recommended).Select(t => t.Id)),
+            "the background sort completes in Recommended order");
+        sorting.Sort = sorting.SortChoices.First(c => c.Key == DiscoverySortKey.Title);
+        var titles = fresh.Sort(store.Catalogue, DiscoverySortKey.Title).Select(t => t.Id).ToList();
+        check(sorting.Results.Select(t => t.Id).SequenceEqual(titles), "the new order applies before the settings write");
+        await pump(() => sorting.SettingsSave.IsCompleted, 5000);
+        check(sorting.SettingsSave.IsCompletedSuccessfully, "a failed settings write is not thrown");
+        Directory.Delete(unwritable, true);
+
         // ---------- Details ----------
         var shown = store.Catalogue.First(t => t.Id == picked);
         using (var details = new DetailViewModel(vm, shown))
@@ -185,19 +255,33 @@ internal static class DiscoveryChecks
         // ---------- More Like This and post-play ----------
         home.ShowSimilar(shown);
         check(home.Browse is { Heading: var heading } && heading.StartsWith("More Like ") && home.Browse.Results.Count > 0, "More Like This lists local similar titles");
+        var similar = home.Browse!.Results.Select(t => t.Id).ToList();
+        home.Browse.ToggleDirectionCommand.Execute(null);
+        check(home.Browse.Results.Select(t => t.Id).SequenceEqual(similar.AsEnumerable().Reverse()), "reversed Recommended reverses the similarity order");
+        home.Browse.ToggleDirectionCommand.Execute(null);
         home.CloseBrowseCommand.Execute(null);
         var film = store.Catalogue.First(t => t.Kind == EntertainmentKind.Movie && library.Any(l => l.Id == t.Id) && MyraThumbs.Chosen(store.Personal, t.Id) is null);
         var series = store.Catalogue.First(t => t.Kind == EntertainmentKind.Series && library.Any(l => l.Id == t.Id) && MyraThumbs.Chosen(store.Personal, t.Id) is null);
-        vm.OfferPostPlay(series.Versions.OrderBy(v => v.Episode).First().Media);
+        vm.OfferPostPlay(series.Versions.OrderBy(v => v.Episode).First().Media, 1);
         check(vm.PostPlay is null, "no prompt while the series has a later episode");
-        vm.OfferPostPlay(series.Versions.OrderBy(v => v.Episode).Last().Media);
+        vm.OfferPostPlay(series.Versions.OrderBy(v => v.Episode).Last().Media, 1);
         check(vm.PostPlay?.TitleId == series.Id, "the last available episode asks for a thumb");
         vm.PostPlay!.DismissCommand.Execute(null);
-        vm.OfferPostPlay(film.Versions[0].Media);
+        vm.OfferPostPlay(film.Versions[0].Media, 0.69);
+        check(vm.PostPlay is null, "no prompt when under 70% of the runtime was played");
+        vm.OfferPostPlay(film.Versions[0].Media, 0.7);
         await pump(() => false, 300);
         var card = Named<Border>(window, "PostPlayCard")!;
         check(card.IsVisible && Named<TextBlock>(window, "PostPlayQuestion")!.Text == $"Did you like {film.DisplayName}?", "a finished movie asks for a thumb");
         Capture(window, output, "74-discovery-post-play.png");
+        // A folder where the temporary file goes makes the thumb save fail.
+        Directory.CreateDirectory(store.DiscoveryPath + ".tmp");
+        ClickAt(Named<Button>(Named<ThumbBar>(window, "PostPlayThumbs")!, "LikeButton")!);
+        await pump(() => false, 300);
+        check(vm.PostPlay is not null && card.IsVisible && Named<TextBlock>(window, "PostPlayError")!.IsEffectivelyVisible
+            && MyraThumbs.Chosen(store.Personal, film.Id) is null, "a failed thumb save keeps the card and shows an error");
+        Directory.Delete(store.DiscoveryPath + ".tmp");
+        store.ClearError();
         ClickAt(Named<Button>(Named<ThumbBar>(window, "PostPlayThumbs")!, "LikeButton")!);
         check(store.Personal.Thumbs?.GetValueOrDefault(film.Id) == "up" && vm.PostPlay is null && !card.IsVisible, "a post-play thumb is saved and closes the card");
         store.SetThumb(film.Id, null);

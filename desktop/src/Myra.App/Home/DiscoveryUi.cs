@@ -26,7 +26,7 @@ public static class TitleFacts
     public static string Facts(EntertainmentTitle title)
     {
         var facts = new List<string>();
-        facts.Add(title.Year ?? (title.Kind == EntertainmentKind.Series ? "Series" : "Movie"));
+        facts.Add(DiscoveryEngine.ReleaseYear(title)?.ToString(CultureInfo.InvariantCulture) ?? (title.Kind == EntertainmentKind.Series ? "Series" : "Movie"));
         if (AiContext.Runtime(title) is { } minutes) facts.Add(MyraRecommender.Duration(minutes));
         if (title.Metadata is { Genres.Count: > 0 } metadata) facts.Add(string.Join(", ", metadata.Genres.Take(3)));
         return string.Join(" · ", facts);
@@ -93,10 +93,14 @@ public sealed partial class PostPlayViewModel : ObservableObject
         Question = $"Did you like {title.DisplayName}?";
         Thumbs = new ThumbsViewModel(() => MyraThumbs.Chosen(store.Personal, title.Id), thumb =>
         {
-            store.SetThumb(title.Id, thumb);
-            close();
+            // A failed save keeps the card, so the thumb can be chosen again.
+            if (store.SetThumb(title.Id, thumb)) close();
+            else Error = "Your rating was not saved. " + store.ErrorMessage;
         });
     }
+
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasError))] private string _error = "";
+    public bool HasError => Error.Length > 0;
 
     public string TitleId { get; }
     public string Question { get; }

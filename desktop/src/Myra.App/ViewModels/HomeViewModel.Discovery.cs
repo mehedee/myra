@@ -46,8 +46,9 @@ public sealed partial class HomeViewModel
     }
 
     /// Null until the first ranking is ready, so card bindings never build an engine on the UI thread.
-    public int? Match(EntertainmentTitle title) => _engine?.Match(title);
-    public string Reason(EntertainmentTitle title) => _engine?.Reason(title) ?? "";
+    /// Both read scores ranked in the background and never compute one.
+    public int? Match(EntertainmentTitle title) => _engine?.CachedMatch(title);
+    public string Reason(EntertainmentTitle title) => _engine?.CachedReason(title) ?? "";
     public MyraThumb? ThumbOf(string titleId) => MyraThumbs.Effective(Store.Personal, titleId);
 
     public void SetThumb(string titleId, MyraThumb? thumb)
@@ -76,8 +77,10 @@ public sealed partial class HomeViewModel
         if (MoodShelf is { } mood)
             foreach (var card in mood.Cards) card.RefreshInsight();
         Tonight.RefreshInsight();
-        Browse?.Refresh(engine, library);
+        Browse?.Refresh(engine);
     }
+
+    partial void OnBrowseChanged(BrowseViewModel? oldValue, BrowseViewModel? newValue) => oldValue?.Cancel();
 
     /// The rows that are not hidden, as shelves. Called off the UI thread.
     private List<HomeShelfCards> DiscoveryCards(
@@ -98,13 +101,13 @@ public sealed partial class HomeViewModel
 
     // ---------- See All ----------
 
-    /// Every title behind a row: recommendation rows are not cut to the row length here.
-    private IReadOnlyList<EntertainmentTitle> AllTitles(HomeShelfViewModel shelf)
+    /// Every title behind a row, read again after each change: recommendation rows are not cut to the row
+    /// length here.
+    private IReadOnlyList<EntertainmentTitle> AllTitles(string key, DiscoveryEngine engine)
     {
-        const string prefix = "discovery:";
-        if (!shelf.Key.StartsWith(prefix, StringComparison.Ordinal)) return shelf.Titles;
-        var id = shelf.Key[prefix.Length..];
-        var engine = Engine;
+        if (!key.StartsWith(DiscoveryPrefix, StringComparison.Ordinal))
+            return (key == "mood" ? MoodShelf : Shelves.Concat(PersonalShelves).FirstOrDefault(s => s.Key == key))?.Titles ?? [];
+        var id = key[DiscoveryPrefix.Length..];
         var pool = Filtered.Where(t => !engine.IsExcluded(t.Id)).ToList();
         if (id == "topPicks") return pool;
         if (id == "shortOnTime") return pool.Where(t => DiscoveryEngine.EffectiveRuntime(t) <= DiscoveryEngine.ShortOnTimeMinutes).ToList();
@@ -113,20 +116,22 @@ public sealed partial class HomeViewModel
             return engine.Filter(pool, new DiscoveryFilter { Genres = [value] });
         return _engineLibrary.FirstOrDefault(t => t.Id == value) is { } seed
             ? pool.Where(t => t.Id != seed.Id && engine.Similarity(seed, t) >= 0.20).ToList()
-            : shelf.Titles;
+            : [];
     }
 
+    private const string DiscoveryPrefix = "discovery:";
+
     [RelayCommand]
-    private void SeeAll(HomeShelfViewModel shelf) => OpenBrowse(shelf.Key, shelf.Name, AllTitles(shelf));
+    private void SeeAll(HomeShelfViewModel shelf) => OpenBrowse(shelf.Key, shelf.Name, engine => AllTitles(shelf.Key, engine));
 
     /// More Like This: local similarity, nothing leaves the machine.
     public void ShowSimilar(EntertainmentTitle title) =>
-        OpenBrowse("similar", "More Like " + title.DisplayName, Engine.MoreLikeThis(title.Id));
+        OpenBrowse("similar", "More Like " + title.DisplayName, engine => engine.MoreLikeThis(title.Id));
 
-    private void OpenBrowse(string key, string name, IReadOnlyList<EntertainmentTitle> titles)
+    private void OpenBrowse(string key, string name, Func<DiscoveryEngine, IReadOnlyList<EntertainmentTitle>> titles)
     {
         _main.Section = ShellSection.Home;
-        Browse = new BrowseViewModel(this, _main.Services.Store, key, name, titles, Engine, Store.Personal);
+        Browse = new BrowseViewModel(this, _main.Services.Store, key, name, titles, Engine);
     }
 
     [RelayCommand] private void CloseBrowse() => Browse = null;

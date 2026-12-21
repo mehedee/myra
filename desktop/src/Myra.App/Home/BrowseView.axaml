@@ -39,6 +39,8 @@
         </Button>
         <CheckBox Content="Unwatched only" IsChecked="{Binding UnwatchedOnly}" x:Name="UnwatchedBox" />
         <Button Classes="link" Content="Clear filters" Command="{Binding ClearFiltersCommand}" x:Name="ClearFiltersButton" VerticalAlignment="Center" />
+        <TextBlock x:Name="SortingText" Text="Ranking…" IsVisible="{Binding IsSorting}" VerticalAlignment="Center"
+                   Foreground="{DynamicResource MyraText2Brush}" />
       </WrapPanel>
     </StackPanel>
     <ScrollViewer HorizontalScrollBarVisibility="Disabled">

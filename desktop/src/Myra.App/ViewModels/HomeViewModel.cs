@@ -306,6 +306,8 @@ public sealed partial class HomeViewModel : ObservableObject
             var now = DateTimeOffset.Now;
             var engine = new DiscoveryEngine(catalogue, personal, now, DiscoveryEngine.EpochDay(now));
             var rows = engine.Rows(pool: filtered, cancellationToken: cancellationToken);
+            // Watched and hidden titles too: cards, Details and See All only read scores on the UI thread.
+            engine.Score(catalogue, cancellationToken);
             var cards = DiscoveryCards(rows, personal, newEpisodes);
             Dispatcher.UIThread.Post(() =>
             {
@@ -421,6 +423,8 @@ public sealed partial class HomeViewModel : ObservableObject
             ShowMoodShelf(prepared.MoodCards);
         }
         Tonight.Update(_tonight);
+        // A See All page of a Home shelf follows it now; a recommendation page waits for the new ranking.
+        if (Browse is { IsDiscovery: false } browse) browse.Refresh();
     }
 
     private void ShowMoodShelf(HomeShelfCards? cards)
@@ -739,7 +743,7 @@ public sealed class HomeCardViewModel : ObservableObject, IHomeTitleItem
             title.DisplayName,
             title.PosterUrl,
             series,
-            string.Join(" · ", new[] { title.Year ?? (series ? "Series" : "Movie"), title.Metadata?.Genres.FirstOrDefault() }.Where(s => !string.IsNullOrEmpty(s))),
+            string.Join(" · ", new[] { DiscoveryEngine.ReleaseYear(title)?.ToString(CultureInfo.InvariantCulture) ?? (series ? "Series" : "Movie"), title.Metadata?.Genres.FirstOrDefault() }.Where(s => !string.IsNullOrEmpty(s))),
             rated,
             title.Metadata?.Rating.ToString("0.0", CultureInfo.CurrentCulture) ?? "",
             $"TMDB rating from {title.Metadata?.VoteCount ?? 0} votes",

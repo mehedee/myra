@@ -36,8 +36,9 @@ public sealed partial class BrowseViewModel : ObservableObject
     private readonly HomeViewModel _home;
     private readonly AppStore _store;
     private readonly string _key;
-    private readonly EntertainmentPersonalData _personal;
+    private readonly Func<DiscoveryEngine, IReadOnlyList<EntertainmentTitle>> _source;
     private IReadOnlyList<EntertainmentTitle> _titles;
+    private CancellationTokenSource? _sorting;
     private DiscoveryEngine _engine;
     private IReadOnlyList<EntertainmentTitle> _results = [];
     private readonly Facet _kinds, _genres, _languages, _qualities, _sources;
@@ -45,13 +46,13 @@ public sealed partial class BrowseViewModel : ObservableObject
     private bool _loading = true;
 
     public BrowseViewModel(HomeViewModel home, AppStore store, string key, string heading,
-        IReadOnlyList<EntertainmentTitle> titles, DiscoveryEngine engine, EntertainmentPersonalData personal)
+        Func<DiscoveryEngine, IReadOnlyList<EntertainmentTitle>> source, DiscoveryEngine engine)
     {
         _home = home;
         _store = store;
         _key = key;
-        _personal = personal;
-        _titles = titles;
+        _source = source;
+        var titles = _titles = source(engine);
         _engine = engine;
         Heading = heading;
         _kinds = Make("Kind", [nameof(EntertainmentKind.Movie), nameof(EntertainmentKind.Series)]);
@@ -76,6 +77,7 @@ public sealed partial class BrowseViewModel : ObservableObject
             .Select(v => new FacetOption(v, v, OnFilterChanged)).ToList());
 
     public string Heading { get; }
+    internal bool IsDiscovery => _key.StartsWith("discovery:", StringComparison.Ordinal);
     public IReadOnlyList<SortChoice> SortChoices { get; } =
     [
         new(DiscoverySortKey.Recommended, "Recommended"), new(DiscoverySortKey.Match, "Match"),
@@ -130,9 +132,13 @@ public sealed partial class BrowseViewModel : ObservableObject
     {
         if (_loading || Sort is null) return;
         _store.Settings.BrowseSorts[_key] = Sort.Key + (IsReversed ? "-" : "");
-        _store.Save();
+        // The new order first: a slow or failing settings write never holds it back.
         OnFilterChanged();
+        SettingsSave = _store.SaveInBackground();
     }
+
+    /// The last write of the remembered sort. It never faults (for checks).
+    public Task SettingsSave { get; private set; } = Task.CompletedTask;
 
     private void OnFilterChanged()
     {
@@ -141,22 +147,74 @@ public sealed partial class BrowseViewModel : ObservableObject
         Apply();
     }
 
-    /// The ranking was rebuilt (thumbs, watched, metadata): keep the page, the filters and the sort.
-    internal void Refresh(DiscoveryEngine engine, IReadOnlyList<EntertainmentTitle> library)
+    /// The library, the personal data or the ranking changed: read the titles again and keep the page,
+    /// the filters and the sort.
+    internal void Refresh(DiscoveryEngine? engine = null)
     {
-        _engine = engine;
-        var current = library.ToDictionary(t => t.Id);
-        _titles = _titles.Select(t => current.GetValueOrDefault(t.Id)).OfType<EntertainmentTitle>().ToList();
+        _engine = engine ?? _engine;
+        _titles = _source(_engine);
         Apply();
     }
 
+    /// Scores are never computed here, on the UI thread. Until they are ready the previous order stays.
     private void Apply()
     {
         if (Sort is null) return;
+        Cancel();
         var filtered = _engine.Filter(_titles, Filter);
+        var (engine, key, reverse) = (_engine, Sort.Key, IsReversed);
         // More Like This arrives ordered by similarity; that is its recommended order.
-        _results = _key == "similar" && Sort.Key == DiscoverySortKey.Recommended && !IsReversed
-            ? filtered : _engine.Sort(filtered, Sort.Key, IsReversed);
+        if (_key == "similar" && key == DiscoverySortKey.Recommended)
+            Publish(reverse ? filtered.Reverse().ToList() : filtered);
+        else if (key is not (DiscoverySortKey.Recommended or DiscoverySortKey.Match) || engine.IsScored(filtered))
+            Publish(engine.Sort(filtered, key, reverse));
+        else
+        {
+            var waiting = filtered.ToDictionary(t => t.Id);
+            var previous = _results.Select(t => waiting.Remove(t.Id, out var current) ? current : null).OfType<EntertainmentTitle>().ToList();
+            Publish([.. previous, .. filtered.Where(t => waiting.ContainsKey(t.Id))]);
+            var cancellation = _sorting = new CancellationTokenSource();
+            IsSorting = true;
+            Sorting = SortAsync(engine, filtered, key, reverse, cancellation.Token);
+        }
+    }
+
+    /// A newer ranking or order is on the way (for the busy text).
+    [ObservableProperty] private bool _isSorting;
+
+    /// The background sort in progress (for checks).
+    public Task Sorting { get; private set; } = Task.CompletedTask;
+
+    private async Task SortAsync(
+        DiscoveryEngine engine, IReadOnlyList<EntertainmentTitle> titles, DiscoverySortKey key, bool reverse, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var sorted = await Task.Run(() =>
+            {
+                engine.Score(titles, cancellationToken);
+                return engine.Sort(titles, key, reverse);
+            }, cancellationToken);
+            if (cancellationToken.IsCancellationRequested) return;
+            IsSorting = false;
+            Publish(sorted);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    /// Stops a background sort: a newer one replaces it, or the page closed.
+    internal void Cancel()
+    {
+        _sorting?.Cancel();
+        _sorting = null;
+        IsSorting = false;
+    }
+
+    private void Publish(IReadOnlyList<EntertainmentTitle> results)
+    {
+        _results = results;
         Fill();
         OnPropertyChanged(nameof(CountText));
         OnPropertyChanged(nameof(IsEmpty));
@@ -169,9 +227,16 @@ public sealed partial class BrowseViewModel : ObservableObject
     private void Fill()
     {
         var wanted = _results.Take(_shown).Select(_home.CreateCard).ToList();
+        // Cards follow their title, so removing one leaves the others (and the scroll position) in place.
+        var ids = wanted.Select(c => c.Title.Id).ToHashSet();
+        for (var i = Cards.Count - 1; i >= 0; i--)
+            if (!ids.Contains(Cards[i].Title.Id)) Cards.RemoveAt(i);
         for (var i = 0; i < wanted.Count; i++)
         {
-            if (i >= Cards.Count) Cards.Add(wanted[i]);
+            var at = i;
+            while (at < Cards.Count && Cards[at].Title.Id != wanted[i].Title.Id) at++;
+            if (at < Cards.Count && at != i) Cards.Move(at, i);
+            if (at >= Cards.Count) Cards.Insert(i, wanted[i]);
             else if (Cards[i].ShowsSameAs(wanted[i]))
             {
                 Cards[i].Title = wanted[i].Title;

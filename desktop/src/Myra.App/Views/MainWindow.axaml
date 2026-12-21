@@ -83,11 +83,15 @@
     <Border x:Name="PostPlayCard" IsVisible="{Binding PostPlay, Converter={x:Static ObjectConverters.IsNotNull}}" HorizontalAlignment="Right"
             Margin="10,6" Padding="14,8" CornerRadius="10" Background="{DynamicResource MyraContentBrush}"
             BorderBrush="{DynamicResource MyraLineBrush}" BorderThickness="1">
-      <StackPanel Orientation="Horizontal" Spacing="12" DataContext="{Binding PostPlay}" x:DataType="home:PostPlayViewModel">
+      <StackPanel Spacing="4" DataContext="{Binding PostPlay}" x:DataType="home:PostPlayViewModel">
+      <StackPanel Orientation="Horizontal" Spacing="12">
         <TextBlock x:Name="PostPlayQuestion" Text="{Binding Question}" FontWeight="SemiBold" VerticalAlignment="Center"
                    MaxWidth="420" TextTrimming="CharacterEllipsis" />
         <home:ThumbBar x:Name="PostPlayThumbs" DataContext="{Binding Thumbs}" />
         <Button x:Name="PostPlayDismiss" Content="Dismiss" Command="{Binding DismissCommand}" />
+      </StackPanel>
+        <TextBlock x:Name="PostPlayError" Text="{Binding Error}" IsVisible="{Binding HasError}" FontSize="12"
+                   MaxWidth="620" TextWrapping="Wrap" Foreground="#FF453A" />
       </StackPanel>
     </Border>
 
