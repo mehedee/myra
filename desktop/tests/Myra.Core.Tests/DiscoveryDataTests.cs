@@ -362,3 +362,18 @@ public class DiscoveryDataTests
         Assert.Null(TrailerLink.WebUrl("short"));
     }
 }
+
+public class BrowseSortSettingsTests
+{
+    [Fact]
+    public void BrowseSortsSurviveSaveAndLoadAndDefaultToEmpty()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "myra-browse-" + Guid.NewGuid().ToString("N"), "Myra.json");
+        var store = AppStore.Load(path);
+        Assert.Empty(store.Settings.BrowseSorts);
+        store.Settings.BrowseSorts["discovery:topPicks"] = "Runtime-";
+        store.Save();
+        Assert.Equal("Runtime-", AppStore.Load(path).Settings.BrowseSorts["discovery:topPicks"]);
+        Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+    }
+}
