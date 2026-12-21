@@ -2,9 +2,9 @@ package com.mehedee.myra.tv.core.recommend
 
 import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.Kind
-import com.mehedee.myra.tv.core.RecommendationFeedback
 import com.mehedee.myra.tv.core.home.IdSet
 import com.mehedee.myra.tv.core.home.TitleRecord
+import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.floor
@@ -28,6 +28,8 @@ class Discovery(
   val now: Long,
   /** The local evening's epoch day; null leaves the jitter term out. */
   private val jitterSeed: Long? = null,
+  /** Where 5 in the morning is, for "Not tonight". */
+  zone: ZoneId = ZoneId.systemDefault(),
   /** Called inside the long loops; throws to give up, as `Job.ensureActive` does. */
   private val checkCancelled: () -> Unit = {},
 ) {
@@ -43,14 +45,20 @@ class Discovery(
   val watched: Set<String> =
     HashSet(personal.watched).also { set -> for (r in this.records) if (r.completed) set.add(r.id) }
 
-  /** "Not tonight" titles of the last 18 hours. */
-  val dismissed: Set<String> = personal.recommendationFeedback?.dismissed.orEmpty()
-    .filterValues { now - it.epochMillis < RecommendationFeedback.DISMISSAL_SECONDS * 1000 }.keys
+  /** "Not tonight" titles: for 18 hours, and at least until the next 5 in the morning. */
+  val dismissed: Set<String> = personal.recommendationFeedback?.activeDismissals(now, zone).orEmpty()
 
   fun thumb(id: String): Thumb? = thumbs[id]
 
   fun isExcluded(record: TitleRecord): Boolean =
     record.id in watched || thumbs[record.id] == Thumb.DOWN || record.id in dismissed
+
+  /** [filmKey]s with an excluded release: another release of that film is that film too. */
+  fun excludedFilms(): Set<String> = records.filter(::isExcluded).mapNotNullTo(HashSet(), ::filmKey)
+
+  /** [filmKey]s with a release thumbed down or dismissed; watched alone does not count. */
+  fun turnedDownFilms(): Set<String> =
+    records.filter { thumbs[it.id] == Thumb.DOWN || it.id in dismissed }.mapNotNullTo(HashSet(), ::filmKey)
 
   fun effectiveRuntime(record: TitleRecord): Int = Companion.effectiveRuntime(record)
 
@@ -289,6 +297,10 @@ class Discovery(
     private const val RECENCY_DAYS = 180.0
     private const val NEW_MILLIS = 14 * 86_400_000L
 
+    /** The TMDB film or show of a record, which its other releases share; null without a match. */
+    fun filmKey(record: TitleRecord): String? =
+      record.providerId.takeIf { it > 0 }?.let { "${record.kind.id}|$it" }
+
     fun titleKey(record: TitleRecord): String = record.displayName.lowercase(Locale.ROOT)
 
     /** The TMDB runtime, else an estimate, so that no title is dropped for an unknown one. */
@@ -307,22 +319,34 @@ class Discovery(
       return if (union == 0) 0.0 else shared.toDouble() / union
     }
 
-    private fun overlap(a: IdSet, b: IdSet): Double =
-      if (a.size == 0 || b.size == 0) 0.0 else a.shared(b).toDouble() / minOf(a.size, b.size)
+    private fun overlap(shared: Int, a: Int, b: Int): Double =
+      if (a == 0 || b == 0) 0.0 else shared.toDouble() / minOf(a, b)
 
     /** 0 to 1. The TMDB bonus reads [a]'s lists, so the order matters. */
     fun similarity(a: TitleRecord, b: TitleRecord): Double {
+      val x = a.facts
+      val y = b.facts
+      return similarity(
+        a, b, x.keywords.shared(y.keywords), x.cast.shared(y.cast), x.directors.shared(y.directors),
+        b.providerId in x.related,
+      )
+    }
+
+    /** [similarity] with the shared counts already known; [related] is whether [a] lists [b]. */
+    internal fun similarity(
+      a: TitleRecord, b: TitleRecord, keywords: Int, cast: Int, directors: Int, related: Boolean,
+    ): Double {
       if (a.id == b.id) return 1.0
       var genres = 0
       for (genre in a.genres) if (genre in b.genres) genres++
       val x = a.facts
       val y = b.facts
       var score = 0.35 * jaccard(genres, a.genres.size, b.genres.size)
-      score += 0.30 * jaccard(x.keywords.shared(y.keywords), x.keywords.size, y.keywords.size)
-      score += 0.15 * overlap(x.cast, y.cast)
-      score += 0.10 * overlap(x.directors, y.directors)
+      score += 0.30 * jaccard(keywords, x.keywords.size, y.keywords.size)
+      score += 0.15 * overlap(cast, x.cast.size, y.cast.size)
+      score += 0.10 * overlap(directors, x.directors.size, y.directors.size)
       // TMDB ids are only unique within a kind.
-      if (a.hasMetadata && b.hasMetadata && a.kind == b.kind && b.providerId in x.related) score += TMDB_BONUS
+      if (related && a.hasMetadata && b.hasMetadata && a.kind == b.kind) score += TMDB_BONUS
       return minOf(score, 1.0)
     }
 

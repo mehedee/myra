@@ -63,6 +63,44 @@ class DiscoveryScaleTest {
     assertTrue("$millis ms", millis < 20_000)
   }
 
+  /** The worst case of the index: one keyword on every title, so every posting list is long. */
+  @Test fun aKeywordSharedByEveryTitleStaysQuick() {
+    val base = records.first()
+    val all = (1..17_000).map {
+      base.copy(
+        id = "s$it", providerId = it, genres = listOf(genres[it % genres.size]),
+        facts = DiscoveryFacts(keywords = IdSet.of(listOf(1))),
+      )
+    }
+    val watched = EntertainmentPersonalData(watched = (1..2_000).map { "s$it" }.toSet())
+    val start = System.nanoTime()
+    val discovery = Discovery(all, watched, 0)
+    for (record in all) discovery.closest(record)
+    val millis = (System.nanoTime() - start) / 1_000_000
+    println("Shared keyword, 17000 titles and 2000 positives: $millis ms")
+    assertEquals("s1", discovery.closest(all[8]).title?.id)
+    assertTrue("$millis ms", millis < 30_000)
+  }
+
+  @Test fun aLongPostingListIsCancelledInside() {
+    var cancelled = false
+    val positives = (1..5_000).map {
+      records.first().copy(id = "p$it", facts = DiscoveryFacts(keywords = IdSet.of(listOf(1))))
+    }
+    var checks = 0
+    val index = SimilarityIndex(positives) {
+      if (cancelled) {
+        checks++
+        throw IllegalStateException()
+      }
+    }
+    cancelled = true
+    assertThrows(IllegalStateException::class.java) {
+      index.closest(records.first().copy(id = "c", facts = DiscoveryFacts(keywords = IdSet.of(listOf(1)))))
+    }
+    assertEquals(1, checks)
+  }
+
   @Test fun aCancelledPassStops() {
     var calls = 0
     assertThrows(IllegalStateException::class.java) {

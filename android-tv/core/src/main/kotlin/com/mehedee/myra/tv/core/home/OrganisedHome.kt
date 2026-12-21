@@ -2,6 +2,7 @@ package com.mehedee.myra.tv.core.home
 
 import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.HomeCategoryPreferences
+import com.mehedee.myra.tv.core.recommend.Discovery
 import com.mehedee.myra.tv.core.recommend.MyraRecommender
 import com.mehedee.myra.tv.core.recommend.MyraViewingContext
 import java.time.Instant
@@ -166,6 +167,7 @@ class HomeShelves(
 ) {
   /** Every title once, World ones too; only Continue Watching and Watchlist show those. */
   private val unique = deduplicate(records)
+  private val releases = records
   /** Titles Home may show: no World-language title, and nothing the filters hide. */
   private val homeTitles = unique.filterNot { it.isWorld }
   private val visible = homeTitles.filterNot(filters::hides)
@@ -238,12 +240,22 @@ class HomeShelves(
   fun suitsHero(record: TitleRecord): Boolean =
     playable(record) && record.hasBackdrop && record.shelfRating >= HERO_RATING
 
-  private fun allowed(id: String, context: MyraViewingContext) = id !in context.dismissed && id !in context.disliked
+  private var excluded: Pair<MyraViewingContext, Set<String>>? = null
+
+  /** Films watched, thumbed down or dismissed in any of their releases, not only in the best one. */
+  private fun excludedFilms(context: MyraViewingContext): Set<String> =
+    excluded?.takeIf { it.first === context }?.second
+      ?: Discovery(releases, personal, context.now, zone = context.zone).excludedFilms()
+        .also { excluded = context to it }
+
+  private fun allowed(record: TitleRecord, context: MyraViewingContext) =
+    record.id !in context.dismissed && record.id !in context.disliked &&
+      Discovery.filmKey(record) !in excludedFilms(context)
 
   /** Whether an earlier pick may still headline; [needsDetails] is false without a TMDB token. */
   fun stillSuitsHero(id: String, context: MyraViewingContext, needsDetails: Boolean): Boolean {
     val record = suggestibleById[id] ?: return false
-    return allowed(id, context) && if (needsDetails) suitsHero(record) else playable(record)
+    return allowed(record, context) && if (needsDetails) suitsHero(record) else playable(record)
   }
 
   /** Without a token there are no ratings or backdrops, so the newest title stands in. */
@@ -252,9 +264,11 @@ class HomeShelves(
 
   /** Tonight's pick for the hero, or null when nothing qualifies. */
   fun hero(context: MyraViewingContext): String? {
+    val excluded = excludedFilms(context)
     fun pick(context: MyraViewingContext) =
-      MyraRecommender.recommend(unique, personal, context, 1) { it.id in suggestibleById && suitsHero(it) }
-        .firstOrNull()?.id
+      MyraRecommender.recommend(unique, personal, context, 1) {
+        it.id in suggestibleById && suitsHero(it) && Discovery.filmKey(it) !in excluded
+      }.firstOrNull()?.id
     // A short evening must not leave the hero empty.
     return pick(context) ?: pick(context.copy(availableMinutes = TitleRecord.MAXIMUM_MINUTES))
   }

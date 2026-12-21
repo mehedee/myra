@@ -459,6 +459,38 @@ class RepositoryLibraryTest {
     assertNotNull(again.last().hero)
   }
 
+  /** Two releases of one film: what was said about the other one holds for the best one too. */
+  @Test fun picksLeaveOutAFilmTurnedDownInAnyRelease() = runTest {
+    fun release(id: String, file: String) = rated("Harbour", 9.0, file = file).let { it.copy(id = id) }
+    val now = 1_700_000_000_000 // 14 November 2023, 22:13 UTC
+    val data = FakeData(
+      listOf(release("movie|harbour|2020", "Harbour.2020.1080p.mkv"), release("movie|harbour|old", "Harbour.2020.480p.mkv"), rated("Cove", 7.5)),
+    )
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val library = RepositoryLibrary(
+      data, File(folder, "home.json"), folder, scope = backgroundScope, io = dispatcher, compute = dispatcher,
+      clock = { now }, zone = { ZoneId.of("UTC") },
+    )
+    val picks = record(library.pick(null, emptySet()))
+    settle()
+    assertEquals("movie|harbour|2020", picks.last()!!.card.id)
+    val other = "movie|harbour|old"
+    for (said in listOf(
+      EntertainmentPersonalData(watched = setOf(other)),
+      EntertainmentPersonalData(thumbs = mapOf(other to "down")),
+      EntertainmentPersonalData(
+        recommendationFeedback = RecommendationFeedback(dismissed = mapOf(other to AppleDate.ofEpochMillis(now))),
+      ),
+    )) {
+      data.data.value = EntertainmentPersonalData()
+      settle()
+      assertEquals("movie|harbour|2020", picks.last()!!.card.id)
+      data.data.value = said
+      settle()
+      assertEquals("movie|cove|2020", picks.last()!!.card.id)
+    }
+  }
+
   @Test fun aLibraryWithATokenWaitsForDetailsBeforeItPicks() = runTest {
     val data = FakeData(films(3)).also { it.token = true }
     val feeds = record(library(data).home())

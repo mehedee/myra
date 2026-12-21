@@ -172,7 +172,7 @@ object MyraRecommender {
     eligible: (TitleRecord) -> Boolean = { true },
   ): List<MyraRecommendation> {
     if (limit <= 0) return emptyList()
-    val discovery = Discovery(records, personal, context.now)
+    val discovery = Discovery(records, personal, context.now, zone = context.zone)
     val budget = context.effectiveMinutes
     val part = context.dayPart
     val avoided = (context.avoidGenres + context.mood?.avoidedGenres.orEmpty()).map { it.lowercase() }.toSet()

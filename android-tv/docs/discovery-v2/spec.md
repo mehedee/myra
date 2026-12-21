@@ -45,6 +45,7 @@ All new fields are optional and decode as absent/empty from older caches.
 4. Migration is read-time only. Never rewrite, drop or merge `ratings`, `notes`, `liked`, `disliked`, `dismissed` or `schemaVersion`. Older apps ignore `thumbs` (Swift Codable and System.Text.Json ignore unknown keys; Kotlin uses `ignoreUnknownKeys = true`).
 5. Profile import merges `thumbs` per id: the current profile wins.
 6. **active dismissal**: `recommendationFeedback.dismissed[id]` with `now − dismissedAt < 18 h`.
+   TV rule (Android TV): the dismissal lasts until the later of 18 h after `dismissedAt` or the next 05:00 local time after `dismissedAt`. It applies everywhere: Home rows, mood picks, More Like This and the Pick screen.
 
 ## 3. Taste profile v2
 

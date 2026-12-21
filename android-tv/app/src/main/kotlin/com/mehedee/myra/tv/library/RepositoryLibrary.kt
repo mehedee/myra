@@ -531,18 +531,12 @@ class RepositoryLibrary(
     // A newer library or personal data cancels this pass.
     val job = currentCoroutineContext().job
     val day = LocalDate.parse(evening).toEpochDay()
-    val discovery = Discovery(records, personal, context.now, day) { job.ensureActive() }
+    val discovery = Discovery(records, personal, context.now, day, context.zone) { job.ensureActive() }
     // Another release of a film that was seen or turned down is that film too.
-    val seen = records.filter(discovery::isExcluded).mapNotNullTo(HashSet(), ::filmKey)
+    val seen = discovery.excludedFilms()
     val suggestible = shelves.suggestible.associateBy { it.id }
-    return discovery.rows {
-      // "Not tonight" lasts until 5 in the morning here, which can be longer than Discovery's 18 hours.
-      it.id in suggestible && it.id != hero && it.id !in context.dismissed && filmKey(it) !in seen
-    }
+    return discovery.rows { it.id in suggestible && it.id != hero && Discovery.filmKey(it) !in seen }
   }
-
-  private fun filmKey(record: TitleRecord): String? =
-    record.providerId.takeIf { it > 0 }?.let { "${record.kind.id}|$it" }
 
   /**
    * One pick per evening. It stays through every rebuild until 5 in the morning for as long as it
@@ -796,12 +790,16 @@ class RepositoryLibrary(
 
   private suspend fun similar(current: Catalogue, record: TitleRecord, personal: EntertainmentPersonalData): List<String> {
     val index = current.index
-    val own = filmKey(record)
+    val own = Discovery.filmKey(record)
     val job = currentCoroutineContext().job
-    val ids = Discovery(index.records, personal, clock()) { job.ensureActive() }
-      .moreLikeThis(record, SIMILAR * 2) { !it.isOnly3D && (own == null || filmKey(it) != own) }
+    val discovery = Discovery(index.records, personal, clock(), zone = zone()) { job.ensureActive() }
+    val turnedDown = discovery.turnedDownFilms()
+    val ids = discovery.moreLikeThis(record, SIMILAR * 2) {
+      val film = Discovery.filmKey(it)
+      !it.isOnly3D && (film == null || film != own && film !in turnedDown)
+    }
     // One release of each film.
-    return ids.distinctBy { id -> index.record(id)?.let(::filmKey) ?: id }.take(SIMILAR)
+    return ids.distinctBy { id -> index.record(id)?.let(Discovery::filmKey) ?: id }.take(SIMILAR)
   }
 
   /** The YouTube key of a title's trailer, a film or a series; null when it has none. */
@@ -864,9 +862,11 @@ class RepositoryLibrary(
       val context = MyraViewingContext.of(marks.personal, now, zone(), moodId?.let(MyraMood::fromId), seed, weekend)
       // Each title once, in its best release, and nothing that exists only in 3D.
       // World titles have their own page, so they are never suggested.
+      // Before the best release is chosen: a film seen or turned down in any release is out.
+      val out = Discovery(current.index.records, marks.personal, now, zone = context.zone).excludedFilms()
       val records = HomeShelves.deduplicate(current.index.records)
       val best = MyraRecommender.recommend(records, marks.personal, context, 1) {
-        !it.isOnly3D && !it.isWorld && it.id !in excluded
+        !it.isOnly3D && !it.isWorld && it.id !in excluded && Discovery.filmKey(it) !in out
       }.firstOrNull() ?: return@mapLatest null
       val card = cards(listOf(best.id), current, marks).firstOrNull() ?: return@mapLatest null
       Pick(card, best.reasons.first(), best.record.metadataRuntime ?: best.record.runtimeMinutes)

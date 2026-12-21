@@ -128,7 +128,7 @@ class DiscoveryGoldenTest {
   }
 
   private val records: List<TitleRecord> = TitleRecordFactory().let { factory -> titles.map { factory.record(it) } }
-  private val discovery = Discovery(records, personal, now)
+  private val discovery = Discovery(records, personal, now, zone = zone)
   private fun record(id: String) = records.first { it.id == id }
 
   private fun close(label: String, expected: Double, actual: Double) = assertEquals(label, expected, actual, TOLERANCE)
@@ -262,7 +262,7 @@ class DiscoveryGoldenTest {
     val reader = RecordReader(DataInputStream(ByteArrayInputStream(bytes.toByteArray())))
     val saved = records.map { reader.record() }
     assertEquals(records, saved)
-    assertEquals(discovery.rows(), Discovery(saved, personal, now).rows())
+    assertEquals(discovery.rows(), Discovery(saved, personal, now, zone = zone).rows())
   }
 
   /** Every top level member of the cases has a test above; a new one must get one too. */
