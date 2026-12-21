@@ -240,6 +240,11 @@ public sealed class DiscoveryService
         {
             id = corrected;
         }
+        else if (title.Metadata is { ProviderId: > 0 } known)
+        {
+            // A refresh keeps the existing match instead of searching by name again.
+            id = known.ProviderId;
+        }
         else
         {
             var query = new List<(string, string)> { ("query", title.Name), ("include_adult", "false") };
@@ -347,6 +352,9 @@ public sealed class MetadataException(MetadataErrorKind kind, string? reason = n
     public MetadataErrorKind Kind { get; } = kind;
 }
 
+public sealed record OmdbRating(
+    [property: JsonPropertyName("Source")] string? Source, [property: JsonPropertyName("Value")] string? Value);
+
 /// OMDb reply. "N/A" values are hidden by Available().
 public sealed record MovieMetadata
 {
@@ -368,7 +376,22 @@ public sealed record MovieMetadata
     [JsonPropertyName("Response")] public string? Response { get; init; }
     [JsonPropertyName("Error")] public string? Error { get; init; }
 
+    [JsonPropertyName("Ratings")] public List<OmdbRating?>? Ratings { get; init; }
+
     public static string? Available(string? value) => value is null or "" or "N/A" ? null : value;
+
+    private string? RatingFrom(string source) => Available(Ratings?.FirstOrDefault(r => r?.Source == source)?.Value);
+
+    /// IMDb score out of 10, from imdbRating or the Ratings entry ("8.8/10"). Null when absent.
+    public double? ImdbScore() =>
+        double.TryParse(Available(ImdbRating) ?? RatingFrom("Internet Movie Database")?.Split('/')[0],
+            NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var score) && score is >= 0 and <= 10 ? score : null;
+
+    /// The Rotten Tomatoes percentage ("87%"). Null when absent.
+    public int? RottenTomatoesPercent() =>
+        RatingFrom("Rotten Tomatoes") is { } value && value.EndsWith('%')
+        && int.TryParse(value[..^1], NumberStyles.None, CultureInfo.InvariantCulture, out var percent) && percent <= 100
+            ? percent : null;
 
     public const string License = "Online metadata is provided by OMDb under CC BY-NC 4.0 for personal noncommercial use.";
 }

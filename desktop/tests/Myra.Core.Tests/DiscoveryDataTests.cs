@@ -167,8 +167,189 @@ public class DiscoveryDataTests
         var merged = EntertainmentStore.Merge(current, incoming);
 
         Assert.Equal("up", merged.Thumbs!["a"]);
-        Assert.False(merged.Thumbs.ContainsKey("b"));
+        Assert.Equal("love", merged.Thumbs["b"]); // explicit beats the current legacy dislike
+        Assert.DoesNotContain("b", merged.RecommendationFeedback!.Disliked);
         Assert.Equal("love", merged.Thumbs["c"]);
+    }
+
+    /// What the version before Discovery v2 knew: it drops every other key when it saves.
+    private sealed class OldProfile
+    {
+        public int SchemaVersion { get; set; }
+        public HashSet<string> Watched { get; set; } = [];
+        public Dictionary<string, EntertainmentPlaybackRecord> History { get; set; } = [];
+        public MyraRecommendationFeedback? RecommendationFeedback { get; set; }
+    }
+
+    private static EntertainmentStore Open(string path) =>
+        new(() => throw new InvalidOperationException(), path, new InMemorySecretStore(), automaticEnrichment: false);
+
+    private static void RewriteAsOldVersion(string path, Action<OldProfile>? change = null)
+    {
+        var old = JsonSerializer.Deserialize<OldProfile>(File.ReadAllText(path), SwiftJson.Options)!;
+        change?.Invoke(old);
+        File.WriteAllText(path, JsonSerializer.Serialize(old, SwiftJson.Options));
+    }
+
+    [Fact]
+    public void ThumbsSurviveARollbackToAnOlderVersionAndTheOriginalProfileIsKept()
+    {
+        using var temp = new TemporaryDirectory();
+        var path = Path.Combine(temp.Path, "EntertainmentPersonal.json");
+        const string original = """{"schemaVersion":1,"ratings":{"r":5},"notes":{"r":"keep"}}""";
+        File.WriteAllText(path, original);
+        var store = Open(path);
+        Assert.False(File.Exists(path + EntertainmentStore.OriginalBackupSuffix));
+        store.SetThumb("a", MyraThumb.Love);
+        store.SetThumb("b", MyraThumb.Down);
+        store.SetThumb("c", MyraThumb.Up);
+        Assert.Equal(original, File.ReadAllText(path + EntertainmentStore.OriginalBackupSuffix));
+        Assert.DoesNotContain("thumbs", File.ReadAllText(path));
+        Assert.Contains("a", JsonSerializer.Deserialize<OldProfile>(File.ReadAllText(path), SwiftJson.Options)!.RecommendationFeedback!.Liked);
+
+        RewriteAsOldVersion(path);
+        var upgraded = Open(path);
+        Assert.Equal(("love", "down", "up"), (upgraded.Personal.Thumbs!["a"], upgraded.Personal.Thumbs["b"], upgraded.Personal.Thumbs["c"]));
+        Assert.Equal(5, upgraded.Personal.Ratings!["r"]);
+        Assert.Equal("keep", upgraded.Personal.Notes!["r"].GetString());
+        upgraded.ToggleWatched("x");
+        Assert.Equal(original, File.ReadAllText(path + EntertainmentStore.OriginalBackupSuffix));
+
+        // A change made in the older version wins over the saved thumb.
+        RewriteAsOldVersion(path, old =>
+        {
+            old.RecommendationFeedback!.Liked.Remove("a");
+            old.RecommendationFeedback.Disliked.Add("a");
+            old.RecommendationFeedback.Liked.Remove("c");
+        });
+        var changed = Open(path);
+        Assert.Equal(MyraThumb.Down, MyraThumbs.Effective(changed.Personal, "a"));
+        Assert.Equal(MyraThumb.Down, MyraThumbs.Effective(changed.Personal, "b"));
+        Assert.Null(MyraThumbs.Effective(changed.Personal, "c"));
+    }
+
+    [Fact]
+    public void ADamagedSidecarIsKeptAndTheProfileStaysUsable()
+    {
+        using var temp = new TemporaryDirectory();
+        var path = Path.Combine(temp.Path, "EntertainmentPersonal.json");
+        File.WriteAllText(Path.Combine(temp.Path, EntertainmentStore.DiscoveryFileName), "{broken");
+        var store = Open(path);
+        Assert.True(store.SetThumb("a", MyraThumb.Up));
+        Assert.Single(Directory.GetFiles(temp.Path, EntertainmentStore.DiscoveryFileName + ".corrupt-*"));
+    }
+
+    [Fact]
+    public void AnIncomingThumbBeatsACurrentLegacyLikeOrDislike()
+    {
+        var current = new EntertainmentPersonalData
+        {
+            Ratings = new() { ["stars"] = 5 },
+            RecommendationFeedback = new MyraRecommendationFeedback { Liked = ["liked"], Disliked = ["disliked"] },
+        };
+        var incoming = new EntertainmentPersonalData { Thumbs = new() { ["liked"] = "down", ["disliked"] = "love", ["stars"] = "down" } };
+
+        var merged = EntertainmentStore.Merge(current, incoming);
+
+        Assert.Equal(MyraThumb.Down, MyraThumbs.Effective(merged, "liked"));
+        Assert.Equal(MyraThumb.Love, MyraThumbs.Effective(merged, "disliked"));
+        Assert.Equal(MyraThumb.Down, MyraThumbs.Effective(merged, "stars"));
+        Assert.Equal(["disliked"], merged.RecommendationFeedback!.Liked);
+        Assert.Equal(["liked", "stars"], merged.RecommendationFeedback.Disliked.Order());
+    }
+
+    [Fact]
+    public async Task ARefreshUsesTheStoredIdAndAFailedTitleReturnsAfterADayWithoutAReload()
+    {
+        var secrets = new InMemorySecretStore();
+        secrets.Save(SecretNames.TmdbReadToken, "token");
+        var handler = new FakeHttpHandler(_ => Task.FromResult(FakeHttpHandler.Text(500, "")));
+        using var fixture = new StoreFixture(secrets, new DiscoveryService(handler.Client(), TimeSpan.Zero));
+        fixture.SetCatalogue([Title("Alpha.2020", file: "Alpha.2020.mkv", withMetadata: false)]);
+        var key = fixture.Store.Catalogue.Single().MetadataCacheKey();
+        fixture.Index.SaveMetadata(key, JsonSerializer.Serialize(new EntertainmentMetadata { ProviderId = 42, Title = "Alpha" }, SwiftJson.Options));
+        await fixture.Store.ReloadAsync();
+
+        await fixture.Store.EnrichAsync();
+        await fixture.Store.EnrichAsync(); // within the retry interval
+        Assert.Equal("/3/movie/42", Assert.Single(handler.Requests).Url.AbsolutePath);
+
+        using (var database = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + fixture.Index.Path))
+        {
+            database.Open();
+            using var age = database.CreateCommand();
+            age.CommandText = "UPDATE metadata SET fetched=fetched-90000 WHERE cache_key LIKE 'tmdb-attempt|%'";
+            Assert.Equal(1, age.ExecuteNonQuery());
+        }
+        await fixture.Store.EnrichAsync();
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData("8.8", "87%", 8.8, 87)]
+    [InlineData("N/A", "N/A", null, null)]
+    public async Task CachedOmdbRatingsReachMovieMetadataWithoutRequests(string imdb, string tomatoes, double? score, int? percent)
+    {
+        using var fixture = new StoreFixture();
+        fixture.SetCatalogue([Title("Alpha.2020", file: "Alpha.2020.mkv", withMetadata: false)]);
+        var key = fixture.Store.Catalogue.Single().MetadataCacheKey();
+        fixture.Index.SaveMetadata(key, JsonSerializer.Serialize(new EntertainmentMetadata { ProviderId = 42, Title = "Alpha" }, SwiftJson.Options));
+        fixture.Index.SaveMetadata(MediaIdentity.Parse("Alpha.2020.mkv").CacheKey,
+            $$"""{"Response":"True","imdbRating":"{{imdb}}","Ratings":[{"Source":"Rotten Tomatoes","Value":"{{tomatoes}}"}]}""");
+
+        await fixture.Store.ReloadAsync();
+
+        var metadata = fixture.Store.Catalogue.Single().Metadata!;
+        Assert.Equal(score, metadata.ImdbRating);
+        Assert.Equal(percent, metadata.RottenTomatoes);
+    }
+
+    [Fact]
+    public void TheJitterEveningEndsAtFive()
+    {
+        static ulong Day(int day, int hour, int minute = 0) =>
+            DiscoveryEngine.EpochDay(new DateTimeOffset(2026, 12, day, hour, minute, 0, TimeSpan.FromHours(6)));
+        Assert.Equal(Day(20, 23), Day(21, 4, 59));
+        Assert.Equal(Day(20, 23) + 1, Day(21, 5));
+    }
+
+    [Fact]
+    public void RowsForFiveThousandTitlesStayFastAndExact()
+    {
+        var random = new Random(7);
+        var genres = Enumerable.Range(0, 18).Select(i => "genre" + i).ToArray();
+        List<MetadataPerson> People(int count, int pool) =>
+            Enumerable.Range(0, count).Select(_ => new MetadataPerson(random.Next(pool), "p")).ToList();
+        var titles = Enumerable.Range(0, 5000).Select(i =>
+        {
+            var title = Title($"t{i:0000}", [genres[random.Next(18)], genres[random.Next(18)], genres[random.Next(18)]], 100);
+            return title with
+            {
+                Metadata = title.Metadata! with
+                {
+                    ProviderId = i + 1,
+                    Keywords = People(8, 1500).Select(p => new MetadataKeyword(p.Id, "k")).ToList(),
+                    Cast = People(8, 4000).Select(p => new MetadataCastMember(p.Id, "c")).ToList(),
+                    Directors = People(1, 800),
+                    TmdbRecommendationIds = Enumerable.Range(0, 20).Select(_ => random.Next(1, 5001)).ToList(),
+                },
+            };
+        }).ToList();
+        var personal = new EntertainmentPersonalData { Watched = [.. titles.Where((_, i) => i % 4 == 0).Select(t => t.Id)] };
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var engine = new DiscoveryEngine(titles, personal, DateTimeOffset.UnixEpoch);
+        var rows = engine.Rows();
+        watch.Stop();
+
+        Assert.NotEmpty(rows);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), $"rows took {watch.Elapsed}");
+        foreach (var title in titles.Where((_, i) => i % 25 == 0))
+            Assert.Equal(engine.ClosestPositiveByScan(title), engine.ClosestPositive(title));
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        Assert.ThrowsAny<OperationCanceledException>(() =>
+            new DiscoveryEngine(titles, personal, DateTimeOffset.UnixEpoch).Rows(cancellationToken: cancelled.Token));
     }
 
     [Fact]

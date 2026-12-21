@@ -397,6 +397,9 @@ public sealed partial class EntertainmentStore
             var token = _secrets.Read(SecretNames.TmdbReadToken).Trim();
             if (token.Length == 0) throw new DiscoveryException(DiscoveryErrorKind.MissingToken);
             var index = _index();
+            // Recomputed each run, so a failed title returns once its retry interval has passed.
+            var eligible = EntertainmentCatalogue.Eligible(index, Catalogue, Personal, DateTimeOffset.Now);
+            lock (_lock) _enrichmentIds = eligible;
             List<EntertainmentTitle> targets;
             // Titles without any metadata go first, so an upgrade's stale records never hold up new titles.
             lock (_lock)
@@ -411,6 +414,7 @@ public sealed partial class EntertainmentStore
                 try
                 {
                     var metadata = await _discovery.LookupAsync(target, correction, token, index, cancellationToken).ConfigureAwait(false);
+                    metadata = EntertainmentCatalogue.WithOmdbRatings(index, target, metadata);
                     lock (_lock)
                     {
                         _catalogue = _catalogue.Select(t => t.Id == target.Id ? t with { Metadata = metadata } : t).ToList();
