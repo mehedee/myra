@@ -27,6 +27,19 @@ public sealed partial class DiscoveryEngine
         public readonly HashSet<string> KeywordSet = [.. Keywords];
         public readonly HashSet<string> CastSet = [.. Cast];
         public readonly HashSet<string> DirectorSet = [.. Directors];
+        public HashSet<string>[] Sets => [GenreSet, KeywordSet, CastSet, DirectorSet];
+    }
+
+    /// Positive titles by shared feature, and by the TMDB IDs their recommendation lists name. A title with
+    /// none of these in common has similarity 0, so only the listed ones need a comparison.
+    private sealed class PositiveIndex(int count)
+    {
+        public readonly Dictionary<string, List<int>>[] Features = [new(), new(), new(), new()];
+        public readonly Dictionary<(EntertainmentKind, int), List<int>> Recommends = new();
+        public readonly int[] Shared = new int[count * 4];
+        public readonly bool[] Bonus = new bool[count];
+        public readonly bool[] Seen = new bool[count];
+        public readonly List<int> Touched = [];
     }
 
     private sealed record Playback(double Seconds, double Duration, DateTimeOffset Updated)
@@ -50,6 +63,9 @@ public sealed partial class DiscoveryEngine
     private readonly Dictionary<string, double> _directorAffinity;
     private readonly Dictionary<string, double> _scores = new(StringComparer.Ordinal);
     private readonly Dictionary<string, double> _ratings;
+    private readonly Dictionary<string, (EntertainmentTitle? Title, double Value)> _closest = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _reasons = new(StringComparer.Ordinal);
+    private PositiveIndex? _index;
 
     /// jitterSeed null turns jitter off. The extra sets are session feedback from a viewing context;
     /// an explicit thumb wins over them.
@@ -201,33 +217,111 @@ public sealed partial class DiscoveryEngine
         return count;
     }
 
-    private static double Jaccard(HashSet<string> a, HashSet<string> b)
-    {
-        var shared = Shared(a, b);
-        var union = a.Count + b.Count - shared;
-        return union == 0 ? 0 : (double)shared / union;
-    }
+    private static double Jaccard(int shared, int a, int b) => a + b - shared == 0 ? 0 : (double)shared / (a + b - shared);
 
-    private static double Overlap(HashSet<string> a, HashSet<string> b) =>
-        a.Count == 0 || b.Count == 0 ? 0 : (double)Shared(a, b) / Math.Min(a.Count, b.Count);
+    private static double Overlap(int shared, int a, int b) => a == 0 || b == 0 ? 0 : (double)shared / Math.Min(a, b);
+
+    /// The weighted sum, in the order of the shared spec.
+    private static double Combine(Features x, Features y, int genres, int keywords, int cast, int directors, bool bonus)
+    {
+        var sum = 0.35 * Jaccard(genres, x.GenreSet.Count, y.GenreSet.Count);
+        sum += 0.30 * Jaccard(keywords, x.KeywordSet.Count, y.KeywordSet.Count);
+        sum += 0.15 * Overlap(cast, x.CastSet.Count, y.CastSet.Count);
+        sum += 0.10 * Overlap(directors, x.DirectorSet.Count, y.DirectorSet.Count);
+        if (bonus) sum += 0.10;
+        return Math.Min(sum, 1);
+    }
 
     /// 0 to 1. Not symmetric: the bonus reads a's TMDB recommendation and similar lists.
     public double Similarity(EntertainmentTitle a, EntertainmentTitle b)
     {
         if (a.Id == b.Id) return 1;
         Features x = FeaturesFor(a), y = FeaturesFor(b);
-        var sum = 0.35 * Jaccard(x.GenreSet, y.GenreSet);
-        sum += 0.30 * Jaccard(x.KeywordSet, y.KeywordSet);
-        sum += 0.15 * Overlap(x.CastSet, y.CastSet);
-        sum += 0.10 * Overlap(x.DirectorSet, y.DirectorSet);
-        if (a.Metadata is { } first && b.Metadata is { } second && a.Kind == b.Kind
-            && (first.TmdbRecommendationIds.Contains(second.ProviderId) || first.TmdbSimilarIds.Contains(second.ProviderId)))
-            sum += 0.10;
-        return Math.Min(sum, 1);
+        var bonus = a.Metadata is { } first && b.Metadata is { } second && a.Kind == b.Kind
+            && (first.TmdbRecommendationIds.Contains(second.ProviderId) || first.TmdbSimilarIds.Contains(second.ProviderId));
+        return Combine(x, y, Shared(x.GenreSet, y.GenreSet), Shared(x.KeywordSet, y.KeywordSet),
+            Shared(x.CastSet, y.CastSet), Shared(x.DirectorSet, y.DirectorSet), bonus);
     }
 
-    /// The most similar positive title (ties: smaller ID) and its similarity.
-    private (EntertainmentTitle? Title, double Value) ClosestPositive(EntertainmentTitle title)
+    private PositiveIndex BuildIndex()
+    {
+        var index = new PositiveIndex(_positive.Length);
+        static void Add<TKey>(Dictionary<TKey, List<int>> map, TKey key, int position) where TKey : notnull
+        {
+            if (!map.TryGetValue(key, out var list)) map[key] = list = [];
+            list.Add(position);
+        }
+        for (var p = 0; p < _positive.Length; p++)
+        {
+            var title = _byId[_positive[p]];
+            var sets = _features[title.Id].Sets;
+            for (var family = 0; family < sets.Length; family++)
+                foreach (var feature in sets[family]) Add(index.Features[family], feature, p);
+            if (title.Metadata is { } m)
+                foreach (var id in m.TmdbRecommendationIds.Concat(m.TmdbSimilarIds).Distinct())
+                    Add(index.Recommends, (title.Kind, id), p);
+        }
+        return index;
+    }
+
+    /// The most similar positive title (ties: smaller ID) and its similarity. Computed once per title.
+    internal (EntertainmentTitle? Title, double Value) ClosestPositive(EntertainmentTitle title, CancellationToken cancellationToken = default)
+    {
+        if (_closest.TryGetValue(title.Id, out var cached)) return cached;
+        cancellationToken.ThrowIfCancellationRequested();
+        var index = _index ??= BuildIndex();
+        var features = FeaturesFor(title);
+        var sets = features.Sets;
+        var best = -1;
+        var value = 0.0;
+        try
+        {
+            void Touch(int p)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (index.Seen[p]) return;
+                index.Seen[p] = true;
+                index.Touched.Add(p);
+            }
+            for (var family = 0; family < sets.Length; family++)
+                foreach (var feature in sets[family])
+                    if (index.Features[family].TryGetValue(feature, out var sharing))
+                        foreach (var p in sharing)
+                        {
+                            Touch(p);
+                            index.Shared[p * 4 + family]++;
+                        }
+            if (title.Metadata is { } m && index.Recommends.TryGetValue((title.Kind, m.ProviderId), out var recommending))
+                foreach (var p in recommending)
+                {
+                    Touch(p);
+                    index.Bonus[p] = true;
+                }
+            foreach (var p in index.Touched)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var id = _positive[p];
+                if (id == title.Id) continue;
+                var shared = index.Shared.AsSpan(p * 4, 4);
+                var similarity = Combine(_features[id], features, shared[0], shared[1], shared[2], shared[3], index.Bonus[p]);
+                // _positive is in ID order, so the smaller position is the smaller ID.
+                if (similarity > value || (similarity == value && best >= 0 && p < best)) (best, value) = (p, similarity);
+            }
+        }
+        finally
+        {
+            foreach (var p in index.Touched)
+            {
+                index.Shared.AsSpan(p * 4, 4).Clear();
+                index.Bonus[p] = index.Seen[p] = false;
+            }
+            index.Touched.Clear();
+        }
+        return _closest[title.Id] = (best < 0 ? null : _byId[_positive[best]], value);
+    }
+
+    /// The same answer from a full scan; tests compare the two.
+    internal (EntertainmentTitle? Title, double Value) ClosestPositiveByScan(EntertainmentTitle title)
     {
         EntertainmentTitle? best = null;
         var value = 0.0;
@@ -242,12 +336,14 @@ public sealed partial class DiscoveryEngine
 
     // ---------- Score and match ----------
 
-    public double PersonalScore(EntertainmentTitle title)
+    public double PersonalScore(EntertainmentTitle title) => PersonalScore(title, default);
+
+    private double PersonalScore(EntertainmentTitle title, CancellationToken cancellationToken)
     {
         if (_scores.TryGetValue(title.Id, out var cached)) return cached;
         var recency = Math.Clamp(1 - (_now - title.LatestDiscovered).TotalSeconds / 86400 / 180, 0, 1);
         var score = 0.40 * ((Taste(title) + 1) / 2);
-        score += 0.30 * ClosestPositive(title).Value;
+        score += 0.30 * ClosestPositive(title, cancellationToken).Value;
         score += 0.20 * (WeightedRating(title) / 10);
         score += 0.10 * recency;
         if (_jitterSeed is { } seed) score += 0.05 * ((double)(Jitter(title.Id, seed) % 1000) / 1000);
@@ -270,9 +366,13 @@ public sealed partial class DiscoveryEngine
         return hash;
     }
 
-    /// The jitter seed for a local date: days since 1970-01-01.
-    public static ulong EpochDay(DateTimeOffset local) =>
-        (ulong)Math.Max(0, DateOnly.FromDateTime(local.DateTime).DayNumber - new DateOnly(1970, 1, 1).DayNumber);
+    /// The jitter seed for a local evening: days since 1970-01-01.
+    public static ulong EpochDay(DateTimeOffset local)
+    {
+        // An evening ends at 05:00 by the wall clock, as on Android.
+        var day = DateOnly.FromDateTime(local.DateTime).DayNumber - (local.Hour < 5 ? 1 : 0);
+        return (ulong)Math.Max(0, day - new DateOnly(1970, 1, 1).DayNumber);
+    }
 
     // ---------- Rows ----------
 
@@ -306,11 +406,7 @@ public sealed partial class DiscoveryEngine
     {
         var available = (pool ?? _library).Where(t => !IsExcluded(t.Id)).ToList();
         // Scoring is the slow part on a large library, so it can be cancelled title by title.
-        foreach (var title in available)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            PersonalScore(title);
-        }
+        foreach (var title in available) PersonalScore(title, cancellationToken);
         var used = new HashSet<string>(StringComparer.Ordinal);
         var rows = new List<DiscoveryRow>();
 
@@ -356,7 +452,10 @@ public sealed partial class DiscoveryEngine
     }
 
     /// One line for a card.
-    public string Reason(EntertainmentTitle title)
+    public string Reason(EntertainmentTitle title) =>
+        _reasons.TryGetValue(title.Id, out var reason) ? reason : _reasons[title.Id] = BuildReason(title);
+
+    private string BuildReason(EntertainmentTitle title)
     {
         var (closest, value) = ClosestPositive(title);
         if (closest is not null && value >= 0.30)

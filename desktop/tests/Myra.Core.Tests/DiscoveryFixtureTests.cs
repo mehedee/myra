@@ -149,6 +149,13 @@ public class DiscoveryFixtureTests
     }
 
     [Fact]
+    public void TheFeatureIndexFindsTheSameClosestTitleAsAFullScan()
+    {
+        var engine = Engine();
+        foreach (var title in Library) Assert.Equal(engine.ClosestPositiveByScan(title), engine.ClosestPositive(title));
+    }
+
+    [Fact]
     public void MoreLikeThis()
     {
         var engine = Engine();
