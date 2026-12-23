@@ -31,6 +31,8 @@ import com.mehedee.myra.tv.ui.model.VersionInfo
 import com.mehedee.myra.tv.ui.model.pickMoods
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import com.mehedee.myra.tv.ui.model.TitleInsight
+import com.mehedee.myra.tv.core.recommend.Thumb
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -512,6 +514,27 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
     }
   })
 
+  private val thumbs = MutableStateFlow(emptyMap<String, Thumb>())
+
+  override fun insight(titleId: String): Flow<TitleInsight?> = thumbs.map { picked ->
+    val card = byId[titleId] ?: return@map null
+    TitleInsight(
+      id = titleId, match = 95, reason = "You often watch science fiction", tagline = "Some journeys only go one way.",
+      overview = card.synopsis, certification = "PG-13", tmdbRating = card.score, year = card.year,
+      runtime = if (card.kind == TitleKind.Series) "44 min" else card.lengthLabel, genres = listOfNotNull(card.genre), directors = listOf("Ana Rahman"),
+      cast = listOf("Mira Sen", "Jon Hale", "Ravi Das"), hasTrailer = true, thumb = picked[titleId],
+    )
+  }
+
+  override suspend fun setThumb(titleId: String, thumb: Thumb?) =
+    thumbs.update { if (thumb == null) it - titleId else it + (titleId to thumb) }
+
+  override fun browseCount(kind: TitleKind, filter: BrowseFilter): Flow<Int?> = state.map { s ->
+    catalogue.count { (if (filter.world == null) filter.allKinds || it.kind == kind else worldOf(it) == filter.world) &&
+      (!filter.unwatchedOnly || it.id !in s.watched) && filter.values.all { (facet, value) -> it.value(facet) in value } &&
+      (filter.category == "All" || filter.category == "Other Languages" && it.language != "English" || it.genre == filter.category) }
+  }
+
   @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
   override fun browse(kind: TitleKind, filter: BrowseFilter) = state.flatMapLatest { s ->
     Pager(PagingConfig(pageSize = 12, initialLoadSize = 18, enablePlaceholders = false, maxSize = 48)) {
@@ -522,8 +545,8 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
           val start = if (params is LoadParams.Prepend) (offset - params.loadSize).coerceAtLeast(0) else offset
           val count = if (params is LoadParams.Prepend) offset - start else params.loadSize
           val results = catalogue.asSequence().filter { card ->
-            (if (filter.world == null) card.kind == kind else worldOf(card) == filter.world) && (!filter.unwatchedOnly || card.id !in s.watched) &&
-              filter.values.all { (facet, value) -> card.value(facet) == value } &&
+            (if (filter.world == null) filter.allKinds || card.kind == kind else worldOf(card) == filter.world) && (!filter.unwatchedOnly || card.id !in s.watched) &&
+              filter.values.all { (facet, value) -> card.value(facet) in value } &&
               when (filter.category) {
                 "All" -> true
                 "Other Languages" -> card.language != "English"

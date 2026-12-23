@@ -19,7 +19,7 @@ data class TitleRecord(
   val displayName: String,
   val traits: TitleTraits,
   val categories: HomeCategoryAssignment,
-  /** TMDB genres only, lowercased. */
+  /** TMDB genres only, trimmed and lowercased. */
   val genres: List<String>,
   /** TMDB language as stored. */
   val metadataLanguage: String?,
@@ -52,10 +52,22 @@ data class TitleRecord(
   val isOnly3D: Boolean = false,
   /** Audio and subtitle languages of the release that plays, the original language first. */
   val languages: AudioLanguages = AudioLanguages.NONE,
+  /** TMDB genre names as TMDB writes them, for row titles. */
+  val genreNames: List<String> = emptyList(),
+  /** TMDB release date, ISO; for a series its first air date. */
+  val releaseDate: String? = null,
+  /** The TMDB runtime; for a series that of one episode. */
+  val metadataRuntime: Int? = null,
+  val facts: DiscoveryFacts = DiscoveryFacts.NONE,
+  /** The latest playback of any file that got past the start. */
+  val playedAt: Long? = null,
+  /** That playback reached 90 percent. */
+  val completed: Boolean = false,
 ) {
   /** The release year. */
   val year: Int? get() = traits.years.firstOrNull()?.toIntOrNull()
   val isResumable: Boolean get() = resumePlayed != null
+  val hasMetadata: Boolean get() = metadataRating != null
   /**
    * Bits of [WorldLanguage]; 0 when Home may show the title. Cheap, so callers keep the result. It
    * uses the resolved [TitleTraits.language], the one that the Language filter shows: TMDB first,
@@ -68,6 +80,9 @@ data class TitleRecord(
   val shelfRating: Double get() = metadataRating ?: 0.0
 
   companion object {
+    /** The share of a file that counts as having seen it. */
+    const val COMPLETE = 0.9
+
     /** Longer running times are corrupt. This still exceeds every time budget. */
     const val MAXIMUM_MINUTES = 100_000
   }
@@ -108,6 +123,9 @@ class TitleRecordFactory(private val libraryOf: (MediaFile) -> String = SourceLi
       } else {
         known
       }
+    val latest = title.versions.filter { it.lastPlayed != null && it.progressSeconds > 0 }
+      .maxByOrNull { it.lastPlayed!! }
+    val genreNames = metadata?.genres.orEmpty().map { it.trim() }.distinctBy { it.lowercase() }
     return TitleRecord(
       id = title.id,
       kind = title.kind,
@@ -120,11 +138,12 @@ class TitleRecordFactory(private val libraryOf: (MediaFile) -> String = SourceLi
         folder = share(traits.folder),
       ),
       categories = share(categories),
-      genres = share(metadata?.genres.orEmpty().map { it.lowercase() }.distinct()),
+      genres = share(genreNames.map { it.lowercase() }),
       metadataLanguage = metadata?.language?.let { share(it) },
       metadataRating = metadata?.rating,
       voteCount = metadata?.voteCount ?: 0,
-      moodKeywords = MyraMood.keywordBits(metadata?.overview.orEmpty()),
+      moodKeywords = MyraMood.keywordBits(metadata?.overview.orEmpty()) or
+        MyraMood.nameBits(metadata?.keywords.orEmpty().map { it.name }),
       hasPoster = title.posterUrl != null,
       latestReleaseDate = title.latestReleaseDate,
       latestDiscovered = title.latestDiscovered,
@@ -140,6 +159,20 @@ class TitleRecordFactory(private val libraryOf: (MediaFile) -> String = SourceLi
       isOnly3D = title.versions.isNotEmpty() &&
         title.versions.all { ReleaseFacts.is3D(it) || libraryOf(it.media) == SourceLibraries.THREE_D },
       languages = share(AudioLanguageParser.forTitle(title, traits.language, tracksOf)),
+      genreNames = share(genreNames),
+      releaseDate = metadata?.releaseDate?.takeIf { it.isNotEmpty() },
+      metadataRuntime = known,
+      facts = if (metadata == null) DiscoveryFacts.NONE else share(
+        DiscoveryFacts(
+          keywords = IdSet.of(metadata.keywords.map { it.id }),
+          cast = IdSet.of(metadata.cast.take(DiscoveryFacts.CAST).map { it.id }),
+          directors = IdSet.of(metadata.directors.map { it.id }),
+          related = IdSet.of(metadata.tmdbRecommendationIds + metadata.tmdbSimilarIds),
+        ),
+      ),
+      playedAt = latest?.lastPlayed,
+      completed = latest != null && latest.duration > 0 &&
+        latest.progressSeconds / latest.duration >= TitleRecord.COMPLETE,
     )
   }
 }

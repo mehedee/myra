@@ -17,8 +17,18 @@ import kotlinx.serialization.json.jsonObject
 /**
  * Personal data as one row per member of [EntertainmentPersonalData]; history has its own table.
  * A row that cannot be decoded makes every read and write fail, so it is never overwritten.
+ *
+ * Members added after the first release, so far `thumbs`, are stored under the [EXTRA] prefix. A
+ * build that does not know them rewrites the plain rows and deletes those it does not write, but
+ * leaves prefixed rows alone, so a rollback keeps them.
  */
 internal class PersonalStore(private val db: MyraDatabase) {
+  /**
+   * Runs inside the transaction of a write that carries a field of a later version, so far `thumbs`,
+   * before it changes anything. It must not throw: no write is ever refused for it.
+   */
+  var beforeVersionTwoWrite: suspend () -> Unit = {}
+
   /** Everything but history, which is large and keyed by file. */
   suspend fun load(): EntertainmentPersonalData = decode(db.personal().all())
 
@@ -33,7 +43,8 @@ internal class PersonalStore(private val db: MyraDatabase) {
     }
 
   private fun decode(rows: List<PersonalEntity>): EntertainmentPersonalData {
-    val members = rows.filter { !it.key.startsWith(EXTRA) }
+    val members = rows.filter { !it.key.startsWith(EXTRA) } +
+      rows.filter { it.key == THUMBS_ROW }.map { PersonalEntity(THUMBS, it.value) }
     if (members.isEmpty()) return EntertainmentPersonalData()
     return dataJson.decodeFromString(
       EntertainmentPersonalData.serializer(),
@@ -54,15 +65,19 @@ internal class PersonalStore(private val db: MyraDatabase) {
   /** Writes changed members only. History is ignored here. */
   suspend fun save(data: EntertainmentPersonalData) {
     db.withTransaction {
+      if (data.thumbs != null) beforeVersionTwoWrite()
       val encoded: JsonObject =
         dataJson.encodeToJsonElement(data.copy(history = emptyMap())).jsonObject
       val old = db.personal().all().filter { !it.key.startsWith(EXTRA) }.associate { it.key to it.value }
+      val thumbs = encoded[THUMBS]?.toString()
+      if (thumbs == null) db.personal().delete(THUMBS_ROW)
+      else if (db.personal().get(THUMBS_ROW) != thumbs) db.personal().put(PersonalEntity(THUMBS_ROW, thumbs))
       for ((key, value) in encoded) {
-        if (key == "history") continue
+        if (key == "history" || key == THUMBS) continue
         val text = value.toString()
         if (old[key] != text) db.personal().put(PersonalEntity(key, text))
       }
-      for (key in old.keys - encoded.keys) db.personal().delete(key)
+      for (key in old.keys - (encoded.keys - THUMBS)) db.personal().delete(key)
     }
   }
 
@@ -74,12 +89,14 @@ internal class PersonalStore(private val db: MyraDatabase) {
   }
 
   suspend fun putHistory(history: Map<String, PlaybackRecord>) {
-    for (chunk in history.entries.chunked(SQL_CHUNK)) {
-      db.history().put(
-        chunk.map { (url, record) ->
-          HistoryEntity(url, record.seconds, record.duration, record.updated.epochMillis)
-        }
-      )
+    db.withTransaction {
+      for (chunk in history.entries.chunked(SQL_CHUNK)) {
+        db.history().put(
+          chunk.map { (url, record) ->
+            HistoryEntity(url, record.seconds, record.duration, record.updated.epochMillis)
+          }
+        )
+      }
     }
   }
 
@@ -93,5 +110,7 @@ internal class PersonalStore(private val db: MyraDatabase) {
 
   private companion object {
     const val EXTRA = "extra:"
+    const val THUMBS = "thumbs"
+    const val THUMBS_ROW = EXTRA + THUMBS
   }
 }

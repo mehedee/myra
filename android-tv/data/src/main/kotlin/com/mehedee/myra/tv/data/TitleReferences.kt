@@ -35,6 +35,7 @@ internal fun EntertainmentPersonalData.moveTitle(from: String, to: String): Ente
     followed = followed.moved(from, to),
     collections = collections.map { it.copy(titleIDs = it.titleIDs.moved(from, to)) },
     titleQualities = titleQualities?.moved(),
+    thumbs = thumbs?.moved(),
     recommendationFeedback = feedback,
     ratings = ratings?.moved()?.takeIf { it.isNotEmpty() },
     notes = movedNotes?.takeIf { it.isNotEmpty() },

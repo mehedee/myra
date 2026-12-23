@@ -7,25 +7,29 @@ import androidx.paging.PagingData
 import androidx.paging.map
 import androidx.room.InvalidationTracker
 import androidx.room.withTransaction
-import com.mehedee.myra.tv.core.AppleDate
 import com.mehedee.myra.tv.core.EntertainmentArchive
 import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.HomeCategoryPreferences
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.MatchCorrection
 import com.mehedee.myra.tv.core.Metadata
-import com.mehedee.myra.tv.core.RecommendationFeedback
 import com.mehedee.myra.tv.core.SeriesOutline
 import com.mehedee.myra.tv.core.SkipMarkers
 import com.mehedee.myra.tv.core.Title
 import com.mehedee.myra.tv.core.UrlBoundary
 import com.mehedee.myra.tv.core.home.SourceLibraries
+import com.mehedee.myra.tv.core.recommend.RecommendationReaction
+import com.mehedee.myra.tv.core.recommend.Thumb
+import com.mehedee.myra.tv.core.recommend.effectiveThumb
+import com.mehedee.myra.tv.core.recommend.reacting
+import com.mehedee.myra.tv.core.recommend.settingThumb
 import com.mehedee.myra.tv.data.archive.ArchiveService
 import com.mehedee.myra.tv.data.archive.ImportMode
 import com.mehedee.myra.tv.data.archive.ImportPreview
 import com.mehedee.myra.tv.core.franchise.FranchiseCatalogue
 import com.mehedee.myra.tv.core.franchise.FranchiseSet
 import com.mehedee.myra.tv.data.franchise.FranchiseStore
+import com.mehedee.myra.tv.data.db.DiscoveryDatabase
 import com.mehedee.myra.tv.data.db.HistoryEntity
 import com.mehedee.myra.tv.data.db.MyraDatabase
 import com.mehedee.myra.tv.data.db.ReleaseTracksEntity
@@ -50,10 +54,12 @@ import com.mehedee.myra.tv.data.tmdb.MetadataService
 import com.mehedee.myra.tv.data.tmdb.NotIdleException
 import com.mehedee.myra.tv.data.tmdb.TmdbClient
 import com.mehedee.myra.tv.data.tmdb.TmdbException
+import com.mehedee.myra.tv.data.tmdb.waitsADay
 import com.mehedee.myra.tv.data.tmdb.TokenStore
 import com.mehedee.myra.tv.data.tmdb.toMetadata
 import java.io.File
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -85,6 +91,7 @@ import kotlinx.serialization.builtins.serializer
 class MyraRepository internal constructor(
   private val context: Context,
   private val db: MyraDatabase,
+  private val discovery: DiscoveryDatabase,
   private val tokens: TokenStore,
   private val scheduler: RefreshScheduler,
   private val backups: File,
@@ -98,8 +105,11 @@ class MyraRepository internal constructor(
   private val writer = LibraryWriter(db, personal)
   private val indexer = LibraryIndexer(db, writer, fetcher, clock, gate = playback)
   private val archives = ArchiveService(db, personal, writer, backups, clock)
-  private val metadata = MetadataService(tmdb, db.metadata(), clock)
+  private val metadata =
+    MetadataService(tmdb, db.metadata(), discovery.discovery(), { db.catalogueState().advance() }, clock)
   private val enriching = Mutex()
+  /** No background lookups before this: TMDB failed too often in a row. */
+  @Volatile private var outageUntil = 0L
   private val franchiseStore = FranchiseStore(db, metadata, clock)
   private val backfilling = Mutex()
   /** How long a burst of changes settles before franchises are derived again; tests set 0. */
@@ -307,12 +317,14 @@ class MyraRepository internal constructor(
     }.distinctUntilChanged()
 
   suspend fun title(titleId: String): TitleDetail? = withContext(Dispatchers.IO) {
-    db.withTransaction {
+    val (files, row, state) = db.withTransaction {
       val entity = db.titles().get(titleId) ?: return@withTransaction null
       val sources = db.sources().all().associateBy { it.id }
-      val title = writer.title(entity, sources).copy(metadata = db.metadata().get(titleId)?.toMetadata())
-      TitleDetail(title, state(personal.load(), titleId), title.posterUrl)
-    }
+      Triple(writer.title(entity, sources), db.metadata().get(titleId), state(personal.load(), titleId))
+    } ?: return@withContext null
+    // The Discovery details are in another database, so they are read outside the transaction.
+    val title = files.copy(metadata = metadata.read(row))
+    TitleDetail(title, state, title.posterUrl)
   }
 
   /** [title] again after every change to its files, metadata, history or personal state. */
@@ -328,7 +340,7 @@ class MyraRepository internal constructor(
    * season counts or the trailer; [title] has those.
    */
   suspend fun forEachTitleBatch(batchSize: Int = 400, block: suspend (List<Title>) -> Unit) =
-    withContext(Dispatchers.IO) { CatalogueReader(db).forEach(batchSize.coerceIn(1, SQL_CHUNK), block) }
+    withContext(Dispatchers.IO) { CatalogueReader(db, discovery.discovery()).forEach(batchSize.coerceIn(1, SQL_CHUNK), block) }
 
   /** How many titles [forEachTitleBatch] will hand out, for progress. */
   suspend fun titleCount(): Int = withContext(Dispatchers.IO) { db.titles().count() }
@@ -482,19 +494,17 @@ class MyraRepository internal constructor(
   }
 
   /** Like and dislike are exclusive toggles; "Not tonight" hides a title for one evening. */
-  suspend fun react(titleId: String, reaction: Reaction) = change {
-    val old = it.recommendationFeedback ?: RecommendationFeedback()
-    val next = when (reaction) {
-      Reaction.LIKE -> old.copy(liked = old.liked.toggled(titleId), disliked = old.disliked - titleId)
-      Reaction.DISLIKE -> old.copy(liked = old.liked - titleId, disliked = old.disliked.toggled(titleId))
-      Reaction.NOT_TONIGHT -> {
-        val now = clock()
-        val active = old.activeDismissals(now)
-        old.copy(dismissed = old.dismissed.filterKeys { id -> id in active } + (titleId to AppleDate.ofEpochMillis(now)))
-      }
+  suspend fun react(titleId: String, reaction: Reaction) {
+    val kind = when (reaction) {
+      Reaction.LIKE -> RecommendationReaction.LIKE
+      Reaction.DISLIKE -> RecommendationReaction.DISLIKE
+      Reaction.NOT_TONIGHT -> RecommendationReaction.NOT_TONIGHT
     }
-    it.copy(recommendationFeedback = next)
+    change { it.reacting(kind, titleId, clock()) }
   }
+
+  /** Thumbs down, up or love; null clears it, and the stars apply again. */
+  suspend fun setThumb(titleId: String, thumb: Thumb?) = change { it.settingThumb(titleId, thumb) }
 
   suspend fun setTitleQuality(titleId: String, quality: String?) = change {
     val map = it.titleQualities.orEmpty()
@@ -510,7 +520,9 @@ class MyraRepository internal constructor(
 
   suspend fun saveProgress(fileUrl: String, seconds: Double, duration: Double) = withContext(Dispatchers.IO) {
     if (seconds.isFinite() && duration.isFinite() && seconds >= 0 && duration >= 0) {
-      db.history().put(listOf(HistoryEntity(fileUrl, seconds, duration, clock())))
+      db.withTransaction {
+        db.history().put(listOf(HistoryEntity(fileUrl, seconds, duration, clock())))
+      }
     }
   }
 
@@ -560,22 +572,37 @@ class MyraRepository internal constructor(
   suspend fun enrichPending(limit: Int = 50, priority: List<String> = emptyList()): Int = withContext(Dispatchers.IO) {
     enriching.withLock {
       val token = tokens.read()
-      if (token.isEmpty() || playback.isPlaying || tmdb.pausedForMillis() > 0) return@withLock 0
+      if (token.isEmpty() || playback.isPlaying || tmdb.pausedForMillis() > 0 || clock() < outageUntil) return@withLock 0
       lookingUp.value = true
       try {
         var found = 0
-        for (id in pendingLookups(limit, priority)) {
+        var failures = 0
+        val fresh = pendingLookups(limit, priority)
+        val stale = staleLookups(minOf(limit - fresh.size, STALE_PER_BATCH), priority).toSet()
+        for (id in fresh + stale) {
           if (!isIdle()) break
           val title = title(id)?.title ?: continue
           try {
-            if (metadata.lookup(title, correction(title), token, idle = ::isIdle) != null) found++
+            if (metadata.lookup(title, correction(title), token, refresh = id in stale, idle = ::isIdle) != null) found++
+            failures = 0
           } catch (_: NotIdleException) {
             break
           } catch (_: AmbiguousMatchException) {
-            // Recorded with a retry time; Correct Match settles it.
+            // Recorded with a retry time; Correct Match settles it. TMDB answered, so it is up.
+            failures = 0
           } catch (error: TmdbException) {
-            if (error.status != 404) break
+            // A title that now waits a day does not stop the others; a token or quota problem stops all.
+            if (!error.waitsADay) break
+            if (error.status in 500..599) failures++ else failures = 0
+          } catch (_: InterruptedIOException) {
+            // A timeout: recorded the same way.
+            failures++
           } catch (_: IOException) {
+            break
+          }
+          // This many in a row means TMDB is down: the other titles are left as they were, for later.
+          if (failures >= OUTAGE_FAILURES) {
+            outageUntil = clock() + OUTAGE_PAUSE
             break
           }
         }
@@ -604,6 +631,31 @@ class MyraRepository internal constructor(
       chunk.filterTo(first) { it in due }
     }
     return (first + db.titles().needingMetadata(now, limit)).distinct().take(limit)
+  }
+
+  /**
+   * Stale details to ask for again, at most a few per batch so that an upgrade never refetches the
+   * library at once. Titles of [priority] and titles the viewer watched or judged go first, since
+   * recommendations learn from them.
+   */
+  private suspend fun staleLookups(limit: Int, priority: List<String>): List<String> {
+    if (limit <= 0) return emptyList()
+    val cutoff = clock() - MetadataService.FRESHNESS
+    val stamps = discovery.discovery().stamps().associateBy { it.titleId }
+    // No details, or those of another match, are the oldest of all.
+    val due = db.titles().matched()
+      .map { title -> title.titleId to (stamps[title.titleId]?.takeIf { it.providerId == title.providerId }?.fetchedAt) }
+      .filter { (_, fetched) -> fetched == null || fetched <= cutoff }
+      .sortedBy { (_, fetched) -> fetched ?: Long.MIN_VALUE }
+      .mapTo(LinkedHashSet()) { it.first }
+    if (due.isEmpty()) return emptyList()
+    val data = personal.load()
+    val known = LinkedHashSet(priority)
+    known += data.watched
+    known += data.ratings.orEmpty().keys
+    known += data.recommendationFeedback?.liked.orEmpty()
+    known += db.history().lastPlayedByTitle().map { it.titleId }
+    return (known.filter { it in due } + due).distinct().take(limit)
   }
 
   /**
@@ -728,8 +780,8 @@ class MyraRepository internal constructor(
     followed = id in data.followed,
     rating = data.ratings?.get(id),
     note = data.notes?.get(id),
-    liked = data.recommendationFeedback?.liked?.contains(id) == true,
-    disliked = data.recommendationFeedback?.disliked?.contains(id) == true,
+    liked = data.effectiveThumb(id)?.isPositive == true,
+    disliked = data.effectiveThumb(id) == Thumb.DOWN,
     preferredQuality = data.titleQualities?.get(id),
   )
 
@@ -749,6 +801,10 @@ class MyraRepository internal constructor(
   companion object {
     private const val MAXIMUM_NOTE = 5_000
     private const val HISTORY_WINDOW = 500
+    /** Server errors and timeouts in a row that end a batch, and how long lookups then rest. */
+    const val OUTAGE_FAILURES = 3
+    const val OUTAGE_PAUSE = 10 * 60_000L
+    private const val STALE_PER_BATCH = 5
     private const val AUDIO_KIND = 0
     private const val SUBTITLE_KIND = 1
     private val yearPattern = Regex("(19|20)[0-9]{2}")
@@ -756,9 +812,12 @@ class MyraRepository internal constructor(
     @Volatile private var instance: MyraRepository? = null
 
     /** The real repository over a caller's database, for tests and benchmarks of other modules. */
-    fun over(context: Context, db: MyraDatabase, backups: File): MyraRepository =
+    fun over(
+      context: Context, db: MyraDatabase, backups: File,
+      discovery: DiscoveryDatabase = DiscoveryDatabase.open(context),
+    ): MyraRepository =
       MyraRepository(
-        context, db,
+        context, db, discovery,
         object : TokenStore {
           override fun read() = ""
           override fun save(token: String) {}
@@ -774,7 +833,7 @@ class MyraRepository internal constructor(
       instance ?: synchronized(this) {
         instance ?: context.applicationContext.let { app ->
           MyraRepository(
-            app, MyraDatabase.open(app), EncryptedTokenStore(app), RefreshWorker.Scheduler(app),
+            app, MyraDatabase.open(app), DiscoveryDatabase.open(app), EncryptedTokenStore(app), RefreshWorker.Scheduler(app),
             File(app.filesDir, "backups"), playback = PlaybackGate.shared,
           ).also { instance = it }
         }

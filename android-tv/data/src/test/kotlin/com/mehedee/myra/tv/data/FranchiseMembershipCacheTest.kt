@@ -24,7 +24,7 @@ class FranchiseMembershipCacheTest {
   private val time = 1_000_000_000_000L
   private val library = Library(null) { time }
   private val db = library.db
-  private val store = FranchiseStore(db, MetadataService(TmdbClient(), db.metadata()) { time }, { time })
+  private val store = FranchiseStore(db, MetadataService(TmdbClient(), db.metadata(), library.discovery.discovery(), {}) { time }, { time })
   private val catalogue = FranchiseCatalogue(1, emptyList())
 
   @After

@@ -47,6 +47,9 @@ class DiscoveryTest : TvTest() {
     press(Key.DirectionCenter)
     press(Key.DirectionDown)
     press(Key.DirectionCenter)
+    // The panel stays open for more values; Back steps out.
+    back()
+    back()
     assertFocused("filters")
   }
 

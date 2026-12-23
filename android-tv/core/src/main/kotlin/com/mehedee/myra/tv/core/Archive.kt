@@ -93,6 +93,11 @@ data class EntertainmentPersonalData(
   val smartCollections: List<SmartCollection>? = null,
   val titleQualities: Map<String, String>? = null,
   val identityVersion: Int? = null,
+  /**
+   * Discovery v2 thumbs, keyed by title ID: "down", "up" or "love". Older apps ignore the member.
+   * See `effectiveThumbs` for how it relates to [recommendationFeedback] and [ratings].
+   */
+  val thumbs: Map<String, String>? = null,
 )
 
 @Serializable

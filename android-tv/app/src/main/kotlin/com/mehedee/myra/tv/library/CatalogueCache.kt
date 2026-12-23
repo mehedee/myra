@@ -179,8 +179,9 @@ class CatalogueCache(private val file: File, private val version: Int, private v
     /**
      * Raised whenever the code that derives a record changes without the layout changing. 3: records
      * carry audio languages, from the file names or from the tracks of a release that played.
+     * 4: records carry what Discovery v2 compares.
      */
-    const val DERIVATION = 3
+    const val DERIVATION = 4
     const val BUFFER = 64 * 1024
     const val LIMIT = 10_000_000
   }

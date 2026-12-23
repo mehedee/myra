@@ -2,6 +2,9 @@
 
 package com.mehedee.myra.tv.ui.series
 
+import androidx.compose.ui.text.font.FontWeight
+import com.mehedee.myra.tv.ui.title.Rating
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -88,18 +91,21 @@ import com.mehedee.myra.tv.ui.theme.MyraShapes
 import com.mehedee.myra.tv.ui.theme.MyraType
 import com.mehedee.myra.tv.ui.theme.Spacing
 import kotlinx.coroutines.launch
+import com.mehedee.myra.tv.core.recommend.Thumb
+import com.mehedee.myra.tv.ui.components.LandscapeTile
+import com.mehedee.myra.tv.ui.components.ThumbButtons
 
 private val stillSize = DpSize(112.dp, 63.dp)
 private val episodeHeight = 78.dp
 
 @Composable
-fun SeriesScreen(titleId: String) {
+fun SeriesScreen(titleId: String, showSimilar: Boolean = false) {
   val shell = LocalShell.current
   val (detail, retryDetail) = rememberLoad("title:$titleId") { shell.source.title(titleId) }
   val (seasons, retrySeasons) = rememberLoad("seasons:$titleId") { shell.source.seasons(titleId) }
   when {
     detail is Load.Ready && seasons is Load.Ready && detail.value != null && seasons.value.isNotEmpty() ->
-      Content(detail.value, seasons.value)
+      Content(detail.value, seasons.value, showSimilar)
     detail == Load.Loading || seasons == Load.Loading -> PageSkeleton(Layout.safeX)
     else -> {
       val memory = rememberFocusMemory("retry")
@@ -117,15 +123,21 @@ fun SeriesScreen(titleId: String) {
 }
 
 @Composable
-private fun Content(detail: TitleDetail, seasons: List<SeasonInfo>) {
+private fun Content(detail: TitleDetail, seasons: List<SeasonInfo>, showSimilar: Boolean) {
   val shell = LocalShell.current
   val card = detail.card
   val next = detail.nextEpisode
   // Both are fixed on the first visit: marking an episode watched must not move the page.
   val start = rememberSaveable { next?.season ?: seasons.first().number }
   var season by rememberSaveable { mutableIntStateOf(start) }
-  val memory = rememberFocusMemory(next?.let { "ep:${it.id}" } ?: "season:$season")
+  val similarFirst = showSimilar && detail.moreLikeThis.isNotEmpty()
+  val memory = rememberFocusMemory(
+    if (similarFirst) "more:${detail.moreLikeThis.first().id}" else next?.let { "ep:${it.id}" } ?: "season:$season",
+  )
+  val scope = rememberCoroutineScope()
+  val insight by remember(card.id) { shell.source.insight(card.id) }.collectAsStateWithLifecycle(null)
   val tab = remember { FocusRequester() }
+  val vote = remember { FocusRequester() }
   val fix = remember { FocusRequester() }
   val fixable = shell.source is MatchFixer
   val (episodes, retry) = rememberLoad("episodes:${card.id}:$season") { shell.source.episodes(card.id, season) }
@@ -142,35 +154,78 @@ private fun Content(detail: TitleDetail, seasons: List<SeasonInfo>) {
     Backdrop(detail.seriesBackdrop ?: card.backdrop, series = true)
     Column(Modifier.fillMaxSize().padding(top = 34.dp, bottom = Layout.safeY)) {
       ReturnLabel("Series", Modifier.padding(start = 52.dp))
-      Column(Modifier.padding(start = 56.dp, end = 56.dp, top = 21.dp)) {
-        Text(card.title, style = MyraType.compact, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(9.dp))
-        MetadataLine(
-          listOfNotNull(
-            card.yearRange ?: card.year?.toString(), "${seasons.size} ${if (seasons.size == 1) "season" else "seasons"}",
-            card.genre ?: detail.genres.firstOrNull(), card.rating,
-          ),
-          quality = card.quality, score = card.score,
-        )
-        if (link != null) {
-          Spacer(Modifier.height(10.dp))
-          FranchiseLinkRow(link, links.drop(1), onOpen = { shell.openFranchise(link.franchiseId, card.id) }, tab, memory)
-        }
-        Spacer(Modifier.height(14.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Text("Season $season", style = MyraType.title)
-          Text(
-            "${selected.watchedCount} of ${selected.episodeCount} watched",
-            Modifier.padding(start = 14.dp), style = MyraType.label, color = MyraColors.text2,
+      // Two columns that cannot overlap, then the season line with the viewer's controls across.
+      Row(Modifier.padding(start = 56.dp, end = 56.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+        Column(Modifier.weight(1f)) {
+          Text(card.title, style = MyraType.compact, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          Spacer(Modifier.height(9.dp))
+          MetadataLine(
+            listOfNotNull(
+              card.yearRange ?: card.year?.toString(), "${seasons.size} ${if (seasons.size == 1) "season" else "seasons"}",
+              detail.genres.take(3).joinToString(", ").ifEmpty { card.genre }, insight?.certification ?: card.rating,
+            ),
+            quality = card.quality, score = card.score,
           )
-          if (fixable) {
-            Spacer(Modifier.weight(1f))
-            PillButton(
-              "Fix match", { shell.fix = card },
-              Modifier.focusRequester(fix).focusProperties { down = tab }.remembersFocus(memory, "btn:fix").testTag("btn:fix"),
-              MyraIcons.info,
+          insight?.match?.let { match ->
+            Row(Modifier.padding(top = 4.dp).testTag("series:match"), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+              Text("$match% match", style = MyraType.label, color = MyraColors.success, fontWeight = FontWeight.Bold, maxLines = 1)
+              insight?.reason?.let { Text(it, style = MyraType.label, color = MyraColors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+          }
+          // For a series the runtime is that of one episode.
+          listOfNotNull(
+            insight?.runtime?.let { "$it episodes" },
+            insight?.directors?.takeIf { it.isNotEmpty() }?.let { "Created by ${it.joinToString(", ")}" },
+          ).takeIf { it.isNotEmpty() }?.let {
+            Text(
+              it.joinToString("  \u00b7  "), Modifier.padding(top = 4.dp).testTag("series:credits"), style = MyraType.label,
+              color = MyraColors.text2, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
           }
+          if (link != null) {
+            Spacer(Modifier.height(8.dp))
+            FranchiseLinkRow(link, links.drop(1), onOpen = { shell.openFranchise(link.franchiseId, card.id) }, tab, memory)
+          }
+        }
+        Column(Modifier.width(320.dp).testTag("series:about")) {
+          insight?.tagline?.let { Text(it, style = MyraType.label, color = MyraColors.text2, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+          Text(
+            detail.description ?: card.synopsis, Modifier.padding(top = 4.dp),
+            style = MyraType.detail, color = MyraColors.body, maxLines = 3, overflow = TextOverflow.Ellipsis,
+          )
+          val cast = insight?.cast?.takeIf { it.isNotEmpty() } ?: detail.cast
+          if (cast.isNotEmpty()) {
+            Text("With ${cast.joinToString(", ")}", Modifier.padding(top = 4.dp), style = MyraType.caption, color = MyraColors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          }
+        }
+      }
+      Row(Modifier.padding(start = 56.dp, end = 56.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Season $season", style = MyraType.title)
+        Text(
+          "${selected.watchedCount} of ${selected.episodeCount} watched",
+          Modifier.padding(start = 14.dp), style = MyraType.label, color = MyraColors.text2,
+        )
+        Spacer(Modifier.weight(1f))
+        Rating(detail, memory, Modifier.focusProperties { down = tab })
+        Spacer(Modifier.width(12.dp))
+        ThumbButtons(insight?.thumb, { thumb -> scope.launch { shell.source.setThumb(card.id, thumb) } }) {
+          Modifier.focusProperties { down = tab }.remembersFocus(memory, "thumb:${it.value}")
+            .then(if (it == Thumb.UP) Modifier.focusRequester(vote) else Modifier)
+        }
+        if (insight?.hasTrailer == true) {
+          Spacer(Modifier.width(10.dp))
+          PillButton(
+            "Trailer", { shell.play.onTrailer(card.id) },
+            Modifier.focusProperties { down = tab }.remembersFocus(memory, "btn:trailer").testTag("btn:trailer"), MyraIcons.trailer,
+          )
+        }
+        if (fixable) {
+          Spacer(Modifier.width(10.dp))
+          PillButton(
+            "Fix match", { shell.fix = card },
+            Modifier.focusRequester(fix).focusProperties { down = tab }.remembersFocus(memory, "btn:fix").testTag("btn:fix"),
+            MyraIcons.info,
+          )
         }
       }
       Spacer(Modifier.height(8.dp))
@@ -196,7 +251,7 @@ private fun Content(detail: TitleDetail, seasons: List<SeasonInfo>) {
               .testTag("season:${info.number}")
               .then(if (info.number == season) Modifier.focusRequester(tab) else Modifier)
               .onFocusChanged { if (it.isFocused) season = info.number }
-              .focusProperties { if (fixable) up = fix }
+              .focusProperties { up = if (fixable) fix else vote }
               .remembersFocus(memory, "season:${info.number}"),
             leading = { SeasonRing(info) },
           )
@@ -213,7 +268,7 @@ private fun Content(detail: TitleDetail, seasons: List<SeasonInfo>) {
         // Keyed by season: each season has its own scroll position and remembered row.
         is Load.Ready -> key(season) {
           val available = episodes.value.count { !it.missing }
-          Episodes(detail, episodes.value, memory, tab, Modifier.weight(1f))
+          Episodes(detail, episodes.value, memory, tab, similarFirst, Modifier.weight(1f))
           Row(
             Modifier.padding(start = 56.dp).height(27.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -262,6 +317,7 @@ private fun Episodes(
   episodes: List<EpisodeItem>,
   memory: FocusMemory,
   tab: FocusRequester,
+  similarFirst: Boolean,
   modifier: Modifier,
 ) {
   val target = remember(episodes) {
@@ -271,8 +327,14 @@ private fun Episodes(
   }
   val inList = rememberFocusMemory("ep:${target?.id}")
   // Start one row above the next episode, so the previous one gives context.
-  val list = rememberLazyListState(maxOf(0, episodes.indexOfFirst { it.id == target?.id } - 1))
   val otherFiles = detail.otherFiles
+  val similar = detail.moreLikeThis
+  val similarAt = episodes.size + if (otherFiles.isEmpty()) 0 else otherFiles.size + 1
+  val list = rememberLazyListState(
+    if (similarFirst) similarAt else maxOf(0, episodes.indexOfFirst { it.id == target?.id } - 1),
+  )
+  // Left and Right move within "More Like This"; elsewhere Left goes to the season tabs.
+  var inSimilar by remember { mutableStateOf(false) }
   val shell = LocalShell.current
 
   val view = LocalView.current
@@ -283,7 +345,7 @@ private fun Episodes(
         .fillMaxWidth()
         .clipToBounds()
         .onPreviewKeyEvent {
-          if (it.key == Key.DirectionLeft) {
+          if (it.key == Key.DirectionLeft && !inSimilar) {
             if (it.type == KeyEventType.KeyDown) tab.requestFocus()
             true
           } else false
@@ -340,6 +402,27 @@ private fun Episodes(
             Row(Modifier.align(Alignment.CenterStart).padding(horizontal = Spacing.m)) {
               Text(file.label, Modifier.weight(1f), style = MyraType.label, maxLines = 1)
               Text(file.detail, style = MyraType.caption, color = MyraColors.text2)
+            }
+          }
+        }
+      }
+      if (similar.isNotEmpty()) {
+        item(key = "similar", contentType = "similar") {
+          Column(Modifier.onFocusChanged { inSimilar = it.hasFocus }.testTag("series:similar")) {
+            Text("More like this", Modifier.padding(bottom = Spacing.xs), style = MyraType.title)
+            LazyRow(
+              Modifier.focusGroup(), contentPadding = PaddingValues(6.dp),
+              horizontalArrangement = Arrangement.spacedBy(13.dp),
+            ) {
+              items(similar, key = { it.id }) { other ->
+                LandscapeTile(
+                  other, similar = true,
+                  onClick = { shell.open(other, "More like this") },
+                  modifier = Modifier.remembersFocus(memory, "more:${other.id}").testTag("more:${other.id}"),
+                  onLongClick = { shell.showCardMenu(other) },
+                  onPlayKey = { shell.playCard(other) },
+                )
+              }
             }
           }
         }

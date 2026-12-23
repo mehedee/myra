@@ -1,5 +1,6 @@
 package com.mehedee.myra.tv.ui.shell
 
+import com.mehedee.myra.tv.ui.model.BrowseRequest
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -14,9 +15,16 @@ import com.mehedee.myra.tv.ui.model.LibraryUiSource
 import com.mehedee.myra.tv.ui.model.TitleCard
 import com.mehedee.myra.tv.ui.model.TitleKind
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 data class TitleLink(val id: String, val kind: TitleKind)
+
+/** An item that the player marked finished, after its result was saved. */
+data class Completion(val titleId: String, val url: String)
+
+private val noCompletion: StateFlow<Completion?> = MutableStateFlow(null)
 
 /** The player route and the pages that links ask for. */
 interface PlaybackHost {
@@ -24,6 +32,8 @@ interface PlaybackHost {
   val active: Boolean
   val titleRequest: TitleLink?
   fun titleShown()
+  val completion: StateFlow<Completion?> get() = noCompletion
+  fun completionShown(shown: Completion) {}
   @Composable fun Screen()
 }
 
@@ -77,7 +87,11 @@ class Shell(
   val showFranchises: () -> Unit = {},
   /** The long-press menu of a franchise card: Mark all watched, Hide this franchise. */
   val showFranchiseMenu: (FranchiseCard) -> Unit = {},
+  /** Opens a browse page on the titles of one Home row. */
+  val showBrowse: (BrowseRequest) -> Unit = {},
 ) {
+  /** Set by [showBrowse] and read by the page. */
+  var browse: BrowseRequest? = null
   /** The Movies tab to open on, set by [showFranchises] and read once by the page. */
   var moviesTab by mutableStateOf<String?>(null)
   var recent by mutableStateOf(listOf<String>())

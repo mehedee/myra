@@ -31,6 +31,9 @@ private const val ROW =
     m.overview AS overview, m.genres AS genres, m.language AS language, m.runtimeMinutes AS runtimeMinutes
   FROM titles t LEFT JOIN metadata m ON m.titleId = t.id """
 
+/** A title with a TMDB match. */
+data class MatchedTitle(val titleId: String, val providerId: Int)
+
 @Dao
 interface TitleDao {
   @Query("$ROW WHERE (:kind IS NULL OR t.kind = :kind) ORDER BY t.sortKey, t.id")
@@ -69,6 +72,13 @@ interface TitleDao {
     WHERE t.id IN (:ids) AND (m.titleId IS NULL OR (m.retryAt IS NOT NULL AND m.retryAt <= :now))"""
   )
   suspend fun stillNeedingMetadata(ids: List<String>, now: Long): List<String>
+
+  /** Matched titles with no failed lookup pending, newest first: those whose details can go stale. */
+  @Query(
+    """SELECT t.id AS titleId, m.providerId AS providerId FROM titles t JOIN metadata m ON m.titleId = t.id
+    WHERE m.providerId IS NOT NULL AND m.retryAt IS NULL ORDER BY t.latestAdded DESC, t.sortKey"""
+  )
+  suspend fun matched(): List<MatchedTitle>
 
   @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(titles: List<TitleEntity>)
   @Upsert suspend fun upsert(titles: List<TitleEntity>)
@@ -211,6 +221,9 @@ interface HistoryDao {
 @Dao
 interface CatalogueStateDao {
   @Query("SELECT generation FROM catalogue_state WHERE id = 0") suspend fun generation(): Long?
+
+  /** For a change that the triggers cannot see: Discovery details live in another database. */
+  @Query("UPDATE catalogue_state SET generation = generation + 1 WHERE id = 0") suspend fun advance()
 }
 
 @Dao

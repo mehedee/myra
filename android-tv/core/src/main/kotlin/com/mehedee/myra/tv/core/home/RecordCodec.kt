@@ -104,6 +104,20 @@ class RecordWriter(private val out: DataOutput) {
     texts(r.languages.audio)
     texts(r.languages.subtitles)
     bool(r.languages.multiUnnamed)
+    texts(r.genreNames)
+    nullableText(r.releaseDate)
+    nullableInt(r.metadataRuntime)
+    ids(r.facts.keywords)
+    ids(r.facts.cast)
+    ids(r.facts.directors)
+    ids(r.facts.related)
+    nullableLong(r.playedAt)
+    bool(r.completed)
+  }
+
+  private fun ids(ids: IdSet) {
+    int(ids.size)
+    for (i in 0 until ids.size) int(ids[i])
   }
 
   private fun folder(folder: FolderFacts) {
@@ -207,7 +221,22 @@ class RecordReader(private val input: DataInput) {
       providerId = int(),
       isOnly3D = bool(),
       languages = AudioLanguages(texts(), texts(), bool()),
+      genreNames = texts(),
+      releaseDate = nullableText(),
+      metadataRuntime = nullableInt(),
+      facts = DiscoveryFacts(ids(), ids(), ids(), ids()).let {
+        if (it == DiscoveryFacts.NONE) DiscoveryFacts.NONE else it
+      },
+      playedAt = nullableLong(),
+      completed = bool(),
     )
+  }
+
+  private fun ids(): IdSet {
+    val size = int()
+    if (size < 0 || size > MAXIMUM_LIST) throw java.io.IOException("Bad list size")
+    if (size == 0) return IdSet.EMPTY
+    return IdSet.of(List(size) { int() })
   }
 
   private fun folder(): FolderFacts {
@@ -223,5 +252,5 @@ class RecordReader(private val input: DataInput) {
 
 object RecordCodec {
   /** Counts the fields of [TitleRecord] the codec carries; a test fails when the record grows. */
-  const val FIELDS = 24
+  const val FIELDS = 30
 }

@@ -34,6 +34,7 @@ import com.mehedee.myra.tv.player.vlc.VlcResults
 import com.mehedee.myra.tv.player.vlc.isVlcInstalled
 import com.mehedee.myra.tv.player.viewing.ViewingSession
 import com.mehedee.myra.tv.ui.model.TitleKind
+import com.mehedee.myra.tv.ui.shell.Completion
 import com.mehedee.myra.tv.ui.shell.PlaybackHost
 import com.mehedee.myra.tv.ui.shell.TitleLink
 import java.time.LocalDate
@@ -90,6 +91,10 @@ internal class PlaybackController(
     private set
   override val active: Boolean get() = session != null || restoring
   private var pending: Job? = null
+  override val completion get() = recorder?.completion ?: super.completion
+  override fun completionShown(shown: Completion) {
+    recorder?.consume(shown)
+  }
   private var counter = state.get<Int>(ID) ?: 0
   private var lastStamp = 0L
   /** Set when Myra left the screen after VLC started. A Myra that was started again has left already. */

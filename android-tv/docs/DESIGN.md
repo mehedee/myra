@@ -81,7 +81,8 @@ Motion:
 ### Home
 1. **Now hero** (top 60% of the screen): full-bleed backdrop with left and bottom scrims.
    Title, metadata line (year · runtime or "S2 · E5" · rating · quality), 3-line synopsis,
-   progress bar when resuming, buttons: **Resume / Play** (focused on entry), **Details**,
+   progress bar when resuming, tagline, match %, certification and reason, buttons:
+   **Resume / Play** (focused on entry), **Trailer**, thumbs, **Not Tonight**, **More Info**,
    **Watchlist**. The hero shows the best "next action": in-progress episode or film first,
    then Tonight's pick. The pick holds until 5 am while it still qualifies (720p or better,
    unwatched, not 3D only, not turned down; with a TMDB token also a backdrop and a rating of
@@ -90,13 +91,17 @@ Motion:
    left"), New on your servers, Top rated, one row per library, genre rows, then New Episodes,
    Recommended, Watchlist and collections. Tonight's pick moods (chips) sit before the library
    rows. Each title (the same id or TMDB match) shows once, in its best release.
+   "Recommended for You" (Top Picks, Because you watched, genre rows, Short on Time) follows
+   Continue Watching unless the viewer set an order; a suggested genre row replaces the fixed one,
+   and rows end with See All. A card that keeps focus for 600 ms shows its details.
 3. When focus moves into the rows, the hero shrinks to a 40% header and the backdrop
    follows the focused card.
 
 ### Movies and Series
-Header with Sort (Recently added, Rating, Year, Name; kept per page) and a filter button, then
+Header with a title count, Clear filters, Sort (the Discovery v2 keys and Reverse; kept per page) and a filter button, then
 a row of library chips and a row of genre chips. The filter button opens a side panel:
-Library, Genre, Language, Year, Quality, Source, Unwatched only. Grid of posters, 6 per row.
+Library, Genre, Language, Year, Quality, Source (several values each), Runtime, Minimum rating,
+Unwatched only. Grid of posters, 6 per row.
 
 ### Title page
 Backdrop with scrim. Left column: title, metadata line, genres, synopsis, cast (names),
@@ -124,6 +129,9 @@ Recent searches when empty.
 - Skip Intro button appears during a marked intro.
 - Up Next card in the last 30 s of an episode (or at end credits chapter) with a
   10 s countdown; OK plays now, Back cancels.
+- After the player marks a film or the last episode finished, a "Did you like it?" card shows in
+  the lower right corner. It takes no focus: Up moves to it. It leaves after 15 s unless the viewer
+  is on it. Marking a title watched by hand never shows it.
 
 ### Setup and Settings
 - First run: welcome → "Open this address on your phone" with QR code, URL and 6-digit

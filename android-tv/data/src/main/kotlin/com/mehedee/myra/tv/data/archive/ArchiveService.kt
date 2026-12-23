@@ -1,6 +1,7 @@
 package com.mehedee.myra.tv.data.archive
 
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import androidx.room.withTransaction
 import com.mehedee.myra.tv.core.AppleDate
 import com.mehedee.myra.tv.core.ArchiveException
@@ -58,6 +59,10 @@ internal class ArchiveService(
   private val migrating = Mutex()
   private val backingUp = Mutex()
 
+  init {
+    personal.beforeVersionTwoWrite = ::backupBeforeDiscovery
+  }
+
   fun read(bytes: ByteArray): EntertainmentArchive = ArchiveReader.read(bytes)
 
   fun preview(archive: EntertainmentArchive): ImportPreview {
@@ -114,6 +119,7 @@ internal class ArchiveService(
       notes = data.notes?.let { PortableIds.portableMap(it) },
       // The Mac leaves these as they are, but they are keyed by the same ids, which can hold a URL.
       titleQualities = data.titleQualities?.let { PortableIds.portableMap(it) },
+      thumbs = data.thumbs?.let { PortableIds.portableMap(it) },
       recommendationFeedback = data.recommendationFeedback?.let {
         RecommendationFeedback(
           PortableIds.portableIds(it.liked), PortableIds.portableIds(it.disliked), PortableIds.portableMap(it.dismissed),
@@ -146,6 +152,26 @@ internal class ArchiveService(
         return@withTransaction
       }
       writeBackup("auto-", AUTO_BACKUP, KEPT_BACKUPS)
+    }
+  }
+
+  /**
+   * A copy of the personal data as it was before the first write of a Discovery v2 field. Taken once and
+   * never rotated away; older builds can import it. A device with no personal data needs none.
+   */
+  private suspend fun backupBeforeDiscovery() = db.withTransaction {
+    // Caught inside the transaction, so that the write that asked for the copy still commits.
+    try {
+      if (personal.extra(DISCOVERY_BACKUP_DONE) != null) return@withTransaction
+      val hasData = db.history().count() > 0 || db.personal().all().any { !it.key.startsWith("extra:") }
+      if (hasData && backupsNamed(PRE_DISCOVERY_BACKUP).isEmpty()) writeBackup("personal-pre-discovery-v2-")
+      personal.setExtra(DISCOVERY_BACKUP_DONE, "true")
+    } catch (error: CancellationException) {
+      throw error
+    } catch (error: Exception) {
+      // Tried once only: later writes must not repeat slow, failing file work. The viewer's input is kept.
+      personal.setExtra(DISCOVERY_BACKUP_DONE, "skipped:${clock()}")
+      Log.w("Myra", "The backup before the first thumb could not be written and is skipped.", error)
     }
   }
 
@@ -297,11 +323,13 @@ internal class ArchiveService(
   companion object {
     private const val APP_PREFERENCES = "appPreferences"
     private const val PLAYER_STATE = "playerState"
+    private const val DISCOVERY_BACKUP_DONE = "discoveryBackup"
     private const val TAG = "Myra"
     private const val KEPT_BACKUPS = 5
     private const val AUTO_INTERVAL_MILLIS = 60 * 60 * 1000L
     private val AUTO_BACKUP = Regex("auto-[0-9]+\\.json")
     private val IMPORT_BACKUP = Regex("personal-before-(merge|replace)-[0-9]+\\.json")
+    private val PRE_DISCOVERY_BACKUP = Regex("personal-pre-discovery-v2-[0-9]+\\.json")
     private val CORRECTION_BACKUP = Regex("personal-before-correction-[0-9]+\\.json")
 
     /**
@@ -348,6 +376,7 @@ internal class ArchiveService(
         ratings = (imported.ratings.orEmpty() + local.ratings.orEmpty()).ifEmpty { null },
         notes = (imported.notes.orEmpty() + local.notes.orEmpty()).ifEmpty { null },
         titleQualities = (imported.titleQualities.orEmpty() + local.titleQualities.orEmpty()).ifEmpty { null },
+        thumbs = (imported.thumbs.orEmpty() + local.thumbs.orEmpty()).ifEmpty { null },
         smartCollections = smart?.take(200),
         homeCategories = local.homeCategories ?: imported.homeCategories,
         preferences = local.preferences.copy(

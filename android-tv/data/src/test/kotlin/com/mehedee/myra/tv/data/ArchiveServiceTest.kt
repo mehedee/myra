@@ -1,5 +1,12 @@
 package com.mehedee.myra.tv.data
 
+import com.mehedee.myra.tv.data.db.HistoryEntity
+import org.junit.Assert.assertFalse
+import com.mehedee.myra.tv.core.RecommendationFeedback
+import com.mehedee.myra.tv.data.archive.ArchiveService
+import com.mehedee.myra.tv.core.recommend.effectiveThumb
+import com.mehedee.myra.tv.core.recommend.Thumb
+import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.AppleDate
 import com.mehedee.myra.tv.core.ArchiveException
 import com.mehedee.myra.tv.core.ArchiveReader
@@ -11,6 +18,7 @@ import com.mehedee.myra.tv.data.archive.ImportPreview
 import com.mehedee.myra.tv.data.setup.SetupServer
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -304,5 +312,115 @@ class ArchiveServiceTest {
       assertEquals(5, automatic().size)
       assertEquals(5, timed.repository.backupFiles().count { it.name.startsWith("personal-before-merge-") })
     }
+  }
+
+  @Test
+  fun thumbsMergePerIdWithThisDeviceWinningAndNothingElseIsRewritten() {
+    val local = EntertainmentPersonalData(ratings = mapOf("a" to 5), thumbs = mapOf("a" to "down"))
+    val imported = EntertainmentPersonalData(thumbs = mapOf("a" to "love", "b" to "up"), ratings = mapOf("b" to 1))
+    val merged = ArchiveService.merge(local, imported)
+    assertEquals(mapOf("a" to "down", "b" to "up"), merged.thumbs)
+    assertEquals(mapOf("a" to 5, "b" to 1), merged.ratings)
+    assertEquals(null, ArchiveService.merge(EntertainmentPersonalData(), EntertainmentPersonalData()).thumbs)
+  }
+
+  @Test
+  fun aThumbIsStoredExportedAndReadBack() = runBlocking<Unit> {
+    repository.setRating("movie|dune|2021", 1)
+    repository.setThumb("movie|dune|2021", Thumb.LOVE)
+    val data = ArchiveReader.read(repository.exportArchive()).personal
+    assertEquals(mapOf("movie|dune|2021" to "love"), data.thumbs)
+    assertEquals(setOf("movie|dune|2021"), data.recommendationFeedback!!.liked)
+    assertEquals(mapOf("movie|dune|2021" to 1), data.ratings)
+    repository.setThumb("movie|dune|2021", null)
+    val cleared = ArchiveReader.read(repository.exportArchive()).personal
+    assertEquals(null, cleared.thumbs)
+    assertEquals(emptySet<String>(), cleared.recommendationFeedback!!.liked)
+    assertEquals(Thumb.DOWN, cleared.effectiveThumb("movie|dune|2021"))
+  }
+
+  @Test
+  fun aMergeNeverTurnsLikesOrStarsIntoThumbs() {
+    val local = EntertainmentPersonalData(
+      ratings = mapOf("stars" to 5, "low" to 1),
+      recommendationFeedback = RecommendationFeedback(liked = setOf("liked")),
+    )
+    val imported = EntertainmentPersonalData(
+      thumbs = mapOf("stars" to "down"),
+      recommendationFeedback = RecommendationFeedback(liked = setOf("low"), disliked = setOf("liked")),
+    )
+    val merged = ArchiveService.merge(local, imported)
+    // Only the explicit thumb is stored; it wins over this device's stars.
+    assertEquals(mapOf("stars" to "down"), merged.thumbs)
+    assertEquals(Thumb.DOWN, merged.effectiveThumb("stars"))
+    // The older sets merge by their own rule, and stay fallbacks when read.
+    assertEquals(setOf("liked", "low"), merged.recommendationFeedback!!.liked)
+    assertEquals(emptySet<String>(), merged.recommendationFeedback!!.disliked)
+    assertEquals(Thumb.UP, merged.effectiveThumb("low"))
+    assertEquals(local.ratings, merged.ratings)
+    assertEquals(null, ArchiveService.merge(local, local).thumbs)
+  }
+
+  /** A build without thumbs rewrites every plain personal row and deletes the ones it does not write. */
+  @Test
+  fun thumbsAreKeptApartFromTheRowsAnOlderBuildRewrites() = runBlocking<Unit> {
+    repository.setThumb("movie|dune|2021", Thumb.LOVE)
+    val keys = library.db.personal().all().map { it.key }
+    assertTrue("extra:thumbs" in keys)
+    assertFalse("thumbs" in keys)
+    assertTrue("recommendationFeedback" in keys)
+  }
+
+  private fun preDiscoveryCopies() =
+    repository.backupFiles().filter { it.name.startsWith("personal-pre-discovery-v2-") }
+
+  /** Data as the older build left it, written by a store that takes no copy. */
+  private suspend fun olderData() {
+    PersonalStore(library.db).save(EntertainmentPersonalData(watchlist = setOf("movie|dune|2021")))
+    library.db.history().put(listOf(HistoryEntity("http://library.test/a.mkv", 5.0, 100.0, 1_000)))
+  }
+
+  @Test
+  fun theDataIsCopiedOnceBeforeTheFirstThumb() = runBlocking<Unit> {
+    olderData()
+    repository.setRating("movie|dune|2021", 2)
+    repository.setThumb("movie|dune|2021", Thumb.LOVE)
+    val before = ArchiveReader.read(preDiscoveryCopies().single().readBytes()).personal
+    assertEquals(setOf("movie|dune|2021"), before.watchlist)
+    assertEquals(mapOf("movie|dune|2021" to 2), before.ratings)
+    assertEquals(null, before.thumbs)
+  }
+
+  @Test
+  fun aPlaybackPositionNeitherWaitsForTheCopyNorTakesIt() = runBlocking<Unit> {
+    olderData()
+    repository.saveProgress("http://library.test/a.mkv", 90.0, 100.0)
+    assertTrue(preDiscoveryCopies().isEmpty())
+  }
+
+  @Test
+  fun aCopyThatCannotBeWrittenBlocksNoWrite() = runBlocking<Unit> {
+    olderData()
+    // A file where the backup folder belongs.
+    library.backups.deleteRecursively()
+    library.backups.writeText("")
+    repository.setRating("movie|dune|2021", 2)
+    repository.setThumb("movie|dune|2021", Thumb.LOVE)
+    val data = repository.personalData.first()
+    assertEquals(2, data.ratings!!["movie|dune|2021"])
+    assertEquals(Thumb.LOVE, data.effectiveThumb("movie|dune|2021"))
+    // Skipped for good: once the folder works again, neither an older write nor a thumb does backup work.
+    library.backups.delete()
+    repository.toggleWatchlist("movie|dune|2021")
+    repository.setThumb("movie|dune|2021", Thumb.UP)
+    assertFalse(library.backups.exists())
+    assertTrue(library.db.personal().get("extra:discoveryBackup")!!.startsWith("skipped:"))
+  }
+
+  @Test
+  fun aNewDeviceTakesNoCopyLaterEither() = runBlocking<Unit> {
+    repository.toggleWatchlist("movie|dune|2021")
+    repository.toggleWatchlist("movie|heat|1995")
+    assertTrue(preDiscoveryCopies().isEmpty())
   }
 }

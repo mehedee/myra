@@ -17,13 +17,18 @@ internal data class HomeSnapshot(
   /** The evening the hero was picked for. */
   val evening: String = "",
 ) {
-  data class Row(val id: String, val title: String, val style: RowStyle, val ids: List<String>)
+  data class Row(
+    val id: String, val title: String, val style: RowStyle, val ids: List<String>,
+    /** Match and reason of the titles of a Discovery row. */
+    val notes: Map<String, Pair<Int, String>> = emptyMap(),
+  )
 
   val titleIds: List<String> get() = (listOfNotNull(hero) + rows.flatMap { it.ids }).distinct()
 
   fun write(file: File) {
     val json = JSONObject().put("hero", hero).put("eyebrow", eyebrow).put("choices", choices).put("evening", evening).put("rows", JSONArray(rows.map {
       JSONObject().put("id", it.id).put("title", it.title).put("style", it.style.name).put("ids", JSONArray(it.ids))
+        .put("notes", JSONObject().apply { it.notes.forEach { (id, note) -> put(id, JSONArray().put(note.first).put(note.second)) } })
     }))
     val temporary = File(file.path + ".tmp")
     temporary.writeText(json.toString())
@@ -54,7 +59,10 @@ internal data class HomeSnapshot(
           val row = rows.getJSONObject(i)
           val ids = row.getJSONArray("ids")
           Row(row.getString("id"), row.getString("title"), RowStyle.valueOf(row.getString("style")),
-            (0 until ids.length()).map(ids::getString))
+            (0 until ids.length()).map(ids::getString),
+            row.optJSONObject("notes")?.let { notes ->
+              notes.keys().asSequence().associateWith { notes.getJSONArray(it).let { note -> note.getInt(0) to note.getString(1) } }
+            }.orEmpty())
         },
         json.optString("choices"),
         json.optString("evening"),

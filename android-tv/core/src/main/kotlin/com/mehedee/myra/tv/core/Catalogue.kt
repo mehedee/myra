@@ -24,6 +24,32 @@ data class EpisodeInfo(
 
 data class Credit(val name: String, val role: String)
 
+/** A TMDB keyword. */
+@Serializable data class Keyword(val id: Int, val name: String = "")
+
+/** A TMDB person who directed a film or created a series. */
+@Serializable data class Director(val id: Int, val name: String = "")
+
+/** One of the leading actors. */
+@Serializable data class CastMember(val id: Int, val name: String = "", val character: String = "")
+
+/** The trailer launch contract of Discovery v2: only a well formed YouTube key leaves the app. */
+object Trailers {
+  private val keyPattern = Regex("[A-Za-z0-9_-]{6,20}")
+  private const val WEB = "https://www.youtube.com/watch?v="
+
+  fun validKey(key: String?): String? = key?.takeIf(keyPattern::matches)
+
+  fun webUrl(key: String): String? = validKey(key)?.let { WEB + it }
+
+  /** The link the YouTube app for Android TV opens. */
+  fun appUri(key: String): String? = validKey(key)?.let { "vnd.youtube:$it" }
+
+  /** The stored key; a record from before Discovery v2 has it only inside its web link. */
+  fun key(metadata: Metadata): String? =
+    validKey(metadata.trailerKey) ?: validKey(metadata.trailerUrl?.takeIf { it.startsWith(WEB) }?.removePrefix(WEB))
+}
+
 data class Metadata(
   val providerId: Int,
   val title: String,
@@ -45,6 +71,15 @@ data class Metadata(
   val episodes: Map<String, EpisodeInfo>? = null,
   /** Collection, companies and keywords from TMDB, for franchises. Null before they were fetched. */
   val franchise: com.mehedee.myra.tv.core.franchise.FranchiseFacts? = null,
+  val tagline: String? = null,
+  /** US age rating, such as "PG-13" or "TV-MA". */
+  val certification: String? = null,
+  val keywords: List<Keyword> = emptyList(),
+  val directors: List<Director> = emptyList(),
+  val cast: List<CastMember> = emptyList(),
+  val trailerKey: String? = null,
+  val tmdbRecommendationIds: List<Int> = emptyList(),
+  val tmdbSimilarIds: List<Int> = emptyList(),
 ) {
   val openableTrailerUrl: String?
     get() = trailerUrl?.takeIf { MediaUrl.parse(it)?.scheme?.lowercase() in listOf("http", "https") }

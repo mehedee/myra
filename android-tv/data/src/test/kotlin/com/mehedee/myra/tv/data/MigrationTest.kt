@@ -4,6 +4,11 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
+import com.mehedee.myra.tv.core.CastMember
+import com.mehedee.myra.tv.core.Director
+import com.mehedee.myra.tv.core.Keyword
+import com.mehedee.myra.tv.core.Metadata
+import com.mehedee.myra.tv.data.db.DiscoveryDatabase
 import com.mehedee.myra.tv.data.db.HistoryEntity
 import com.mehedee.myra.tv.data.db.MetadataEntity
 import com.mehedee.myra.tv.data.db.MyraDatabase
@@ -11,6 +16,8 @@ import com.mehedee.myra.tv.data.db.PersonalEntity
 import com.mehedee.myra.tv.data.db.ReleaseTracksEntity
 import com.mehedee.myra.tv.data.db.TitleEntity
 import com.mehedee.myra.tv.data.db.TrackChoiceEntity
+import com.mehedee.myra.tv.data.tmdb.MetadataService
+import com.mehedee.myra.tv.data.tmdb.toMetadata
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -354,6 +361,46 @@ class MigrationTest {
       assertTrue(db.franchises().factsVersion()!! > afterCollection)
     } finally {
       db.close()
+    }
+  }
+
+  /** The released build reads schema 9 only, so Discovery details must not change `myra.db`. */
+  @Test
+  fun discoveryDetailsLeaveMyraDbAtVersion9() = runBlocking<Unit> {
+    val context: Context = ApplicationProvider.getApplicationContext()
+    val file = context.getDatabasePath("myra.db").apply { parentFile!!.mkdirs() }
+    create(file, version = 9) { db ->
+      db.execSQL("INSERT INTO titles VALUES ('movie|dune|2021', 'Dune', '2021', 'movie', 'dune', 4)")
+    }
+    val main = MyraDatabase.open(context)
+    val side = DiscoveryDatabase.open(context)
+    try {
+      val metadata = Metadata(
+        providerId = 7, title = "Dune", overview = "Sand", rating = 7.8, voteCount = 10, tagline = "Fear",
+        certification = "PG-13", keywords = listOf(Keyword(5, "desert")), directors = listOf(Director(30, "D")),
+        cast = listOf(CastMember(21, "A", "Paul")), trailerKey = "abcdefghijk",
+        tmdbRecommendationIds = listOf(2, 3), tmdbSimilarIds = listOf(4),
+      )
+      main.metadata().put(MetadataService.entity("movie|dune|2021", "k", metadata, 9))
+      side.discovery().put(MetadataService.discovery("movie|dune|2021", metadata, 9))
+      val row = main.metadata().get("movie|dune|2021")!!
+      val read = row.toMetadata(side.discovery().get("movie|dune|2021"))!!
+      assertEquals(
+        listOf("Fear", "PG-13", metadata.keywords, metadata.directors, metadata.cast, "abcdefghijk", listOf(2, 3), listOf(4)),
+        listOf(
+          read.tagline, read.certification, read.keywords, read.directors, read.cast, read.trailerKey,
+          read.tmdbRecommendationIds, read.tmdbSimilarIds,
+        ),
+      )
+      assertEquals(listOf(9L), side.discovery().stamps().map { it.fetchedAt })
+      // Another match of the title does not get these details.
+      assertNull(row.copy(providerId = 8).toMetadata(side.discovery().get("movie|dune|2021"))!!.tagline)
+      assertEquals(9, main.openHelper.readableDatabase.version)
+      val columns = rows(main.query("PRAGMA table_info(metadata)", null)).map { it["name"] }
+      assertTrue(columns.none { it in setOf("tagline", "certification", "castMembers", "discoveryFetchedAt") })
+    } finally {
+      main.close()
+      side.close()
     }
   }
 

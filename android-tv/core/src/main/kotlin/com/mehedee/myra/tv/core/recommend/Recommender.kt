@@ -3,7 +3,6 @@ package com.mehedee.myra.tv.core.recommend
 import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.home.TitleRecord
-import com.mehedee.myra.tv.core.swiftCompare
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
@@ -52,6 +51,16 @@ enum class MyraMood(
       return bits
     }
 
+    /** The bits of TMDB keyword names that equal a mood keyword. */
+    fun nameBits(names: List<String>): Int {
+      var bits = 0
+      for (name in names) {
+        val index = vocabulary.indexOf(name.lowercase())
+        if (index >= 0) bits = bits or (1 shl index)
+      }
+      return bits
+    }
+
     fun matchesKeywords(mood: MyraMood, bits: Int): Boolean = masks.getValue(mood) and bits != 0
 
     fun fromId(id: String): MyraMood? = entries.firstOrNull { it.id == id }
@@ -87,7 +96,6 @@ data class MyraViewingContext(
   val avoidGenres: Set<String> = emptySet(),
   val languages: Set<String> = emptySet(),
   val kind: Kind? = null,
-  val liked: Set<String> = emptySet(),
   val disliked: Set<String> = emptySet(),
   /** "Not tonight" titles that have not expired. */
   val dismissed: Set<String> = emptySet(),
@@ -95,6 +103,8 @@ data class MyraViewingContext(
   val moodTags: Map<String, List<String>> = emptyMap(),
   /** Varies the novelty jitter, so results can rotate deterministically. */
   val seed: Long = 0,
+  /** Off leaves the novelty term at zero. */
+  val jitter: Boolean = true,
 ) {
   val local: ZonedDateTime get() = Instant.ofEpochMilli(now).atZone(zone)
   val dayPart: MyraDayPart get() = MyraDayPart.ofHour(local.hour)
@@ -129,8 +139,7 @@ data class MyraViewingContext(
         zone = zone,
         weekend = weekend,
         mood = mood,
-        liked = feedback?.liked.orEmpty(),
-        disliked = feedback?.disliked.orEmpty(),
+        disliked = personal.effectiveThumbs().filterValues { it == Thumb.DOWN }.keys,
         dismissed = feedback?.activeDismissals(now, zone).orEmpty(),
         seed = seed,
       )
@@ -149,14 +158,10 @@ object MyraRecommender {
 
   private class Scored(val record: TitleRecord, val score: Double)
 
-  /** Worst first: lower score, then later id. */
-  private val worstFirst = Comparator<Scored> { a, b ->
-    if (a.score != b.score) a.score.compareTo(b.score) else swiftCompare(b.record.id, a.record.id)
-  }
-
   /**
-   * The best [limit] unwatched titles for the moment. Watched, disliked and dismissed titles are
-   * never returned, and an explicit budget is never exceeded. [records] is read twice.
+   * The best [limit] unwatched titles for the moment, by the six-term mood score. Watched, completed,
+   * thumbed down and dismissed titles are never returned, and a time budget is never exceeded; an
+   * unknown runtime counts as its estimate. [records] also teaches the taste profile.
    */
   fun recommend(
     records: Iterable<TitleRecord>,
@@ -167,44 +172,38 @@ object MyraRecommender {
     eligible: (TitleRecord) -> Boolean = { true },
   ): List<MyraRecommendation> {
     if (limit <= 0) return emptyList()
-    val taste = tasteProfile(records, personal, context)
+    val discovery = Discovery(records, personal, context.now, zone = context.zone)
     val budget = context.effectiveMinutes
     val part = context.dayPart
     val avoided = (context.avoidGenres + context.mood?.avoidedGenres.orEmpty()).map { it.lowercase() }.toSet()
     val excluded = context.avoidGenres.map { it.lowercase() }.toSet()
     val recentCutoff = context.now - 3 * DAY
-    val likedGenres = HashSet<String>()
-    if (context.liked.isNotEmpty()) {
-      for (record in records) if (record.id in context.liked) likedGenres.addAll(record.genres)
+    // Worst first: the reverse of score, then the standard tie-break.
+    val worstFirst = Comparator<Scored> { a, b ->
+      if (a.score != b.score) a.score.compareTo(b.score) else discovery.standardOrder.compare(b.record, a.record)
     }
     val best = PriorityQueue(worstFirst)
-    for (record in records) {
+    for (record in discovery.records) {
       // Hard constraints are never traded for score.
-      if (record.id in personal.watched || record.id in context.disliked || record.id in context.dismissed) continue
+      if (discovery.isExcluded(record) || record.id in context.disliked || record.id in context.dismissed) continue
       if (context.kind != null && record.kind != context.kind) continue
       if (!eligible(record)) continue
       if (context.languages.isNotEmpty() && record.metadataLanguage.orEmpty() !in context.languages) continue
       val genres = record.genres
       if (excluded.isNotEmpty() && genres.any { it in excluded }) continue
-      val runtime = record.runtimeMinutes
-      if (budget != null) {
-        if (budget.explicit && runtime == null) continue
-        if (runtime != null && runtime > budget.minutes) continue
-      }
-      var tasteScore = 0.0
-      for (genre in genres) tasteScore = maxOf(tasteScore, taste[genre] ?: 0.0)
+      val runtime = discovery.effectiveRuntime(record)
+      if (budget != null && runtime > budget.minutes) continue
+      val tasteScore = discovery.taste(record).coerceIn(0.0, 1.0)
       val timeFit =
-        if (runtime == null) 0.5
-        else if (budget == null) 0.7
+        if (budget == null) 0.7
         else 1 - (budget.minutes - runtime).toDouble() / maxOf(budget.minutes, 1) * 0.6
+      val novelty = if (context.jitter) Discovery.jitter(record.id, context.seed) / 1000.0 else 0.0
       var score =
         0.35 * moodScore(record, context) + 0.2 * tasteScore + 0.15 * timeFit +
-          0.1 * dayPartScore(genres, runtime, part) + 0.1 * rating(record) +
-          0.1 * (jitter(record.id, context.seed) / 1000.0)
+          0.1 * dayPartScore(genres, runtime, part) + 0.1 * rating(record) + 0.1 * novelty
       if (genres.any { it in avoided }) score -= 0.5
-      val played = record.lastPlayed
-      if (played != null && played > recentCutoff && !record.isResumable) score -= 0.2
-      if (genres.any { it in likedGenres }) score += 0.05
+      val played = record.playedAt
+      if (played != null && played > recentCutoff && record.completed) score -= 0.2
       val candidate = Scored(record, score)
       if (best.size < limit) {
         best.add(candidate)
@@ -214,23 +213,24 @@ object MyraRecommender {
       }
     }
     return best.sortedWith(worstFirst.reversed())
-      .map { MyraRecommendation(it.record, it.score, reasons(it.record, taste, budget, context)) }
+      .map { MyraRecommendation(it.record, it.score, reasons(it.record, discovery, budget, context)) }
   }
 
   private fun rating(record: TitleRecord) = ((record.metadataRating ?: 5.0) / 10).coerceIn(0.0, 1.0)
 
   private fun reasons(
     record: TitleRecord,
-    taste: Map<String, Double>,
+    discovery: Discovery,
     budget: TimeBudget?,
     context: MyraViewingContext,
   ): List<String> {
     val reasons = ArrayList<String>()
     val name = context.mood?.title
     if (name != null && moodScore(record, context) >= 0.3) reasons.add("Fits ${name.lowercase()}")
-    val favourite = record.genres.maxByOrNull { taste[it] ?: 0.0 }
-    if (favourite != null && (taste[favourite] ?: 0.0) > 0.5) reasons.add("You often watch $favourite")
-    val runtime = record.runtimeMinutes
+    val favourite = record.genres.maxByOrNull(discovery::genreAffinity)
+    if (favourite != null && discovery.genreAffinity(favourite) > 0.5) reasons.add("You often watch $favourite")
+    // Only a real runtime is named, never the estimate.
+    val runtime = record.metadataRuntime ?: record.runtimeMinutes
     if (runtime != null && budget != null) reasons.add("${duration(runtime)} · fits your time")
     val rating = rating(record)
     fun rated() = "Rated " + String.format(Locale.US, "%.1f", rating * 10)
@@ -255,27 +255,6 @@ object MyraRecommender {
 
   fun duration(minutes: Int): String = if (minutes >= 60) "${minutes / 60}h ${minutes % 60}m" else "${minutes}m"
 
-  /** Genre affinity (0 to 1) from watched titles, playback history and likes. */
-  fun tasteProfile(
-    records: Iterable<TitleRecord>,
-    personal: EntertainmentPersonalData,
-    context: MyraViewingContext,
-  ): Map<String, Double> {
-    val counts = HashMap<String, Double>()
-    for (record in records) {
-      var weight = 0.0
-      if (record.id in personal.watched) weight += 1.0
-      if (record.lastPlayed != null) weight += 0.5
-      if (record.id in context.liked) weight += 2.0
-      if (record.id in context.disliked) weight -= 1.0
-      if (weight == 0.0) continue
-      for (genre in record.genres) counts[genre] = (counts[genre] ?: 0.0) + weight
-    }
-    val maximum = counts.values.maxOrNull() ?: 0.0
-    if (maximum <= 0) return emptyMap()
-    return counts.mapValues { maxOf(it.value, 0.0) / maximum }
-  }
-
   private fun moodScore(record: TitleRecord, context: MyraViewingContext): Double {
     val mood = context.mood ?: return 0.5
     if (mood == MyraMood.SHORT) return 0.7
@@ -286,24 +265,14 @@ object MyraRecommender {
     return minOf(0.6 * genreMatch + (if (tagMatch) 0.3 else 0.0) + (if (keywordMatch) 0.2 else 0.0), 1.0)
   }
 
-  private fun dayPartScore(genres: List<String>, runtime: Int?, part: MyraDayPart): Double =
+  private fun dayPartScore(genres: List<String>, runtime: Int, part: MyraDayPart): Double =
     when (part) {
       MyraDayPart.MORNING, MyraDayPart.AFTERNOON ->
         if (genres.any { it in light }) 0.9 else if (genres.any { it in heavy }) 0.3 else 0.5
       MyraDayPart.EVENING -> 0.7
       MyraDayPart.LATE_NIGHT -> {
         val score = if (genres.any { it in heavy }) 0.8 else 0.6
-        if (runtime != null && runtime > 130) score - 0.3 else score
+        if (runtime > 130) score - 0.3 else score
       }
     }
-
-  /** FNV-1a of the id, so ordering is reproducible for a seed. 0 to 999. */
-  private fun jitter(id: String, seed: Long): Long {
-    var hash = -3750763034362895579L xor seed // 0xcbf29ce484222325
-    for (byte in id.toByteArray()) {
-      hash = hash xor (byte.toLong() and 0xFF)
-      hash *= 0x100000001b3L
-    }
-    return java.lang.Long.remainderUnsigned(hash, 1000)
-  }
 }

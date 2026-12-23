@@ -6,8 +6,11 @@ import com.mehedee.myra.tv.data.tmdb.TmdbException
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
+import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -20,7 +23,10 @@ import org.robolectric.RobolectricTestRunner
 class TmdbTest {
   private var time = 1_000_000_000_000L
   private var status = 200
+  /** A status, or 0 for no answer at all, for the requests whose path starts with the key. */
+  private val broken = HashMap<String, Int>()
   private val requests = ArrayList<String>()
+  private var movieDetails: String? = null
   private var onRequest: (String) -> Unit = {}
   private val tmdb = MockWebServer().apply {
     dispatcher = object : Dispatcher() {
@@ -30,10 +36,14 @@ class TmdbTest {
         onRequest(path)
         assertEquals("Bearer read-token", request.getHeader("Authorization"))
         if (status != 200) return MockResponse().setResponseCode(status)
+        broken.entries.firstOrNull { path.startsWith(it.key) }?.let {
+          return if (it.value == 0) MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+          else MockResponse().setResponseCode(it.value)
+        }
         val body = when {
           path.startsWith("/3/search/movie?query=Dune") ->
             """{"results":[{"id":1,"title":"Dune!","release_date":"2021-09-01"},{"id":2,"title":"Dune World","release_date":"2021-01-01"}]}"""
-          path.startsWith("/3/movie/1") ->
+          path.startsWith("/3/movie/1") -> movieDetails ?:
             """{"id":1,"title":"Dune","overview":"Sand","poster_path":"/p.jpg","backdrop_path":"/b.jpg",
               "vote_average":7.8,"vote_count":10,"release_date":"2021-09-01","genres":[{"name":"Science Fiction"}],"runtime":155,
               "credits":{"cast":[{"name":"A","character":"Paul"}],"crew":[{"name":"D","job":"Director"}]},
@@ -52,7 +62,8 @@ class TmdbTest {
     start()
   }
   private val files = FixtureServer()
-  private val library = Library(tmdb) { time }
+  private val library =
+    Library(tmdb, OkHttpClient.Builder().readTimeout(500, TimeUnit.MILLISECONDS).build()) { time }
   private val repository = library.repository
 
   @After
@@ -181,6 +192,150 @@ class TmdbTest {
     assertTrue(requests.none { it.startsWith("/3/tv/9/season/2") })
     assertNull(library.db.metadata().get("series|show|"))
     assertEquals(1, library.db.titles().needingMetadata(time, 10).size)
+  }
+
+  @Test
+  fun discoveryDetailsAreReadFromTheOneDetailsRequest() = runBlocking<Unit> {
+    scan("Dune.2021.mkv")
+    repository.setToken("read-token")
+    movieDetails = """{"id":1,"title":"Dune","tagline":"","vote_average":7.8,
+      "credits":{"cast":[{"id":22,"name":"B","character":"Chani","order":1},{"id":21,"name":"A","character":"Paul","order":0}],
+        "crew":[{"id":30,"name":"D","job":"Director"},{"id":30,"name":"D","job":"Director"},{"id":31,"name":"W","job":"Writer"}]},
+      "keywords":{"keywords":[{"id":5,"name":"desert"},{"id":5,"name":"desert"},{"id":6,"name":"spice"}]},
+      "release_dates":{"results":[{"iso_3166_1":"GB","release_dates":[{"certification":"12A","type":3}]},
+        {"iso_3166_1":"US","release_dates":[{"certification":"TV","type":6},{"certification":"","type":3},
+          {"certification":"PG-13","type":4},{"certification":"R","type":3}]}]},
+      "recommendations":{"results":[{"id":2},{"id":3}]},"similar":{"results":[{"id":4}]}}"""
+    val metadata = repository.loadMetadata("movie|dune|2021")!!
+    assertEquals(
+      "/3/movie/1?append_to_response=videos%2Ccredits%2Ckeywords%2Crelease_dates%2Crecommendations%2Csimilar",
+      requests.last(),
+    )
+    assertNull(metadata.tagline)
+    assertEquals("R", metadata.certification)
+    assertEquals(listOf("desert", "spice"), metadata.keywords.map { it.name })
+    assertEquals(listOf(30), metadata.directors.map { it.id })
+    assertEquals(listOf("Paul", "Chani"), metadata.cast.map { it.character })
+    assertEquals(listOf(2, 3), metadata.tmdbRecommendationIds)
+    assertEquals(listOf(4), metadata.tmdbSimilarIds)
+    assertNull(metadata.trailerKey)
+    assertEquals(metadata, repository.title("movie|dune|2021")!!.title.metadata)
+  }
+
+  @Test
+  fun staleDetailsAreAskedForAgainByTheQueueAndAFailureWaitsADay() = runBlocking<Unit> {
+    scan("Dune.2021.mkv")
+    repository.setToken("read-token")
+    assertEquals(1, repository.enrichPending())
+    requests.clear()
+    assertEquals(0, repository.enrichPending())
+    assertTrue(requests.isEmpty())
+    time += 7 * 86_400_000L
+    // Opening the page uses what is stored; only the queue refreshes.
+    repository.loadMetadata("movie|dune|2021")
+    assertTrue(requests.isEmpty())
+    assertEquals(1, repository.enrichPending())
+    // The id is known, so there is no new search.
+    assertTrue(requests.single().startsWith("/3/movie/1?"))
+    time += 7 * 86_400_000L
+    requests.clear()
+    status = 404
+    assertEquals(0, repository.enrichPending())
+    assertEquals(0, repository.enrichPending())
+    assertEquals(1, requests.size)
+    assertEquals("Dune", repository.title("movie|dune|2021")!!.title.metadata!!.title)
+    time += 86_400_000L
+    status = 200
+    assertEquals(1, repository.enrichPending())
+  }
+
+  private suspend fun aFailingTitleWaitsADayAndTheBatchGoesOn(failure: Int) {
+    scan("Dune.2021.mkv", "Show/Season 1/Show.S01E01.mkv")
+    repository.setToken("read-token")
+    broken["/3/search/movie"] = failure
+    requests.clear()
+    // Dune is first in the batch and fails; the series is still looked up.
+    assertEquals(1, repository.enrichPending(10, listOf("movie|dune|2021", "series|show|")))
+    assertTrue(requests.first().startsWith("/3/search/movie"))
+    broken.clear()
+    requests.clear()
+    time += 86_400_000L - 1
+    assertEquals(0, repository.enrichPending())
+    assertTrue(requests.isEmpty())
+    time += 1
+    assertEquals(1, repository.enrichPending())
+  }
+
+  @Test
+  fun aServerErrorDoesNotStarveTheOtherTitles() = runBlocking<Unit> { aFailingTitleWaitsADayAndTheBatchGoesOn(500) }
+
+  @Test
+  fun aTimeoutDoesNotStarveTheOtherTitles() = runBlocking<Unit> { aFailingTitleWaitsADayAndTheBatchGoesOn(0) }
+
+  @Test
+  fun threeServerErrorsInARowEndTheBatchAsAnOutage() = runBlocking<Unit> {
+    scan("Alpha.2001.mkv", "Bravo.2002.mkv", "Charlie.2003.mkv", "Delta.2004.mkv", "Echo.2005.mkv")
+    repository.setToken("read-token")
+    broken["/3/search/movie"] = 503
+    requests.clear()
+    assertEquals(0, repository.enrichPending())
+    assertEquals(3, requests.size)
+    // The rest rests, and is left unmarked.
+    assertEquals(0, repository.enrichPending())
+    assertEquals(3, requests.size)
+    broken.clear()
+    requests.clear()
+    time += 10 * 60_000L
+    repository.enrichPending()
+    assertEquals(2, requests.size)
+  }
+
+  @Test
+  fun anyAnswerFromTmdbEndsAnOutageStreak() = runBlocking<Unit> {
+    scan("Alpha.2001.mkv", "Heat.1995.mkv", "Charlie.2003.mkv", "Delta.2004.mkv", "Echo.2005.mkv")
+    repository.setToken("read-token")
+    broken["/3/search/movie?query=Alpha"] = 503
+    broken["/3/search/movie?query=Charlie"] = 503
+    broken["/3/search/movie?query=Delta"] = 0
+    requests.clear()
+    val order = listOf("movie|alpha|2001", "movie|heat|1995", "movie|charlie|2003", "movie|delta|2004")
+    assertEquals(0, repository.enrichPending(4, order))
+    assertEquals(4, requests.size)
+    // No pause: the fifth title is looked up right away.
+    repository.enrichPending()
+    assertEquals(5, requests.size)
+  }
+
+  @Test
+  fun aFailingStaleRefreshWaitsADayAndKeepsWhatIsStored() = runBlocking<Unit> {
+    scan("Dune.2021.mkv", "Show/Season 1/Show.S01E01.mkv")
+    repository.setToken("read-token")
+    assertEquals(2, repository.enrichPending())
+    time += 7 * 86_400_000L
+    broken["/3/movie/1"] = 503
+    requests.clear()
+    assertEquals(1, repository.enrichPending(10, listOf("movie|dune|2021")))
+    assertEquals("Dune", repository.title("movie|dune|2021")!!.title.metadata!!.title)
+    requests.clear()
+    assertEquals(0, repository.enrichPending())
+    assertTrue(requests.isEmpty())
+  }
+
+  @Test
+  fun aRefreshOfDetailsAloneAdvancesTheCatalogue() = runBlocking<Unit> {
+    scan("Dune.2021.mkv")
+    repository.setToken("read-token")
+    assertEquals(1, repository.enrichPending())
+    val before = repository.catalogueGeneration()
+    time += 7 * 86_400_000L
+    movieDetails = """{"id":1,"title":"Dune","overview":"Sand","poster_path":"/p.jpg","backdrop_path":"/b.jpg",
+      "vote_average":7.8,"vote_count":10,"release_date":"2021-09-01","genres":[{"name":"Science Fiction"}],"runtime":155,
+      "keywords":{"keywords":[{"id":5,"name":"desert"}]}}"""
+    assertEquals(1, repository.enrichPending())
+    assertTrue(repository.catalogueGeneration() > before)
+    val batches = ArrayList<String>()
+    repository.forEachTitleBatch { list -> list.forEach { t -> batches += t.metadata!!.keywords.map { it.name } } }
+    assertEquals(listOf("desert"), batches)
   }
 
   @Test

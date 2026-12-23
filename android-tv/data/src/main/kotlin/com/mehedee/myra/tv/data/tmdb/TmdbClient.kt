@@ -37,7 +37,13 @@ internal data class Video(
 @Serializable internal data class Videos(val results: List<Video>? = null)
 
 @Serializable
-internal data class Person(val name: String? = null, val character: String? = null, val job: String? = null)
+internal data class Person(
+  val name: String? = null,
+  val character: String? = null,
+  val job: String? = null,
+  val id: Int? = null,
+  val order: Int? = null,
+)
 
 @Serializable internal data class Credits(val cast: List<Person>? = null, val crew: List<Person>? = null)
 
@@ -47,7 +53,24 @@ internal data class SeasonSummary(
   @SerialName("episode_count") val episodeCount: Int? = null,
 )
 
-@Serializable internal data class Named(val id: Int)
+@Serializable internal data class Named(val id: Int, val name: String? = null)
+
+@Serializable internal data class Ids(val results: List<Named>? = null)
+
+@Serializable internal data class ReleaseDate(val certification: String? = null, val type: Int? = null)
+
+@Serializable
+internal data class CountryReleases(
+  @SerialName("iso_3166_1") val country: String? = null,
+  @SerialName("release_dates") val releases: List<ReleaseDate>? = null,
+)
+
+@Serializable internal data class ReleaseDates(val results: List<CountryReleases>? = null)
+
+@Serializable
+internal data class ContentRating(@SerialName("iso_3166_1") val country: String? = null, val rating: String? = null)
+
+@Serializable internal data class ContentRatings(val results: List<ContentRating>? = null)
 
 @Serializable
 internal data class CollectionSummary(
@@ -102,6 +125,12 @@ internal data class Item(
   @SerialName("belongs_to_collection") val collection: CollectionSummary? = null,
   @SerialName("production_companies") val companies: List<Named>? = null,
   val keywords: Keywords? = null,
+  val tagline: String? = null,
+  @SerialName("created_by") val createdBy: List<Named>? = null,
+  @SerialName("release_dates") val releaseDates: ReleaseDates? = null,
+  @SerialName("content_ratings") val contentRatings: ContentRatings? = null,
+  val recommendations: Ids? = null,
+  val similar: Ids? = null,
 )
 
 @Serializable

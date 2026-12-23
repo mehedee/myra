@@ -99,10 +99,13 @@ class MyraRecommenderTest {
     assertEquals(setOf("paddington", "oppenheimer", "unknown"), results.map { it.id }.toSet())
   }
 
-  @Test fun explicitBudgetIsNeverExceededAndUnknownRuntimesAreExcluded() {
+  @Test fun explicitBudgetIsNeverExceededAndUnknownRuntimesCountAsTheirEstimate() {
     val results = recommend(context(15).copy(availableMinutes = 120))
     assertFalse(results.isEmpty())
-    for (result in results) assertTrue(result.record.runtimeMinutes!! <= 120)
+    for (result in results) assertTrue(Discovery.effectiveRuntime(result.record) <= 120)
+    assertTrue("unknown" in results.map { it.id })
+    // A film of unknown runtime counts as 110 minutes.
+    assertFalse("unknown" in recommend(context(15).copy(availableMinutes = 100)).map { it.id })
   }
 
   @Test fun weeknightLateNightInfersShortBudget() {
@@ -142,7 +145,7 @@ class MyraRecommenderTest {
 
   @Test fun tasteAndReasons() {
     val personal = EntertainmentPersonalData(watched = setOf("arrival", "oppenheimer"))
-    assertEquals(1.0, MyraRecommender.tasteProfile(library, personal, context(15))["drama"]!!, 0.0)
+    assertEquals(1.0, Discovery(library, personal, context(15).now).genreAffinity("drama"), 0.0)
     val hereditary = recommend(context(15), personal).first { it.id == "hereditary" }
     assertEquals(listOf("You often watch drama"), hereditary.reasons)
     assertEquals("Wednesday evening · about 2h 40m free", MyraRecommender.headline(context(19), java.util.Locale.US))

@@ -53,6 +53,7 @@ interface LibraryData {
   suspend fun setWatched(titleId: String, watched: Boolean)
   suspend fun setRating(titleId: String, stars: Int?)
   suspend fun notTonight(titleId: String)
+  suspend fun setThumb(titleId: String, thumb: com.mehedee.myra.tv.core.recommend.Thumb?) {}
   suspend fun updateHomeCategories(edit: (HomeCategoryPreferences) -> HomeCategoryPreferences)
   suspend fun saveProgress(fileUrl: String, seconds: Double, duration: Double)
   suspend fun playbackEnded(fileUrl: String)
@@ -124,6 +125,7 @@ class RepositoryData(private val repository: MyraRepository) : LibraryData {
   override suspend fun setWatched(titleId: String, watched: Boolean) = repository.setWatched(titleId, watched)
   override suspend fun setRating(titleId: String, stars: Int?) = repository.setRating(titleId, stars)
   override suspend fun notTonight(titleId: String) = repository.react(titleId, Reaction.NOT_TONIGHT)
+  override suspend fun setThumb(titleId: String, thumb: com.mehedee.myra.tv.core.recommend.Thumb?) = repository.setThumb(titleId, thumb)
   override suspend fun updateHomeCategories(edit: (HomeCategoryPreferences) -> HomeCategoryPreferences) {
     repository.updateHomeCategories(edit)
   }

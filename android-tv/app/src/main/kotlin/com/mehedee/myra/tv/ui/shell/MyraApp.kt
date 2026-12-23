@@ -1,5 +1,10 @@
 package com.mehedee.myra.tv.ui.shell
 
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import android.net.Uri
 import android.view.KeyEvent
 import android.widget.Toast
@@ -58,6 +63,13 @@ import com.mehedee.myra.tv.ui.title.TitleScreen
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.delay
+import androidx.lifecycle.Lifecycle
+import com.mehedee.myra.tv.ui.model.ThumbPrompt
+import com.mehedee.myra.tv.ui.components.label
+import com.mehedee.myra.tv.ui.components.icon
+import com.mehedee.myra.tv.core.recommend.Thumb
 
 @Composable
 fun MyraApp(
@@ -90,7 +102,7 @@ fun MyraApp(
         val encoded = Uri.encode(id)
         val from = Uri.encode(shell.sourceLabel ?: if (kind == TitleKind.Series) "Series" else "Home")
         shell.sourceLabel = null
-        nav.navigate(if (kind == TitleKind.Series) "show/$encoded?from=$from" else "title/$encoded?similar=$showSimilar&from=$from")
+        nav.navigate(if (kind == TitleKind.Series) "show/$encoded?similar=$showSimilar" else "title/$encoded?similar=$showSimilar&from=$from")
       }
       fun action(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, run: suspend () -> Unit) =
         MenuItem(label, icon) {
@@ -102,6 +114,7 @@ fun MyraApp(
       fun cardMenu(card: TitleCard) {
         scope.launch {
           val versions = source.versions(card.id)
+          val insight = source.insight(card.id).firstOrNull()
           lateinit var context: MenuSpec
           val items = buildList {
             add(action(
@@ -132,6 +145,17 @@ fun MyraApp(
             add(MenuItem("More like this", MyraIcons.similar) {
               shell.menu = null
               openTitle(card.id, card.kind, true)
+            })
+            Thumb.entries.reversed().forEach { thumb ->
+              val on = insight?.thumb == thumb
+              add(action(if (on) "${thumb.label} (selected)" else thumb.label, if (on) MyraIcons.check else thumb.icon) {
+                source.setThumb(card.id, thumb.takeUnless { on })
+              })
+            }
+            add(action("Not Tonight", MyraIcons.moon) { source.deferPick(card.id) })
+            if (insight?.hasTrailer == true) add(MenuItem("Trailer", MyraIcons.trailer) {
+              closeMenu()
+              play.onTrailer(card.id)
             })
           }
           val summary = listOfNotNull(card.year?.toString(), card.lengthLabel, card.quality).joinToString("   ·   ")
@@ -176,6 +200,10 @@ fun MyraApp(
           }
         },
         showFranchiseMenu = ::franchiseMenu,
+        showBrowse = {
+          shell.browse = it
+          nav.navigate("browse")
+        },
       )
       shell
     }
@@ -209,9 +237,17 @@ fun MyraApp(
     }
 
     var checkedSetup by rememberSaveable { mutableStateOf(false) }
+    var prompt by remember { mutableStateOf<ThumbPrompt?>(null) }
+    var promptFocused by remember { mutableStateOf(false) }
+    val promptEntry = remember { FocusRequester() }
+    val promptShown = prompt?.takeIf { route != "play" && shell.menu == null && shell.fix == null }
     CompositionLocalProvider(LocalShell provides shell) {
       Box(
-        Modifier.fillMaxSize().background(MyraColors.bg).onKeyEvent {
+        Modifier.fillMaxSize().background(MyraColors.bg).onPreviewKeyEvent {
+          // Up moves to the "Did you like it?" card while it shows.
+          promptShown != null && !promptFocused && it.type == KeyEventType.KeyDown && it.key == Key.DirectionUp &&
+            runCatching { promptEntry.requestFocus() }.isSuccess
+        }.onKeyEvent {
           if (shell.menu != null || shell.fix != null || route == "play" || it.type != KeyEventType.KeyUp ||
             (it.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_SEARCH && it.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_VOICE_ASSIST)
           ) return@onKeyEvent false
@@ -244,7 +280,10 @@ fun MyraApp(
           composable("title/{id}?similar={similar}&from={from}") {
             TitleScreen(it.arguments?.getString("id").orEmpty(), it.arguments?.getString("similar") == "true", it.arguments?.getString("from") ?: "Home")
           }
-          composable("show/{id}") { SeriesScreen(it.arguments?.getString("id").orEmpty()) }
+          composable("show/{id}?similar={similar}") {
+            SeriesScreen(it.arguments?.getString("id").orEmpty(), it.arguments?.getString("similar") == "true")
+          }
+          composable("browse") { shell.browse?.let { SeeAllScreen(it) } }
           composable("franchise/{id}?focus={focus}") {
             FranchiseScreen(it.arguments?.getString("id").orEmpty(), it.arguments?.getString("focus"))
           }
@@ -307,6 +346,39 @@ fun MyraApp(
               shell.openTitle(updated.titleId, updated.kind, false)
               Toast.makeText(context, "Match updated", Toast.LENGTH_SHORT).show()
             },
+          )
+        }
+        // Asked once the player reports an item finished and its result is saved, also after VLC.
+        val completion = playback?.completion?.collectAsState()?.value
+        LaunchedEffect(playing, completion) {
+          if (playing) prompt = null
+          else if (completion != null) {
+            val asked = source.thumbPrompt(completion.titleId, completion.url)
+            if (asked != null) prompt = asked
+            playback.completionShown(completion)
+          }
+        }
+        promptShown?.let { asked ->
+          fun dismiss() {
+            val wasOnIt = promptFocused
+            prompt = null
+            // A card that nobody moved to leaves the focus where it is.
+            if (wasOnIt) scope.launch {
+              withFrameNanos { }
+              shell.page?.restore()
+            }
+          }
+          PostPlayCard(
+            asked,
+            entry = promptEntry,
+            focused = promptFocused,
+            onFocused = { promptFocused = it },
+            onThumb = {
+              scope.launch { source.setThumb(asked.titleId, it) }
+              dismiss()
+            },
+            onDismiss = ::dismiss,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 27.dp),
           )
         }
         shell.menu?.let { menu ->

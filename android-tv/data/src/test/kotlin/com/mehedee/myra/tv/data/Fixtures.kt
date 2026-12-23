@@ -3,6 +3,7 @@ package com.mehedee.myra.tv.data
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.mehedee.myra.tv.data.db.DiscoveryDatabase
 import com.mehedee.myra.tv.data.db.MyraDatabase
 import com.mehedee.myra.tv.data.index.DirectoryFetcher
 import com.mehedee.myra.tv.data.index.RefreshScheduler
@@ -103,21 +104,27 @@ class FakeScheduler : RefreshScheduler {
   }
 }
 
-class Library(tmdbServer: MockWebServer? = null, val clock: () -> Long = System::currentTimeMillis) : AutoCloseable {
+class Library(
+  tmdbServer: MockWebServer? = null,
+  http: OkHttpClient = OkHttpClient(),
+  val clock: () -> Long = System::currentTimeMillis,
+) : AutoCloseable {
   private val context: Context = ApplicationProvider.getApplicationContext()
   val db = Room.inMemoryDatabaseBuilder(context, MyraDatabase::class.java).allowMainThreadQueries()
     .addCallback(MyraDatabase.generationTriggers).build()
+  val discovery = Room.inMemoryDatabaseBuilder(context, DiscoveryDatabase::class.java).allowMainThreadQueries().build()
   val tokens = FakeTokens()
   val scheduler = FakeScheduler()
   val backups = File(context.cacheDir, "backups-${System.nanoTime()}")
   val repository = MyraRepository(
-    context, db, tokens, scheduler, backups, DirectoryFetcher(),
-    if (tmdbServer == null) TmdbClient() else TmdbClient(tmdbServer.url("/3/"), OkHttpClient(), 0, clock),
+    context, db, discovery, tokens, scheduler, backups, DirectoryFetcher(),
+    if (tmdbServer == null) TmdbClient() else TmdbClient(tmdbServer.url("/3/"), http, 0, clock),
     clock,
   )
 
   override fun close() {
     db.close()
+    discovery.close()
     backups.deleteRecursively()
   }
 }

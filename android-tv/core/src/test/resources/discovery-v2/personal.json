@@ -1,0 +1,82 @@
+{
+  "now": "2026-12-20T20:00:00Z",
+  "timeZone": "UTC",
+  "watched": [
+    "dark",
+    "arrival",
+    "zodiac",
+    "paddington-2",
+    "hereditary"
+  ],
+  "history": [
+    {
+      "titleId": "dark",
+      "updated": "2026-12-18T21:00:00Z",
+      "seconds": 3200,
+      "duration": 3300
+    },
+    {
+      "titleId": "arrival",
+      "updated": "2026-12-15T22:00:00Z",
+      "seconds": 6900,
+      "duration": 6960
+    },
+    {
+      "titleId": "whiplash",
+      "updated": "2026-12-12T21:30:00Z",
+      "seconds": 6150,
+      "duration": 6420
+    },
+    {
+      "titleId": "zodiac",
+      "updated": "2026-12-10T23:00:00Z",
+      "seconds": 9300,
+      "duration": 9420
+    },
+    {
+      "titleId": "paddington-2",
+      "updated": "2026-11-01T18:00:00Z",
+      "seconds": 6100,
+      "duration": 6180
+    },
+    {
+      "titleId": "hereditary",
+      "updated": "2026-10-05T23:30:00Z",
+      "seconds": 7500,
+      "duration": 7620
+    },
+    {
+      "titleId": "inception",
+      "updated": "2026-12-19T22:00:00Z",
+      "seconds": 1200,
+      "duration": 8880
+    }
+  ],
+  "thumbs": {
+    "dark": "love",
+    "hereditary": "down",
+    "ted-lasso": "up"
+  },
+  "recommendationFeedback": {
+    "liked": [
+      "zodiac"
+    ],
+    "disliked": [
+      "babadook"
+    ],
+    "dismissed": {
+      "tenet": "2026-12-20T18:00:00Z",
+      "coco": "2026-12-20T00:00:00Z"
+    }
+  },
+  "ratings": {
+    "arrival": 5,
+    "paddington-2": 3,
+    "zodiac": 4,
+    "hereditary": 5,
+    "knives-out": 2
+  },
+  "notes": {
+    "arrival": "Rewatch with subtitles"
+  }
+}
