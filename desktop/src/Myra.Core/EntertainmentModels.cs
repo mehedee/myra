@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
@@ -43,6 +44,29 @@ public sealed record EntertainmentMetadata
     /// "season|episode" → air date (yyyy-MM-dd), only for episodes present in the index.
     public Dictionary<string, string>? EpisodeReleaseDates { get; init; }
 
+    // Discovery v2 fields. All are optional: payloads cached before them decode as absent or empty.
+    public string? Tagline { get; init; }
+    /// US certification only; null hides the badge.
+    public string? Certification { get; init; }
+    public IReadOnlyList<MetadataKeyword> Keywords { get; init => field = value ?? []; } = [];
+    public IReadOnlyList<MetadataPerson> Directors { get; init => field = value ?? []; } = [];
+    public IReadOnlyList<MetadataCastMember> Cast { get; init => field = value ?? []; } = [];
+    public string? TrailerKey { get; init; }
+    public IReadOnlyList<int> TmdbRecommendationIds { get; init => field = value ?? []; } = [];
+    public IReadOnlyList<int> TmdbSimilarIds { get; init => field = value ?? []; } = [];
+    /// OMDb ratings, for display only; never used in scores.
+    public double? ImdbRating { get; init; }
+    public int? RottenTomatoes { get; init; }
+    /// When the Discovery v2 details were fetched. Null marks a record from an older version.
+    public DateTimeOffset? DiscoveryFetchedAt { get; init; }
+
+    public static readonly TimeSpan DiscoveryFreshness = TimeSpan.FromDays(7);
+
+    /// Stale metadata stays usable; it is only queued for a new fetch.
+    public bool IsDiscoveryFresh(DateTimeOffset now) => DiscoveryFetchedAt is { } fetched && now - fetched < DiscoveryFreshness;
+
+    [JsonIgnore] public string? TrailerUrl => TrailerLink.WebUrl(TrailerKey);
+
     /// Null for unreadable payloads (such as the "ambiguous" attempt marker).
     public static EntertainmentMetadata? Decode(string payload)
     {
@@ -71,6 +95,19 @@ public sealed record EntertainmentVersion(GlobalSearchResult Media, DateTimeOffs
 
     /// Release labels such as "1080p · WEB-DL · x265"; empty when the name has none.
     public string Quality => MediaIdentity.Quality(Media.Entry.Name);
+
+    /// The resolution label used by filters: 2160p, 1080p, 720p or SD. Null when the name states none.
+    public string? QualityLabel
+    {
+        get
+        {
+            var labels = Quality.Split(" · ");
+            if (labels.Contains("2160p") || labels.Contains("4K")) return "2160p";
+            if (labels.Contains("1080p")) return "1080p";
+            if (labels.Contains("720p")) return "720p";
+            return labels.Contains("480p") ? "SD" : null;
+        }
+    }
 }
 
 /// A movie or series: every release and episode file grouped under one identity.
@@ -145,6 +182,13 @@ public sealed class EntertainmentPersonalData
     public MyraRecommendationFeedback? RecommendationFeedback { get; set; }
     /// Automatic Home shelf choices (Customise Home). Null means the defaults.
     public HomeCategoryPreferences? HomeCategories { get; set; }
+    /// Explicit thumbs per title ID: "down", "up" or "love". Older versions ignore this key.
+    public Dictionary<string, string>? Thumbs { get; set; }
+    /// Star ratings (1 to 5) and notes written by other Myra editions. Read, and kept as they are.
+    public Dictionary<string, double>? Ratings { get; set; }
+    public Dictionary<string, JsonElement>? Notes { get; set; }
+    /// Keys this version does not know are written back unchanged.
+    [JsonExtensionData] public Dictionary<string, JsonElement>? OtherData { get; set; }
 
     public EntertainmentPersonalData Clone() => new()
     {
@@ -159,6 +203,10 @@ public sealed class EntertainmentPersonalData
         History = new Dictionary<string, EntertainmentPlaybackRecord>(History),
         RecommendationFeedback = RecommendationFeedback?.Clone(),
         HomeCategories = HomeCategories?.Clone(),
+        Thumbs = Thumbs is null ? null : new Dictionary<string, string>(Thumbs),
+        Ratings = Ratings is null ? null : new Dictionary<string, double>(Ratings),
+        Notes = Notes is null ? null : new Dictionary<string, JsonElement>(Notes),
+        OtherData = OtherData is null ? null : new Dictionary<string, JsonElement>(OtherData),
     };
 
     /// Same limits as macOS. Throws InvalidImportException when a document is unsafe to keep.
@@ -174,6 +222,8 @@ public sealed class EntertainmentPersonalData
             && Collections.Select(c => c.Id).Distinct().Count() == Collections.Count
             && History.Values.All(r => r is not null && double.IsFinite(r.Seconds) && double.IsFinite(r.Duration) && r.Seconds >= 0 && r.Duration >= 0)
             && MatchCorrections.Values.All(c => c is not null && c.Title is { Length: > 0 and <= 300 } && (c.ProviderId is null || c.ProviderId > 0))
+            && (Thumbs is null || (Thumbs.Count <= 100_000 && Thumbs.Values.All(v => v is not null)))
+            && (Ratings is null || Ratings.Values.All(double.IsFinite))
             && (RecommendationFeedback is null
                 || (NoNulls(RecommendationFeedback.Liked) && NoNulls(RecommendationFeedback.Disliked)
                     && RecommendationFeedback.Dismissed is not null && RecommendationFeedback.Dismissed.Keys.All(k => k is not null)));

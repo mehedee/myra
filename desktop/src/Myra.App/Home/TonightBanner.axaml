@@ -8,7 +8,7 @@
     <StyleInclude Source="avares://Myra/Home/HomeStyles.axaml" />
   </UserControl.Styles>
   <!-- Tonight's pick (macOS HomeView.tonightBanner): blurred backdrop under a dark gradient. Always shows a reason. -->
-  <Border x:Name="BannerFrame" Height="290" CornerRadius="18" ClipToBounds="True" Background="Black" IsVisible="{Binding HasPick}"
+  <Border x:Name="BannerFrame" Height="380" CornerRadius="18" ClipToBounds="True" Background="Black" IsVisible="{Binding HasPick}"
           ContextRequested="OnContextRequested">
     <Panel>
       <home:ArtworkView Title="{Binding Name}" Candidates="{Binding Backdrop}" DecodeWidth="780" Opacity="0.7" ShowLabel="False" x:Name="Backdrop">
@@ -33,7 +33,18 @@
         <TextBlock Text="{Binding Eyebrow}" FontSize="11" FontWeight="SemiBold" LetterSpacing="0.9" Foreground="#D9FFFFFF" x:Name="Eyebrow" />
         <TextBlock Text="{Binding Name}" FontSize="32" FontWeight="Bold" Foreground="White" MaxLines="2" TextTrimming="CharacterEllipsis"
                    TextWrapping="Wrap" Margin="0,6,0,4" x:Name="TitleText" />
-        <TextBlock Text="{Binding Facts}" FontSize="12" Foreground="#E6FFFFFF" Margin="0,0,0,14" x:Name="FactsText" />
+        <TextBlock Text="{Binding Tagline}" FontSize="14" FontStyle="Italic" Foreground="#E6FFFFFF" MaxLines="1"
+                   TextTrimming="CharacterEllipsis" IsVisible="{Binding HasTagline}" x:Name="TaglineText" Margin="0,0,0,6" />
+        <WrapPanel ItemSpacing="10" Margin="0,0,0,8">
+          <TextBlock Text="{Binding MatchText}" FontSize="13" FontWeight="Bold" Foreground="#46D369" x:Name="MatchText" />
+          <TextBlock Text="{Binding Rating}" FontSize="12" Foreground="#E6FFFFFF" />
+          <Border BorderBrush="#99FFFFFF" BorderThickness="1" CornerRadius="3" Padding="5,0" IsVisible="{Binding HasCertification}">
+            <TextBlock Text="{Binding Certification}" FontSize="11" Foreground="White" />
+          </Border>
+          <TextBlock Text="{Binding Facts}" FontSize="12" Foreground="#E6FFFFFF" x:Name="FactsText" />
+        </WrapPanel>
+        <TextBlock Text="{Binding Plot}" FontSize="13" Foreground="#F2FFFFFF" TextWrapping="Wrap" MaxLines="3" MaxWidth="640"
+                   HorizontalAlignment="Left" TextTrimming="CharacterEllipsis" IsVisible="{Binding HasPlot}" x:Name="PlotText" Margin="0,0,0,10" />
         <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,16">
           <PathIcon Data="{StaticResource IconSparkles}" Width="13" Height="13" Foreground="#E6FFFFFF" VerticalAlignment="Center" />
           <TextBlock Text="{Binding Reason}" FontSize="13" Foreground="#E6FFFFFF" TextWrapping="Wrap" x:Name="ReasonText" />
@@ -45,18 +56,29 @@
               <TextBlock Text="{Binding PlayLabel}" />
             </StackPanel>
           </Button>
+          <Button Classes="hero" x:Name="TrailerButton" Command="{Binding TrailerCommand}" IsVisible="{Binding HasTrailer}"
+                  ToolTip.Tip="Open the trailer in your browser" AutomationProperties.Name="Trailer">
+            <TextBlock Text="Trailer" />
+          </Button>
+          <home:ThumbBar x:Name="Thumbs" DataContext="{Binding Thumbs}">
+            <home:ThumbBar.Styles>
+              <Style Selector="Button.thumb">
+                <Setter Property="Background" Value="#2EFFFFFF" />
+                <Setter Property="Foreground" Value="White" />
+              </Style>
+              <Style Selector="Button.thumb.on">
+                <Setter Property="Background" Value="{DynamicResource MyraAccentBrush}" />
+              </Style>
+            </home:ThumbBar.Styles>
+          </home:ThumbBar>
+          <Button Classes="hero" x:Name="InfoButton" Command="{Binding DetailsCommand}" AutomationProperties.Name="More Info">
+            <TextBlock Text="More Info" />
+          </Button>
           <Button Classes="hero" x:Name="AnotherButton" Command="{Binding AnotherCommand}" ToolTip.Tip="Show another suggestion"
                   AutomationProperties.Name="Another">
             <StackPanel Orientation="Horizontal" Spacing="6">
               <PathIcon Data="{x:Static home:HomeIcons.Shuffle}" />
               <TextBlock Text="Another" />
-            </StackPanel>
-          </Button>
-          <Button Classes="hero" x:Name="LikeButton" Command="{Binding LikeCommand}" Classes.on="{Binding IsLiked}"
-                  AutomationProperties.Name="More Like This">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <PathIcon Data="{x:Static home:HomeIcons.ThumbUp}" />
-              <TextBlock Text="More Like This" />
             </StackPanel>
           </Button>
           <Button Classes="hero" x:Name="NotTonightButton" Command="{Binding NotTonightCommand}" ToolTip.Tip="Hide this title for about 18 hours"
@@ -69,7 +91,7 @@
           <Button Classes="hero" x:Name="WhyButton" Click="OnWhyClick" AutomationProperties.Name="Why?">
             <TextBlock Text="Why?" />
           </Button>
-          <Button Classes="hero" x:Name="MoreButton" Click="OnMoreClick" ToolTip.Tip="More: Another Pick, Less Like This" AutomationProperties.Name="More actions">
+          <Button Classes="hero" x:Name="MoreButton" Click="OnMoreClick" ToolTip.Tip="More: Another Pick, thumbs, More Like This" AutomationProperties.Name="More actions">
             <PathIcon Data="{StaticResource IconMore}" />
           </Button>
         </WrapPanel>

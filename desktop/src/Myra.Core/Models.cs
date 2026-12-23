@@ -286,6 +286,9 @@ public sealed partial class AppSettings : ObservableObject
     /// OpenSubtitles.com search language codes: first choice, and an optional retry language ("" = none).
     [ObservableProperty] private string _subtitlePreferredLanguage = "en";
     [ObservableProperty] private string _subtitleFallbackLanguage = "";
+    /// Last sort of each browse ("See All") page: page key to DiscoverySortKey name, "-" suffix when reversed.
+    public Dictionary<string, string> BrowseSorts { get => _browseSorts; set => _browseSorts = value ?? []; }
+    private Dictionary<string, string> _browseSorts = [];
 
     public void Clamp()
     {

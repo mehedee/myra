@@ -1,0 +1,65 @@
+using System.Text.Json;
+
+namespace Myra.Core;
+
+/// Discovery v2 personal data lives in DiscoveryPersonal.json beside the profile. Older versions rewrite
+/// the profile without the fields they do not know, and never touch this file.
+public sealed partial class EntertainmentStore
+{
+    public const string DiscoveryFileName = "DiscoveryPersonal.json";
+    public const string OriginalBackupSuffix = ".pre-discovery-v2.bak";
+
+    private sealed class DiscoveryData
+    {
+        public int SchemaVersion { get; set; } = 1;
+        public Dictionary<string, string>? Thumbs { get; set; }
+        public Dictionary<string, double>? Ratings { get; set; }
+        public Dictionary<string, JsonElement>? Notes { get; set; }
+    }
+
+    public string DiscoveryPath => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(StoragePath))!, DiscoveryFileName);
+
+    /// True while the profile on disk is still the one an older version wrote.
+    private bool _keepOriginal;
+
+    private void LoadDiscovery(EntertainmentPersonalData data)
+    {
+        if (!File.Exists(DiscoveryPath)) return;
+        DiscoveryData? saved;
+        try
+        {
+            saved = JsonSerializer.Deserialize<DiscoveryData>(File.ReadAllText(DiscoveryPath), SwiftJson.Options);
+        }
+        catch (JsonException)
+        {
+            // Keep the damaged file for recovery; the profile itself is still usable.
+            File.Copy(DiscoveryPath, DiscoveryPath + ".corrupt-" + Guid.NewGuid().ToString("N"));
+            return;
+        }
+        if (saved is null) return;
+        foreach (var (id, thumb) in saved.Thumbs ?? [])
+        {
+            // A thumb in the profile was written by another edition after this file. A thumb that no longer
+            // matches liked or disliked was changed by an older version. Both are newer than the saved one.
+            if (thumb is null || data.Thumbs?.ContainsKey(id) == true || !MyraThumbs.Agrees(data.RecommendationFeedback, id, thumb))
+                continue;
+            (data.Thumbs ??= [])[id] = thumb;
+        }
+        data.Ratings ??= saved.Ratings;
+        data.Notes ??= saved.Notes;
+    }
+
+    /// Writes the sidecar, then the profile. liked and disliked stay in the profile for older versions.
+    private void WriteProfile(EntertainmentPersonalData data)
+    {
+        var backup = StoragePath + OriginalBackupSuffix;
+        if (_keepOriginal && File.Exists(StoragePath) && !File.Exists(backup)) File.Copy(StoragePath, backup);
+        _keepOriginal = false;
+        var profile = data.Clone();
+        MyraThumbs.Mirror(profile);
+        AtomicFile.WriteAllText(DiscoveryPath, JsonSerializer.Serialize(
+            new DiscoveryData { Thumbs = profile.Thumbs, Ratings = profile.Ratings, Notes = profile.Notes }, SwiftJson.Options));
+        profile.Thumbs = null;
+        AtomicFile.WriteAllText(StoragePath, JsonSerializer.Serialize(profile, SwiftJson.Options));
+    }
+}

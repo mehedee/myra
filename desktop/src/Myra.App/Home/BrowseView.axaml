@@ -1,0 +1,65 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:home="using:Myra.App.HomeUi"
+             x:Class="Myra.App.HomeUi.BrowseView"
+             x:DataType="home:BrowseViewModel">
+  <!-- See All: every title of a row, with sort and filters. -->
+  <DockPanel Margin="26,14,26,0">
+    <StackPanel DockPanel.Dock="Top" Spacing="10" Margin="0,0,0,14">
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+        <Button x:Name="BackButton" Content="‹ Home" ToolTip.Tip="Back to Home (Esc)" AutomationProperties.Name="Back to Home" />
+        <TextBlock Grid.Column="1" x:Name="BrowseHeading" Text="{Binding Heading}" Classes="sectionTitle" VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis" />
+        <TextBlock Grid.Column="2" x:Name="ResultCount" Text="{Binding CountText}" VerticalAlignment="Center"
+                   Foreground="{DynamicResource MyraText2Brush}" />
+      </Grid>
+      <WrapPanel ItemSpacing="8" LineSpacing="8" x:Name="FilterBar">
+        <ComboBox x:Name="SortBox" ItemsSource="{Binding SortChoices}" SelectedItem="{Binding Sort}" MinWidth="160"
+                  ToolTip.Tip="Sort by" AutomationProperties.Name="Sort by" />
+        <Button x:Name="DirectionButton" Command="{Binding ToggleDirectionCommand}" Content="{Binding DirectionLabel}"
+                ToolTip.Tip="Reverse the sort direction" AutomationProperties.Name="Reverse sort direction" />
+        <StackPanel Orientation="Horizontal" Spacing="8" x:Name="FacetButtons" />
+        <Button Content="Year and runtime" AutomationProperties.Name="Year, runtime and rating filters">
+          <Button.Flyout>
+            <Flyout Placement="BottomEdgeAlignedLeft">
+              <Grid ColumnDefinitions="Auto,130" RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="6">
+                <TextBlock Text="Year from" VerticalAlignment="Center" />
+                <NumericUpDown Grid.Column="1" Value="{Binding YearFrom}" Minimum="1880" Maximum="2100" FormatString="0" AutomationProperties.Name="Year from" />
+                <TextBlock Grid.Row="1" Text="Year to" VerticalAlignment="Center" />
+                <NumericUpDown Grid.Row="1" Grid.Column="1" Value="{Binding YearTo}" Minimum="1880" Maximum="2100" FormatString="0" AutomationProperties.Name="Year to" />
+                <TextBlock Grid.Row="2" Text="Minutes from" VerticalAlignment="Center" />
+                <NumericUpDown Grid.Row="2" Grid.Column="1" Value="{Binding RuntimeMin}" Minimum="0" Maximum="600" Increment="10" FormatString="0" AutomationProperties.Name="Runtime from" />
+                <TextBlock Grid.Row="3" Text="Minutes to" VerticalAlignment="Center" />
+                <NumericUpDown Grid.Row="3" Grid.Column="1" Value="{Binding RuntimeMax}" Minimum="0" Maximum="600" Increment="10" FormatString="0" AutomationProperties.Name="Runtime to" />
+                <TextBlock Grid.Row="4" Text="Minimum rating" VerticalAlignment="Center" />
+                <NumericUpDown Grid.Row="4" Grid.Column="1" Value="{Binding MinimumRating}" Minimum="0" Maximum="10" Increment="1" FormatString="0.#" AutomationProperties.Name="Minimum rating" />
+              </Grid>
+            </Flyout>
+          </Button.Flyout>
+        </Button>
+        <CheckBox Content="Unwatched only" IsChecked="{Binding UnwatchedOnly}" x:Name="UnwatchedBox" />
+        <Button Classes="link" Content="Clear filters" Command="{Binding ClearFiltersCommand}" x:Name="ClearFiltersButton" VerticalAlignment="Center" />
+        <TextBlock x:Name="SortingText" Text="Ranking…" IsVisible="{Binding IsSorting}" VerticalAlignment="Center"
+                   Foreground="{DynamicResource MyraText2Brush}" />
+      </WrapPanel>
+    </StackPanel>
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="14" Margin="0,0,0,26">
+        <TextBlock Text="No titles match these filters." IsVisible="{Binding IsEmpty}" Opacity="0.7" HorizontalAlignment="Center" Margin="0,40" />
+        <ItemsControl ItemsSource="{Binding Cards}" x:Name="Grid">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel LineSpacing="12" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <home:PosterCard />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button Content="Show more" Command="{Binding ShowMoreCommand}" IsVisible="{Binding HasMore}" HorizontalAlignment="Center" />
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

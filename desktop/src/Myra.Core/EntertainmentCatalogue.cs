@@ -9,7 +9,10 @@ namespace Myra.Core;
 /// grouping but metadata freshness is re-read.
 public static class EntertainmentCatalogue
 {
-    public const int SnapshotFormat = 2;
+    public const int SnapshotFormat = 3;
+    /// The "tmdb-attempt" payload for a request that failed; it is retried after FailureRetry.
+    internal const string FailedAttempt = "failed";
+    internal static readonly TimeSpan FailureRetry = TimeSpan.FromDays(1);
     private const int MetadataBatch = 200;
 
     public sealed record Prepared(IReadOnlyList<EntertainmentTitle> Titles, IReadOnlySet<string> EnrichmentIds, int MetadataQueryCount, bool RestoredFromSnapshot);
@@ -43,6 +46,7 @@ public static class EntertainmentCatalogue
             {
                 var (key, baseKey) = Keys(titles[i], personal);
                 keys.AddRange([key, baseKey, "tmdb-attempt|" + key]);
+                if (titles[i].Kind == EntertainmentKind.Movie) keys.AddRange(OmdbKeys(titles[i]));
             }
             var records = index.MetadataRecords(keys);
             queries++;
@@ -51,13 +55,67 @@ public static class EntertainmentCatalogue
                 var (key, baseKey) = Keys(titles[i], personal);
                 var cached = records.GetValueOrDefault(key) ?? records.GetValueOrDefault(baseKey);
                 if (cached is not null) titles[i] = titles[i] with { Metadata = EntertainmentMetadata.Decode(cached.Payload) };
-                if (records.GetValueOrDefault(key)?.IsFresh(current) != true && records.GetValueOrDefault("tmdb-attempt|" + key)?.IsFresh(current) != true)
-                    enrichment.Add(titles[i].Id);
+                if (NeedsDetails(titles[i], records, key, current)) enrichment.Add(titles[i].Id);
+                if (titles[i] is { Kind: EntertainmentKind.Movie, Metadata: { } metadata })
+                    titles[i] = titles[i] with { Metadata = ApplyOmdb(metadata, OmdbKeys(titles[i]).Select(k => records.GetValueOrDefault(k))) };
             }
         }
 
         if (index.Revision() == revision) WriteSnapshot(path, revision, corrections, titles, enrichment, current);
         return new Prepared(titles, enrichment, queries, false);
+    }
+
+    /// A current record needs both a fresh row and a fresh Discovery v2 fetch time, unless an attempt is recent.
+    private static bool NeedsDetails(EntertainmentTitle title, Dictionary<string, LibraryIndex.MetadataRecord> records, string key, DateTimeOffset now)
+    {
+        if (records.GetValueOrDefault(key)?.IsFresh(now) == true && title.Metadata?.IsDiscoveryFresh(now) == true) return false;
+        return records.GetValueOrDefault("tmdb-attempt|" + key) is not { } attempt
+            || !(attempt.Payload == FailedAttempt ? attempt.IsFresh(FailureRetry, now) : attempt.IsFresh(now));
+    }
+
+    /// The titles that still need TMDB details now.
+    internal static HashSet<string> Eligible(
+        LibraryIndex index, IReadOnlyList<EntertainmentTitle> titles, EntertainmentPersonalData personal, DateTimeOffset now)
+    {
+        var keys = titles.Select(t => (Title: t, Keys(t, personal).Key)).ToList();
+        var records = index.MetadataRecords(keys.SelectMany(k => new[] { k.Key, "tmdb-attempt|" + k.Key }).ToList());
+        return keys.Where(k => NeedsDetails(k.Title, records, k.Key, now)).Select(k => k.Title.Id).ToHashSet();
+    }
+
+    /// Cache keys of the OMDb replies for a movie's files (written by MetadataService).
+    private static IEnumerable<string> OmdbKeys(EntertainmentTitle title) =>
+        title.Versions.Select(v => MediaIdentity.Parse(v.Media.Entry.Name).CacheKey).Distinct();
+
+    /// Adds the ratings of already cached OMDb replies to a movie. No request is made.
+    internal static EntertainmentMetadata WithOmdbRatings(LibraryIndex index, EntertainmentTitle title, EntertainmentMetadata metadata)
+    {
+        if (title.Kind != EntertainmentKind.Movie) return metadata;
+        var keys = OmdbKeys(title).ToList();
+        var records = index.MetadataRecords(keys);
+        return ApplyOmdb(metadata, keys.Select(k => records.GetValueOrDefault(k)));
+    }
+
+    private static EntertainmentMetadata ApplyOmdb(EntertainmentMetadata metadata, IEnumerable<LibraryIndex.MetadataRecord?> records)
+    {
+        foreach (var record in records.OfType<LibraryIndex.MetadataRecord>())
+        {
+            MovieMetadata? reply;
+            try
+            {
+                reply = JsonSerializer.Deserialize<MovieMetadata>(record.Payload);
+            }
+            catch (JsonException)
+            {
+                continue;
+            }
+            if (reply is null) continue;
+            metadata = metadata with
+            {
+                ImdbRating = reply.ImdbScore() ?? metadata.ImdbRating,
+                RottenTomatoes = reply.RottenTomatoesPercent() ?? metadata.RottenTomatoes,
+            };
+        }
+        return metadata;
     }
 
     internal static (string Key, string BaseKey) Keys(EntertainmentTitle title, EntertainmentPersonalData personal)

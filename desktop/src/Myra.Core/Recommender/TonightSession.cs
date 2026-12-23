@@ -29,7 +29,7 @@ public sealed class TonightSession
         _seed = seed ?? DaySeed;
     }
 
-    public static ulong DaySeed(DateTimeOffset date) => (ulong)DateOnly.FromDateTime(date.DateTime).DayNumber + 1;
+    public static ulong DaySeed(DateTimeOffset date) => DiscoveryEngine.EpochDay(date);
 
     /// The viewing context for the current moment and feedback. Exposed for callers that rank other lists.
     public MyraViewingContext Context(EntertainmentPersonalData personal, MyraMood? mood, int? availableMinutes = null)
@@ -41,11 +41,13 @@ public sealed class TonightSession
     }
 
     /// Ranks filtered (the titles that pass the current Home filters) and resets the pick to the first.
-    /// Runs on the calling thread: call it from a worker for large libraries.
-    public void Refresh(IReadOnlyList<EntertainmentTitle> filtered, EntertainmentPersonalData personal, MyraMood? mood = null, int? availableMinutes = null)
+    /// Runs on the calling thread: call it from a worker for large libraries. library, the whole
+    /// catalogue, shapes the taste profile when the filters narrow the candidates.
+    public void Refresh(IReadOnlyList<EntertainmentTitle> filtered, EntertainmentPersonalData personal, MyraMood? mood = null, int? availableMinutes = null,
+        IReadOnlyList<EntertainmentTitle>? library = null)
     {
         var context = Context(personal, mood, availableMinutes);
-        var recommendations = MyraRecommender.Recommend(filtered, personal, context, PoolSize);
+        var recommendations = MyraRecommender.Recommend(filtered, personal, context, PoolSize, library);
         var headline = MyraRecommender.Headline(context);
         lock (_lock)
         {

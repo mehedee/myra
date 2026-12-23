@@ -1,0 +1,37 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:home="using:Myra.App.HomeUi"
+             x:Class="Myra.App.HomeUi.PreviewCard"
+             x:DataType="home:PreviewViewModel">
+  <!-- Expanded card preview, shown beside a poster on hover or keyboard focus. -->
+  <Border Width="340" CornerRadius="12" ClipToBounds="True" Background="{DynamicResource MyraContentBrush}"
+          BorderBrush="{DynamicResource MyraLineBrush}" BorderThickness="1" BoxShadow="0 8 24 0 #66000000">
+    <StackPanel>
+      <Border Height="150" Background="Black" ClipToBounds="True">
+        <home:ArtworkView Title="{Binding Name}" Candidates="{Binding Backdrop}" DecodeWidth="680" ShowLabel="False" />
+      </Border>
+      <StackPanel Margin="14,10,14,14" Spacing="7">
+        <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="Bold" MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+        <WrapPanel ItemSpacing="8">
+          <TextBlock x:Name="PreviewMatch" Text="{Binding MatchText}" FontWeight="Bold" FontSize="12"
+                     Foreground="{DynamicResource MyraMatchBrush}" />
+          <Border BorderBrush="{DynamicResource MyraText3Brush}" BorderThickness="1" CornerRadius="3" Padding="4,0"
+                  IsVisible="{Binding HasCertification}">
+            <TextBlock Text="{Binding Certification}" FontSize="11" />
+          </Border>
+          <TextBlock Text="{Binding Ratings}" FontSize="12" Foreground="{DynamicResource MyraText2Brush}" />
+        </WrapPanel>
+        <TextBlock Text="{Binding Facts}" FontSize="12" Foreground="{DynamicResource MyraText2Brush}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Plot}" FontSize="12" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" />
+        <TextBlock x:Name="PreviewReason" Text="{Binding Reason}" FontSize="11.5" FontStyle="Italic"
+                   Foreground="{DynamicResource MyraText2Brush}" TextWrapping="Wrap" />
+        <WrapPanel ItemSpacing="6" LineSpacing="6">
+          <Button Classes="accent" Command="{Binding PlayCommand}" Content="{Binding PlayLabel}" />
+          <Button x:Name="PreviewTrailer" Command="{Binding TrailerCommand}" Content="Trailer" IsVisible="{Binding HasTrailer}" />
+          <home:ThumbBar DataContext="{Binding Thumbs}" />
+          <Button Command="{Binding DetailsCommand}" Content="More Info" />
+        </WrapPanel>
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</UserControl>

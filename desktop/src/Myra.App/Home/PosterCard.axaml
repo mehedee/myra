@@ -1,0 +1,64 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Myra.App.ViewModels"
+             xmlns:home="using:Myra.App.HomeUi"
+             x:Class="Myra.App.HomeUi.PosterCard"
+             x:DataType="vm:HomeCardViewModel">
+  <UserControl.Styles>
+    <StyleInclude Source="avares://Myra/Home/HomeStyles.axaml" />
+  </UserControl.Styles>
+  <!-- One slim poster card, used by the Home rows and the See All grid. -->
+  <Panel>
+  <Border x:Name="CardRoot" Classes="hcard" Width="148" Margin="0,0,16,6" Background="Transparent">
+    <StackPanel Spacing="0">
+      <Panel>
+        <Border Classes="poster" Width="148" Height="222" CornerRadius="10" BorderThickness="2" ClipToBounds="True"
+                Background="{DynamicResource MyraFillBrush}">
+          <Button Classes="tile" Command="{Binding Home.DetailsCommand}" CommandParameter="{Binding}"
+                  AutomationProperties.Name="{Binding DetailsName}">
+            <Panel>
+              <home:ArtworkView Title="{Binding DisplayName}" Candidates="{Binding PosterCandidates}" DecodeWidth="296" />
+              <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6" Spacing="4">
+                <Border Width="20" Height="20" CornerRadius="10" Background="#34C759" IsVisible="{Binding IsWatched}"
+                        ToolTip.Tip="Watched" HorizontalAlignment="Left">
+                  <PathIcon Data="{StaticResource IconCheck}" Width="11" Height="11" Foreground="White" />
+                </Border>
+                <Border Padding="6,2" CornerRadius="6" Background="#B3000000" IsVisible="{Binding HasMatch}" HorizontalAlignment="Left">
+                  <TextBlock Text="{Binding MatchText}" FontSize="10.5" FontWeight="Bold" Foreground="#46D369" />
+                </Border>
+                <Border Padding="6,2" Background="{DynamicResource MyraAccentBrush}" CornerRadius="6" IsVisible="{Binding HasNewEpisodes}">
+                  <TextBlock Text="New episodes" FontSize="10.5" FontWeight="Bold" Foreground="White" />
+                </Border>
+              </StackPanel>
+              <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6" Padding="6,2" CornerRadius="6"
+                      Background="#73000000" IsVisible="{Binding HasRating}" ToolTip.Tip="{Binding RatingTip}">
+                <TextBlock Text="{Binding RatingText}" FontSize="11" Foreground="White" />
+              </Border>
+            </Panel>
+          </Button>
+        </Border>
+        <!-- Hover (or keyboard focus): Play and Watchlist. Everything else is in the menu. -->
+        <Border Classes="hoverbar" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,10" Padding="4"
+                CornerRadius="9" Background="#99000000">
+          <StackPanel Orientation="Horizontal" Spacing="4">
+            <Button Classes="play" Command="{Binding Home.PlayCommand}" CommandParameter="{Binding}"
+                    ToolTip.Tip="{Binding PlayLabel}" AutomationProperties.Name="{Binding PlayLabel}">
+              <PathIcon Data="{StaticResource IconPlay}" />
+            </Button>
+            <Button Command="{Binding Home.ToggleWatchlistCommand}" CommandParameter="{Binding}"
+                    ToolTip.Tip="{Binding WatchlistTip}" AutomationProperties.Name="{Binding WatchlistTip}">
+              <PathIcon Data="{Binding InWatchlist, Converter={x:Static vm:ShellConverters.Bookmark}}" />
+            </Button>
+            <Button Click="OnMoreClick" Tag="{Binding}" ToolTip.Tip="More" AutomationProperties.Name="More actions">
+              <PathIcon Data="{StaticResource IconMore}" />
+            </Button>
+          </StackPanel>
+        </Border>
+      </Panel>
+      <TextBlock Text="{Binding DisplayName}" FontSize="13" FontWeight="SemiBold" MaxLines="1" TextTrimming="CharacterEllipsis"
+                 Margin="0,8,0,0" ToolTip.Tip="{Binding DisplayName}" />
+      <TextBlock Text="{Binding Subtitle}" Classes="hmeta" />
+    </StackPanel>
+  </Border>
+  </Panel>
+</UserControl>

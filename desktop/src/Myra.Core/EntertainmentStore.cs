@@ -57,11 +57,14 @@ public sealed partial class EntertainmentStore
         _discovery = discovery ?? new DiscoveryService();
         _automaticEnrichment = automaticEnrichment;
         _isIndexing = isIndexing ?? (() => false);
-        if (!File.Exists(StoragePath)) return;
+        _keepOriginal = File.Exists(StoragePath) && !File.Exists(DiscoveryPath);
         try
         {
-            var loaded = JsonSerializer.Deserialize<EntertainmentPersonalData>(File.ReadAllText(StoragePath), SwiftJson.Options)
-                         ?? throw new InvalidImportException("Empty personal library.");
+            var loaded = !File.Exists(StoragePath)
+                ? new EntertainmentPersonalData()
+                : JsonSerializer.Deserialize<EntertainmentPersonalData>(File.ReadAllText(StoragePath), SwiftJson.Options)
+                  ?? throw new InvalidImportException("Empty personal library.");
+            LoadDiscovery(loaded);
             loaded.Validate();
             _personal = loaded;
         }
@@ -394,8 +397,14 @@ public sealed partial class EntertainmentStore
             var token = _secrets.Read(SecretNames.TmdbReadToken).Trim();
             if (token.Length == 0) throw new DiscoveryException(DiscoveryErrorKind.MissingToken);
             var index = _index();
+            // Recomputed each run, so a failed title returns once its retry interval has passed.
+            var eligible = EntertainmentCatalogue.Eligible(index, Catalogue, Personal, DateTimeOffset.Now);
+            lock (_lock) _enrichmentIds = eligible;
             List<EntertainmentTitle> targets;
-            lock (_lock) targets = _catalogue.Where(t => _enrichmentIds.Contains(t.Id)).Take(EnrichmentBatch).ToList();
+            // Titles without any metadata go first, so an upgrade's stale records never hold up new titles.
+            lock (_lock)
+                targets = _catalogue.Where(t => _enrichmentIds.Contains(t.Id)).OrderBy(t => t.Metadata is null ? 0 : 1)
+                    .Take(EnrichmentBatch).ToList();
             var uncertain = 0;
             foreach (var target in targets)
             {
@@ -405,6 +414,7 @@ public sealed partial class EntertainmentStore
                 try
                 {
                     var metadata = await _discovery.LookupAsync(target, correction, token, index, cancellationToken).ConfigureAwait(false);
+                    metadata = EntertainmentCatalogue.WithOmdbRatings(index, target, metadata);
                     lock (_lock)
                     {
                         _catalogue = _catalogue.Select(t => t.Id == target.Id ? t with { Metadata = metadata } : t).ToList();
@@ -418,6 +428,13 @@ public sealed partial class EntertainmentStore
                     uncertain++;
                     await Task.Run(() => index.SaveMetadata("tmdb-attempt|" + target.MetadataCacheKey(correction?.ProviderId), "ambiguous"), cancellationToken).ConfigureAwait(false);
                     lock (_lock) _enrichmentIds.Remove(target.Id);
+                }
+                catch (DiscoveryException error) when (error.Kind == DiscoveryErrorKind.InvalidResponse)
+                {
+                    // Skip this title for a day, then stop the run as before.
+                    index.SaveMetadata("tmdb-attempt|" + target.MetadataCacheKey(correction?.ProviderId), EntertainmentCatalogue.FailedAttempt);
+                    lock (_lock) _enrichmentIds.Remove(target.Id);
+                    throw;
                 }
             }
             if (uncertain > 0)
@@ -479,10 +496,21 @@ public sealed partial class EntertainmentStore
     /// hides the title for MyraRecommendationFeedback.DismissalLifetime. Saved in personal data.
     public bool React(MyraReaction reaction, string titleId, DateTimeOffset? at = null) => Mutate(data =>
     {
-        var feedback = data.RecommendationFeedback ?? new MyraRecommendationFeedback();
-        feedback.Apply(reaction, titleId, at ?? DateTimeOffset.Now);
-        data.RecommendationFeedback = feedback;
+        if (reaction == MyraReaction.NotTonight)
+        {
+            var feedback = data.RecommendationFeedback ?? new MyraRecommendationFeedback();
+            feedback.Apply(reaction, titleId, at ?? DateTimeOffset.Now);
+            data.RecommendationFeedback = feedback;
+            return;
+        }
+        // Toggles act on what the user chose here or before thumbs, never on star ratings.
+        var chosen = MyraThumbs.Chosen(data, titleId);
+        var on = reaction == MyraReaction.Like ? chosen is MyraThumb.Up or MyraThumb.Love : chosen == MyraThumb.Down;
+        MyraThumbs.Write(data, titleId, on ? null : reaction == MyraReaction.Like ? MyraThumb.Up : MyraThumb.Down);
     });
+
+    /// Sets or clears (null) the thumb and mirrors it into liked and disliked for older versions.
+    public bool SetThumb(string titleId, MyraThumb? thumb) => Mutate(data => MyraThumbs.Write(data, titleId, thumb));
 
     // ---------- Home categories (Customise Home) ----------
 
@@ -706,7 +734,7 @@ public sealed partial class EntertainmentStore
 
     private void Write(EntertainmentPersonalData data)
     {
-        AtomicFile.WriteAllText(StoragePath, JsonSerializer.Serialize(data, SwiftJson.Options));
+        WriteProfile(data);
         _lastWrite = Environment.TickCount64;
         _personalDirty = false;
     }
@@ -738,6 +766,11 @@ public sealed partial class EntertainmentStore
             }
             feedback.Dismissed = dismissed;
         }
+        cleaned.Thumbs = PortableAdvisory(cleaned.Thumbs);
+        cleaned.Ratings = PortableAdvisory(cleaned.Ratings);
+        cleaned.Notes = PortableAdvisory(cleaned.Notes);
+        // Unknown keys can hold library references that cannot be cleaned, so they stay on this computer.
+        cleaned.OtherData = null;
         ArchivePlayerState? player = playerState is null ? null : ArchivePlayerState.From(playerState) with
         {
             Markers = PortableDictionary(playerState.Markers),
@@ -816,6 +849,8 @@ public sealed partial class EntertainmentStore
                 backup = Path.Combine(Path.GetDirectoryName(StoragePath)!,
                     Path.GetFileNameWithoutExtension(StoragePath) + $".backup-{Guid.NewGuid().ToString().ToUpperInvariant()}.json");
                 File.Copy(StoragePath, backup);
+                if (File.Exists(DiscoveryPath))
+                    File.Copy(DiscoveryPath, Path.ChangeExtension(backup, null) + "." + DiscoveryFileName);
             }
             var result = replace ? archive.Personal.Clone() : Merge(_personal, archive.Personal);
             result.Validate();
@@ -844,6 +879,11 @@ public sealed partial class EntertainmentStore
             if (!result.History.TryGetValue(key, out var old) || old.Updated <= value.Updated) result.History[key] = value;
         if (incoming.RecommendationFeedback is { } feedback)
             result.RecommendationFeedback = MyraRecommendationFeedback.Merge(result.RecommendationFeedback, feedback);
+        // An explicit thumb from either side beats liked, disliked and stars; the current thumb beats the incoming one.
+        foreach (var (id, thumb) in incoming.Thumbs ?? []) (result.Thumbs ??= []).TryAdd(id, thumb);
+        MyraThumbs.Mirror(result);
+        foreach (var (id, stars) in incoming.Ratings ?? []) (result.Ratings ??= []).TryAdd(id, stars);
+        foreach (var (id, note) in incoming.Notes ?? []) (result.Notes ??= []).TryAdd(id, note);
         return result;
     }
 
@@ -857,6 +897,15 @@ public sealed partial class EntertainmentStore
             throw new InvalidImportException("A library URL could not be prepared for export.");
         return url.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped);
     });
+
+    /// For advisory maps: references that differ only by credentials merge (the first one wins).
+    private static Dictionary<string, TValue>? PortableAdvisory<TValue>(Dictionary<string, TValue>? values)
+    {
+        if (values is null) return null;
+        var result = new Dictionary<string, TValue>();
+        foreach (var (key, value) in values) result.TryAdd(PortableId(key), value);
+        return result;
+    }
 
     private static HashSet<string> PortableIds(HashSet<string> values)
     {

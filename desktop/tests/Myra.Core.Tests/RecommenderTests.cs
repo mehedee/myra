@@ -51,17 +51,12 @@ public class RecommenderTests
     }
 
     [Fact]
-    public void ExplicitBudgetIsNeverExceededAndUnknownRuntimesAreExcluded()
+    public void BudgetIsNeverExceededAndUnknownRuntimesUseTheEstimate()
     {
         var results = MyraRecommender.Recommend(Library, new EntertainmentPersonalData(), Context(15, minutes: 120), 20);
-        Assert.NotEmpty(results);
-        foreach (var result in results)
-        {
-            var runtime = AiContext.Runtime(result.Title);
-            Assert.NotNull(runtime);
-            Assert.True(runtime <= 120);
-        }
-        Assert.DoesNotContain("unknown", Ids(results));
+        Assert.All(results, r => Assert.True(DiscoveryEngine.EffectiveRuntime(r.Title) <= 120));
+        Assert.Contains("unknown", Ids(results)); // a film without a runtime counts as 110 minutes
+        Assert.DoesNotContain("unknown", Ids(MyraRecommender.Recommend(Library, new EntertainmentPersonalData(), Context(15, minutes: 100), 20)));
     }
 
     [Fact]
@@ -161,13 +156,11 @@ public class RecommenderTests
     }
 
     [Fact]
-    public void RecentlyPlayedFinishedTitlesAreRankedLower()
+    public void TitlesFinishedInHistoryCountAsWatched()
     {
         var finished = WithPlayback(Title("finished", ["Comedy"], 100), 6000, 6000, At(18) - TimeSpan.FromDays(1));
         var fresh = Title("fresh", ["Comedy"], 100);
-        var results = MyraRecommender.Recommend([finished, fresh], new EntertainmentPersonalData(), Context(19));
-        Assert.Equal(2, results.Count);
-        Assert.True(results.Single(r => r.Id == "fresh").Score > results.Single(r => r.Id == "finished").Score);
+        Assert.Equal(["fresh"], Ids(MyraRecommender.Recommend([finished, fresh], new EntertainmentPersonalData(), Context(19))));
     }
 
     [Fact]

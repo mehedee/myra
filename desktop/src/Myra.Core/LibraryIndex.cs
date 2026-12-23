@@ -841,7 +841,10 @@ public sealed class LibraryIndex : IDisposable
 
     public sealed record MetadataRecord(string Payload, double Fetched)
     {
-        public bool IsFresh(DateTimeOffset? now = null) => ToUnix(now ?? DateTimeOffset.UtcNow) - Fetched < 7 * 86400;
+        public bool IsFresh(DateTimeOffset? now = null) => IsFresh(TimeSpan.FromDays(7), now);
+
+        public bool IsFresh(TimeSpan lifetime, DateTimeOffset? now = null) =>
+            ToUnix(now ?? DateTimeOffset.UtcNow) - Fetched < lifetime.TotalSeconds;
     }
 
     /// Bulk read for catalogue preparation. Keys are bound in chunks so SQLite limits are never reached.

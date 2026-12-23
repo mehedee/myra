@@ -28,6 +28,7 @@
       <SolidColorBrush x:Key="MyraText2Brush" Color="#6E6E73" />
       <SolidColorBrush x:Key="MyraText3Brush" Color="#8E8E93" />
       <SolidColorBrush x:Key="MyraOkBrush" Color="#1F9D55" />
+      <SolidColorBrush x:Key="MyraMatchBrush" Color="#17803A" />
       <SolidColorBrush x:Key="MyraWarnBrush" Color="#D97706" />
       <SolidColorBrush x:Key="MyraErrBrush" Color="#D92D20" />
       <SolidColorBrush x:Key="MyraOkSoftBrush" Color="#1F1F9D55" />
@@ -52,6 +53,7 @@
       <SolidColorBrush x:Key="MyraText2Brush" Color="#A1A1A6" />
       <SolidColorBrush x:Key="MyraText3Brush" Color="#8E8E93" />
       <SolidColorBrush x:Key="MyraOkBrush" Color="#34C759" />
+      <SolidColorBrush x:Key="MyraMatchBrush" Color="#46D369" />
       <SolidColorBrush x:Key="MyraWarnBrush" Color="#FF9F0A" />
       <SolidColorBrush x:Key="MyraErrBrush" Color="#FF453A" />
       <SolidColorBrush x:Key="MyraOkSoftBrush" Color="#1F34C759" />

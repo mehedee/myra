@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Myra.App.ViewModels"
              xmlns:views="using:Myra.App.Views"
+             xmlns:home="using:Myra.App.HomeUi"
              x:Class="Myra.App.Pages.HomePage"
              x:DataType="vm:MainViewModel">
   <!--
@@ -9,5 +10,8 @@
     The shell toolbar owns search, Pick Something, Myra AI, Filters and More. DataContext is the MainViewModel;
     the view gets MainViewModel.Home.
   -->
-  <views:HomeView DataContext="{Binding Home}" x:Name="Home" />
+  <Panel DataContext="{Binding Home}" x:DataType="vm:HomeViewModel">
+    <views:HomeView x:Name="Home" IsVisible="{Binding IsNotBrowsing}" />
+    <home:BrowseView x:Name="Browse" DataContext="{Binding Browse}" IsVisible="{ReflectionBinding $parent[Panel].DataContext.IsBrowsing}" />
+  </Panel>
 </UserControl>
