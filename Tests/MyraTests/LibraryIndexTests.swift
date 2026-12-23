@@ -373,9 +373,17 @@ final class LibraryIndexTests: XCTestCase {
     XCTAssertEqual(prepared.titles.count, 1000)
     XCTAssertEqual(prepared.metadataQueryCount, 5)
     let first = try XCTUnwrap(prepared.titles.first)
-    let metadata = EntertainmentMetadata(
+    var metadata = EntertainmentMetadata(
       providerID: 1, title: "Matched", overview: "Fixture", posterURL: nil,
       rating: 8, voteCount: 100, releaseDate: "2025-01-01", genres: ["Drama"], language: "en")
+    // A record from before Discovery v2 is fresh but joins the queue once (spec 1.10).
+    try await index.saveMetadata(
+      key: first.metadataCacheKey(),
+      payload: String(decoding: JSONEncoder().encode(metadata), as: UTF8.self))
+    let legacy = try await worker.prepare(index: index, personal: .init())
+    XCTAssertEqual(legacy.titles.first { $0.id == first.id }?.metadata, metadata)
+    XCTAssertTrue(legacy.enrichmentIDs.contains(first.id))
+    metadata.discoveryFetchedAt = Date(timeIntervalSince1970: 1_800_000_000)
     try await index.saveMetadata(
       key: first.metadataCacheKey(),
       payload: String(decoding: JSONEncoder().encode(metadata), as: UTF8.self))

@@ -96,7 +96,7 @@ final class EntertainmentStore: ObservableObject {
       for id in ids { updated.history.removeValue(forKey: id) }
       try FileManager.default.createDirectory(
         at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-      try JSONEncoder().encode(updated).write(to: url, options: .atomic)
+      try DiscoveryPersonalFile.write(updated, profile: url)
       wrotePersonal = true
       personal = updated
       clearedPlaybackIDs.formUnion(ids)
@@ -116,7 +116,7 @@ final class EntertainmentStore: ObservableObject {
         do {
           var recovered = personal
           for id in clearedIDs { recovered.history[id] = previous.history[id] }
-          try JSONEncoder().encode(recovered).write(to: url, options: .atomic)
+          try DiscoveryPersonalFile.write(recovered, profile: url)
           personal = recovered
         } catch {
           errorMessage =
@@ -149,8 +149,12 @@ final class EntertainmentStore: ObservableObject {
         path: "EntertainmentPersonal.json"))
     if let url, FileManager.default.fileExists(atPath: url.path) {
       do {
-        let loaded = try JSONDecoder().decode(
+        var loaded = try JSONDecoder().decode(
           EntertainmentPersonalData.self, from: Data(contentsOf: url))
+        // Thumbs live beside the profile, so an older version cannot drop them (Discovery v2).
+        if let saved = DiscoveryPersonalFile.read(besides: url) {
+          DiscoveryPersonalFile.merge(saved, into: &loaded)
+        }
         try Self.validate(loaded)
         personal = loaded
       } catch {
@@ -285,6 +289,10 @@ final class EntertainmentStore: ObservableObject {
           try? await index.updateCatalogueMetadata(titleID: target.id, metadata: metadata)
           enriched += 1
           enrichmentIDs.remove(target.id)
+        } catch DiscoveryError.invalidResponse where target.metadata != nil {
+          // A matched title whose refetch failed keeps its metadata and waits a day.
+          try? await index.markCatalogueAttempt(titleID: target.id)
+          enrichmentIDs.remove(target.id)
         } catch DiscoveryError.ambiguous {
           uncertain += 1
           let correction = target.versions.first.flatMap { personal.matchCorrections[$0.id] }
@@ -306,7 +314,7 @@ final class EntertainmentStore: ObservableObject {
   /// an unmatched title is looked up first. The answer is stored, so the next click is instant.
   func findTrailer(titleID: String) async throws -> URL? {
     guard let title = catalogue.first(where: { $0.id == titleID }) else { return nil }
-    if let url = title.metadata?.openableTrailerURL { return url }
+    if let url = title.metadata?.trailerWebURL { return url }
     let readToken = readMetadataToken
     let token = try await Task.detached(priority: .userInitiated) { try readToken() }.value
     guard !token.isEmpty else { throw DiscoveryError.missingToken }
@@ -324,7 +332,7 @@ final class EntertainmentStore: ObservableObject {
         title: title, correction: correction, token: token, index: index, refresh: true)
     }
     await install(metadata, for: titleID, index: index)
-    return metadata.openableTrailerURL
+    return metadata.trailerWebURL
   }
 
   /// Fetches season lengths and episode names for a matched series saved before Myra kept them.
@@ -356,6 +364,9 @@ final class EntertainmentStore: ObservableObject {
       enrichmentIDs.remove(titleID)
     }
   }
+
+  /// The library index, for reading cached answers such as OMDb ratings.
+  func libraryDatabase() async throws -> LibraryIndex { try await library.database() }
 
   func hasNewEpisode(_ version: EntertainmentVersion) -> Bool {
     newEpisodeIDs.contains(Self.episodeID(version))
@@ -513,19 +524,32 @@ final class EntertainmentStore: ObservableObject {
     }
   }
 
+  /// Sets or clears a Discovery v2 thumb. liked and disliked are kept in step for older versions.
+  func setThumb(_ titleID: String, _ thumb: MyraThumb?) {
+    mutate { MyraThumbs.write(&$0, titleID, thumb) }
+  }
+
+  /// The thumb shown for a title: an explicit thumb, else liked or disliked, else its stars.
+  func thumb(for titleID: String) -> MyraThumb? { MyraThumbs.effective(personal, titleID) }
+
   enum RecommendationReaction { case like, dislike, notTonight }
 
-  /// Like and dislike are exclusive toggles; "Not tonight" hides a title for one evening.
+  /// Like and dislike are exclusive toggles, kept as the thumbs up and down; "Not tonight" hides a
+  /// title for one evening.
   func react(_ reaction: RecommendationReaction, to titleID: String, at date: Date = .now) {
+    switch reaction {
+    case .like:
+      setThumb(titleID, MyraThumbs.chosen(personal, titleID) == .up ? nil : .up)
+      return
+    case .dislike:
+      setThumb(titleID, MyraThumbs.chosen(personal, titleID) == .down ? nil : .down)
+      return
+    case .notTonight: break
+    }
     mutate { data in
       var feedback = data.recommendationFeedback ?? .init()
       switch reaction {
-      case .like:
-        feedback.disliked.remove(titleID)
-        Self.toggle(titleID, in: &feedback.liked)
-      case .dislike:
-        feedback.liked.remove(titleID)
-        Self.toggle(titleID, in: &feedback.disliked)
+      case .like, .dislike: break
       case .notTonight:
         feedback.dismissed = feedback.dismissed.filter {
           date.timeIntervalSince($0.value) < MyraRecommendationFeedback.dismissalLifetime
@@ -630,7 +654,7 @@ final class EntertainmentStore: ObservableObject {
     updated.history = personal.history
     updated.knownEpisodeIDs = personal.knownEpisodeIDs
     try Self.validate(updated)
-    try JSONEncoder().encode(updated).write(to: url, options: .atomic)
+    try DiscoveryPersonalFile.write(updated, profile: url)
     let changedGrouping = updated.matchCorrections != personal.matchCorrections
     personal = updated
     if changedGrouping { Task { await reload() } }
@@ -852,10 +876,7 @@ final class EntertainmentStore: ObservableObject {
       ? archive.personal
       : Self.mergedPersonal(local: personal, imported: archive.personal)
     try Self.validate(result)
-    let data = try JSONEncoder().encode(result)
-    try FileManager.default.createDirectory(
-      at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try data.write(to: url, options: .atomic)
+    try DiscoveryPersonalFile.write(result, profile: url)
     personal = result
     if var state = archive.playerState {
       if !replace, let oldData = UserDefaults.standard.data(forKey: "Myra.playerPersonalState.v2"),
@@ -925,6 +946,7 @@ final class EntertainmentStore: ObservableObject {
       }),
       (data.ratings ?? [:]).count <= 100_000,
       (data.ratings ?? [:]).values.allSatisfy({ (1...5).contains($0) }),
+      (data.thumbs ?? [:]).count <= 100_000,
       (data.notes ?? [:]).count <= 100_000,
       (data.notes ?? [:]).values.allSatisfy({ $0.count <= maxNoteLength }),
       (data.smartCollections ?? []).allSatisfy(SmartCollectionRules.isValid),
@@ -965,7 +987,7 @@ final class EntertainmentStore: ObservableObject {
     default: throw MyraAIError.unsafeAction
     }
     try Self.validate(updated)
-    try JSONEncoder().encode(updated).write(to: url, options: .atomic)
+    try DiscoveryPersonalFile.write(updated, profile: url)
     personal = updated
     if action.kind == .correction { Task { await reload() } }
   }
@@ -978,8 +1000,10 @@ final class EntertainmentStore: ObservableObject {
     updated.knownEpisodeIDs = personal.knownEpisodeIDs
     updated.ratings = personal.ratings
     updated.notes = personal.notes
+    updated.thumbs = personal.thumbs
+    MyraThumbs.mirror(&updated)
     try Self.validate(updated)
-    try JSONEncoder().encode(updated).write(to: url, options: .atomic)
+    try DiscoveryPersonalFile.write(updated, profile: url)
     let changedGrouping = !updated.matchCorrections.isEmpty || !personal.matchCorrections.isEmpty
     personal = updated
     if changedGrouping { Task { await reload() } }
@@ -1021,6 +1045,11 @@ final class EntertainmentStore: ObservableObject {
     var notes = imported.notes ?? [:]
     notes.merge(local.notes ?? [:]) { _, mine in mine }
     result.notes = notes.isEmpty ? nil : notes
+    // Thumbs merge per title, and this Mac's thumb wins (spec 2.5).
+    var thumbs = imported.thumbs ?? [:]
+    thumbs.merge(local.thumbs ?? [:]) { _, mine in mine }
+    result.thumbs = thumbs.isEmpty ? nil : thumbs
+    MyraThumbs.mirror(&result)
     return result
   }
 
@@ -1050,6 +1079,11 @@ final class EntertainmentStore: ObservableObject {
       }
       data.recommendationFeedback = feedback
     }
+    if var thumbs = data.thumbs, let thumb = thumbs.removeValue(forKey: previousID) {
+      if thumbs[nextID] == nil { thumbs[nextID] = thumb }
+      data.thumbs = thumbs.isEmpty ? nil : thumbs
+      MyraThumbs.mirror(&data)
+    }
     if var ratings = data.ratings, let stars = ratings.removeValue(forKey: previousID) {
       if ratings[nextID] == nil { ratings[nextID] = stars }
       data.ratings = ratings.isEmpty ? nil : ratings
@@ -1074,7 +1108,7 @@ final class EntertainmentStore: ObservableObject {
       try Self.validate(updated)
       try FileManager.default.createDirectory(
         at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-      try JSONEncoder().encode(updated).write(to: url, options: .atomic)
+      try DiscoveryPersonalFile.write(updated, profile: url)
       personal = updated
     } catch { errorMessage = error.localizedDescription }
   }

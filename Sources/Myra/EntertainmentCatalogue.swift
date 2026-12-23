@@ -264,6 +264,11 @@ actor EntertainmentCatalogueWorker {
           EntertainmentMetadata.self, from: Data(payload.utf8))
       }
       if entry.fetched < cutoff, entry.attempt < cutoff { enrichment.insert(titles[offset].id) }
+      if titles[offset].metadata?.needsDiscoveryRefresh == true,
+        entry.attempt < Date.now.timeIntervalSince1970 - LibraryIndex.discoveryRetryDelay
+      {
+        enrichment.insert(titles[offset].id)
+      }
     }
     return MemoryResult(titles: titles, enrichmentIDs: enrichment, queries: resolved.queries)
   }

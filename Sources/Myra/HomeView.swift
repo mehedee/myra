@@ -56,7 +56,7 @@ enum HomeSection: String, CaseIterable, Identifiable, Sendable {
     case .browse: "Browse"
     case .pinned: "Pinned Categories"
     case .newEpisodes: "New Episodes"
-    case .recommended: "Recommended for You"
+    case .recommended: "Recommendations"
     case .recent: "Recently Added"
     case .watchlist: "Watchlist"
     case .topRated: "Top Rated Movies"
@@ -72,7 +72,8 @@ enum HomeSection: String, CaseIterable, Identifiable, Sendable {
     case .browse: "One tile for each category in your library."
     case .pinned: "The categories you pin below, as their own shelves."
     case .newEpisodes: "New files for series you follow."
-    case .recommended: "Ranked on this Mac from what you watch and like."
+    case .recommended:
+      "Top Picks, Because you watched, your genres and Short on Time. Ranked on this Mac."
     case .recent: "Found most recently by the library index."
     case .watchlist: "Titles you saved to watch later."
     case .topRated: "TMDB ratings weighted by the number of votes."
@@ -113,7 +114,9 @@ struct HomeView: View {
   @State private var shuffle: UInt64 = 0
   @State private var now = Date.now
   @State private var tonight: [MyraRecommendation] = []
-  @State private var recommended: [MyraRecommendation] = []
+  /// Discovery v2 rows for the whole library, and the ranking they came from.
+  @State private var discoveryRows: [DiscoveryRow] = []
+  @State private var ranking: DiscoveryRanking?
   @State private var unknownRuntime = 0
   @StateObject private var projectionState: HomeProjectionState
   private var prepared: HomeCatalogueProjection { projectionState.value }
@@ -206,6 +209,15 @@ struct HomeView: View {
         preparedFilter = request
       } catch {}
     }
+    .task(id: DiscoveryRequest(revision: store.projectionRevision, isActive: isActive)) {
+      guard isActive else { return }
+      try? await Task.sleep(for: .milliseconds(ranking == nil ? 0 : 250))
+      guard !Task.isCancelled, let computed = await store.discoveryRanking() else { return }
+      let rows = await Task.detached(priority: .userInitiated) { computed.rows() }.value
+      guard !Task.isCancelled else { return }
+      ranking = computed
+      discoveryRows = rows
+    }
     .task(
       id: TonightRequest(
         mood: mood, filter: preparedFilter, shuffle: shuffle,
@@ -263,11 +275,11 @@ struct HomeView: View {
         NowPlate(coordinator: coordinator, store: store, title: title, reason: nil, now: now) {
           open(title)
         }
-      } else if let suggestion = recommended.first {
+      } else if let pick = topPick {
         NowPlate(
-          coordinator: coordinator, store: store, title: suggestion.title,
-          reason: suggestion.reasons.prefix(2).joined(separator: " · "), now: now
-        ) { open(suggestion.title) }
+          coordinator: coordinator, store: store, title: pick.title,
+          reason: "\(pick.item.match)% match · \(pick.item.reason)", now: now
+        ) { open(pick.title) }
       }
       VStack(alignment: .leading, spacing: 0) {
         if isShown(.tonight) {
@@ -294,6 +306,30 @@ struct HomeView: View {
       .padding(.horizontal, HomeLayout.pageInset)
       .padding(.bottom, 30)
     }
+  }
+
+  /// Titles Home shows with the current filters, by id.
+  private var shownTitles: [String: EntertainmentTitle] {
+    Dictionary(prepared.filtered.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+  }
+
+  /// Rows cut to the filtered titles. The hero's title is left out of Top Picks.
+  private var visibleRows: [DiscoveryRow] {
+    let shown = Set(prepared.filtered.map(\.id))
+    let hero = unfinished.isEmpty ? topPick?.title.id : nil
+    return discoveryRows.compactMap { row in
+      var row = row
+      row.items = row.items.filter { shown.contains($0.id) && $0.id != hero }
+      return row.items.count >= min(DiscoveryConstants.minRowItems, 2) ? row : nil
+    }
+  }
+
+  /// The first Top Pick that Home shows, for the hero when nothing is unfinished.
+  private var topPick: (title: EntertainmentTitle, item: DiscoveryRow.Item)? {
+    guard let row = discoveryRows.first(where: { $0.id == "topPicks" }) else { return nil }
+    let shown = shownTitles
+    for item in row.items { if let title = shown[item.id] { return (title, item) } }
+    return nil
   }
 
   private func isShown(_ section: HomeSection) -> Bool {
@@ -346,14 +382,12 @@ struct HomeView: View {
           options: { EmptyView() })
       }
     case .recommended:
-      let titles = recommended.map(\.title).filter { $0.id != unfinished.first?.id }
-      if titles.count >= 3 {
-        RecommendedRow(
-          coordinator: coordinator, store: store, recommendations: recommended, open: open,
-          seeAll: {
-            openSeeAll(.init(name: "Recommended for You", source: .titles(titles.map(\.id))))
-          })
-      }
+      DiscoveryRowsSection(
+        rows: visibleRows, titles: shownTitles, coordinator: coordinator, store: store,
+        open: open,
+        seeAll: { row in
+          openSeeAll(.init(name: row.title, source: .titles(row.items.map(\.id))))
+        })
     case .recent:
       if !prepared.recent.isEmpty {
         RecentRows(titles: Array(prepared.recent.prefix(12)), store: store, open: open) {
@@ -563,9 +597,10 @@ struct HomeView: View {
     let titles = prepared.filtered
     let personal = store.personal
     let feedback = personal.recommendationFeedback ?? .init()
-    // Rotating the seed daily keeps picks stable through an evening but fresh tomorrow.
-    let day = UInt64(Calendar.current.ordinality(of: .day, in: .era, for: now) ?? 0)
-    var context = MyraViewingContext(
+    // The seed rolls at 05:00, so picks stay stable through an evening but are fresh tomorrow.
+    let day = DiscoveryContext.eveningSeed(now: now)
+    let discovery = await store.discoveryRanking()?.context
+    let context = MyraViewingContext(
       date: now, mood: mood, liked: feedback.liked, disliked: feedback.disliked,
       dismissed: feedback.activeDismissals(at: now), seed: day &+ shuffle)
     let limit =
@@ -575,12 +610,12 @@ struct HomeView: View {
       var timed = context
       timed.availableMinutes = min(limit, moodLimit)
       var fitting = MyraRecommender.recommend(
-        titles: titles, personal: personal, context: timed, limit: 24)
+        titles: titles, personal: personal, context: timed, discovery: discovery, limit: 24)
       if fitting.isEmpty {
         // Nothing fits: rank for the whole line, so the line can name what would.
         timed.availableMinutes = moodLimit
         fitting = MyraRecommender.recommend(
-          titles: titles, personal: personal, context: timed, limit: 24)
+          titles: titles, personal: personal, context: timed, discovery: discovery, limit: 24)
       }
       let unknown = titles.count {
         !personal.watched.contains($0.id) && TonightPlanner.minutes($0) == nil
@@ -590,14 +625,12 @@ struct HomeView: View {
     guard !Task.isCancelled else { return }
     tonight = result.0
     unknownRuntime = result.1
-    context.mood = nil
-    context.seed = day
-    let general = await Task.detached(priority: .utility) { [context] in
-      MyraRecommender.recommend(titles: titles, personal: personal, context: context, limit: 24)
-    }.value
-    guard !Task.isCancelled else { return }
-    recommended = general
   }
+}
+
+private struct DiscoveryRequest: Hashable {
+  var revision: Int
+  var isActive: Bool
 }
 
 private struct ActiveFilter: Hashable {
@@ -612,9 +645,12 @@ struct HomePosterCard: View {
   @ObservedObject var store: EntertainmentStore
   let play: () -> Void
   let details: () -> Void
+  /// Replaces the year and genre line, for example with "95% match".
+  var subtitleOverride: String? = nil
 
   private var subtitle: String {
-    [title.year ?? title.kind.rawValue.capitalized, title.metadata?.genres.first]
+    if let subtitleOverride { return subtitleOverride }
+    return [title.year ?? title.kind.rawValue.capitalized, title.metadata?.genres.first]
       .compactMap { $0 }
       .joined(separator: " · ")
   }
@@ -782,28 +818,21 @@ private struct TonightRequest: Hashable {
   var limit: Int?
 }
 
-/// Feedback items shared by the Tonight banner and card menus; saved in personal data.
+/// Thumbs and "Not Tonight", shared by the Tonight line and card menus; saved in personal data.
+/// A second click on the chosen thumb clears it.
 struct RecommendationFeedbackItems: View {
   let titleID: String
   @ObservedObject var store: EntertainmentStore
 
   var body: some View {
-    let feedback = store.personal.recommendationFeedback
-    Button {
-      store.react(.like, to: titleID)
-    } label: {
-      Label(
-        "More Like This",
-        systemImage: feedback?.liked.contains(titleID) == true
-          ? "hand.thumbsup.fill" : "hand.thumbsup")
-    }
-    Button {
-      store.react(.dislike, to: titleID)
-    } label: {
-      Label(
-        "Less Like This",
-        systemImage: feedback?.disliked.contains(titleID) == true
-          ? "hand.thumbsdown.fill" : "hand.thumbsdown")
+    let chosen = MyraThumbs.chosen(store.personal, titleID)
+    ForEach([MyraThumb.down, .up, .love], id: \.self) { thumb in
+      Button {
+        store.setThumb(titleID, chosen == thumb ? nil : thumb)
+      } label: {
+        Label(
+          thumb.title, systemImage: chosen == thumb ? thumb.filledSystemImage : thumb.systemImage)
+      }
     }
     Button {
       store.react(.notTonight, to: titleID)

@@ -20,23 +20,62 @@ struct SeeAllRequest: Hashable, Identifiable, Sendable {
   var id: String { name }
 }
 
-/// Sort choices on the See All page (`SORTS` in the preview).
+/// Sort choices on the See All page. The first four raw values are the ones saved before
+/// Discovery v2; each maps to a Discovery v2 sort key (spec 8.1).
 enum SeeAllSort: String, CaseIterable, Identifiable {
-  case rating, added, name, year
+  case recommended, match, rating, yourRating, added, year, runtime, name
 
   var id: String { rawValue }
 
   var title: String {
     switch self {
+    case .recommended: "Recommended"
+    case .match: "Best match"
     case .rating: "Top rated"
+    case .yourRating: "Your rating"
     case .added: "Recently added"
-    case .name: "A to Z"
     case .year: "Newest release"
+    case .runtime: "Shortest first"
+    case .name: "A to Z"
     }
   }
 
+  /// The label when the order is reversed.
+  var reversedTitle: String {
+    switch self {
+    case .recommended: "Least recommended"
+    case .match: "Lowest match"
+    case .rating: "Lowest rated"
+    case .yourRating: "Your lowest rating"
+    case .added: "Oldest added"
+    case .year: "Oldest release"
+    case .runtime: "Longest first"
+    case .name: "Z to A"
+    }
+  }
+
+  var discoveryKey: DiscoverySortKey {
+    switch self {
+    case .recommended: .recommended
+    case .match: .match
+    case .rating: .tmdbRating
+    case .yourRating: .yourRating
+    case .added: .recentlyAdded
+    case .year: .releaseDate
+    case .runtime: .runtime
+    case .name: .title
+    }
+  }
+
+  /// A quick sort without personal data, for lists that have no ranking yet.
   func sorted(_ titles: [EntertainmentTitle]) -> [EntertainmentTitle] {
     switch self {
+    case .recommended, .match, .yourRating:
+      titles.sorted { DiscoveryContext.weightedRating($0) > DiscoveryContext.weightedRating($1) }
+    case .runtime:
+      titles.sorted {
+        DiscoveryContext.effectiveRuntime($0) < DiscoveryContext.effectiveRuntime($1)
+      }
     case .rating:
       titles.sorted { ($0.metadata?.rating ?? 0) > ($1.metadata?.rating ?? 0) }
     case .added:

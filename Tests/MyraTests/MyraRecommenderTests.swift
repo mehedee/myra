@@ -57,17 +57,25 @@ final class MyraRecommenderTests: XCTestCase {
     XCTAssertFalse(ids.contains("amelie"))
   }
 
-  func testExplicitBudgetIsNeverExceededAndUnknownRuntimesAreExcluded() {
+  /// Discovery v2 (spec 4.2): an unknown runtime counts as 110 minutes for a movie, so it is
+  /// estimated instead of dropped, and the budget still holds for the estimate.
+  func testExplicitBudgetIsNeverExceededAndUnknownRuntimesAreEstimated() {
     let context = MyraViewingContext(
       date: date(hour: 15), calendar: calendar, availableMinutes: 120)
     let results = MyraRecommender.recommend(
       titles: library, personal: .init(), context: context, limit: 20)
     XCTAssertFalse(results.isEmpty)
     for result in results {
-      let runtime = try? XCTUnwrap(MyraAIContext.runtime(result.title))
-      XCTAssertNotNil(runtime)
-      XCTAssertLessThanOrEqual(runtime ?? .max, 120)
+      XCTAssertLessThanOrEqual(DiscoveryContext.effectiveRuntime(result.title), 120)
     }
+    let unknown = library.filter { $0.metadata?.runtimeMinutes == nil }.map(\.id)
+    XCTAssertFalse(unknown.isEmpty)
+    XCTAssertTrue(results.contains { unknown.contains($0.id) })
+    let tight = MyraRecommender.recommend(
+      titles: library, personal: .init(),
+      context: MyraViewingContext(date: date(hour: 15), calendar: calendar, availableMinutes: 100),
+      limit: 20)
+    XCTAssertFalse(tight.contains { unknown.contains($0.id) }, "110 minutes do not fit 100")
   }
 
   func testWeeknightLateNightInfersShortBudget() {

@@ -62,6 +62,8 @@ extension LibraryIndex {
   /// 4: series folders decide which show an episode belongs to.
   static let catalogueFormat = 4
   static let metadataFreshness: TimeInterval = 7 * 86400
+  /// After a failed Discovery v2 refetch, the title is tried again after one day.
+  static let discoveryRetryDelay: TimeInterval = 86400
 
   static let catalogueSchema = """
     CREATE TABLE IF NOT EXISTS catalogue_state(id INTEGER PRIMARY KEY CHECK(id=1),
@@ -357,6 +359,7 @@ extension LibraryIndex {
     var result: [EntertainmentTitle] = []
     var enrichment: Set<String> = []
     let cutoff = now.timeIntervalSince1970 - Self.metadataFreshness
+    let retryCutoff = now.timeIntervalSince1970 - Self.discoveryRetryDelay
     let sourceTable = sources
 
     /// Turns the rows read so far into titles and lets go of them. Addresses and metadata are
@@ -413,6 +416,10 @@ extension LibraryIndex {
         group.reserveCapacity(cursor - start)
         for case let version? in built[start..<cursor] { group.append(version) }
         if raw.fetched < cutoff, raw.attempt < cutoff { enrichment.insert(raw.id) }
+        // Records from before Discovery v2 join the normal queue; a failure waits a day.
+        if metadata[offset]?.needsDiscoveryRefresh == true, raw.attempt < retryCutoff {
+          enrichment.insert(raw.id)
+        }
         guard !group.isEmpty else { continue }
         result.append(
           EntertainmentTitle(

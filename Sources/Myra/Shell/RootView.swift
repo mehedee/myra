@@ -231,6 +231,20 @@ struct RootView: View {
     ) {
       TorrentConsentSheet(controller: torrents)
     }
+    .overlay(alignment: .bottomTrailing) {
+      if let prompt = coordinator.postPlayPrompt, !player.showsPlayerInWindow {
+        PostPlayPromptView(prompt: prompt, store: coordinator.entertainment) {
+          coordinator.postPlayPrompt = nil
+        }
+        .padding(20)
+        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+        .task(id: prompt.id) {
+          // The question goes away on its own; it is never asked again for this viewing.
+          try? await Task.sleep(for: .seconds(45))
+          if coordinator.postPlayPrompt?.id == prompt.id { coordinator.postPlayPrompt = nil }
+        }
+      }
+    }
     .overlay(alignment: .topTrailing) {
       if let message = coordinator.toastMessage, !fullscreenPlayback {
         ToastView(message: message)
