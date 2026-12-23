@@ -446,6 +446,7 @@ struct SeriesPage: View {
     .help(followed ? "Stop watching for new episodes" : "Show new episodes on Home")
     WatchlistToggle(titleID: title.id, store: store).buttonStyle(PlaneButtonStyle())
     Button("Details", action: showDetails).buttonStyle(PlaneButtonStyle())
+    ThumbsControl(titleID: title.id, store: store, compact: true)
   }
 
   // MARK: Episodes
@@ -501,6 +502,11 @@ struct SeriesPage: View {
             }
           }
           .padding(.horizontal, 12).padding(.vertical, 12)
+          VStack(alignment: .leading, spacing: 12) {
+            DiscoveryInfoSection(title: title, store: store)
+            MoreLikeThisShelf(titleID: title.id, coordinator: coordinator, store: store)
+          }
+          .padding(.horizontal, 22).padding(.bottom, 24)
         }
         .onChange(of: browsing, initial: true) { _, value in
           guard let target = value.target else { return }

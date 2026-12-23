@@ -41,7 +41,8 @@ extension HomeProjectionWorker {
   func listing(
     _ source: SeeAllRequest.Source, chip: String?, sort: SeeAllSort?,
     catalogue: [EntertainmentTitle], personal: EntertainmentPersonalData,
-    filter: HomeCatalogueFilter, newEpisodes: Set<String>
+    filter: HomeCatalogueFilter, newEpisodes: Set<String>, reverse: Bool = false,
+    extra: DiscoveryFilter = DiscoveryFilter(), ranking: DiscoveryRanking? = nil
   ) throws -> CatalogueListing {
     let index = index(for: catalogue)
     guard index.count == catalogue.count else { return CatalogueListing() }
@@ -110,9 +111,23 @@ extension HomeProjectionWorker {
     }
     try Task.checkCancellation()
     let shown = members.filter { passes[$0] && (chosen?.contains($0) ?? true) }
+    if let ranking {
+      // Discovery v2 sorts and filters (spec 8) work on the ranking's own title order.
+      let byID = ranking.context.indexByID
+      let ranked = shown.compactMap { byID[catalogue[$0].id] }
+      let kept = DiscoveryBrowse.filter(ranked, extra, context: ranking.context)
+      let ordered =
+        sort.map {
+          DiscoveryBrowse.sort(kept, by: $0.discoveryKey, reverse: reverse, ranking: ranking)
+        } ?? kept
+      result.titles = ordered.map { ranking.context.titles[$0] }
+      if sort == nil, reverse { result.titles.reverse() }
+      return result
+    }
     result.titles = sorted(shown, by: sort, catalogue: catalogue, index: index).map {
       catalogue[$0]
     }
+    if reverse { result.titles.reverse() }
     return result
   }
 
@@ -122,6 +137,10 @@ extension HomeProjectionWorker {
   ) -> [Int] {
     switch sort {
     case nil: return offsets
+    case .recommended, .match, .yourRating, .runtime:
+      return (sort ?? .rating).sorted(offsets.map { catalogue[$0] }).compactMap {
+        index.indexByID[$0.id]
+      }
     case .rating:
       return offsets.sorted {
         let left = catalogue[$0].metadata?.rating ?? 0
@@ -172,7 +191,10 @@ struct SeeAllPage: View {
   let request: SeeAllRequest
 
   @AppStorage(TitleGridLayout.cellKey) private var cell = TitleGridLayout.defaultCell
-  @AppStorage("myraSeeAllSort") private var sortRaw = SeeAllSort.rating.rawValue
+  @AppStorage("myraSeeAllSort") private var sortRaw = SeeAllSort.recommended.rawValue
+  @AppStorage("myraSeeAllReverse") private var reverse = false
+  /// Runtime, rating, year range and unwatched filters (spec 8.3), for this page while it is open.
+  @State private var extra = DiscoveryFilter()
   /// A list with its own order opens in it; choosing another sort lasts while the page is open.
   @State private var override: SeeAllSort?
   @State private var listing = CatalogueListing()
@@ -185,17 +207,21 @@ struct SeeAllPage: View {
     var filter: HomeCatalogueFilter
     var chip: String?
     var sort: SeeAllSort?
+    var reverse: Bool
+    var extra: DiscoveryFilter
     var isActive: Bool
   }
 
   private var sort: SeeAllSort? {
-    request.source.naturalOrder == nil ? SeeAllSort(rawValue: sortRaw) ?? .rating : override
+    request.source.naturalOrder == nil
+      ? SeeAllSort(rawValue: sortRaw) ?? .recommended : override
   }
   private var key: Key {
     Key(
       filter: HomeCatalogueFilter(
         query: coordinator.searchText, selection: filters.selection,
-        revision: store.projectionRevision), chip: chip, sort: sort, isActive: isActive)
+        revision: store.projectionRevision), chip: chip, sort: sort, reverse: reverse,
+      extra: extra, isActive: isActive)
   }
 
   var body: some View {
@@ -243,9 +269,11 @@ struct SeeAllPage: View {
       guard isActive, loaded != wanted else { return }
       do {
         if loaded != nil { try await Task.sleep(for: .milliseconds(60)) }
+        let ranking = await store.discoveryRanking()
         let result = try await HomeProjectionWorker.shared.listing(
           request.source, chip: wanted.chip, sort: wanted.sort, catalogue: store.catalogue,
-          personal: store.personal, filter: wanted.filter, newEpisodes: store.newEpisodeIDs)
+          personal: store.personal, filter: wanted.filter, newEpisodes: store.newEpisodeIDs,
+          reverse: wanted.reverse, extra: wanted.extra, ranking: ranking)
         try Task.checkCancellation()
         listing = result
         loaded = wanted
@@ -290,7 +318,17 @@ struct SeeAllPage: View {
 
   private var tools: some View {
     HStack(spacing: 12) {
+      DiscoveryFilterMenu(filter: $extra)
       sortPicker
+      Button {
+        reverse.toggle()
+      } label: {
+        Image(systemName: reverse ? "arrow.up" : "arrow.down")
+      }
+      .buttonStyle(.borderless)
+      .help(reverse ? "Reversed: \((sort ?? .rating).reversedTitle)" : "Reverse the order")
+      .accessibilityLabel(reverse ? "Order reversed" : "Reverse the order")
+      .accessibilityIdentifier("seeAll.reverse")
       Slider(value: $cell, in: TitleGridLayout.cellRange).controlSize(.small).frame(width: 110)
         .help("Poster size")
         .accessibilityLabel("Poster size")
@@ -341,5 +379,79 @@ struct SeeAllPage: View {
     }
     .buttonStyle(.plain)
     .accessibilityAddTraits(on ? .isSelected : [])
+  }
+}
+
+/// "More Filters" on See All: unwatched only, minimum TMDB rating, runtime and release years.
+struct DiscoveryFilterMenu: View {
+  @Binding var filter: DiscoveryFilter
+
+  private static let ratings: [Double] = [6, 7, 7.5, 8]
+  private static let runtimes: [(String, Int?, Int?)] = [
+    ("Up to 30 min", nil, 30), ("Up to 60 min", nil, 60), ("Up to 100 min", nil, 100),
+    ("Up to 150 min", nil, 150), ("Over 150 min", 151, nil),
+  ]
+  private static let decades: [(String, Int?, Int?)] = [
+    ("2020s", 2020, 2029), ("2010s", 2010, 2019), ("2000s", 2000, 2009), ("1990s", 1990, 1999),
+    ("Before 1990", nil, 1989),
+  ]
+
+  var body: some View {
+    Menu {
+      Toggle("Unwatched Only", isOn: $filter.unwatchedOnly)
+      Picker("TMDB Rating", selection: $filter.minRating) {
+        Text("Any Rating").tag(Double?.none)
+        ForEach(Self.ratings, id: \.self) { value in
+          Text("\(value.formatted()) or Higher").tag(Double?.some(value))
+        }
+      }
+      Picker("Runtime", selection: runtime) {
+        Text("Any Length").tag(-1)
+        ForEach(Self.runtimes.indices, id: \.self) { Text(Self.runtimes[$0].0).tag($0) }
+      }
+      Picker("Released", selection: decade) {
+        Text("Any Year").tag(-1)
+        ForEach(Self.decades.indices, id: \.self) { Text(Self.decades[$0].0).tag($0) }
+      }
+      if filter.extraCount > 0 {
+        Divider()
+        Button("Clear These Filters") {
+          filter.unwatchedOnly = false
+          filter.minRating = nil
+          filter.runtimeMin = nil
+          filter.runtimeMax = nil
+          filter.yearFrom = nil
+          filter.yearTo = nil
+        }
+      }
+    } label: {
+      Label(
+        filter.extraCount > 0 ? "More Filters (\(filter.extraCount))" : "More Filters",
+        systemImage: "slider.horizontal.3")
+    }
+    .fixedSize()
+    .accessibilityIdentifier("seeAll.moreFilters")
+  }
+
+  private var runtime: Binding<Int> {
+    Binding(
+      get: {
+        Self.runtimes.firstIndex { $0.1 == filter.runtimeMin && $0.2 == filter.runtimeMax } ?? -1
+      },
+      set: { offset in
+        let choice = Self.runtimes.indices.contains(offset) ? Self.runtimes[offset] : ("", nil, nil)
+        filter.runtimeMin = choice.1
+        filter.runtimeMax = choice.2
+      })
+  }
+
+  private var decade: Binding<Int> {
+    Binding(
+      get: { Self.decades.firstIndex { $0.1 == filter.yearFrom && $0.2 == filter.yearTo } ?? -1 },
+      set: { offset in
+        let choice = Self.decades.indices.contains(offset) ? Self.decades[offset] : ("", nil, nil)
+        filter.yearFrom = choice.1
+        filter.yearTo = choice.2
+      })
   }
 }

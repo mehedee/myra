@@ -150,6 +150,12 @@ actor DiscoveryService {
   private func request<T: Decodable>(
     _ path: String, query: [URLQueryItem] = [], token: String, type: T.Type
   ) async throws -> T {
+    try JSONDecoder().decode(type, from: try await requestData(path, query: query, token: token))
+  }
+
+  private func requestData(
+    _ path: String, query: [URLQueryItem] = [], token: String
+  ) async throws -> Data {
     let wait = 0.3 - Date.now.timeIntervalSince(lastRequest)
     if wait > 0 { try await Task.sleep(for: .seconds(wait)) }
     try Task.checkCancellation()
@@ -164,7 +170,7 @@ actor DiscoveryService {
     guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
       data.count <= 3_000_000
     else { throw DiscoveryError.invalidResponse }
-    return try JSONDecoder().decode(type, from: data)
+    return data
   }
 
   /// The official trailer for a title that is already matched: one small request.
@@ -193,18 +199,25 @@ actor DiscoveryService {
     index: LibraryIndex, refresh: Bool = false
   ) async throws -> EntertainmentMetadata {
     let cacheKey = title.metadataCacheKey(providerID: correction?.providerID)
+    // A record from before Discovery v2 is refetched by its TMDB id, without a new search.
+    var knownID: Int?
     if !refresh, let cached = try await index.cachedMetadata(key: cacheKey),
       let data = cached.data(using: .utf8),
       let result = try? JSONDecoder().decode(EntertainmentMetadata.self, from: data)
     {
-      return result
+      guard result.needsDiscoveryRefresh, !token.isEmpty else { return result }
+      knownID = result.providerID
     }
     guard !token.isEmpty else { throw DiscoveryError.missingToken }
     let category = title.kind == .movie ? "movie" : "tv"
     let id: Int
     if let corrected = correction?.providerID {
       id = corrected
-    } else if refresh, let matched = title.metadata?.providerID {
+    } else if let knownID {
+      id = knownID
+    } else if refresh || title.metadata?.needsDiscoveryRefresh == true,
+      let matched = title.metadata?.providerID
+    {
       id = matched
     } else {
       var query = [
@@ -227,10 +240,14 @@ actor DiscoveryService {
       guard exact.count == 1, let match = exact.first else { throw DiscoveryError.ambiguous }
       id = match.id
     }
-    let item = try await request(
+    let details = try await requestData(
       "\(category)/\(id)",
-      query: [URLQueryItem(name: "append_to_response", value: "videos,credits")], token: token,
-      type: Item.self)
+      query: [
+        URLQueryItem(
+          name: "append_to_response", value: TMDBDiscoveryDetails.append(for: title.kind))
+      ], token: token)
+    let item = try JSONDecoder().decode(Item.self, from: details)
+    let discovery = try? JSONDecoder().decode(TMDBDiscoveryDetails.self, from: details)
     var result = EntertainmentMetadata(
       providerID: item.id, title: item.title ?? item.name ?? title.name,
       overview: item.overview ?? "",
@@ -244,6 +261,7 @@ actor DiscoveryService {
       },
       credits: Self.people(item.credits),
       trailerURL: TrailerCandidate.best(in: item.videos?.results ?? []))
+    discovery?.apply(to: &result, kind: title.kind)
     if title.kind == .series {
       var dates: [String: String] = [:]
       var details: [String: EntertainmentEpisodeInfo] = [:]

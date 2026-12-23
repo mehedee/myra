@@ -126,6 +126,9 @@ struct MoviePage: View {
           }
           .padding(HomeLayout.pageInset)
           .padding(.top, 8)
+          MoreLikeThisShelf(titleID: title.id, coordinator: coordinator, store: store)
+            .padding(.horizontal, HomeLayout.pageInset)
+            .padding(.bottom, 30)
         }
       }
     }
@@ -219,7 +222,10 @@ struct MoviePage: View {
       )
       .font(.system(size: 13.5)).lineSpacing(4).textSelection(.enabled)
       .foregroundStyle(title.metadata?.overview.nonEmpty == nil ? MyraColor.text2 : MyraColor.text)
-      if let credits = title.metadata?.credits, !credits.isEmpty {
+      DiscoveryInfoSection(title: title, store: store).padding(.top, 6)
+      if title.metadata?.cast?.isEmpty ?? true, let credits = title.metadata?.credits,
+        !credits.isEmpty
+      {
         Text("Cast").font(.system(size: 17, weight: .bold)).padding(.top, 12)
         Text(credits.map(\.name).joined(separator: " · "))
           .font(.system(size: 13.5)).lineSpacing(4).textSelection(.enabled)

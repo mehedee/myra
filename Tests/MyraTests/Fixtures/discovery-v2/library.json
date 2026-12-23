@@ -1,0 +1,1647 @@
+{
+  "fixtureVersion": 1,
+  "note": "Fixture data. TMDB, keyword and person ids are illustrative.",
+  "titles": [
+    {
+      "id": "dark",
+      "kind": "series",
+      "name": "Dark",
+      "addedAt": "2026-09-01T10:00:00Z",
+      "versions": [
+        {
+          "quality": "1080p",
+          "source": "Home NAS"
+        }
+      ],
+      "metadata": {
+        "tmdbId": 70523,
+        "title": "Dark",
+        "overview": "A missing child sets four families on a hunt through time.",
+        "tagline": null,
+        "certification": "TV-MA",
+        "rating": 8.4,
+        "voteCount": 6800,
+        "releaseDate": "2017-12-01",
+        "language": "de",
+        "runtimeMinutes": 55,
+        "genres": [
+          "Drama",
+          "Mystery",
+          "Science Fiction"
+        ],
+        "keywords": [
+          {
+            "id": 9001,
+            "name": "time travel"
+          },
+          {
+            "id": 9002,
+            "name": "paradox"
+          },
+          {
+            "id": 9031,
+            "name": "small town"
+          },
+          {
+            "id": 9032,
+            "name": "missing person"
+          }
+        ],
+        "directors": [
+          {
+            "id": 11,
+            "name": "Baran bo Odar"
+          }
+        ],
+        "cast": [
+          {
+            "id": 124,
+            "name": "Louis Hofmann",
+            "character": "Role 1"
+          }
+        ],
+        "trailerKey": "ESEUoa-mz2c",
+        "tmdbRecommendationIds": [
+          81349,
+          95396
+        ],
+        "tmdbSimilarIds": [
+          95396
+        ],
+        "imdbRating": null,
+        "rottenTomatoes": null
+      }
+    },
+    {
+      "id": "arrival",
+      "kind": "movie",
+      "name": "Arrival",
+      "addedAt": "2026-08-10T10:00:00Z",
+      "versions": [
+        {
+          "quality": "2160p",
+          "source": "Home NAS"
+        },
+        {
+          "quality": "1080p",
+          "source": "Seedbox"
+        }
+      ],
+      "metadata": {
+        "tmdbId": 329865,
+        "title": "Arrival",
+        "overview": "A linguist works to talk with visitors from space.",
+        "tagline": "Why are they here?",
+        "certification": "PG-13",
+        "rating": 7.6,
+        "voteCount": 18500,
+        "releaseDate": "2016-11-10",
+        "language": "en",
+        "runtimeMinutes": 116,
+        "genres": [
+          "Drama",
+          "Science Fiction",
+          "Mystery"
+        ],
+        "keywords": [
+          {
+            "id": 9008,
+            "name": "alien contact"
+          },
+          {
+            "id": 9009,
+            "name": "linguistics"
+          },
+          {
+            "id": 9003,
+            "name": "memory"
+          },
+          {
+            "id": 9001,
+            "name": "time travel"
+          }
+        ],
+        "directors": [
+          {
+            "id": 3,
+            "name": "Denis Villeneuve"
+          }
+        ],
+        "cast": [
+          {
+            "id": 107,
+            "name": "Amy Adams",
+            "character": "Role 1"
+          }
+        ],
+        "trailerKey": "tFMo3UJ4B4g",
+        "tmdbRecommendationIds": [
+          157336,
+          27205
+        ],
+        "tmdbSimilarIds": [
+          157336
+        ],
+        "imdbRating": 7.9,
+        "rottenTomatoes": 94
+      }
+    },
+    {
+      "id": "interstellar",
+      "kind": "movie",
+      "name": "Interstellar",
+      "addedAt": "2026-07-01T10:00:00Z",
+      "versions": [
+        {
+          "quality": "2160p",
+          "source": "Home NAS"
+        }
+      ],
+      "metadata": {
+        "tmdbId": 157336,
+        "title": "Interstellar",
+        "overview": "Explorers travel through a wormhole to save humanity.",
+        "tagline": null,
+        "certification": "PG-13",
+        "rating": 8.4,
+        "voteCount": 36000,
+        "releaseDate": "2014-11-05",
+        "language": "en",
+        "runtimeMinutes": 169,
+        "genres": [
+          "Adventure",
+          "Drama",
+          "Science Fiction"
+        ],
+        "keywords": [
+          {
+            "id": 9028,
+            "name": "space travel"
+          },
+          {
+            "id": 9030,
+            "name": "wormhole"
+          },
+          {
+            "id": 9001,
+            "name": "time travel"
+          },
+          {
+            "id": 9011,
+            "name": "family"
+          }
+        ],
+        "directors": [
+          {
+            "id": 1,
+            "name": "Christopher Nolan"
+          }
+        ],
+        "cast": [
+          {
+            "id": 102,
+            "name": "Matthew McConaughey",
+            "character": "Role 1"
+          },
+          {
+            "id": 101,
+            "name": "Michael Caine",
+            "character": "Role 2"
+          }
+        ],
+        "trailerKey": "zSWdZVtXT7E",
+        "tmdbRecommendationIds": [
+          27205,
+          329865
+        ],
+        "tmdbSimilarIds": [
+          27205
+        ],
+        "imdbRating": null,
+        "rottenTomatoes": null
+      }
+    },
+    {
+      "id": "inception",
+      "kind": "movie",
+      "name": "Inception",
+      "addedAt": "2026-06-15T10:00:00Z",
+      "versions": [
+        {
+          "quality": "1080p",
+          "source": "Home NAS"
+        }
+      ],
+      "metadata": {
+        "tmdbId": 27205,
+        "title": "Inception",
+        "overview": "A thief enters dreams to plant an idea; a heist with a twist.",
+        "tagline": null,
+        "certification": "PG-13",
+        "rating": 8.4,
+        "voteCount": 37000,
+        "releaseDate": "2010-07-15",
+        "language": "en",
+        "runtimeMinutes": 148,
+        "genres": [
+          "Action",
+          "Science Fiction",
+          "Adventure"
+        ],
+        "keywords": [
+          {
+            "id": 9029,
+            "name": "dream"
+          },
+          {
+            "id": 9010,
+            "name": "heist"
+          },
+          {
+            "id": 9003,
+            "name": "memory"
+          }
+        ],
+        "directors": [
+          {
+            "id": 1,
+            "name": "Christopher Nolan"
+          }
+        ],
+        "cast": [
+          {
+            "id": 103,
+            "name": "Leonardo DiCaprio",
+            "character": "Role 1"
+          },
+          {
+            "id": 104,
+            "name": "Elliot Page",
+            "character": "Role 2"
+          },
+          {
+            "id": 101,
+            "name": "Michael Caine",
+            "character": "Role 3"
+          }
+        ],
+        "trailerKey": "YoHD9XEInc0",
+        "tmdbRecommendationIds": [
+          157336,
+          577922
+        ],
+        "tmdbSimilarIds": [
+          577922
+        ],
+        "imdbRating": null,
+        "rottenTomatoes": null
+      }
+    },
+    {
+      "id": "tenet",
+      "kind": "movie",
+      "name": "Tenet",
+      "addedAt": "2026-12-01T10:00:00Z",
+      "versions": [
+        {
+          "quality": "2160p",
+          "source": "Seedbox"
+        }
+      ],
+      "metadata": {
+        "tmdbId": 577922,
+        "title": "Tenet",
+        "overview": "An agent manipulates the flow of time to stop a heist of the future.",
+        "tagline": null,
+        "certification": "PG-13",
+        "rating": 7.2,
+        "voteCount": 9800,
+        "releaseDate": "2020-08-22",
+        "language": "en",
+        "runtimeMinutes": 150,
+        "genres": [
+          "Action",
+          "Thriller",
+          "Science Fiction"
+        ],
+        "keywords": [
+          {
+            "id": 9001,
+            "name": "time travel"
+          },
+          {
+            "id": 9010,
+            "name": "heist"
+          },
+          {
+            "id": 9002,
+            "name": "paradox"
+          }
+        ],
+        "directors": [
+          {
+            "id": 1,
+            "name": "Christopher Nolan"
+          }
+        ],
+        "cast": [
+          {
+            "id": 105,
+            "name": "John David Washington",
+            "character": "Role 1"
+          },
+          {
+            "id": 106,
+            "name": "Robert Pattinson",
+            "character": "Role 2"
+          },
+          {
+            "id": 101,
+            "name": "Michael Caine",
+            "character": "Role 3"
+          }
+        ],
+        "trailerKey": "LdOM0x0XDMo",
+        "tmdbRecommendationIds": [
+          27205
+        ],
+        "tmdbSimilarIds": [
+          27205
+        ],
+        "imdbRating": null,
+        "rottenTomatoes": null
+      }
+    },
+    {
+      "id": "primer",
+      "kind": "movie",
+      "name": "Primer",
+      "addedAt": "2026-12-10T10:00:00Z",
+      "versions": [
+        {
+          "quality": "720p",
+          "source": "Seedbox"
+        }
+      ],
+      "metadata": {
+        "tmdbId": 14337,
+        "title": "Primer",
+        "overview": "Engineers build a box that bends time.",
+        "tagline": null,
+        "certification": "PG-13",
+        "rating": 6.9,
+        "voteCount": 1900,
+        "releaseDate": "2004-10-08",
+        "language": "en",
+        "runtimeMinutes": 77,
+        "genres": [
+          "Science Fiction",
+          "Thriller",
+          "Drama"
+        ],
+        "keywords": [
+          {
+            "id": 9001,
+            "name": "time travel"
+          },
+          {
+            "id": 9002,
+            "name": "paradox"
+          },
+          {
+            "id": 9026,
+            "name": "quantum"
+          }
+        ],
+        "directors": [
+          {
+            "id": 10,
+            "name": "Shane Carruth"
+          }
+        ],
+        "cast": [
+          {
+            "id": 128,
+            "name": "Shane Carruth",
+            "character": "Role 1"
+          }
+        ],
+        "trailerKey": null,
+        "tmdbRecommendationIds": [
+          220289
+        ],
+        "tmdbSimilarIds": [
+          220289
+        ],
+        "imdbRating": null,
+        "rottenTomatoes": null
+      }
+    },
+    {
+      "id": "coherence",
+      "kind": "movie",
+      "name": "Coherence",
+      "addedAt": "2026-12-18T10:00:00Z",
+      "versions": [
+        {
+          "quality": "1080p",
+          "source": "Seedbox"
+        }
+      ],
+      "metadata": {
+        "tmdbId": 220289,
+        "title": "Coherence",
+        "overview": "A comet passes and a dinner party splits across realities.",
+        "tagline": null,
+        "certification": null,
+        "rating": 7.1,
+        "voteCount": 2500,
+        "releaseDate": "2013-09-19",
+        "language": "en",
+        "runtimeMinutes": 89,
+        "genres": [
+          "Thriller",
+          "Science Fiction",
+          "Mystery"
+        ],
+        "keywords": [
+          {
+            "id": 9026,
+            "name": "quantum"
+          },
+          {
+            "id": 9002,
+            "name": "paradox"
+          },
+          {
+            "id": 9003,
+            "name": "memory"
+          }
+        ],
+        "directors": [
+          {
+            "id": 19,
+            "name": "James Ponsoldt"
+          }
+        ],
+        "cast": [
+          {
+            "id": 129,
+            "name": "Emily Baldoni",
+            "character": "Role 1"
+          }
+        ],
+        "trailerKey": "UnVkIL6Z-1Q",
+        "tmdbRecommendationIds": [
+          14337
+        ],
+        "tmdbSimilarIds": [
+          14337
+        ],
+        "imdbRating": null,
+        "rottenTomatoes": null
+      }
+    },
+    {
+      "id": "devs",
+      "kind": "series",
+      "name": "Devs",
+      "addedAt": "2026-11-20T10:00:00Z",
+      "versions": [
+        {
+          "quality": "1080p",
+          "source": "Home NAS"
+        }
+      ],
+      "metadata": {
+        "tmdbId": 81349,
+        "title": "Devs",
+        "overview": "A software engineer investigates a secret quantum computing division.",
+        "tagline": null,
+        "certification": "TV-MA",
+        "rating": 7.4,
+        "voteCount": 900,
+        "releaseDate": "2020-03-05",
+        "language": "en",
+        "runtimeMinutes": 55,
+        "genres": [
+          "Drama",
+          "Mystery",
+          "Science Fiction"
+        ],
+        "keywords": [
+          {
+            "id": 9026,
+            "name": "quantum"
+          },
+          {
+            "id": 9007,
+            "name": "artificial intelligence"
+          },
+          {
+            "id": 9006,
+            "name": "investigation"
+          }
+        ],
+        "directors": [
+          {
+            "id": 12,
+            "name": "Alex Garland"
+          }
+        ],
+        "cast": [
+          {
+            "id": 121,
+            "name": "Nick Offerman",
+            "character": "Role 1"
+          },
+          {
+            "id": 125,
+            "name": "Sonoya Mizuno",
+            "character": "Role 2"
+          }
+        ],
+        "trailerKey": "oKqTbQ6Hu6A",
+        "tmdbRecommendationIds": [
+          70523,
+          95396
+        ],
+        "tmdbSimilarIds": [
+          70523
+        ],
+        "imdbRating": null,
+        "rottenTomatoes": null
+      }
+    },
+    {
+      "id": "severance",
+      "kind": "series",
+      "name": "Severance",
+      "addedAt": "2026-10-01T10:00:00Z",
+      "versions": [
+        {
+          "quality": "2160p",
+          "source": "Home NAS"
+        }
+      ],
+      "metadata": {
+        "tmdbId": 95396,
+        "title": "Severance",
+        "overview": "Office workers split their memories between work and home.",
+        "tagline": null,
+        "certification": "TV-MA",
+        "rating": 8.4,
+        "voteCount": 2100,
+        "releaseDate": "2022-02-17",
+        "language": "en",
+        "runtimeMinutes": null,
+        "genres": [
+          "Drama",
+          "Mystery",
+          "Science Fiction"
+        ],
+        "keywords": [
+          {
+            "id": 9027,
+            "name": "workplace"
+          },
+          {
+            "id": 9003,
+            "name": "memory"
+          }
+        ],
+        "directors": [
+          {
+            "id": 13,
+            "name": "Ben Stiller"
+          }
+        ],
+        "cast": [
+          {
+            "id": 120,
+            "name": "Adam Scott",
+            "character": "Role 1"
+          }
+        ],
+        "trailerKey": "xEQP4VVuyrY",
+        "tmdbRecommendationIds": [
+          81349,
+          70523
+        ],
+        "tmdbSimilarIds": [],
+        "imdbRating": null,
+        "rottenTomatoes": null
+      }
+    },
+    {
+      "id": "zodiac",
+      "kind": "movie",
+      "name": "Zodiac",
+      "addedAt": "2026-05-01T10:00:00Z",
+      "versions": [
+        {
+          "quality": "1080p",
+          "source": "Home NAS"
+        }
+      ],
+      "metadata": {
+        "tmdbId": 1949,
+        "title": "Zodiac",
+        "overview": "A cartoonist hunts a serial killer in San Francisco.",
+        "tagline": null,
+        "certification": "R",
+        "rating": 7.5,
+        "voteCount": 11000,
+        "releaseDate": "2007-03-02",
+        "language": "en",
+        "runtimeMinutes": 157,
+        "genres": [
+          "Crime",
+          "Drama",
+          "Mystery",
+          "Thriller"
+        ],
+        "keywords": [
+          {
+            "id": 9004,
+            "name": "serial killer"
+          },
+          {
+            "id": 9005,
+            "name": "detective"
+          },
+          {
+            "id": 9006,
+            "name": "investigation"
+          }
+        ],
+        "directors": [
+          {
+            "id": 2,
+            "name": "David Fincher"
+          }
+        ],
+        "cast": [
+          {
+            "id": 108,
+            "name": "Jake Gyllenhaal",
+            "character": "Role 1"
+          }
+        ],
+        "trailerKey": "yNncHPl1UXg",
+        "tmdbRecommendationIds": [
+          210577,
+          807
+        ],
+        "tmdbSimilarIds": [
+          807
+        ],
+        "imdbRating": null,
+        "rottenTomatoes": null
+      }
+    },
+    {
+      "id": "gone-girl",
+      "kind": "movie",
+      "name": "Gone Girl",
+      "addedAt": "2026-11-25T10:00:00Z",
+      "versions": [
+        {
+          "quality": "1080p",
+          "source": "Home NAS"
+        },
+        {
+          "quality": "720p",
+          "source": "Seedbox"
+        }
+      ],
+      "metadata": {
+        "tmdbId": 210577,
+        "title": "Gone Girl",
+        "overview": "A wife vanishes and a small town suspects her husband.",
+        "tagline": null,
+        "certification": "R",
+        "rating": 7.9,
+        "voteCount": 19000,
+        "releaseDate": "2014-10-01",
+        "language": "en",
+        "runtimeMinutes": 149,
+        "genres": [
+          "Mystery",
+          "Thriller",
+          "Drama"
+        ],
+        "keywords": [
+          {
+            "id": 9032,
+            "name": "missing person"
+          },
+          {
+            "id": 9006,
+            "name": "investigation"
+          },
+          {
+            "id": 9031,
+            "name": "small town"
+          }
+        ],
+        "directors": [
+          {
+            "id": 2,
+            "name": "David Fincher"
+          }
+        ],
+        "cast": [
+          {
+            "id": 109,
+            "name": "Ben Affleck",
+            "character": "Role 1"
+          },
+          {
+            "id": 133,
+            "name": "Rosamund Pike",
+            "character": "Role 2"
+          }
+        ],
+        "trailerKey": "2-_-1nJf8Vg",
+        "tmdbRecommendationIds": [
+          1949,
+          807
+        ],
+        "tmdbSimilarIds": [
+          1949
+        ],
+        "imdbRating": null,
+        "rottenTomatoes": null
+      }
+    },
+    {
+      "id": "se7en",
+      "kind": "movie",
+      "name": "Se7en",
+      "addedAt": "2026-04-01T10:00:00Z",
+      "versions": [
+        {
+          "quality": "1080p",
+          "source": "Seedbox"
+        }
+      ],
+      "metadata": {
+        "tmdbId": 807,
+        "title": "Se7en",
+        "overview": "Two detectives track a serial killer.",
+        "tagline": null,
+        "certification": "R",
+        "rating": 8.4,
+        "voteCount": 21000,
+        "releaseDate": "1995-09-22",
+        "language": "en",
+        "runtimeMinutes": 127,
+        "genres": [
+          "Crime",
+          "Mystery",
+          "Thriller"
+        ],
+        "keywords": [
+          {
+            "id": 9004,
+            "name": "serial killer"
+          },
+          {
+            "id": 9005,
+            "name": "detective"
+          },
+          {
+            "id": 9006,
+            "name": "investigation"
+          }
+        ],
+        "directors": [
+          {
+            "id": 2,
+            "name": "David Fincher"
+          }
+        ],
+        "cast": [
+          {
+            "id": 110,
+            "name": "Brad Pitt",
+            "character": "Role 1"
+          },
+          {
+            "id": 111,
+            "name": "Morgan Freeman",
+            "character": "Role 2"
+          }
+        ],
+        "trailerKey": "znmZoVkCjpI",
+        "tmdbRecommendationIds": [
+          1949,
+          210577
+        ],
+        "tmdbSimilarIds": [
+          1949
+        ],
+        "imdbRating": null,
+        "rottenTomatoes": null
+      }
+    },
+    {
+      "id": "mindhunter",
+      "kind": "series",
+      "name": "Mindhunter",
+      "addedAt": "2026-12-05T10:00:00Z",
+      "versions": [
+        {
+          "quality": "1080p",
+          "source": "Home NAS"
+        }
+      ],
+      "metadata": {
+        "tmdbId": 67744,
+        "title": "Mindhunter",
+        "overview": "FBI agents interview killers to understand them.",
+        "tagline": null,
+        "certification": "TV-MA",
+        "rating": 8.1,
+        "voteCount": 2600,
+        "releaseDate": "2017-10-13",
+        "language": "en",
+        "runtimeMinutes": 60,
+        "genres": [
+          "Crime",
+          "Drama"
+        ],
+        "keywords": [
+          {
+            "id": 9004,
+            "name": "serial killer"
+          },
+          {
+            "id": 9006,
+            "name": "investigation"
+          },
+          {
+            "id": 9005,
+            "name": "detective"
+          }
+        ],
+        "directors": [
+          {
+            "id": 2,
+            "name": "David Fincher"
+          }
+        ],
+        "cast": [
+          {
+            "id": 119,
+            "name": "Jonathan Groff",
+            "character": "Role 1"
+          }
+        ],
+        "trailerKey": "evCTHHTfKCs",
+        "tmdbRecommendationIds": [],
+        "tmdbSimilarIds": [],
+        "imdbRating": null,
+        "rottenTomatoes": null
+      }
+    },
+    {
+      "id": "knives-out",
+      "kind": "movie",
+      "name": "Knives Out",
+      "addedAt": "2026-03-01T10:00:00Z",
+      "versions": [
+        {
+          "quality": "1080p",
+          "source": "Home NAS"
+        }
+      ],
+      "metadata": {
+        "tmdbId": 546554,
+        "title": "Knives Out",
+        "overview": "A detective investigates the death of a crime novelist.",
+        "tagline": null,
+        "certification": "PG-13",
+        "rating": 7.8,
+        "voteCount": 14000,
+        "releaseDate": "2019-11-27",
+        "language": "en",
+        "runtimeMinutes": 131,
+        "genres": [
+          "Comedy",
+          "Crime",
+          "Mystery"
+        ],
+        "keywords": [
+          {
+            "id": 9023,
+            "name": "whodunit"
+          },
+          {
+            "id": 9005,
+            "name": "detective"
+          },
+          {
+            "id": 9011,
+            "name": "family"
+          }
+        ],
+        "directors": [
+          {
+            "id": 7,
+            "name": "Rian Johnson"
+          }
+        ],
+        "cast": [
+          {
+            "id": 113,
+            "name": "Daniel Craig",
+            "character": "Role 1"
+          },
+          {
+            "id": 112,
+            "name": "Toni Collette",
+            "character": "Role 2"
+          }
+        ],
+        "trailerKey": "qGqiHJTsRkQ",
+        "tmdbRecommendationIds": [],
+        "tmdbSimilarIds": [],
+        "imdbRating": null,
+        "rottenTomatoes": null
+      }
+    },
+    {
+      "id": "hereditary",
+      "kind": "movie",
+      "name": "Hereditary",
+      "addedAt": "2026-02-01T10:00:00Z",
+      "versions": [
+        {
+          "quality": "1080p",
+          "source": "Seedbox"
+        }
+      ],
+      "metadata": {
+        "tmdbId": 493922,
+        "title": "Hereditary",
+        "overview": "Grief turns into something darker for one family.",
+        "tagline": null,
+        "certification": "R",
+        "rating": 7.3,
+        "voteCount": 8000,
+        "releaseDate": "2018-06-07",
+        "language": "en",
+        "runtimeMinutes": 127,
+        "genres": [
+          "Horror",
+          "Mystery",
+          "Thriller"
+        ],
+        "keywords": [
+          {
+            "id": 9022,
+            "name": "grief"
+          },
+          {
+            "id": 9011,
+            "name": "family"
+          },
+          {
+            "id": 9025,
+            "name": "spirit"
+          }
+        ],
+        "directors": [
+          {
+            "id": 4,
+            "name": "Ari Aster"
+          }
+        ],
+        "cast": [
+          {
+            "id": 112,
+            "name": "Toni Collette",
+            "character": "Role 1"
+          }
+        ],
+        "trailerKey": "V6wWKNij_1M",
+        "tmdbRecommendationIds": [
+          242224
+        ],
+        "tmdbSimilarIds": [
+          242224
+        ],
+        "imdbRating": null,
+        "rottenTomatoes": null
+      }
+    },
+    {
+      "id": "babadook",
+      "kind": "movie",
+      "name": "The Babadook",
+      "addedAt": "2026-11-01T10:00:00Z",
+      "versions": [
+        {
+          "quality": "720p",
+          "source": "Seedbox"
+        }
+      ],
+      "metadata": {
+        "tmdbId": 242224,
+        "title": "The Babadook",
+        "overview": "A widowed mother and her son face a monster.",
+        "tagline": null,
+        "certification": "NR",
+        "rating": 6.5,
+        "voteCount": 4500,
+        "releaseDate": "2014-05-22",
+        "language": "en",
+        "runtimeMinutes": 94,
+        "genres": [
+          "Horror",
+          "Drama"
+        ],
+        "keywords": [
+          {
+            "id": 9022,
+            "name": "grief"
+          },
+          {
+            "id": 9011,
+            "name": "family"
+          }
+        ],
+        "directors": [
+          {
+            "id": 14,
+            "name": "Jennifer Kent"
+          }
+        ],
+        "cast": [
+          {
+            "id": 126,
+            "name": "Essie Davis",
+            "character": "Role 1"
+          }
+        ],
+        "trailerKey": "k5WQZzDRVtw",
+        "tmdbRecommendationIds": [
+          493922
+        ],
+        "tmdbSimilarIds": [],
+        "imdbRating": null,
+        "rottenTomatoes": null
+      }
+    },
+    {
+      "id": "paddington-2",
+      "kind": "movie",
+      "name": "Paddington 2",
+      "addedAt": "2026-01-10T10:00:00Z",
+      "versions": [
+        {
+          "quality": "1080p",
+          "source": "Home NAS"
+        }
+      ],
+      "metadata": {
+        "tmdbId": 346648,
+        "title": "Paddington 2",
+        "overview": "A charming bear clears his name in London.",
+        "tagline": null,
+        "certification": "PG",
+        "rating": 7.5,
+        "voteCount": 2900,
+        "releaseDate": "2017-11-09",
+        "language": "en",
+        "runtimeMinutes": 103,
+        "genres": [
+          "Comedy",
+          "Family",
+          "Adventure"
+        ],
+        "keywords": [
+          {
+            "id": 9012,
+            "name": "london"
+          },
+          {
+            "id": 9011,
+            "name": "family"
+          }
+        ],
+        "directors": [
+          {
+            "id": 5,
+            "name": "Paul King"
+          }
+        ],
+        "cast": [
+          {
+            "id": 116,
+            "name": "Ben Whishaw",
+            "character": "Role 1"
+          },
+          {
+            "id": 115,
+            "name": "Hugh Grant",
+            "character": "Role 2"
+          }
+        ],
+        "trailerKey": "52x5HJ9H8DM",
+        "tmdbRecommendationIds": [
+          120467
+        ],
+        "tmdbSimilarIds": [],
+        "imdbRating": null,
+        "rottenTomatoes": null
+      }
+    },
+    {
+      "id": "grand-budapest",
+      "kind": "movie",
+      "name": "The Grand Budapest Hotel",
+      "addedAt": "2026-12-15T10:00:00Z",
+      "versions": [
+        {
+          "quality": "1080p",
+          "source": "Home NAS"
+        }
+      ],
+      "metadata": {
+        "tmdbId": 120467,
+        "title": "The Grand Budapest Hotel",
+        "overview": "A concierge and his lobby boy chase a stolen painting.",
+        "tagline": null,
+        "certification": "R",
+        "rating": 8.0,
+        "voteCount": 14500,
+        "releaseDate": "2014-02-26",
+        "language": "en",
+        "runtimeMinutes": 100,
+        "genres": [
+          "Comedy",
+          "Drama"
+        ],
+        "keywords": [
+          {
+            "id": 9024,
+            "name": "hotel"
+          },
+          {
+            "id": 9010,
+            "name": "heist"
+          }
+        ],
+        "directors": [
+          {
+            "id": 6,
+            "name": "Wes Anderson"
+          }
+        ],
+        "cast": [
+          {
+            "id": 114,
+            "name": "Ralph Fiennes",
+            "character": "Role 1"
+          }
+        ],
+        "trailerKey": "1Fg5iWmQjwk",
+        "tmdbRecommendationIds": [
+          346648
+        ],
+        "tmdbSimilarIds": [],
+        "imdbRating": null,
+        "rottenTomatoes": null
+      }
+    },
+    {
+      "id": "spirited-away",
+      "kind": "movie",
+      "name": "Spirited Away",
+      "addedAt": "2026-10-20T10:00:00Z",
+      "versions": [
+        {
+          "quality": "1080p",
+          "source": "Home NAS"
+        }
+      ],
+      "metadata": {
+        "tmdbId": 129,
+        "title": "Spirited Away",
+        "overview": "A girl works in a bathhouse for spirits to save her parents.",
+        "tagline": null,
+        "certification": "PG",
+        "rating": 8.5,
+        "voteCount": 16000,
+        "releaseDate": "2001-07-20",
+        "language": "ja",
+        "runtimeMinutes": 125,
+        "genres": [
+          "Animation",
+          "Family",
+          "Fantasy"
+        ],
+        "keywords": [
+          {
+            "id": 9025,
+            "name": "spirit"
+          },
+          {
+            "id": 9011,
+            "name": "family"
+          }
+        ],
+        "directors": [
+          {
+            "id": 8,
+            "name": "Hayao Miyazaki"
+          }
+        ],
+        "cast": [
+          {
+            "id": 130,
+            "name": "Rumi Hiiragi",
+            "character": "Role 1"
+          }
+        ],
+        "trailerKey": "ByXuk9QqQkk",
+        "tmdbRecommendationIds": [
+          354912
+        ],
+        "tmdbSimilarIds": [],
+        "imdbRating": null,
+        "rottenTomatoes": null
+      }
+    },
+    {
+      "id": "coco",
+      "kind": "movie",
+      "name": "Coco",
+      "addedAt": "2026-12-12T10:00:00Z",
+      "versions": [
+        {
+          "quality": "2160p",
+          "source": "Home NAS"
+        }
+      ],
+      "metadata": {
+        "tmdbId": 354912,
+        "title": "Coco",
+        "overview": "A boy who loves music enters the land of the dead.",
+        "tagline": null,
+        "certification": "PG",
+        "rating": 8.2,
+        "voteCount": 19000,
+        "releaseDate": "2017-10-27",
+        "language": "en",
+        "runtimeMinutes": 105,
+        "genres": [
+          "Animation",
+          "Family",
+          "Fantasy",
+          "Music"
+        ],
+        "keywords": [
+          {
+            "id": 9017,
+            "name": "music"
+          },
+          {
+            "id": 9011,
+            "name": "family"
+          },
+          {
+            "id": 9025,
+            "name": "spirit"
+          }
+        ],
+        "directors": [
+          {
+            "id": 15,
+            "name": "Lee Unkrich"
+          }
+        ],
+        "cast": [
+          {
+            "id": 127,
+            "name": "Anthony Gonzalez",
+            "character": "Role 1"
+          }
+        ],
+        "trailerKey": "Rvr68u6k5sI",
+        "tmdbRecommendationIds": [
+          129
+        ],
+        "tmdbSimilarIds": [],
+        "imdbRating": null,
+        "rottenTomatoes": null
+      }
+    },
+    {
+      "id": "whiplash",
+      "kind": "movie",
+      "name": "Whiplash",
+      "addedAt": "2026-06-01T10:00:00Z",
+      "versions": [
+        {
+          "quality": "1080p",
+          "source": "Home NAS"
+        }
+      ],
+      "metadata": {
+        "tmdbId": 244786,
+        "title": "Whiplash",
+        "overview": "A young drummer and a brutal teacher.",
+        "tagline": null,
+        "certification": "R",
+        "rating": 8.4,
+        "voteCount": 15000,
+        "releaseDate": "2014-10-10",
+        "language": "en",
+        "runtimeMinutes": 107,
+        "genres": [
+          "Drama",
+          "Music"
+        ],
+        "keywords": [
+          {
+            "id": 9017,
+            "name": "music"
+          },
+          {
+            "id": 9018,
+            "name": "drummer"
+          }
+        ],
+        "directors": [
+          {
+            "id": 9,
+            "name": "Damien Chazelle"
+          }
+        ],
+        "cast": [
+          {
+            "id": 118,
+            "name": "Miles Teller",
+            "character": "Role 1"
+          },
+          {
+            "id": 117,
+            "name": "J.K. Simmons",
+            "character": "Role 2"
+          }
+        ],
+        "trailerKey": "7d_jQycdQGo",
+        "tmdbRecommendationIds": [],
+        "tmdbSimilarIds": [],
+        "imdbRating": null,
+        "rottenTomatoes": null
+      }
+    },
+    {
+      "id": "free-solo",
+      "kind": "movie",
+      "name": "Free Solo",
+      "addedAt": "2026-12-19T10:00:00Z",
+      "versions": [
+        {
+          "quality": "2160p",
+          "source": "Seedbox"
+        }
+      ],
+      "metadata": {
+        "tmdbId": 515042,
+        "title": "Free Solo",
+        "overview": "A climber attempts El Capitan without ropes; a true story.",
+        "tagline": null,
+        "certification": "PG-13",
+        "rating": 7.9,
+        "voteCount": 1100,
+        "releaseDate": "2018-09-28",
+        "language": "en",
+        "runtimeMinutes": 100,
+        "genres": [
+          "Documentary"
+        ],
+        "keywords": [
+          {
+            "id": 9019,
+            "name": "climbing"
+          },
+          {
+            "id": 9020,
+            "name": "nature"
+          }
+        ],
+        "directors": [
+          {
+            "id": 16,
+            "name": "Jimmy Chin"
+          }
+        ],
+        "cast": [
+          {
+            "id": 131,
+            "name": "Alex Honnold",
+            "character": "Role 1"
+          }
+        ],
+        "trailerKey": "urRVZ4SW7WU",
+        "tmdbRecommendationIds": [],
+        "tmdbSimilarIds": [],
+        "imdbRating": null,
+        "rottenTomatoes": null
+      }
+    },
+    {
+      "id": "planet-earth-2",
+      "kind": "series",
+      "name": "Planet Earth II",
+      "addedAt": "2026-12-14T10:00:00Z",
+      "versions": [
+        {
+          "quality": "2160p",
+          "source": "Home NAS"
+        }
+      ],
+      "metadata": {
+        "tmdbId": 65329,
+        "title": "Planet Earth II",
+        "overview": "Wildlife and nature across the planet.",
+        "tagline": null,
+        "certification": "TV-G",
+        "rating": 8.9,
+        "voteCount": 700,
+        "releaseDate": "2016-11-06",
+        "language": "en",
+        "runtimeMinutes": 50,
+        "genres": [
+          "Documentary"
+        ],
+        "keywords": [
+          {
+            "id": 9020,
+            "name": "nature"
+          },
+          {
+            "id": 9021,
+            "name": "wildlife"
+          }
+        ],
+        "directors": [],
+        "cast": [
+          {
+            "id": 132,
+            "name": "David Attenborough",
+            "character": "Role 1"
+          }
+        ],
+        "trailerKey": null,
+        "tmdbRecommendationIds": [],
+        "tmdbSimilarIds": [],
+        "imdbRating": null,
+        "rottenTomatoes": null
+      }
+    },
+    {
+      "id": "the-bear",
+      "kind": "series",
+      "name": "The Bear",
+      "addedAt": "2026-11-28T10:00:00Z",
+      "versions": [
+        {
+          "quality": "1080p",
+          "source": "Home NAS"
+        }
+      ],
+      "metadata": {
+        "tmdbId": 136315,
+        "title": "The Bear",
+        "overview": "A chef returns home to run the family sandwich shop.",
+        "tagline": null,
+        "certification": "TV-MA",
+        "rating": 8.2,
+        "voteCount": 1300,
+        "releaseDate": "2022-06-23",
+        "language": "en",
+        "runtimeMinutes": 30,
+        "genres": [
+          "Comedy",
+          "Drama"
+        ],
+        "keywords": [
+          {
+            "id": 9013,
+            "name": "chef"
+          },
+          {
+            "id": 9014,
+            "name": "restaurant"
+          },
+          {
+            "id": 9011,
+            "name": "family"
+          }
+        ],
+        "directors": [
+          {
+            "id": 18,
+            "name": "Christopher Storer"
+          }
+        ],
+        "cast": [
+          {
+            "id": 122,
+            "name": "Jeremy Allen White",
+            "character": "Role 1"
+          }
+        ],
+        "trailerKey": "y-cqqAJIXhs",
+        "tmdbRecommendationIds": [
+          97546
+        ],
+        "tmdbSimilarIds": [],
+        "imdbRating": null,
+        "rottenTomatoes": null
+      }
+    },
+    {
+      "id": "ted-lasso",
+      "kind": "series",
+      "name": "Ted Lasso",
+      "addedAt": "2026-12-08T10:00:00Z",
+      "versions": [
+        {
+          "quality": "1080p",
+          "source": "Home NAS"
+        }
+      ],
+      "metadata": {
+        "tmdbId": 97546,
+        "title": "Ted Lasso",
+        "overview": "An American coach leads a London football club; uplifting and kind.",
+        "tagline": null,
+        "certification": "TV-MA",
+        "rating": 8.4,
+        "voteCount": 3000,
+        "releaseDate": "2020-08-14",
+        "language": "en",
+        "runtimeMinutes": null,
+        "genres": [
+          "Comedy",
+          "Drama"
+        ],
+        "keywords": [
+          {
+            "id": 9015,
+            "name": "football"
+          },
+          {
+            "id": 9016,
+            "name": "coach"
+          },
+          {
+            "id": 9012,
+            "name": "london"
+          }
+        ],
+        "directors": [
+          {
+            "id": 17,
+            "name": "Bill Lawrence"
+          }
+        ],
+        "cast": [
+          {
+            "id": 123,
+            "name": "Jason Sudeikis",
+            "character": "Role 1"
+          }
+        ],
+        "trailerKey": "3u7EIiohs6U",
+        "tmdbRecommendationIds": [
+          136315
+        ],
+        "tmdbSimilarIds": [],
+        "imdbRating": null,
+        "rottenTomatoes": null
+      }
+    },
+    {
+      "id": "home-movie-2019",
+      "kind": "movie",
+      "name": "Home Movie 2019",
+      "addedAt": "2026-12-21T10:00:00Z",
+      "versions": [
+        {
+          "quality": "1080p",
+          "source": "Home NAS"
+        }
+      ],
+      "metadata": null
+    }
+  ]
+}

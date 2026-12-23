@@ -25,6 +25,22 @@ struct EntertainmentMetadata: Codable, Sendable, Equatable {
   /// Name, runtime, still and air date per episode, keyed "season|episode".
   var episodes: [String: EntertainmentEpisodeInfo]? = nil
 
+  // Discovery v2 (spec section 1). Every field is optional, so older caches still decode.
+  var tagline: String? = nil
+  /// US certification ("PG-13", "TV-MA"). Nil hides the badge; no other country is substituted.
+  var certification: String? = nil
+  var keywords: [EntertainmentKeyword]? = nil
+  var directors: [EntertainmentPerson]? = nil
+  var cast: [EntertainmentCastMember]? = nil
+  /// The YouTube key of the chosen trailer. `trailerURL` is derived from it.
+  var trailerKey: String? = nil
+  var tmdbRecommendationIds: [Int]? = nil
+  var tmdbSimilarIds: [Int]? = nil
+  /// From TMDB (movie details or TV external ids), for the OMDb ratings lookup.
+  var imdbID: String? = nil
+  /// When the Discovery v2 fields were fetched. Nil means a record from before Discovery v2.
+  var discoveryFetchedAt: Date? = nil
+
   /// The trailer to open: only an HTTP(S) link that the metadata already carries.
   var openableTrailerURL: URL? {
     guard let trailerURL, ["http", "https"].contains(trailerURL.scheme?.lowercased() ?? "")
@@ -42,6 +58,25 @@ struct EntertainmentEpisodeInfo: Codable, Sendable, Equatable {
   var airDate: String?
 
   var stillURL: URL? { still.flatMap { URL(string: "https://image.tmdb.org/t/p/w300\($0)") } }
+}
+
+/// A TMDB keyword, for taste and similarity.
+struct EntertainmentKeyword: Codable, Sendable, Equatable, Hashable {
+  var id: Int
+  var name: String
+}
+
+/// A director or series creator with their TMDB person id.
+struct EntertainmentPerson: Codable, Sendable, Equatable, Hashable {
+  var id: Int
+  var name: String
+}
+
+/// A cast member with their TMDB person id and the part they play.
+struct EntertainmentCastMember: Codable, Sendable, Equatable, Hashable {
+  var id: Int
+  var name: String
+  var character: String?
 }
 
 /// One person in the cast or crew list, as the stored metadata describes them.
@@ -222,6 +257,9 @@ struct EntertainmentPersonalData: Codable, Sendable {
   var titleQualities: [String: String]? = nil
   /// The grouping rules the title ids above were saved under. Nil before 5.0.
   var identityVersion: Int? = nil
+  /// Discovery v2 thumbs ("down", "up", "love") keyed by title ID. Kept in memory and in archives;
+  /// on disk they live in `DiscoveryPersonal.json`, never in the profile (see DiscoveryPersonalFile).
+  var thumbs: [String: String]? = nil
 
   /// Cheap check that nothing the user can change differs.
   func matches(_ other: EntertainmentPersonalData) -> Bool {

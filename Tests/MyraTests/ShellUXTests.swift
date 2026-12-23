@@ -215,7 +215,10 @@ final class ShellUXTests: XCTestCase {
     let high = title("Alpha", rating: 9)
     XCTAssertEqual(SeeAllSort.rating.sorted([low, high]).map(\.name), ["Alpha", "Beta"])
     XCTAssertEqual(SeeAllSort.name.sorted([low, high]).map(\.name), ["Alpha", "Beta"])
-    XCTAssertEqual(SeeAllSort.allCases.map(\.title).count, 4)
+    // The eight Discovery v2 keys (spec 8.1); the four older raw values still decode.
+    XCTAssertEqual(SeeAllSort.allCases.map(\.title).count, 8)
+    XCTAssertEqual(Set(SeeAllSort.allCases.map(\.discoveryKey)), Set(DiscoverySortKey.allCases))
+    for raw in ["rating", "added", "name", "year"] { XCTAssertNotNil(SeeAllSort(rawValue: raw)) }
   }
 
   func testGridLeavesRoomForTheHoverRing() {
