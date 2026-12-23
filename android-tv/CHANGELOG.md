@@ -1,5 +1,19 @@
 # Myra TV changelog
 
+## 0.4.0
+
+Discovery: rows that find something to watch on your servers, thumbs, ratings, credits and trailers.
+
+- Home shows Top Picks, up to 3 "Because you watched" rows, up to 5 rows for the genres you watch most and Short on Time, after Continue Watching. Each card shows a match percentage. A row with fewer than 4 titles is hidden, and a title appears in one row only. Everything is ranked on this TV; nothing is sent anywhere.
+- Thumbs: Not for me, Like and Love. Your earlier likes, dislikes and star ratings count as thumbs; they are never rewritten.
+- The hero shows the tagline, plot, match, rating and age rating, with Play, Trailer and thumbs. On the hero, Right from Play moves to Trailer. A focused card shows its info after 600 ms.
+- Title and series pages show cast, creators, ratings and More Like This. Trailers open in the YouTube app, or in the browser when it is missing.
+- See All has 8 sorts and filters that combine. The Year sort is now Release date.
+- "Did you like it?" appears after you finish a title.
+- A title with an unknown runtime counts as 110 min (film) or 45 min (episode) instead of being left out of time-based picks. A dismissed pick stays hidden until the later of 18 hours or the next 05:00.
+- After the update, details are fetched again from TMDB in the background, in batches.
+- Thumbs are kept in a separate `myra-discovery.db`, so an older version still opens your data.
+
 ## 0.3.1
 
 Franchises: Marvel, DC, Harry Potter, Star Wars, the YRF Spy Universe and 70 more film series and universes, on Home and in Movies.
