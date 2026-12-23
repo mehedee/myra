@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 5.2.0 (build 20) — 2026-12-23
 
 - Add Discovery v2, the shared recommendation spec in `docs/discovery-v2/` (also used by Android TV and the desktop app). Home shows Top Picks, "Because you watched", genre rows and Short on Time. Each card shows a match percentage and a reason.
 - Add thumbs: Not for Me, I Like This and Love This!. Earlier likes, dislikes and star ratings are read as thumbs; they are never rewritten.
