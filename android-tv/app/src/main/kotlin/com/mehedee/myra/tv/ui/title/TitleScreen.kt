@@ -20,7 +20,9 @@ import androidx.compose.ui.text.font.FontWeight
 import com.mehedee.myra.tv.ui.components.ReturnLabel
 import com.mehedee.myra.tv.ui.components.FocusSurface
 import com.mehedee.myra.tv.ui.theme.MyraShapes
+import com.mehedee.myra.tv.ui.model.LibraryPages
 import com.mehedee.myra.tv.ui.model.MatchFixer
+import com.mehedee.myra.tv.ui.pages.addToCollection
 import com.mehedee.myra.tv.ui.model.RatingWriter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -81,6 +83,7 @@ import com.mehedee.myra.tv.ui.theme.Spacing
 import kotlinx.coroutines.launch
 import com.mehedee.myra.tv.ui.components.ThumbButtons
 import com.mehedee.myra.tv.ui.components.FactsLine
+import com.mehedee.myra.tv.ui.shell.PageIcons
 
 @Composable
 fun TitleScreen(titleId: String, showSimilar: Boolean, from: String = "Home") {
@@ -473,6 +476,12 @@ private fun Buttons(detail: TitleDetail, memory: FocusMemory, play: FocusRequest
     )
     if (shell.source is MatchFixer) {
       PillButton("Fix match", { shell.fix = card }, Modifier.remembersFocus(memory, "btn:fix").testTag("btn:fix"), MyraIcons.info)
+    }
+    (shell.source as? LibraryPages)?.let { pages ->
+      PillButton(
+        "Add to collection", { addToCollection(shell, pages.collections, card.id, card.title, scope) },
+        Modifier.remembersFocus(memory, "btn:collection").testTag("btn:collection"), PageIcons.collection,
+      )
     }
   }
 }

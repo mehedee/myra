@@ -63,6 +63,8 @@ data class TitleRecord(
   val playedAt: Long? = null,
   /** That playback reached 90 percent. */
   val completed: Boolean = false,
+  /** Resolutions written in the file names, highest first. The rules of smart collections test these. */
+  val resolutions: List<String> = emptyList(),
 ) {
   /** The release year. */
   val year: Int? get() = traits.years.firstOrNull()?.toIntOrNull()
@@ -179,6 +181,7 @@ class TitleRecordFactory(private val libraryOf: (MediaFile) -> String = SourceLi
       playedAt = latest?.lastPlayed,
       completed = latest != null && latest.duration > 0 &&
         latest.progressSeconds / latest.duration >= TitleRecord.COMPLETE,
+      resolutions = share(SmartCollections.resolutions(title.versions)),
     )
   }
 }

@@ -65,6 +65,9 @@ class MenuSpec(
   var initialIndex: Int = 0,
 )
 
+/** A form that asks for one name. Its callbacks also close it. */
+class NameRequest(val title: String, val initial: String, val onDismiss: () -> Unit, val onSave: (String) -> Unit)
+
 /** What a page can ask of the shell. */
 @Stable
 class Shell(
@@ -90,6 +93,8 @@ class Shell(
   val showFranchiseMenu: (FranchiseCard) -> Unit = {},
   /** Opens a browse page on the titles of one Home row. */
   val showBrowse: (BrowseRequest) -> Unit = {},
+  /** Opens the page of one collection. */
+  val openCollection: (id: String) -> Unit = {},
 ) {
   /** Set by [showBrowse] and read by the page. */
   var browse: BrowseRequest? = null
@@ -107,8 +112,10 @@ class Shell(
   var fix by mutableStateOf<TitleCard?>(null)
   /** The title whose note is open for editing. */
   var note by mutableStateOf<TitleDetail?>(null)
+  /** The name being asked for. */
+  var naming by mutableStateOf<NameRequest?>(null)
   /** A form covers the page. */
-  val formOpen: Boolean get() = fix != null || note != null
+  val formOpen: Boolean get() = fix != null || note != null || naming != null
 
   /** Closes the side panel and returns focus to where it was. */
   fun close(toRail: Boolean, scope: CoroutineScope) {

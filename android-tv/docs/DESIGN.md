@@ -72,7 +72,7 @@ Motion:
 ## Navigation shell
 
 - Left rail, collapsed 72 dp (icons), expanded 240 dp (icons + labels) when it has focus.
-  Items: Search, Home, Movies, Series, Watchlist, Settings. Myra logo at top.
+  Items: Search, Home, Movies, Series, World, Watchlist, Collections, Settings. Myra logo at top.
 - The rail floats over content with a `bg`-to-transparent gradient; content does not
   reflow when it expands.
 
@@ -115,6 +115,15 @@ Fixed summary at top. Season tabs (S1, S2 ... with a small progress ring). Episo
 16:9 still or numbered tile, "E5 · The Bear", runtime, progress, watched tick. Missing
 episodes appear as dim placeholders ("E6 missing"). Other Files appear at the end.
 Focus enters on the next unwatched episode.
+
+### Collections
+The rail item after Watchlist. Two groups of cards, 3 per row: the viewer's own collections by name,
+then smart collections. A card shows up to 3 posters, the name and the count, and "On Home" when pinned.
+OK opens the titles in a grid, 6 per row; hold OK for Rename or Edit rules, Pin to Home and Delete.
+"Add to collection" is in the menu of every title card, on the title page and under More on a series:
+a check marks the collections that hold the title, and the panel stays open. Smart collections use the
+Mac's fields and operators (`SmartCollections`), edited in side panels with a live count. Delete asks
+first, starts on Keep, and says that no file is deleted. World titles show here, but not in pinned Home rows.
 
 ### Search
 Voice first: the screen opens listening when entered with the mic key. On-screen keyboard

@@ -8,6 +8,16 @@ import com.mehedee.myra.tv.core.recommend.effectiveThumb
 import com.mehedee.myra.tv.core.recommend.Thumb
 import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.AppleDate
+import com.mehedee.myra.tv.core.EntertainmentCollection
+import com.mehedee.myra.tv.core.SmartCollection
+import com.mehedee.myra.tv.core.SmartField
+import com.mehedee.myra.tv.core.SmartOperator
+import com.mehedee.myra.tv.core.SmartRule
+import com.mehedee.myra.tv.core.creatingCollection
+import com.mehedee.myra.tv.core.deletingCollection
+import com.mehedee.myra.tv.core.deletingSmartCollection
+import com.mehedee.myra.tv.core.newCollectionId
+import com.mehedee.myra.tv.core.savingSmartCollection
 import com.mehedee.myra.tv.core.ArchiveException
 import com.mehedee.myra.tv.core.ArchiveReader
 import com.mehedee.myra.tv.core.HomeCategoryPreferences
@@ -121,6 +131,25 @@ class ArchiveServiceTest {
     assertEquals(1_000_000, exported.personal.history.values.single().updated.epochMillis)
     assertEquals(sourceId, exported.sources.single().id)
     assertEquals("en", exported.playerState!!.audioLanguage)
+  }
+
+  /** The Mac reads collection ids as UUIDs, so those made here must pass unchanged. */
+  @Test
+  fun collectionsMadeOnTheTvAreExportedAndReadBack() = runBlocking<Unit> {
+    val own = newCollectionId()
+    val rules = listOf(SmartRule(SmartField.LANGUAGE, SmartOperator.IS_NOT, "ko"), SmartRule(SmartField.RATING, SmartOperator.AT_LEAST, "7.5"))
+    val smart = SmartCollection(newCollectionId(), "Good and not Korean", rules, pinnedToHome = true)
+    repository.editPersonal { it.creatingCollection(own, "Rainy evenings", "movie|heat|1995").savingSmartCollection(smart) }
+    val exported = repository.exportArchive()
+
+    repository.editPersonal { it.deletingCollection(own).deletingSmartCollection(smart.id) }
+    assertTrue(local().collections.isEmpty())
+    repository.importArchive(ArchiveReader.read(exported), ImportMode.MERGE)
+
+    val back = local()
+    assertEquals(EntertainmentCollection(own, "Rainy evenings", setOf("movie|heat|1995")), back.collections.single())
+    assertEquals(own, java.util.UUID.fromString(own).toString().uppercase())
+    assertEquals(smart, back.smartCollections!!.first { it.id == smart.id })
   }
 
   @Test

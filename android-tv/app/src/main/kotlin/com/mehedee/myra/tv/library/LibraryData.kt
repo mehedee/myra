@@ -50,6 +50,8 @@ interface LibraryData {
    */
   suspend fun lastPlayedByTitle(): Map<String, Long> = emptyMap()
 
+  /** One edit of collections and other personal data, in one transaction. */
+  suspend fun editPersonal(edit: (EntertainmentPersonalData) -> EntertainmentPersonalData) {}
   suspend fun toggleWatchlist(titleId: String)
   suspend fun setWatched(titleId: String, watched: Boolean)
   suspend fun setRating(titleId: String, stars: Int?)
@@ -135,6 +137,7 @@ class RepositoryData(private val repository: MyraRepository) : LibraryData {
   override suspend fun catalogueGeneration() = repository.catalogueGeneration()
   override suspend fun lastPlayedByTitle() = repository.lastPlayedByTitle()
 
+  override suspend fun editPersonal(edit: (EntertainmentPersonalData) -> EntertainmentPersonalData) = repository.editPersonal(edit)
   override suspend fun toggleWatchlist(titleId: String) = repository.toggleWatchlist(titleId)
   override suspend fun setWatched(titleId: String, watched: Boolean) = repository.setWatched(titleId, watched)
   override suspend fun setRating(titleId: String, stars: Int?) = repository.setRating(titleId, stars)

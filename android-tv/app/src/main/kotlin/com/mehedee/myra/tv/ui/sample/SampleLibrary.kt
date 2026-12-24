@@ -24,6 +24,7 @@ import com.mehedee.myra.tv.ui.model.FranchiseStatus
 import com.mehedee.myra.tv.ui.model.HeroItem
 import com.mehedee.myra.tv.ui.model.HomeFeed
 import com.mehedee.myra.tv.ui.model.HomeRow
+import com.mehedee.myra.tv.ui.model.LibraryPages
 import com.mehedee.myra.tv.ui.model.LibraryUiSource
 import com.mehedee.myra.tv.ui.model.Pick
 import com.mehedee.myra.tv.ui.model.RatingWriter
@@ -46,7 +47,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
 /** In-memory sample data. Invented titles, bundled artwork, no network. */
-class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSource, TitleChoices, RatingWriter {
+class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSource, TitleChoices, RatingWriter, LibraryPages {
   private data class State(
     val watchlist: List<String>,
     val watched: Set<String>,
@@ -296,6 +297,11 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
     }
     HomeFeed(hero, rows.filter { it.style == RowStyle.Moods || it.items.isNotEmpty() || it.categories.isNotEmpty() })
   }
+
+  private val pages by lazy {
+    SamplePages(catalogue, state.map { it.watched }) { id -> state.map { it.decorate(byId.getValue(id)) } }
+  }
+  override val collections get() = pages.collections
 
   override fun title(titleId: String): Flow<TitleDetail?> = state.map { s ->
     val base = byId[titleId] ?: return@map null

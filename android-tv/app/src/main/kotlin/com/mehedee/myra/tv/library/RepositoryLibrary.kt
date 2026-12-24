@@ -92,7 +92,7 @@ class RepositoryLibrary(
   private val systemCaptions: () -> SystemCaptions? = { null },
   /** The curated franchise list; the one inside the app unless a test passes its own. */
   private val franchiseCatalogue: FranchiseCatalogue = bundledFranchises,
-) : LibraryUiSource, RatingWriter, LibrarySettings, TitleChoices, MatchFixer, HomeCustomiser {
+) : LibraryUiSource, RatingWriter, LibrarySettings, TitleChoices, MatchFixer, HomeCustomiser, LibraryPages {
   private val catalogue = MutableStateFlow<Catalogue?>(null)
   private val mood = MutableStateFlow<String?>(null)
   private val preferences = MutableStateFlow<PlayerChoices?>(null)
@@ -206,6 +206,10 @@ class RepositoryLibrary(
       indexer.start()
       return catalogue.filterNotNull()
     }
+
+  // Pages of the viewer's own library
+
+  override val collections: CollectionLibrary by lazy { Collections(data, ready, marks, ::cards, compute, clock) }
 
   // Index
 
@@ -575,13 +579,20 @@ class RepositoryLibrary(
           val fresh = HomeRows.newEpisodeTitleIds(followed.mapNotNull { data.title(it)?.title }, personal)
           add(spec.id, spec.title, fresh.take(HomeShelves.ROW))
         }
-        HomeLayout.COLLECTIONS ->
+        HomeLayout.COLLECTIONS -> {
           for (collection in personal.collections) {
             add(
               "collection-${collection.id}", collection.name,
               index.records.filter { it.id in collection.titleIDs && !it.isWorld }.map { it.id }.take(HomeShelves.ROW),
             )
           }
+          // Smart collections pinned on the Collections page. Like other automatic rows they keep to Home's filters.
+          val pinned = SmartCollections.of(personal).filter { it.pinnedToHome }
+          if (pinned.isNotEmpty()) {
+            val candidates = index.records.filter { !filters.hides(it) && !it.isWorld }
+            for (smart in pinned) add("collection-${smart.id}", smart.name, smartTitles(smart, personal, candidates, now).take(HomeShelves.ROW))
+          }
+        }
         else -> HomeCategoryKind.fromId(spec.id)?.let {
           add(spec.id, spec.title, shelves.category(it, pinned = spec.id in preferences.pinned))
         }

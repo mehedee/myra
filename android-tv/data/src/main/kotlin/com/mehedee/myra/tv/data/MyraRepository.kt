@@ -463,6 +463,9 @@ class MyraRepository internal constructor(
     withContext(Dispatchers.IO) { personal.update(edit) }
   }
 
+  /** One edit of collections and other personal data, in one transaction. Playback history is not part of it. */
+  suspend fun editPersonal(edit: (EntertainmentPersonalData) -> EntertainmentPersonalData) = change(edit)
+
   private fun Set<String>.toggled(value: String) = if (value in this) this - value else this + value
 
   suspend fun toggleWatchlist(titleId: String) = change { it.copy(watchlist = it.watchlist.toggled(titleId)) }

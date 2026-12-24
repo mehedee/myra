@@ -175,7 +175,7 @@ class CatalogueCache(private val file: File, private val version: Int, private v
   private companion object {
     const val MAGIC = 0x4D595243
     /** The file layout. Version 1 was written by the builds before World titles; they are never read. */
-    const val FORMAT = 2
+    const val FORMAT = 3
     /**
      * Raised whenever the code that derives a record changes without the layout changing. 3: records
      * carry audio languages, from the file names or from the tracks of a release that played.

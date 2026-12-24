@@ -10,6 +10,7 @@ import android.view.KeyEvent
 import android.widget.Toast
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalContext
+import com.mehedee.myra.tv.ui.model.LibraryPages
 import com.mehedee.myra.tv.ui.model.MatchFixer
 import com.mehedee.myra.tv.ui.model.FranchiseCard
 import com.mehedee.myra.tv.ui.components.films
@@ -166,6 +167,11 @@ fun MyraApp(
               closeMenu()
               play.onTrailer(card.id)
             })
+            (source as? LibraryPages)?.let { pages ->
+              add(MenuItem("Add to collection", PageIcons.collection) {
+                addToCollection(shell, pages.collections, card.id, card.title, scope, context)
+              })
+            }
           }
           val summary = listOfNotNull(card.year?.toString(), card.lengthLabel, card.quality).joinToString("   ·   ")
           context = MenuSpec(card.title, summary, items, section = card.kind.name.uppercase())
@@ -213,6 +219,7 @@ fun MyraApp(
           shell.browse = it
           nav.navigate("browse")
         },
+        openCollection = { nav.navigate("collection/${Uri.encode(it)}") },
       )
       shell
     }
@@ -282,6 +289,8 @@ fun MyraApp(
           composable("pick/{mood}") { PickScreen(it.arguments?.getString("mood") ?: "any") }
           composable("setup") { SetupScreen(setup) { nav.popBackStack() } }
           composable("watchlist") { WatchlistScreen() }
+          composable("collections") { CollectionsScreen() }
+          composable("collection/{id}") { CollectionScreen(it.arguments?.getString("id").orEmpty()) }
           composable("settings") { SettingsScreen() }
           composable("update") { updater?.let { UpdatesScreen(it) { nav.popBackStack() } } }
           composable("customise") { CustomiseHomeScreen() }
@@ -369,6 +378,7 @@ fun MyraApp(
             closeNote()
           }
         }
+        shell.naming?.let { NamePanel(it) }
         // Asked once the player reports an item finished and its result is saved, also after VLC.
         val completion = playback?.completion?.collectAsState()?.value
         LaunchedEffect(playing, completion) {

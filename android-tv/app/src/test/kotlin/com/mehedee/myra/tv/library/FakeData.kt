@@ -79,6 +79,9 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
 
   private fun summary(title: Title) = TitleSummary(title.id, title.displayName, title.year, title.kind, null, null, 0)
 
+  override suspend fun editPersonal(edit: (EntertainmentPersonalData) -> EntertainmentPersonalData) {
+    data.value = edit(data.value)
+  }
   override suspend fun toggleWatchlist(titleId: String) {
     val list = data.value.watchlist
     data.value = data.value.copy(watchlist = if (titleId in list) list - titleId else list + titleId)

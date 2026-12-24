@@ -113,6 +113,7 @@ class RecordWriter(private val out: DataOutput) {
     ids(r.facts.related)
     nullableLong(r.playedAt)
     bool(r.completed)
+    texts(r.resolutions)
   }
 
   private fun ids(ids: IdSet) {
@@ -229,6 +230,7 @@ class RecordReader(private val input: DataInput) {
       },
       playedAt = nullableLong(),
       completed = bool(),
+      resolutions = texts(),
     )
   }
 
@@ -252,5 +254,5 @@ class RecordReader(private val input: DataInput) {
 
 object RecordCodec {
   /** Counts the fields of [TitleRecord] the codec carries; a test fails when the record grows. */
-  const val FIELDS = 30
+  const val FIELDS = 31
 }
