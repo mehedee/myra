@@ -80,52 +80,74 @@ struct MoviePage: View {
     title.versions.first { $0.id == selection } ?? recommended
   }
 
+  @State private var choosingRelease = false
+
   var body: some View {
     GeometryReader { geometry in
       let narrow = geometry.size.width < 820
+      let width = min(280, max(150, geometry.size.width * 0.235))
       ScrollView {
-        VStack(alignment: .leading, spacing: 0) {
-          Color.clear
-            .frame(height: min(390, max(220, geometry.size.width * 0.32)))
-            .overlay {
-              FallbackArtworkView(
-                title: title.displayName, candidates: HomeLayout.wideArt(title), pixels: 1600,
-                showsName: false)
-            }
-            .clipShape(DiagonalShape(edge: .bottom, slant: 44))
-            .accessibilityHidden(true)
-          HStack(alignment: .top, spacing: 26) {
-            Color.clear.frame(width: narrow ? 130 : 176, height: narrow ? 195 : 264)
+        VStack(alignment: .leading, spacing: narrow ? 24 : 36) {
+          HStack(alignment: .center, spacing: narrow ? 24 : 44) {
+            Color.clear.frame(width: width, height: width * 1.5)
               .overlay {
                 FallbackArtworkView(
-                  title: title.displayName, candidates: HomeLayout.posterArt(title))
+                  title: title.displayName, candidates: HomeLayout.posterArt(title), pixels: 900)
               }
-              .clipShape(RoundedRectangle(cornerRadius: 12))
-              .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.14)) }
-              .background {
-                RoundedRectangle(cornerRadius: 15).fill(MyraColor.content).padding(-4)
+              .clipShape(RoundedRectangle(cornerRadius: 14))
+              .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.primary.opacity(0.10)) }
+              .shadow(color: .black.opacity(0.18), radius: 16, y: 8)
+              .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: narrow ? 14 : 20) {
+              VStack(alignment: .leading, spacing: 8) {
+                Text(title.displayName).font(.display(narrow ? 32 : 44))
+                  .textSelection(.enabled).accessibilityAddTraits(.isHeader)
+                let facts = TitleFacts.line(title)
+                if !facts.isEmpty {
+                  Text(facts).font(.system(size: 14)).foregroundStyle(MyraColor.text2)
+                }
               }
-              .padding(.top, -92)
-            VStack(alignment: .leading, spacing: 10) {
-              Text(title.displayName).font(.display(narrow ? 26 : 36)).lineLimit(3)
-                .textSelection(.enabled)
-                .accessibilityAddTraits(.isHeader)
-              Text(TitleFacts.line(title)).font(.system(size: 14)).foregroundStyle(MyraColor.text2)
-              actions.padding(.top, 4)
+              Text(title.metadata?.overview.nonEmpty ?? "No synopsis available.")
+                .font(.system(size: narrow ? 15 : 17)).lineSpacing(4)
+                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                .frame(maxWidth: 650, alignment: .leading)
+              actions
             }
-            .padding(.top, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
           }
-          .padding(.horizontal, HomeLayout.pageInset)
+          Divider()
           let columns =
             narrow
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 30))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 40))
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 22))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 44))
           columns {
-            releases.frame(maxWidth: .infinity, alignment: .topLeading)
-            story.frame(maxWidth: narrow ? .infinity : 420, alignment: .topLeading)
+            releases.frame(maxWidth: .infinity, alignment: .leading)
+            if let credits = title.metadata?.credits, !credits.isEmpty {
+              VStack(alignment: .leading, spacing: 10) {
+                Text("Cast").font(.system(size: 17, weight: .bold))
+                Text(credits.map(\.name).joined(separator: " · "))
+                  .font(.system(size: 15)).lineSpacing(4).textSelection(.enabled)
+              }.frame(maxWidth: .infinity, alignment: .leading)
+            }
           }
-          .padding(HomeLayout.pageInset)
-          .padding(.top, 8)
+        }
+        .frame(maxWidth: 1100, alignment: .leading)
+        .padding(narrow ? 24 : 44)
+        .frame(maxWidth: .infinity)
+        .background(alignment: .topTrailing) {
+          if let url = title.metadata?.backdropURL {
+            Color.clear.frame(width: geometry.size.width * 0.7, height: 300)
+              .overlay {
+                FallbackArtworkView(
+                  title: title.displayName, candidates: [.image(.tmdbBackdrop, url)],
+                  pixels: 1200, showsName: false)
+              }.clipped()
+              .mask(
+                LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+              )
+              .mask(LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom))
+              .opacity(0.23).allowsHitTesting(false).accessibilityHidden(true)
+          }
         }
       }
     }
@@ -150,12 +172,11 @@ struct MoviePage: View {
           .help(resume.media.entry.name)
         }
         if let selected {
-          let facts = TitlePlayback.facts(selected)
           Button {
             coordinator.playChosenVersion(selected.media)
           } label: {
             Label(
-              (resume == nil ? "Play" : "Start over ·") + (facts.isEmpty ? "" : " \(facts)"),
+              resume == nil ? "Play" : "Start over",
               systemImage: resume == nil ? "play.fill" : "gobackward")
           }
           .buttonStyle(PageButtonStyle(prominent: resume == nil, large: true))
@@ -165,65 +186,86 @@ struct MoviePage: View {
               coordinator.download(selected, title: title.displayName)
             } label: {
               Label(
-                "Download\(facts.isEmpty ? "" : " \(facts)")", systemImage: "arrow.down.to.line")
+                "Download", systemImage: "arrow.down.to.line")
             }
             .buttonStyle(PageButtonStyle(large: true))
           }
         }
+        WatchlistToggle(titleID: title.id, store: store).buttonStyle(PageButtonStyle(large: true))
       }
-      FlowLayout(spacing: 8) {
-        WatchlistToggle(titleID: title.id, store: store).buttonStyle(PageButtonStyle())
+      FlowLayout(spacing: 16) {
         Button {
           coordinator.playTrailer(for: title)
         } label: {
           Label("Trailer", systemImage: "play.fill")
         }
-        .buttonStyle(PageButtonStyle())
+        .buttonStyle(QuietButtonStyle())
         .accessibilityIdentifier("title.trailer")
         Button(store.personal.watched.contains(title.id) ? "Mark Unwatched" : "Mark Watched") {
           store.toggleWatched(title.id)
         }
-        .buttonStyle(PageButtonStyle())
-        Button("Details", action: showDetails).buttonStyle(PageButtonStyle())
+        .buttonStyle(QuietButtonStyle())
+        Button("Details", action: showDetails).buttonStyle(QuietButtonStyle())
       }
     }
   }
 
   private var releases: some View {
     VStack(alignment: .leading, spacing: 10) {
-      HStack {
-        Text(title.versions.count == 1 ? "Release" : "Releases").font(
-          .system(size: 17, weight: .bold))
-        Spacer()
-        AlwaysUseMenu(title: title, store: store)
-      }
-      ReleaseList(
-        versions: ranked, recommendedID: recommended?.id, selection: $selection,
-        play: {
-          if TitlePlayback.resumable($0) {
-            coordinator.resumeVersion($0)
-          } else {
-            coordinator.playChosenVersion($0.media)
+      Text(ranked.count > 1 ? "Selected version" : "Playing from")
+        .font(.system(size: 17, weight: .bold))
+      if let selected {
+        HStack(spacing: 12) {
+          Text(TitlePlayback.resolution(selected) ?? "Unknown quality")
+            .font(.system(size: 13, weight: .semibold)).foregroundStyle(accent.color)
+            .padding(7).background(MyraColor.fill2, in: RoundedRectangle(cornerRadius: 7))
+          VStack(alignment: .leading, spacing: 3) {
+            Text(TitlePlayback.size(selected) ?? "Size unknown").fontWeight(.semibold)
+            Text(ReleaseList.detail(selected)).foregroundStyle(MyraColor.text2)
           }
-        },
-        download: { coordinator.download($0, title: title.displayName) })
+          if ranked.count > 1 {
+            Button("Change") { choosingRelease = true }
+              .buttonStyle(PageButtonStyle())
+              .popover(isPresented: $choosingRelease) {
+                VStack(alignment: .leading, spacing: 12) {
+                  AlwaysUseMenu(title: title, store: store)
+                  ScrollView {
+                    ReleaseList(
+                      versions: ranked, recommendedID: recommended?.id, selection: $selection,
+                      play: {
+                        choosingRelease = false
+                        playRelease($0)
+                      },
+                      download: { coordinator.download($0, title: title.displayName) })
+                  }
+                  Button("Done") { choosingRelease = false }.keyboardShortcut(.defaultAction)
+                }.padding(16).frame(width: 640, height: min(400, 120 + CGFloat(ranked.count) * 52))
+              }
+          } else if store.personal.titleQualities?[title.id] != nil {
+            AlwaysUseMenu(title: title, store: store)
+          }
+        }
+        .help(selected.media.entry.name)
+        .contextMenu {
+          Button("Play") { playRelease(selected) }
+          if !selected.media.entry.url.isFileURL {
+            Button("Download") { coordinator.download(selected, title: title.displayName) }
+          }
+          Button("Copy Link") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(
+              selected.media.entry.url.absoluteString, forType: .string)
+          }
+        }
+      }
     }
   }
 
-  private var story: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      Text("Story").font(.system(size: 17, weight: .bold))
-      Text(
-        title.metadata?.overview.nonEmpty
-          ?? "No synopsis yet. Myra has not matched this title with TMDB."
-      )
-      .font(.system(size: 13.5)).lineSpacing(4).textSelection(.enabled)
-      .foregroundStyle(title.metadata?.overview.nonEmpty == nil ? MyraColor.text2 : MyraColor.text)
-      if let credits = title.metadata?.credits, !credits.isEmpty {
-        Text("Cast").font(.system(size: 17, weight: .bold)).padding(.top, 12)
-        Text(credits.map(\.name).joined(separator: " · "))
-          .font(.system(size: 13.5)).lineSpacing(4).textSelection(.enabled)
-      }
+  private func playRelease(_ version: EntertainmentVersion) {
+    if TitlePlayback.resumable(version) {
+      coordinator.resumeVersion(version)
+    } else {
+      coordinator.playChosenVersion(version.media)
     }
   }
 }

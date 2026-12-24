@@ -112,6 +112,13 @@ final class EntertainmentUISnapshotTests: XCTestCase {
         ) { _, _ in },
         width: 1000, height: 800, name: "title-\(title.name).png")
     }
+    // Cover both the single-file summary and the resumable, multi-release movie at minimum width.
+    for movie in coordinator.entertainment.catalogue where movie.kind == .movie {
+      try await renderHosted(
+        MoviePage(
+          coordinator: coordinator, store: coordinator.entertainment, title: movie, showDetails: {}),
+        width: 768, height: 590, name: "movie-compact-\(movie.name).png", light: true)
+    }
     try await renderHosted(
       SeeAllPage(
         coordinator: coordinator, store: coordinator.entertainment,
