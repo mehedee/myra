@@ -271,7 +271,7 @@ class FiltersTest : TvTest() {
 
   @Test fun allTitlesListsFilmsAndSeriesOfEveryLanguage() {
     launch()
-    press(Key.DirectionDown, 3)
+    press(Key.DirectionDown, 4)
     var steps = 0
     while (focusedTag() != "browse:all" && steps++ < 12) press(Key.DirectionRight)
     assertFocused("browse:all")

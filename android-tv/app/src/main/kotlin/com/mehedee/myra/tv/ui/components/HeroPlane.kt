@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -134,6 +135,19 @@ fun HeroPlane(plane: Plane, modifier: Modifier = Modifier) {
 @Composable
 fun OnPlane(plane: Plane, content: @Composable () -> Unit) =
   CompositionLocalProvider(LocalPlane provides plane.colour, LocalContentColor provides Color.White, content = content)
+
+/** The plane colour of [art]'s picture alone, for a small card. Its generated colour stands in until it is known. */
+@Composable
+fun rememberPlaneColour(art: Art): State<Color> {
+  val context = LocalContext.current
+  return produceState(Color(art.url?.let(planes::get) ?: art.startColor), art) {
+    value = when {
+      art.drawable != null -> Color(ImageBitmap.imageResource(context.resources, art.drawable).planeColour())
+      art.url != null -> planeColour(context, art.url)?.let { Color(it) } ?: Color(art.startColor)
+      else -> Color(art.startColor)
+    }
+  }
+}
 
 private suspend fun load(context: Context, art: Art): Layer = coroutineScope {
   val fallback = Color(art.startColor)

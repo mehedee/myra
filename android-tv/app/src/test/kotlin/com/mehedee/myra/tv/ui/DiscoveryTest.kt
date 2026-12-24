@@ -33,8 +33,8 @@ class DiscoveryTest : TvTest() {
 
   @Test fun pick() {
     launch()
-    press(Key.DirectionDown, 2)
-    press(Key.DirectionRight)
+    press(Key.DirectionDown, 3)
+    press(Key.DirectionRight, 3)
     press(Key.DirectionCenter)
     assertFocused("pick:play")
     press(Key.DirectionRight)
@@ -51,7 +51,7 @@ class DiscoveryTest : TvTest() {
     choose("Not tonight")
     assertFocused("pick:another")
     back()
-    assertFocused("moods:cosy")
+    assertFocused("tonight:pick")
     assertTrue(played.isEmpty())
   }
 

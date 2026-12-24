@@ -93,7 +93,7 @@ class RepositoryLibrary(
   private val franchiseCatalogue: FranchiseCatalogue = bundledFranchises,
 ) : LibraryUiSource, RatingWriter, LibrarySettings, TitleChoices, MatchFixer, HomeCustomiser {
   private val catalogue = MutableStateFlow<Catalogue?>(null)
-  private val mood = MutableStateFlow<String?>(null)
+  private val tonightChoice = MutableStateFlow(TonightChoice())
   private val preferences = MutableStateFlow<PlayerChoices?>(null)
   private val subtitleStyleState = MutableStateFlow(SubtitleStyle.DEFAULT)
   private val languageState = MutableStateFlow(PreferredLanguages())
@@ -461,11 +461,10 @@ class RepositoryLibrary(
         else arrange(current, marks, weekend, filters, evening)
         snapshot?.let { Arranged(it, feed(it, current, marks), built = current != null) }
       }.filterNotNull()
-    // The mood only marks its chip: rows are neither arranged nor read again.
-    combine(arranged, mood, ::Pair).collectLatest { (home, mood) ->
+    arranged.collectLatest { home ->
       // A saved Home whose titles are all gone says nothing about the library.
       if (!home.built && home.feed.hero == null && home.feed.rows.isEmpty()) return@collectLatest
-      send(home.feed.selecting(mood))
+      send(home.feed)
       if (home.built && home.snapshot != written) withContext(io) {
         runCatching { home.snapshot.write(snapshotFile) }
         written = home.snapshot
@@ -593,7 +592,7 @@ class RepositoryLibrary(
     headWanted.value = head
     if (preferences.isShown(HomeSection.TONIGHT)) {
       // As on the Mac, near the top: right after what is half watched.
-      rows.add(rows.indexOfFirst { it.id == UP_NEXT_ROW } + 1, HomeSnapshot.Row(MOODS_ROW, "Tonight's pick", RowStyle.Moods, emptyList()))
+      rows.add(rows.indexOfFirst { it.id == UP_NEXT_ROW } + 1, HomeSnapshot.Row(HomeSnapshot.TONIGHT_ROW, "Tonight", RowStyle.Tonight, emptyList()))
     }
     return HomeSnapshot(hero, if (resumed != null) CONTINUE_EYEBROW else "Tonight's pick", rows, choices, evening)
   }
@@ -638,7 +637,7 @@ class RepositoryLibrary(
   private suspend fun feed(snapshot: HomeSnapshot, current: Catalogue?, marks: Marks): HomeFeed {
     val cards = cards(snapshot.titleIds, current, marks).associateBy { it.id }
     val rows = snapshot.rows.map { row ->
-      if (row.style == RowStyle.Moods) UiRow(row.id, row.title, row.style, moods = pickMoods)
+      if (row.style == RowStyle.Tonight) UiRow(row.id, row.title, row.style)
       else if (row.style == RowStyle.Browse) UiRow(row.id, row.title, row.style, categories = row.ids.zip(row.tiles).mapNotNull { (lead, tile) ->
         val card = cards[lead] ?: return@mapNotNull null
         val kind = HomeCategoryKind.fromId(tile.first) ?: return@mapNotNull null
@@ -649,7 +648,7 @@ class RepositoryLibrary(
         row.ids.mapNotNull { id -> cards[id]?.let { card -> row.notes[id]?.let { card.copy(match = it.first, reason = it.second) } ?: card } },
         seeAll = seeAll(row.id, row.title),
       )
-    }.filter { it.style == RowStyle.Moods || it.items.isNotEmpty() || it.categories.isNotEmpty() }
+    }.filter { it.style == RowStyle.Tonight || it.items.isNotEmpty() || it.categories.isNotEmpty() }
     val hero = snapshot.hero?.let(cards::get)?.let { HeroItem(it, snapshot.eyebrow) }
     return HomeFeed(hero, if (cards.isEmpty()) emptyList() else rows)
   }
@@ -685,10 +684,64 @@ class RepositoryLibrary(
     }
   }
 
-  private fun HomeFeed.selecting(mood: String?) =
-    if (mood == null) this else copy(rows = rows.map { row ->
-      if (row.style != RowStyle.Moods) row else row.copy(moods = row.moods.map { it.copy(selected = it.id == mood) })
-    })
+  // Tonight
+
+  /** How often the Tonight line was ranked; for tests. */
+  @Volatile internal var tonightRankings = 0
+
+  /**
+   * Separate from [home], so that a passing minute or another choice touches no other row. The titles are ranked
+   * when the library, the viewer's data or a choice changes; each minute only lays them out again.
+   */
+  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+  override fun tonight(): Flow<TonightFeed?> {
+    val inputs = combine(catalogue.filterNotNull(), marks, weekendDays, filterSettings, evenings(), ::HomeInput)
+    // Line or list is only a way to draw it.
+    val asked = tonightChoice.map { it.copy(list = false) }.distinctUntilChanged()
+    val planned = combine(inputs, asked, ::Pair).flatMapLatest { (input, choice) ->
+      flow {
+        var ranked: RankedTonight? = null
+        minutes().collect { now ->
+          val finishBy = choice.finishAfter(now)
+          var plan = ranked?.plan(now, finishBy)
+          if (plan == null || ranked!!.isOver(plan, finishBy)) {
+            tonightRankings++
+            plan = rankTonight(input, choice, now, finishBy).also { ranked = it }.plan(now, finishBy)
+          }
+          val ids = plan.blocks.map { it.titleId } + listOfNotNull(plan.blocked?.titleId)
+          emit(plan.feed(choice, zone(), cards(ids, input.catalogue, input.marks).associateBy { it.id }))
+        }
+      }
+    }
+    return combine(planned, tonightChoice) { feed, choice -> feed.copy(choice = feed.choice.copy(list = choice.list)) }
+      .distinctUntilChanged().flowOn(compute)
+  }
+
+  private fun rankTonight(input: HomeInput, choice: TonightChoice, now: Long, finishBy: Long?): RankedTonight {
+    val index = input.catalogue!!.index
+    val personal = input.marks.personal
+    val evening = LocalDate.parse(input.evening)
+    val context = MyraViewingContext.of(
+      personal, now, zone(), choice.mood?.let(MyraMood::fromId), evening.toEpochDay() + choice.shuffle, input.weekend,
+    )
+    return rankTonight(
+      index.records, HomeShelves(index.records, personal, input.filters, evening.year), personal, context,
+      input.marks.resume.mapValues { it.value.remainingMinutes }, index::record, finishBy,
+    )
+  }
+
+  /** The time now and at every full minute, while the app is in front. */
+  private fun minutes(): Flow<Long> = foreground.flatMapLatest { visible ->
+    if (!visible) emptyFlow() else flow {
+      while (true) {
+        val now = clock()
+        emit(now)
+        delay(MINUTE - now % MINUTE)
+      }
+    }
+  }
+
+  override suspend fun changeTonight(change: (TonightChoice) -> TonightChoice) = tonightChoice.update(change)
 
   /**
    * Looks the hero and Continue Watching titles up as soon as Home shows them, without the pause
@@ -812,7 +865,7 @@ class RepositoryLibrary(
       val preferences = personal.homeCategories ?: HomeCategoryPreferences()
       val rows = homeRows(current, preferences, franchises)
       val counts = current?.index?.homeCounts.orEmpty()
-      // Tonight's moods keep their place, so they can only be shown or hidden.
+      // The Tonight line keeps its place, so they can only be shown or hidden.
       val tonight = HomeChoice(
         HomeSection.TONIGHT.id, "Tonight's pick", category = false, shown = preferences.isShown(HomeSection.TONIGHT),
       )
@@ -1218,10 +1271,6 @@ class RepositoryLibrary(
   override suspend fun setNote(titleId: String, text: String) = data.setNote(titleId, text)
   override suspend fun setQuality(titleId: String, quality: String?) = data.setTitleQuality(titleId, quality)
 
-  override suspend fun selectMood(moodId: String?) {
-    mood.value = moodId
-  }
-
   override suspend fun canSearchMatches(): Boolean = data.hasToken()
 
   override suspend fun searchMatches(name: String, year: String?, kind: TitleKind): List<MatchOption> =
@@ -1466,12 +1515,12 @@ class RepositoryLibrary(
     /** Batches read ahead of the record builder. */
     const val PIPELINE = 2
     const val DAY = 24 * 60 * 60_000L
+    const val MINUTE = 60_000L
     const val REFRESH_DELAY = 60_000L
     const val REFRESH_CHECK = 60 * 60_000L
     val ALL_WORLDS = (1 shl WorldLanguage.entries.size) - 1
     const val UP_NEXT = 20
     const val UP_NEXT_ROW = "upnext"
-    const val MOODS_ROW = "moods"
     const val FOLLOWED = 100
     const val SIMILAR = Discovery.ROW_LENGTH
     const val TOP_PICKS = "topPicks"

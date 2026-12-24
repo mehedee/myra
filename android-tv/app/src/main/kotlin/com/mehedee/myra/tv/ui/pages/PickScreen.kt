@@ -34,7 +34,6 @@ fun PickScreen(initialMood: String) {
   var loading by remember { mutableStateOf(true) }
   var failed by remember { mutableStateOf(false) }
   var retry by remember { mutableIntStateOf(0) }
-  LaunchedEffect(mood) { shell.source.selectMood(mood.takeUnless { it == "any" }) }
   LaunchedEffect(mood, seen, retry) {
     failed = false
     val filter = mood.takeUnless { it == "any" }

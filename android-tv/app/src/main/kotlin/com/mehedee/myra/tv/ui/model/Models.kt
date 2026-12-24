@@ -119,7 +119,7 @@ data class ResumeInfo(
   val episodeTitle: String? = null,
 )
 
-enum class RowStyle { Poster, Landscape, Moods, Franchises, Browse }
+enum class RowStyle { Poster, Landscape, Tonight, Franchises, Browse }
 
 /** One category of the library, such as "English Movies", as a Home tile. */
 @Immutable
@@ -146,16 +146,17 @@ data class CategoryCard(
 data class CategoryChip(val id: String, val name: String, val count: Int)
 
 @Immutable
-data class Mood(val id: String, val label: String, val selected: Boolean = false)
+data class Mood(val id: String, val label: String)
 
-/** One Home row. [items] is used by Poster and Landscape rows, [moods] by the Moods row, [franchises] by the Franchises row, [categories] by the Browse row. */
+/** One Home row. [items] is used by Poster and Landscape rows, [tonight] by the Tonight row, [franchises] by the Franchises row, [categories] by the Browse row. */
 @Immutable
 data class HomeRow(
   val id: String,
   val title: String,
   val style: RowStyle,
   val items: List<TitleCard> = emptyList(),
-  val moods: List<Mood> = emptyList(),
+  /** Null until the evening is planned. */
+  val tonight: TonightFeed? = null,
   val franchises: List<FranchiseCard> = emptyList(),
   val categories: List<CategoryCard> = emptyList(),
   /** What the "See All" tile at the end of the row opens; null for a row without one. */

@@ -57,7 +57,7 @@ interface LibraryUiSource {
   /** Bounded, ranked matches. Search keeps the literal input separate from the matched words. */
   fun search(query: String): Flow<List<TitleCard>>
 
-  /** Emit null when the current mood has no unseen suggestions left. */
+  /** Emit null when the mood has no unseen suggestions left. */
   fun pick(moodId: String?, excluded: Set<String>): Flow<Pick?>
   suspend fun deferPick(titleId: String)
 
@@ -91,8 +91,9 @@ interface LibraryUiSource {
   /** Marks a title watched or unwatched. With [episodeId], marks only that episode. */
   suspend fun setWatched(titleId: String, watched: Boolean, episodeId: String? = null)
 
-  /** Selects a Tonight's pick mood, or clears it with null. */
-  suspend fun selectMood(moodId: String?)
+  /** The titles that fit into this evening. It moves on with the clock. Null: nothing to plan with. */
+  fun tonight(): Flow<TonightFeed?> = flowOf(null)
+  suspend fun changeTonight(change: (TonightChoice) -> TonightChoice) {}
 
   /**
    * The franchises with two or more titles on the servers that the user has not hidden: the one watched

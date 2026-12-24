@@ -63,7 +63,7 @@ class DiscoveryUiTest : TvTest() {
 
   @Test fun aCardThatKeepsFocusShowsItsDetails() {
     launch()
-    press(Key.DirectionDown, 7)
+    press(Key.DirectionDown, 8)
     advance(1_000)
     rule.onAllNodesWithTag("facts").assertCountEquals(1)
     rule.onNodeWithText("95% match").assertExists()
@@ -72,7 +72,7 @@ class DiscoveryUiTest : TvTest() {
 
   @Test fun titlePageHasThumbs() {
     launch()
-    press(Key.DirectionDown, 7)
+    press(Key.DirectionDown, 8)
     press(Key.DirectionCenter)
     rule.onNodeWithText("Directed by Ana Rahman").assertExists()
     rule.onNodeWithTag("thumb:love").assertExists()

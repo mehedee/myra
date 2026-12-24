@@ -42,7 +42,7 @@ class MyraApplication : Application() {
       settings.edit().putBoolean(DEMO, value).commit()
     }
 
-  private val sample by lazy { SampleLibrary(withFranchises = true) }
+  private val sample by lazy { SampleLibrary(withFranchises = true, System::currentTimeMillis, java.time.ZoneId.systemDefault()) }
 
   /** A saved catalogue is only read by the app version that wrote it. */
   @Suppress("DEPRECATION") // longVersionCode needs API 28; this app's code is MAJOR*10000 and fits an Int.

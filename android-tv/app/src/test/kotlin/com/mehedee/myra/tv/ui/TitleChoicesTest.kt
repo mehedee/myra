@@ -71,7 +71,7 @@ class TitleChoicesTest : TvTest() {
 
   @Test fun aNoteIsWrittenSavedAndDeleted() {
     launch(sample)
-    press(Key.DirectionDown, 5)
+    press(Key.DirectionDown, 6)
     press(Key.DirectionCenter)
     press(Key.DirectionDown)
     press(Key.DirectionRight, 4)

@@ -51,24 +51,40 @@ import com.mehedee.myra.tv.ui.model.TitleDetail
 import com.mehedee.myra.tv.ui.model.TitleKind
 import com.mehedee.myra.tv.ui.model.LanguageInfo
 import com.mehedee.myra.tv.ui.model.VersionInfo
-import com.mehedee.myra.tv.ui.model.pickMoods
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import com.mehedee.myra.tv.ui.model.TitleInsight
 import com.mehedee.myra.tv.core.recommend.Thumb
 import kotlinx.coroutines.flow.flatMapLatest
+import com.mehedee.myra.tv.core.recommend.TonightPlanner
+import com.mehedee.myra.tv.ui.model.TonightChoice
+import com.mehedee.myra.tv.ui.model.TonightFeed
+import com.mehedee.myra.tv.ui.model.feed
+import com.mehedee.myra.tv.ui.model.finishAfter
+import java.time.ZoneId
+import java.time.ZoneOffset
+import kotlin.random.Random
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
 /** In-memory sample data. Invented titles, bundled artwork, no network. */
-class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSource, TitleChoices, RatingWriter {
+class SampleLibrary(
+  private val withFranchises: Boolean = false,
+  /** The evening of the screenshots, 20:18 UTC. */
+  private val clock: () -> Long = { 1_761_077_880_000 },
+  private val zone: ZoneId = ZoneOffset.UTC,
+) : LibraryUiSource, TitleChoices, RatingWriter {
   private data class State(
     val watchlist: List<String>,
     val watched: Set<String>,
     val watchedEpisodes: Set<String>,
     val ratings: Map<String, Int> = emptyMap(),
-    val mood: String? = null,
+    val tonight: TonightChoice = TonightChoice(),
     val deferred: Set<String> = emptySet(),
     val hiddenFranchises: Set<String> = emptySet(),
     val followed: Set<String> = emptySet(),
@@ -284,7 +300,7 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
     // The order of the real Home: Tonight, the category tiles, suggestions and lists, then each category.
     val rows = listOf(
       HomeRow("upnext", "Continue Watching", RowStyle.Landscape, upNext.drop(1)),
-      HomeRow("moods", "Tonight's pick", RowStyle.Moods, moods = pickMoods.map { it.copy(selected = it.id == s.mood) }),
+      HomeRow("tonight", "Tonight", RowStyle.Tonight),
       HomeRow("browse", "Browse", RowStyle.Browse, categories = kinds.mapIndexed { i, kind ->
         val members = catalogue.filter { kind in shelvesOf(it) }
         val lead = members[i % members.size]
@@ -302,7 +318,7 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
     val hero = (upNext.firstOrNull() ?: s.decorate(recommended.first())).let {
       HeroItem(it, if (it.resume != null) "Continue watching" else "Tonight's pick")
     }
-    HomeFeed(hero, rows.filter { it.style == RowStyle.Moods || it.items.isNotEmpty() || it.categories.isNotEmpty() })
+    HomeFeed(hero, rows.filter { it.style == RowStyle.Tonight || it.items.isNotEmpty() || it.categories.isNotEmpty() })
   }
 
   override fun title(titleId: String): Flow<TitleDetail?> = state.map { s ->
@@ -420,7 +436,30 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
   override suspend fun setQuality(titleId: String, quality: String?) =
     state.update { it.copy(qualities = if (quality == null) it.qualities - titleId else it.qualities + (titleId to quality)) }
 
-  override suspend fun selectMood(moodId: String?) = state.update { it.copy(mood = moodId) }
+  override suspend fun changeTonight(change: (TonightChoice) -> TonightChoice) =
+    state.update { it.copy(tonight = change(it.tonight)) }
+
+  override fun tonight(): Flow<TonightFeed?> {
+    val minutes = flow {
+      while (true) {
+        emit(clock())
+        delay(60_000 - clock() % 60_000)
+      }
+    }
+    return combine(state, minutes) { s, now ->
+      val wanted = s.tonight
+      fun free(card: TitleCard) = worldOf(card) == null && card.id !in s.watched && card.id !in s.deferred
+      val unfinished = inProgress.keys.map { s.decorate(byId.getValue(it)) }.firstOrNull { it.resume != null && free(it) }
+      val others = films.filter { free(it) && it.id != unfinished?.id && it.suits(wanted.mood) }
+        .let { list -> if (wanted.shuffle == 0L) list else list.shuffled(Random(wanted.shuffle)) }
+      val candidates = listOfNotNull(unfinished?.let { TonightPlanner.Candidate(it.id, it.resume!!.remainingMinutes, true) }) +
+        others.map { card ->
+          val resume = s.decorate(card).resume
+          TonightPlanner.Candidate(card.id, resume?.remainingMinutes ?: minutes(card), resume != null)
+        }
+      TonightPlanner.fit(candidates, now, wanted.finishAfter(now)).feed(wanted, zone, byId.mapValues { s.decorate(it.value) })
+    }.distinctUntilChanged()
+  }
 
   // Franchises: invented universes and series over the sample titles, for screenshots and demo mode.
 
@@ -529,18 +568,20 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
     else -> 92 + films.indexOf(card) * 13 % 58
   }
 
+  private fun TitleCard.suits(mood: String?) = when (mood) {
+    "cosy", "feelGood" -> genre in listOf("Romance", "Comedy", "Adventure")
+    "thrilling" -> genre in listOf("Thriller", "Adventure", "Action")
+    "funny" -> genre == "Comedy"
+    "mindBending" -> genre in listOf("Sci-Fi", "Mystery", "Thriller")
+    "short" -> minutes(this) <= 95
+    "background" -> genre in listOf("Comedy", "Documentary")
+    "learn" -> genre == "Documentary"
+    else -> true
+  }
+
   override fun pick(moodId: String?, excluded: Set<String>) = state.map { s ->
     val card = films.firstOrNull {
-      it.id !in excluded && it.id !in s.deferred && it.id !in s.watched && worldOf(it) == null && when (moodId) {
-        "cosy", "feelGood" -> it.genre in listOf("Romance", "Comedy", "Adventure")
-        "thrilling" -> it.genre in listOf("Thriller", "Adventure", "Action")
-        "funny" -> it.genre == "Comedy"
-        "mindBending" -> it.genre in listOf("Sci-Fi", "Mystery", "Thriller")
-        "short" -> minutes(it) <= 95
-        "background" -> it.genre in listOf("Comedy", "Documentary")
-        "learn" -> it.genre == "Documentary"
-        else -> true
-      }
+      it.id !in excluded && it.id !in s.deferred && it.id !in s.watched && worldOf(it) == null && it.suits(moodId)
     } ?: return@map null
     val reason = when {
       moodId == "cosy" && card.genre == "Romance" && card.id in s.watchlist -> "A cosy romance from your watchlist"

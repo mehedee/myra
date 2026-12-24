@@ -23,6 +23,8 @@ import com.mehedee.myra.tv.player.subtitles.SubtitleSizeStep
 import com.mehedee.myra.tv.player.subtitles.SubtitleStyle
 import com.mehedee.myra.tv.player.subtitles.SystemCaptions
 import com.mehedee.myra.tv.player.tracks.PreferredLanguages
+import com.mehedee.myra.tv.core.recommend.RecommendationReaction
+import com.mehedee.myra.tv.core.recommend.reacting
 import java.io.File
 import java.nio.file.Files
 import java.time.DayOfWeek
@@ -86,7 +88,7 @@ class RepositoryLibraryTest {
     settle()
     var feed = feeds.last()
     assertEquals("Tonight's pick", feed.hero!!.eyebrow)
-    assertEquals(listOf("moods", "recommended", "recent"), feed.rows.take(3).map { it.id })
+    assertEquals(listOf("tonight", "recommended", "recent"), feed.rows.take(3).map { it.id })
     assertEquals(5, feed.rows.first { it.id == "recent" }.items.size)
     assertTrue(feed.rows.none { it.id == "upnext" })
 
@@ -313,14 +315,14 @@ class RepositoryLibraryTest {
     fun ids() = feeds.last().rows.map { it.id }
     fun section(id: String) = choices.last().sections.first { it.id == id }
     fun row(id: String) = choices.last().categories.first { it.id == id }
-    assertTrue(ids().containsAll(listOf("moods", "browse", "recommended", "recent")))
+    assertTrue(ids().containsAll(listOf("tonight", "browse", "recommended", "recent")))
 
     library.setHomeShown(row("recent"), false)
     library.setHomeShown(section("tonight"), false)
     library.setHomePinned("tv-series", true)
     settle()
     assertFalse("recent" in ids())
-    assertFalse("moods" in ids())
+    assertFalse("tonight" in ids())
     assertEquals("tv-series", ids().first())
     assertTrue(row("tv-series").pinned)
 
@@ -938,24 +940,121 @@ class RepositoryLibraryTest {
     assertEquals(setOf("anime"), data.data.value.homeCategories!!.hidden)
   }
 
-  @Test fun aMoodOnlyMarksItsChip() = runTest {
-    val data = FakeData(films(5))
+  private val evening = 1_700_000_000_000 // 14 November 2023, 22:13:20 UTC
+
+  private fun long(name: String, minutes: Int?, file: String = "$name.2020.1080p.mkv", language: String = "en") =
+    rated(name, file = file).let { it.copy(metadata = it.metadata!!.copy(runtimeMinutes = minutes, language = language)) }
+
+  @Test fun theTonightLineIsPlannedApartFromHome() = runTest {
+    val data = FakeData((10..15).map { long("Film$it", 100) })
     var arranged = 0
-    var read = 0
     val counted = object : LibraryData by data {
       override suspend fun appSetting(name: String) = data.appSetting(name).also { if (name == "home.hero") arranged++ }
-      override suspend fun summaries(ids: List<String>) = data.summaries(ids).also { read++ }
     }
-    val library = timed(counted) { 1_700_000_000_000 }
+    val library = timed(counted) { evening }
     val feeds = record(library.home())
+    val tonight = record(library.tonight())
     settle()
-    val before = arranged to read
+    val before = arranged to feeds.size
     assertTrue(arranged > 0)
-    val mood = feeds.last().rows.first { it.style == RowStyle.Moods }.moods.first()
-    library.selectMood(mood.id)
+    assertEquals(listOf(0 to 100, 100 to 200), tonight.last()!!.blocks.map { it.start to it.end })
+    library.changeTonight { it.copy(shuffle = 3) }
+    library.changeTonight { it.copy(finishBy = evening + 110 * 60_000) }
     settle()
-    assertEquals(before, arranged to read)
-    assertEquals(listOf(mood.id), feeds.last().rows.first { it.style == RowStyle.Moods }.moods.filter { it.selected }.map { it.id })
+    assertEquals(1, tonight.last()!!.blocks.size)
+    assertEquals(before, arranged to feeds.size)
+  }
+
+  @Test fun theTonightLineMovesOnWithTheClockWithoutRankingAgain() = runTest {
+    val data = FakeData((10..15).map { long("Film$it", 100) })
+    val library = timed(data) { evening + testScheduler.currentTime }
+    record(library.home())
+    val tonight = record(library.tonight())
+    settle()
+    val first = tonight.last()!!
+    val rankings = library.tonightRankings
+    library.changeTonight { it.copy(finishBy = evening + 105 * 60_000) }
+    settle()
+    assertEquals(1, tonight.last()!!.blocks.size)
+    val ranked = library.tonightRankings
+    advanceTimeBy(3 * 60_000)
+    runCurrent()
+    assertEquals(first.now.plusMinutes(3).minute, tonight.last()!!.now.minute)
+    assertEquals(1, tonight.last()!!.blocks.size)
+    assertEquals(ranked, library.tonightRankings)
+    assertEquals(1, rankings)
+    // 100 minutes do not fit any more. The line says what would.
+    advanceTimeBy(4 * 60_000)
+    runCurrent()
+    assertTrue(tonight.last()!!.blocks.isEmpty())
+    assertEquals(100, tonight.last()!!.blocked!!.minutes)
+    // Once the finish time has passed, the whole line is open again.
+    advanceTimeBy(100 * 60_000)
+    runCurrent()
+    assertNull(tonight.last()!!.finish)
+    assertEquals(2, tonight.last()!!.blocks.size)
+  }
+
+  @Test fun worldAnd3dOnlyTitlesAndUnknownLengthsAreNeverOnTheTonightLine() = runTest {
+    val data = FakeData(listOf(
+      long("Dangal", 40, language = "hi"), long("Depth", 40, file = "Depth.2020.1080p.3D.HSBS.mkv"), long("Riddle", null), long("Harbour", 90),
+    ))
+    // Half watched does not make a difference.
+    data.watching.value = data.library.value.values.filter { it.name == "Dangal" || it.name == "Depth" }.map(::watching)
+    val library = library(data)
+    record(library.home())
+    val tonight = record(library.tonight())
+    settle()
+    assertEquals(listOf("Harbour"), tonight.last()!!.blocks.map { it.card.title })
+  }
+
+  @Test fun notTonightLeavesTheLineAndWhatIsHalfWatchedStartsIt() = runTest {
+    val data = FakeData((10..13).map { long("Film$it", 70) })
+    val half = data.library.value.values.last()
+    data.watching.value = listOf(watching(half))
+    val library = library(data)
+    record(library.home())
+    val tonight = record(library.tonight())
+    settle()
+    val before = tonight.last()!!.blocks
+    assertEquals(half.id, before.first().card.id)
+    // What is left of it, as in the hero, not its whole length.
+    assertEquals(90, before.first().minutes)
+    assertTrue(before.first().resume)
+    for (gone in listOf(before[1].card.id, half.id)) {
+      data.data.value = data.data.value.reacting(RecommendationReaction.NOT_TONIGHT, gone, evening)
+      settle()
+      assertFalse(gone in tonight.last()!!.blocks.map { it.card.id })
+    }
+    assertEquals(2, tonight.last()!!.blocks.size)
+  }
+
+  @Test fun aMoodNarrowsTheTonightLine() = runTest {
+    val data = FakeData((10..13).map { long("Film$it", 100) } + long("Short", 45))
+    val library = library(data)
+    record(library.home())
+    val tonight = record(library.tonight())
+    library.changeTonight { it.copy(mood = "short") }
+    settle()
+    assertEquals(listOf("Short"), tonight.last()!!.blocks.map { it.card.title })
+    library.changeTonight { it.copy(list = true) }
+    settle()
+    assertTrue(tonight.last()!!.choice.list)
+    assertEquals("short", tonight.last()!!.choice.mood)
+  }
+
+  /** The mood chips of 0.5.0 were a row style that no longer exists. */
+  @Test fun aHomeSavedByTheLastVersionStillShows() {
+    val file = File(folder, "home.json")
+    file.writeText(
+      """{"hero":"a","eyebrow":"Continue watching","choices":"x","evening":"2023-11-14","rows":[
+        {"id":"moods","title":"Tonight's pick","style":"Moods","ids":[],"notes":{},"tiles":[]},
+        {"id":"recent","title":"New","style":"Poster","ids":["b"],"notes":{},"tiles":[]}]}""",
+    )
+    val saved = HomeSnapshot.read(file)!!
+    assertEquals(listOf("tonight" to RowStyle.Tonight, "recent" to RowStyle.Poster), saved.rows.map { it.id to it.style })
+    file.writeText("""{"eyebrow":"","rows":[{"id":"x","title":"x","style":"Other","ids":[]}]}""")
+    assertNull(HomeSnapshot.read(file))
   }
 
   @Test fun theHeroRollsOverAtFiveWhileHomeIsOpen() = runTest {

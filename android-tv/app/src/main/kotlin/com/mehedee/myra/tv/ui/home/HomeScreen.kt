@@ -65,7 +65,6 @@ import com.mehedee.myra.tv.ui.franchise.playFranchise
 import com.mehedee.myra.tv.ui.model.FranchiseCard
 import com.mehedee.myra.tv.ui.model.HomeChoices
 import com.mehedee.myra.tv.ui.model.HomeCustomiser
-import com.mehedee.myra.tv.ui.components.Chip
 import com.mehedee.myra.tv.ui.components.EmptyState
 import com.mehedee.myra.tv.ui.components.ErrorState
 import com.mehedee.myra.tv.ui.components.LandscapeTile
@@ -83,6 +82,7 @@ import com.mehedee.myra.tv.ui.components.CategoryTile
 import com.mehedee.myra.tv.ui.components.titles
 import com.mehedee.myra.tv.ui.model.CategoryCard
 import com.mehedee.myra.tv.ui.model.TitleCard
+import com.mehedee.myra.tv.ui.model.TonightFeed
 import com.mehedee.myra.tv.ui.shell.FocusMemory
 import com.mehedee.myra.tv.ui.shell.leftOpensRail
 import com.mehedee.myra.tv.ui.shell.LocalShell
@@ -126,7 +126,7 @@ private fun cardTag(row: String, id: String) = "$row:$id"
 private const val DETAIL_DELAY = 600L
 
 private fun HomeRow.keys(): List<String> = when (style) {
-  RowStyle.Moods -> moods.map { cardKey(id, it.id) }
+  RowStyle.Tonight -> tonightKeys()
   RowStyle.Franchises -> franchises.map { cardKey(id, it.id) } + cardKey(id, SEE_ALL)
   RowStyle.Browse -> categories.map { cardKey(id, it.id) }
   else -> items.map { cardKey(id, it.id) } + listOfNotNull(seeAll?.let { cardKey(id, SEE_ALL) })
@@ -162,10 +162,13 @@ fun HomeScreen() {
       val customiser = shell.source as? HomeCustomiser
       val layout = if (customiser != null) rememberLoad("homeChoices") { customiser.homeChoices() }.first else null
       val ready = customiser == null || layout is Load.Ready
-      val feed = remember(load.value, franchises, layout) {
+      // The Tonight line moves on by the minute, and only its own row is drawn again.
+      val (tonight) = rememberLoad("tonight") { shell.source.tonight() }
+      val home = remember(load.value, franchises, layout) {
         val cards = (franchises as? Load.Ready)?.value.orEmpty()
         if (!ready) load.value else load.value.withFranchises(cards, ((layout as? Load.Ready<*>)?.value as? HomeChoices))
       }
+      val feed = remember(home, tonight) { home.withTonight((tonight as? Load.Ready)?.value) }
       ShelfPage(feed, { if (it.card.resume != null) "Pick up where you left off" else "A good one for tonight" }) { hero, memory, play ->
         HomeButtons(hero.card, memory, play)
       }
@@ -189,7 +192,10 @@ internal fun ShelfPage(
   val scope = rememberCoroutineScope()
   val cards = remember(feed) {
     buildMap {
-      feed.rows.forEach { row -> row.items.forEach { put(cardKey(row.id, it.id), it) } }
+      feed.rows.forEach { row ->
+        row.items.forEach { put(cardKey(row.id, it.id), it) }
+        row.tonight?.blocks?.forEach { put(cardKey(row.id, it.card.id), it.card) }
+      }
     }
   }
   val currentFeed by rememberUpdatedState(feed)
@@ -333,7 +339,9 @@ internal fun ShelfPage(
         contentPadding = PaddingValues(top = 14.dp, bottom = 260.dp),
         verticalArrangement = Arrangement.spacedBy(26.dp),
       ) {
-        items(feed.rows, key = { it.id }, contentType = { it.style }) { row -> RowSection(row, memory) }
+        items(feed.rows, key = { it.id }, contentType = { it.style }) { row ->
+          if (row.style == RowStyle.Tonight) TonightSection(row, memory) else RowSection(row, memory)
+        }
       }
     }
   }
@@ -401,6 +409,10 @@ private fun FranchiseSummary(card: FranchiseCard) {
   }
 }
 
+private fun HomeFeed.withTonight(tonight: TonightFeed?) =
+  if (tonight == null) this
+  else copy(rows = rows.map { if (it.style == RowStyle.Tonight) it.copy(tonight = tonight) else it })
+
 /** Play, the title's page, and everything else a title offers. */
 @Composable
 private fun HomeButtons(card: TitleCard, memory: FocusMemory, play: FocusRequester) {
@@ -459,26 +471,13 @@ private fun RowSection(row: HomeRow, page: FocusMemory) {
           }
           .focusGroup(),
         // Posters grow 6% upward, so they need the room above; tiles only draw the ring.
-        contentPadding = PaddingValues(start = Layout.contentStart, end = Layout.safeX, top = when (row.style) { RowStyle.Landscape, RowStyle.Browse -> 11.dp; RowStyle.Moods -> 10.dp; RowStyle.Franchises -> 18.dp; else -> 22.dp }, bottom = 6.dp),
+        contentPadding = PaddingValues(start = Layout.contentStart, end = Layout.safeX, top = when (row.style) { RowStyle.Landscape, RowStyle.Browse -> 11.dp; RowStyle.Franchises -> 18.dp; else -> 22.dp }, bottom = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(when (row.style) {
           RowStyle.Landscape, RowStyle.Browse -> 12.dp
-          RowStyle.Poster, RowStyle.Franchises -> 16.dp
-          RowStyle.Moods -> 7.dp
+          else -> 16.dp
         }),
       ) {
-        if (row.style == RowStyle.Moods) {
-          itemsIndexed(row.moods, key = { _, mood -> mood.id }) { index, mood ->
-            val key = cardKey(row.id, mood.id)
-            val tag = cardTag(row.id, mood.id)
-            Chip(
-              mood.label,
-              mood.selected,
-              onClick = { shell.showPick(mood.id) },
-              modifier = Modifier.leftOpensRail(index == 0).remembersFocus(page, key).remembersFocus(inRow, key)
-                .testTag(tag),
-            )
-          }
-        } else if (row.style == RowStyle.Browse) {
+        if (row.style == RowStyle.Browse) {
           itemsIndexed(row.categories, key = { _, card -> card.id }) { index, card ->
             val key = cardKey(row.id, card.id)
             CategoryTile(

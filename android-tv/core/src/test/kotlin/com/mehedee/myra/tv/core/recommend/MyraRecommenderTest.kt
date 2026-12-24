@@ -225,6 +225,26 @@ class TonightAndPickTest {
     assertFalse(ranking.recommended.isEmpty())
   }
 
+  @Test fun theLineHoldsFourTitlesAndFourHours() {
+    val now = date(20)
+    fun lengths(vararg minutes: Int) =
+      TonightPlanner.plan(null, ranked(minutes.mapIndexed { i, it -> timed("T$i", it) }), now, null).blocks.map { it.minutes }
+    assertEquals(listOf(20, 30, 40, 50), lengths(20, 30, 40, 50, 60))
+    assertEquals(listOf(130, 110), lengths(130, 120, 110, 20))
+    assertEquals(listOf(240), lengths(240, 1))
+  }
+
+  @Test fun fittingKeepsToWhatIsEligible() {
+    val now = date(20)
+    fun names(finishBy: Long?) =
+      TonightPlanner.fitting(library, EntertainmentPersonalData(), context(20), finishBy) { it.minutesNeeded != null && it.id != "arrival" }
+        .map { it.id }.toSet()
+    assertEquals(setOf("paddington", "hereditary", "oppenheimer", "amelie"), names(null))
+    assertEquals(setOf("paddington"), names(now + 100 * 60_000))
+    // Nothing is that short: the whole line is ranked, so that it can say what would fit.
+    assertEquals(4, names(now + 30 * 60_000).size)
+  }
+
   @Test fun clockRounding() {
     assertEquals(date(23, 15), TonightPlanner.quarter(date(23, 9), utc))
     assertEquals(date(23, 30), TonightPlanner.halfHour(date(23, 9), utc))

@@ -101,7 +101,7 @@ Motion (nothing longer than 250 ms):
    unwatched, not 3D only, not turned down; with a TMDB token also a backdrop and a rating of
    7.0 or more). Without a hero, focus starts on the first row and Back returns there.
 2. Rows, in Customise Home order: Continue Watching (16:9 tiles with progress and "32 min
-   left"), Tonight's pick moods (chips), Browse (a tile per category), New Episodes, Recommended,
+   left"), Tonight, Browse (a tile per category, then All titles), New Episodes, Recommended,
    New on your servers, Franchises, Watchlist, Top rated, IMDb Top 250, Latest Releases,
    collections, then a row per category of 8 titles or more. Categories are the Mac's
    (`HomeCategoryClassifier`), never the server a title came from. Hindi Movies and Korean Series
@@ -109,6 +109,13 @@ Motion (nothing longer than 250 ms):
    "Recommended for You" (Top Picks, Because you watched, genre rows, Short on Time) follows
    Continue Watching unless the viewer set an order; a suggested genre row replaces the fixed one,
    and rows end with See All. A card that keeps focus for 600 ms shows its details.
+   **Tonight** is a line of four hours from now, "Tonight, done by 11:42 PM". A block is as wide as its title
+   takes, at most four of them, and 88 dp high: picture, name, length and end time, or picture, name and end
+   time under 200 dp. What is half watched comes first. Under it stand the half hours and the controls: Finish
+   by, mood, Shuffle, Pick for Me, and a plain list in place of the line. Down lands on the blocks, then on the
+   controls. OK opens the title, Play plays it, long OK has Not tonight. When nothing fits, the line names the
+   shortest title and when it would end. It moves on every minute, and no other row is touched. World titles,
+   3D-only titles and titles without a known length are never on it. The switch in Customise Home is "Tonight's pick".
 3. When focus moves into the rows, the hero shrinks to 212 dp, and its plane, picture and
    text follow the focused card.
 

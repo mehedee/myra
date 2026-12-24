@@ -56,7 +56,7 @@ class FixMatchTest : TvTest() {
 
   private fun openForm(fixer: Fixer) {
     launch(fixer)
-    press(Key.DirectionDown, 7)
+    press(Key.DirectionDown, 8)
     press(Key.DirectionCenter)
     assertFocused("btn:play")
     rule.onNodeWithTag("btn:fix").requestFocusAndSettle()
