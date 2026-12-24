@@ -47,7 +47,7 @@ internal data class HomeSnapshot(
       return listOf(
         value.order.joinToString(), value.hidden.sorted().joinToString(), value.pinned.sorted().joinToString(),
         value.hiddenSections.orEmpty().sorted().joinToString(), value.sectionOrder.orEmpty().joinToString(),
-        filters.hideBelow720p.toString(), filters.hideBefore2000.toString(),
+        filters.hideBelow720p.toString(), filters.hideBefore2000.toString(), filters.favourites.sorted().joinToString(),
         // Home shows categories in place of server libraries. A snapshot saved before that is stale.
         "categories1",
       ).joinToString("|")

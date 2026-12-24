@@ -116,7 +116,11 @@ class DiscoveryGoldenTest {
           DirectoryEntry(name, "http://library.test/$name", EntryKind.FILE), name,
         ),
         firstDiscovered = added,
-        progressSeconds = history?.takeIf { index == 0 }?.field("seconds")?.jsonPrimitive?.double ?: 0.0,
+        // Unlike the Mac, the TV does not learn from a film that was only tried. The one such film of the
+        // fixtures counts as a quarter seen here, so that every number is still compared.
+        progressSeconds = history?.takeIf { index == 0 }?.let {
+          maxOf(it.field("seconds")!!.jsonPrimitive.double, it.field("duration")!!.jsonPrimitive.double / 4)
+        } ?: 0.0,
         duration = history?.takeIf { index == 0 }?.field("duration")?.jsonPrimitive?.double ?: 0.0,
         lastPlayed = history?.takeIf { index == 0 }?.let { Instant.parse(it.text("updated")).toEpochMilli() },
       )

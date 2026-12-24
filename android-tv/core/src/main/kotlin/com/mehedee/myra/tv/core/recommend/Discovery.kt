@@ -2,6 +2,7 @@ package com.mehedee.myra.tv.core.recommend
 
 import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.Kind
+import com.mehedee.myra.tv.core.home.HomeGenre
 import com.mehedee.myra.tv.core.home.IdSet
 import com.mehedee.myra.tv.core.home.TitleRecord
 import java.time.ZoneId
@@ -30,7 +31,9 @@ class Discovery(
   private val jitterSeed: Long? = null,
   /** Where 5 in the morning is, for "Not tonight". */
   zone: ZoneId = ZoneId.systemDefault(),
-  /** The moment that ages count from. Two pages that share it, the library and the personal data show one [match]. */
+  /** Genres the viewer named as favourites, as [HomeGenre] writes them. They come first, whatever was watched. */
+  val favourites: Set<String> = emptySet(),
+  /** The moment that ages count from. Pages that share it, the library, the favourites and the personal data show one [match]. */
   private val scoredAt: Long = now,
   /** Called inside the long loops; throws to give up, as `Job.ensureActive` does. */
   internal val checkCancelled: () -> Unit = {},
@@ -51,6 +54,14 @@ class Discovery(
   val dismissed: Set<String> = personal.recommendationFeedback?.activeDismissals(now, zone).orEmpty()
 
   fun thumb(id: String): Thumb? = thumbs[id]
+
+  private val favouriteKeys: Map<String, String> = favourites.flatMap { name ->
+    HomeGenre.namesOf(name).map { it.lowercase() to name }
+  }.toMap()
+
+  /** The favourite genre that [record] has, as the viewer chose it; null for none. */
+  fun favouriteOf(record: TitleRecord): String? =
+    if (favouriteKeys.isEmpty()) null else record.genres.firstNotNullOfOrNull(favouriteKeys::get)
 
   fun isExcluded(record: TitleRecord): Boolean =
     record.id in watched || thumbs[record.id] == Thumb.DOWN || record.id in dismissed
@@ -82,6 +93,8 @@ class Discovery(
     val keywords: Map<Int, Double>,
     val cast: Map<Int, Double>,
     val directors: Map<Int, Double>,
+    /** How many titles of each genre were really watched. */
+    val seen: Map<String, Int>,
   )
 
   private val profile: Profile by lazy {
@@ -89,12 +102,15 @@ class Discovery(
     val keywords = HashMap<Int, Double>()
     val cast = HashMap<Int, Double>()
     val directors = HashMap<Int, Double>()
+    val seen = HashMap<String, Int>()
     fun <K> MutableMap<K, Double>.add(key: K, weight: Double) { this[key] = (this[key] ?: 0.0) + weight }
     for (record in this.records) {
       checkCancelled()
       var weight = 0.0
       if (record.id in watched) weight += 1.0
-      if (record.playedAt != null) weight += 0.5
+      val played = record.playedAt != null && !isOnlyTried(record)
+      if (played) weight += 0.5
+      if (played || record.id in watched) for (genre in record.genres) seen.merge(genre, 1, Int::plus)
       weight += when (thumbs[record.id]) {
         Thumb.LOVE -> 3.0
         Thumb.UP -> 2.0
@@ -112,10 +128,14 @@ class Discovery(
       val maximum = raw.values.maxOfOrNull { abs(it) } ?: 0.0
       return if (maximum == 0.0) emptyMap() else raw.mapValues { it.value / maximum }
     }
-    Profile(normalised(genres), normalised(keywords), normalised(cast), normalised(directors))
+    Profile(normalised(genres), normalised(keywords), normalised(cast), normalised(directors), seen)
   }
 
-  fun genreAffinity(genre: String): Double = profile.genres[genre] ?: 0.0
+  /** A favourite genre is liked fully, whatever was watched. */
+  fun genreAffinity(genre: String): Double = if (genre in favouriteKeys) 1.0 else profile.genres[genre] ?: 0.0
+
+  /** The affinity is relative, so one film makes its genres the top ones. "Often" needs [OFTEN] titles. */
+  internal fun isOftenWatched(genre: String): Boolean = (profile.seen[genre] ?: 0) >= OFTEN && (profile.genres[genre] ?: 0.0) >= 0.5
 
   /** Every affinity, keyed "family:feature". */
   fun affinities(): Map<String, Double> = buildMap {
@@ -192,8 +212,9 @@ class Discovery(
       val verb = if (thumbs[positive.id]?.isPositive == true) "liked" else "watched"
       return "Because you $verb ${positive.displayName}"
     }
-    val favourite = record.genres.sortedWith(compareByDescending<String>(::genreAffinity).thenBy { it }).firstOrNull()
-    if (favourite != null && genreAffinity(favourite) >= 0.5) return "You often watch $favourite"
+    favouriteOf(record)?.let { return favouriteReason(it) }
+    val often = record.genres.filter(::isOftenWatched).minWithOrNull(compareByDescending<String>(::genreAffinity).thenBy { it })
+    if (often != null) return "You often watch $often"
     val rating = record.metadataRating
     if (rating != null && weightedRating(record) >= 7.5) {
       val tenths = floor(rating * 10 + 0.5).toLong()
@@ -204,7 +225,9 @@ class Discovery(
   }
 
   internal fun byPersonalScore(records: List<TitleRecord>): List<TitleRecord> =
-    records.sortedWith(compareByDescending<TitleRecord>(::personalScore).then(standardOrder))
+    records.sortedWith(
+      compareByDescending<TitleRecord> { favouriteOf(it) != null }.thenByDescending(::personalScore).then(standardOrder),
+    )
 
   internal fun bySimilarity(to: TitleRecord, candidates: Sequence<TitleRecord>, minimum: Double): List<TitleRecord> =
     candidates.map { checkCancelled(); it to similarity(to, it) }.filter { it.second >= minimum }
@@ -253,9 +276,9 @@ class Discovery(
       )
     }
     var shown = 0
-    val genres = profile.genres.entries.filter { it.value > 0 }
-      .sortedWith(compareByDescending<Map.Entry<String, Double>> { it.value }.thenBy { it.key })
-    for ((genre, _) in genres) {
+    val genres = (profile.genres.filterValues { it > 0 }.keys + favouriteKeys.keys)
+      .sortedWith(compareByDescending<String> { it in favouriteKeys }.thenByDescending(::genreAffinity).thenBy { it })
+    for (genre in genres) {
       if (shown == GENRE_ROWS) break
       val candidates = byPersonalScore(pool.filter { genre in it.genres })
       if (emit("genre:$genre", "${genreName(genre)} for You", candidates)) shown++
@@ -288,6 +311,9 @@ class Discovery(
     const val GENRE_ROWS = 5
     const val SHORT_MINUTES = 100
     private const val SEEDS = 3
+    private const val OFTEN = 3
+    /** A film stopped before this share of it was only tried, and says nothing about taste. */
+    private const val TRIED = 0.2
     private const val TOP = 3
     internal const val SEED_SIMILARITY = 0.20
     private const val MORE_LIKE_THIS_SIMILARITY = 0.10
@@ -302,6 +328,15 @@ class Discovery(
     /** The TMDB film or show of a record, which its other releases share; null without a match. */
     fun filmKey(record: TitleRecord): String? =
       record.providerId.takeIf { it > 0 }?.let { "${record.kind.id}|$it" }
+
+    fun favouriteReason(genre: String) = "$genre, your favourite"
+
+    private fun isOnlyTried(record: TitleRecord): Boolean {
+      if (record.kind != Kind.MOVIE || record.completed || record.resumePlayed == null) return false
+      val length = record.runtimeMinutes ?: return false
+      val left = record.minutesNeeded ?: return false
+      return length > 0 && 1 - left.toDouble() / length < TRIED
+    }
 
     fun titleKey(record: TitleRecord): String = record.displayName.lowercase(Locale.ROOT)
 

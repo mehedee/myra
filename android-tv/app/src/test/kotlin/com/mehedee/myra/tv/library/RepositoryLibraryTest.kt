@@ -536,6 +536,22 @@ class RepositoryLibraryTest {
     assertEquals(HomeHiding(false, false), library(data).homeHiding())
   }
 
+  @Test fun favouriteGenresComeFirstAtOnceAndAreKept() = runTest {
+    val data = FakeData((10..69).map { rated("Film$it") })
+    val library = library(data)
+    val feeds = record(library.home())
+    settle()
+    assertEquals(emptySet<String>(), library.favouriteGenres())
+    library.saveFavouriteGenres(setOf("Thriller", "Science Fiction"))
+    library.saveHomeHiding(HomeHiding(below720p = false, before2000 = true))
+    settle()
+    assertEquals(setOf("Thriller", "Science Fiction"), library.favouriteGenres())
+    assertEquals(setOf("Thriller", "Science Fiction"), library(data).favouriteGenres())
+    assertTrue(feeds.last().rows.isNotEmpty())
+    library.saveFavouriteGenres(emptySet())
+    assertEquals(emptySet<String>(), library(data).favouriteGenres())
+  }
+
   @Test fun aDiscoveryGenreRowsSeeAllIsFiltered() = runTest {
     val data = FakeData((10..69).map { rated("Film$it") })
     data.data.value = EntertainmentPersonalData(watched = setOf("movie|film10|2020"))
@@ -670,13 +686,17 @@ class RepositoryLibraryTest {
   @Test fun aTitleHasOneMatchOnEveryPage() = runTest {
     val day = 86_400_000L
     var now = 1_700_000_000_000
-    val data = FakeData((10..69).map { rated("Film$it", rating = 6.0 + it % 30 / 10.0, added = now - (it - 9) * 7 * day) })
+    val data = FakeData((10..69).map {
+      rated("Film$it", rating = 6.0 + it % 30 / 10.0, added = now - (it - 9) * 7 * day)
+        .let { film -> if (it % 3 == 0) film.copy(metadata = film.metadata!!.copy(genres = listOf("Thriller"))) else film }
+    })
     data.data.value = EntertainmentPersonalData(watched = setOf("movie|film10|2020"))
     val dispatcher = StandardTestDispatcher(testScheduler)
-    val library = RepositoryLibrary(
+    fun library() = RepositoryLibrary(
       data, File(folder, "home.json"), folder, scope = backgroundScope, io = dispatcher, compute = dispatcher,
       clock = { now }, zone = { ZoneId.of("UTC") },
     )
+    val library = library()
     val homes = record(library.home())
     val pages = record(library.discover(TitleKind.Movie))
     settle()
@@ -695,6 +715,19 @@ class RepositoryLibraryTest {
     // Later the same evening nothing has changed in the library.
     now += 5 * 3_600_000
     compare("five hours later")
+    // A favourite genre counts on every page, also on one that is open, and on the first one after a start.
+    val thriller = "movie|film15|2020"
+    val open = record(library.insight(thriller))
+    settle()
+    val before = open.last()!!.match!!
+    library.saveFavouriteGenres(setOf("Thriller"))
+    settle()
+    compare("after a favourite")
+    assertTrue(open.last()!!.match!! > before)
+    val started = library()
+    record(started.collections.shelf())
+    settle()
+    assertEquals(open.last()!!.match, started.insight(thriller).first { it?.match != null }!!.match)
   }
 
   /** The followed series is read from the database, so the held read stands for a slow ranking of a large library. */

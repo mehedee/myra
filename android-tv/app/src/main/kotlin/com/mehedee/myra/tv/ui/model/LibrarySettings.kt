@@ -27,6 +27,12 @@ data class PlayerChoices(
   val speed: Float = 1f,
 )
 
+/** The film genres of TMDB that can be a favourite. */
+val favouriteGenreChoices = listOf(
+  "Thriller", "Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy",
+  "History", "Horror", "Music", "Mystery", "Romance", "Science Fiction", "War", "Western",
+)
+
 /** How often sources are read again by themselves, while Myra is open. As on the Mac. */
 enum class RefreshSchedule(val label: String, val days: Int?) {
   DAILY("Daily", 1), WEEKLY("Weekly", 7), MANUAL("Manual only", null)
@@ -44,6 +50,9 @@ interface LibrarySettings {
   suspend fun setSourceLibrary(id: String, library: String?)
   suspend fun homeHiding(): HomeHiding
   suspend fun saveHomeHiding(hiding: HomeHiding)
+  /** Genres that every suggestion puts first; see [favouriteGenreChoices]. */
+  suspend fun favouriteGenres(): Set<String> = emptySet()
+  suspend fun saveFavouriteGenres(genres: Set<String>) {}
   fun refreshSource(id: String)
   suspend fun refreshAll()
   suspend fun refreshSchedule(): RefreshSchedule

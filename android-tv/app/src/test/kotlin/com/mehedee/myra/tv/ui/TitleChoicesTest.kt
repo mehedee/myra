@@ -164,6 +164,9 @@ class TitleChoicesTest : TvTest() {
   private class Configured(sample: SampleLibrary) : LibraryUiSource by sample, LibrarySettings {
     var choices = PlayerChoices()
     var schedule = RefreshSchedule.DAILY
+    var genres = emptySet<String>()
+    override suspend fun favouriteGenres() = genres
+    override suspend fun saveFavouriteGenres(genres: Set<String>) { this.genres = genres }
     override fun sources() = flowOf(listOf(SourceStatus("a", "Sam English Movies", "http://nas/", "Healthy", true)))
     override suspend fun setSourceLibrary(id: String, library: String?) {}
     override suspend fun homeHiding() = HomeHiding()
@@ -233,6 +236,22 @@ class TitleChoicesTest : TvTest() {
     press(Key.DirectionDown)
     press(Key.DirectionCenter)
     assertEquals(RefreshSchedule.WEEKLY, source.schedule)
+  }
+
+  @Test fun favouriteGenresArePickedInOnePanel() {
+    val source = Configured(sample)
+    openSetting(source, "Favourite genres")
+    press(Key.DirectionCenter)
+    assertEquals(setOf("Thriller"), source.genres)
+    // The panel stays open, with the focus where it was.
+    shot("settings_favourite_genres")
+    press(Key.DirectionDown)
+    press(Key.DirectionCenter)
+    assertEquals(setOf("Thriller", "Action"), source.genres)
+    press(Key.DirectionCenter)
+    assertEquals(setOf("Thriller"), source.genres)
+    back()
+    rule.onNodeWithText("Thriller").assertExists()
   }
 
   private companion object {

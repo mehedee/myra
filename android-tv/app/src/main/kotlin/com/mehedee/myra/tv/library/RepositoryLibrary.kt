@@ -145,28 +145,35 @@ class RepositoryLibrary(
   private val releaseTracks = java.util.concurrent.ConcurrentHashMap<String, ReleaseTracks>()
   private val tracksOf: (Version) -> ReleaseTracks? = { releaseTracks[it.id] }
 
-  /** One [Discovery] per library, personal data and hour; it is not thread-safe, so [ranking] guards it. */
-  private var cachedDiscovery: Triple<Catalogue, Pair<EntertainmentPersonalData, Long>, Discovery>? = null
+  /** One [Discovery] per library, personal data, favourites and hour; it is not thread-safe, so [ranking] guards it. */
+  private var cachedDiscovery: Triple<Catalogue, Triple<EntertainmentPersonalData, Long, Set<String>>, Discovery>? = null
+  private val favourites: Set<String> get() = homeFilters.value?.favourites.orEmpty()
   private val ranking = Mutex()
   @Volatile private var rankingJob: Job? = null
-  private suspend fun <T> ranked(current: Catalogue, personal: EntertainmentPersonalData, use: (Discovery) -> T): T =
+  /** Every page passes the [favourites] of [filterSettings], so that all of them score alike. */
+  private suspend fun <T> ranked(
+    current: Catalogue, personal: EntertainmentPersonalData, favourites: Set<String>, use: (Discovery) -> T,
+  ): T =
     ranking.withLock {
       rankingJob = currentCoroutineContext().job
-      val key = personal to clock() / 3_600_000
+      val key = Triple(personal, clock() / 3_600_000, favourites)
       val cached = cachedDiscovery?.takeIf { it.first === current && it.second == key }?.third
-      use(cached ?: newDiscovery(current, personal) { rankingJob?.ensureActive() }.also {
+      use(cached ?: newDiscovery(current, personal, favourites) { rankingJob?.ensureActive() }.also {
         cachedDiscovery = Triple(current, key, it)
       })
     }
 
-  private fun newDiscovery(current: Catalogue, personal: EntertainmentPersonalData, checkCancelled: () -> Unit = {}) =
-    discovery(current.index.records, personal, clock(), LocalDate.parse(HomeShelves.evening(clock(), zone())), checkCancelled)
+  private fun newDiscovery(
+    current: Catalogue, personal: EntertainmentPersonalData, favourites: Set<String>, checkCancelled: () -> Unit = {},
+  ) =
+    discovery(current.index.records, personal, favourites, clock(), LocalDate.parse(HomeShelves.evening(clock(), zone())), checkCancelled)
 
   /** Ages count from the start of the [evening], so that a title keeps one match until 5 in the morning. */
   private fun discovery(
-    records: List<TitleRecord>, personal: EntertainmentPersonalData, now: Long, evening: LocalDate, checkCancelled: () -> Unit,
+    records: List<TitleRecord>, personal: EntertainmentPersonalData, favourites: Set<String>, now: Long, evening: LocalDate,
+    checkCancelled: () -> Unit,
   ) = Discovery(
-    records, personal, now, evening.toEpochDay(), zone(),
+    records, personal, now, evening.toEpochDay(), zone(), favourites,
     scoredAt = evening.atStartOfDay(zone()).toInstant().toEpochMilli(), checkCancelled,
   )
 
@@ -487,7 +494,7 @@ class RepositoryLibrary(
           savedHome(marks, filters, evening)?.let { show(it, built = false) }
         } else {
           // Ranking a large library takes seconds, and a rebuild starts it again.
-          shown?.let { withoutStopped(it, current, marks, evening) }?.let { show(it, built = false) }
+          shown?.let { withoutStopped(it, current, marks, filters.favourites, evening) }?.let { show(it, built = false) }
           show(arrange(current, marks, weekend, filters, evening), built = true)
         }
       }
@@ -539,7 +546,9 @@ class RepositoryLibrary(
    * [shown] without the titles that left Continue Watching, or null when none did. The next started title takes
    * the hero, else the evening's pick, else the best suggestion on Home. Nothing is ranked.
    */
-  private suspend fun withoutStopped(shown: HomeSnapshot, current: Catalogue, marks: Marks, evening: String): HomeSnapshot? {
+  private suspend fun withoutStopped(
+    shown: HomeSnapshot, current: Catalogue, marks: Marks, favourites: Set<String>, evening: String,
+  ): HomeSnapshot? {
     val resumedHero = shown.hero?.takeIf { shown.eyebrow == CONTINUE_EYEBROW }
     val started = shown.rows.firstOrNull { it.id == UP_NEXT_ROW }?.ids.orEmpty() + listOfNotNull(resumedHero)
     if (started.all { it in marks.resume }) return null
@@ -558,8 +567,10 @@ class RepositoryLibrary(
       !it.isWorld && id !in turnedDown && Thumb.of(personal.thumbs?.get(id)) != Thumb.DOWN && HomeShelves.mayHeadline(it, personal, needsDetails)
     } == true
     fun suggests(row: HomeSnapshot.Row) = row.id == HomeLayout.RECOMMENDED || row.id.startsWith("${HomeLayout.RECOMMENDED}:")
+    fun isFavourite(id: String) = index.record(id)?.let { record -> KindDiscovery.genres(record).any { it in favourites } } == true
     val pick = savedHero(evening)?.takeIf(::suits)
-      ?: rows.filter(::suggests).flatMap { it.ids }.firstOrNull(::suits)?.also { saveHero(evening, it) }
+      ?: rows.filter(::suggests).flatMap { it.ids }.filter(::suits).let { it.firstOrNull(::isFavourite) ?: it.firstOrNull() }
+        ?.also { saveHero(evening, it) }
     return shown.copy(
       hero = pick, eyebrow = PICK_EYEBROW,
       rows = rows.map { if (suggests(it)) it.copy(ids = it.ids - setOfNotNull(pick)) else it }.filter { !suggests(it) || it.ids.isNotEmpty() },
@@ -584,7 +595,7 @@ class RepositoryLibrary(
     val shelves = HomeShelves(index.records, personal, filters, LocalDate.parse(evening).year)
     val context = MyraViewingContext.of(
       personal, now, zone(), seed = LocalDate.parse(evening).toEpochDay(), weekend = weekend,
-    )
+    ).copy(favourites = filters.favourites)
     // A resumed World title stays in the Continue Watching row but never becomes the Home hero.
     val resumed = watching.firstOrNull { id -> index.record(id)?.isWorld != true }
     val hero = resumed ?: tonightHero(shelves, context, evening)
@@ -682,7 +693,7 @@ class RepositoryLibrary(
   ): List<DiscoveryRow> {
     // A newer library or personal data cancels this pass.
     val job = currentCoroutineContext().job
-    val discovery = discovery(records, personal, context.now, LocalDate.parse(evening)) { job.ensureActive() }
+    val discovery = discovery(records, personal, context.favourites, context.now, LocalDate.parse(evening)) { job.ensureActive() }
     // Another release of a film that was seen or turned down is that film too.
     val seen = discovery.excludedFilms()
     val suggestible = shelves.suggestible.associateBy { it.id }
@@ -746,7 +757,7 @@ class RepositoryLibrary(
       val index = current.index
       val known = rankedKinds[kind]?.takeIf { it.index === index && it.key == key }
         ?: RankedKind(index, key, rankKind(kind, current, marks, key)).also { rankedKinds[kind] = it }
-      val now = ranked(current, marks.personal) { known.suggestions.without(it, index::record) }
+      val now = ranked(current, marks.personal, key.filters.favourites) { known.suggestions.without(it, index::record) }
       val cards = cards(now.titleIds, current, marks).associateBy { it.id }
       now.feed(kind, index.records.count { it.kind == kind.core }, cards)
     }.distinctUntilChanged().flowOn(compute)
@@ -755,8 +766,9 @@ class RepositoryLibrary(
     kindRankings++
     val evening = LocalDate.parse(key.evening)
     val context = MyraViewingContext.of(marks.personal, clock(), zone(), seed = evening.toEpochDay(), weekend = key.weekend)
+      .copy(favourites = key.filters.favourites)
     val shelves = HomeShelves(current.index.records, marks.personal, key.filters, evening.year)
-    return ranked(current, marks.personal) {
+    return ranked(current, marks.personal, key.filters.favourites) {
       KindDiscovery.build(kind.core, it, shelves, marks.personal, context, started = marks.resume.keys)
     }
   }
@@ -800,7 +812,7 @@ class RepositoryLibrary(
     val evening = LocalDate.parse(input.evening)
     val context = MyraViewingContext.of(
       personal, now, zone(), choice.mood?.let(MyraMood::fromId), evening.toEpochDay() + choice.shuffle, input.weekend,
-    )
+    ).copy(favourites = input.filters.favourites)
     val job = currentCoroutineContext().job
     return rankTonight(
       index.records, HomeShelves(index.records, personal, input.filters, evening.year), personal, context,
@@ -1082,7 +1094,7 @@ class RepositoryLibrary(
   private suspend fun similar(current: Catalogue, record: TitleRecord, personal: EntertainmentPersonalData): List<String> {
     val index = current.index
     val own = Discovery.filmKey(record)
-    val ids = ranked(current, personal) { discovery ->
+    val ids = ranked(current, personal, filterSettings.first().favourites) { discovery ->
       val turnedDown = discovery.turnedDownFilms()
       discovery.moreLikeThis(record, SIMILAR * 2) {
         val film = Discovery.filmKey(it)
@@ -1094,13 +1106,14 @@ class RepositoryLibrary(
   }
 
   override fun insight(titleId: String): Flow<TitleInsight?> =
-    combine(data.observeTitle(titleId), catalogue, marks) { stored, current, marks -> Triple(stored, current, marks) }
-      .mapLatest { (stored, current, marks) ->
+    combine(combine(data.observeTitle(titleId), catalogue, ::Pair), marks, filterSettings, ::Triple)
+      .mapLatest { (found, marks, filters) ->
+        val (stored, current) = found
         val title = stored?.title ?: return@mapLatest null
         val metadata = title.metadata
         val record = current?.index?.record(title.id)
         val (match, reason) = if (current == null || record == null) null to null
-        else ranked(current, marks.personal) {
+        else ranked(current, marks.personal, filters.favourites) {
           it.match(record) to it.reason(record).takeUnless { _ -> record.id in it.watched }
         }
         val minutes = metadata?.runtimeMinutes?.takeIf { it > 0 }
@@ -1184,12 +1197,14 @@ class RepositoryLibrary(
   }.distinctUntilChanged().flowOn(compute)
 
   override fun pick(moodId: String?, excluded: Set<String>): Flow<Pick?> =
-    combine(ready, marks, weekendDays, ::Triple).mapLatest { (current, marks, weekend) ->
+    combine(ready, marks, combine(weekendDays, filterSettings, ::Pair), ::Triple).mapLatest { (current, marks, choices) ->
+      val (weekend, filters) = choices
       val now = clock()
       // One order per day, so that "Suggest Another" is stable through an evening.
       val day = LocalDate.parse(HomeShelves.evening(now, zone())).toEpochDay()
       val seed = Random(day * 31 + moodId.hashCode()).nextLong()
       val context = MyraViewingContext.of(marks.personal, now, zone(), moodId?.let(MyraMood::fromId), seed, weekend)
+        .copy(favourites = filters.favourites)
       // Each title once, in its best release, and nothing that exists only in 3D.
       // World titles have their own page, so they are never suggested.
       // Before the best release is chosen: a film seen or turned down in any release is out.
@@ -1254,7 +1269,7 @@ class RepositoryLibrary(
   /** Ids of one browse page, in the chosen order. */
   internal fun matching(
     current: Catalogue, kind: TitleKind, filter: BrowseFilter, marks: Marks,
-    discovery: Discovery = newDiscovery(current, marks.personal),
+    discovery: Discovery = newDiscovery(current, marks.personal, favourites),
   ): List<String> = browsePass(current.index, kind, filter, marks, discovery).ids
 
   private suspend fun savedSort(kind: TitleKind) = BrowseSort.saved(data.appSetting("browse.sort.${kind.name}"))
@@ -1300,10 +1315,10 @@ class RepositoryLibrary(
   /** The page that collects this owns the work: it ends with the page, and with the filter. */
   override fun browsePage(kind: TitleKind, filter: BrowseFilter, shown: GridTitles?): Flow<BrowsePage> = flow {
     var last = shown as? Listing
-    emitAll(combine(ready, marks, ::Pair).mapLatest { (current, marks) ->
+    emitAll(combine(ready, marks, filterSettings, ::Triple).mapLatest { (current, marks, filters) ->
       rankings++
       val job = currentCoroutineContext().job
-      val found = ranked(current, marks.personal) { browsePass(current.index, kind, filter, marks, it) { job.ensureActive() } }
+      val found = ranked(current, marks.personal, filters.favourites) { browsePass(current.index, kind, filter, marks, it) { job.ensureActive() } }
       val listing = Listing(found.ids, current, marks)
       // A rebuild that changes nothing here must not reset the grid.
       BrowsePage(found.options, last?.takeIf(listing::lists) ?: listing.also { last = it })
@@ -1422,14 +1437,29 @@ class RepositoryLibrary(
       hideBelow720p = data.appSetting("home.hideLowQuality") != "false",
       // Classic films stay on Home unless the viewer hides them.
       hideBefore2000 = data.appSetting("home.hideOld") == "true",
+      favourites = data.appSetting(FAVOURITES).orEmpty().split('|').filterTo(LinkedHashSet()) { it.isNotEmpty() },
     ).also { homeFilters.value = it }
     return HomeHiding(filters.hideBelow720p, filters.hideBefore2000)
   }
 
   override suspend fun saveHomeHiding(hiding: HomeHiding) {
-    homeFilters.value = HomeFilters(hiding.below720p, hiding.before2000)
+    homeHiding()
+    homeFilters.update { it!!.copy(hideBelow720p = hiding.below720p, hideBefore2000 = hiding.before2000) }
     data.setAppSetting("home.hideLowQuality", hiding.below720p.toString())
     data.setAppSetting("home.hideOld", hiding.before2000.toString())
+  }
+
+  override suspend fun favouriteGenres(): Set<String> {
+    homeHiding()
+    return favourites
+  }
+
+  override suspend fun saveFavouriteGenres(genres: Set<String>) {
+    homeHiding()
+    data.setAppSetting(FAVOURITES, genres.joinToString("|").ifEmpty { null })
+    // Tonight's pick was made for the old choice.
+    data.setAppSetting(HERO, null)
+    homeFilters.update { it!!.copy(favourites = genres) }
   }
 
   override fun refreshSource(id: String) = data.refresh(id)
@@ -1621,6 +1651,7 @@ class RepositoryLibrary(
     /** Between two steps of the bulk pass: long enough for a waiting rebuild to start. */
     const val BULK_PAUSE = 2_000L
     const val HERO = "home.hero"
+    const val FAVOURITES = "taste.genres"
     const val CONTINUE_EYEBROW = "Continue watching"
     const val PICK_EYEBROW = "Tonight's pick"
     const val ROLLOVER_CHECK = 60_000L
