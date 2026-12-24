@@ -1018,6 +1018,9 @@ class RepositoryLibrary(
 
   // Setup
 
+  /** True when the phone setup has to add the first source: there is none, and no default server answers. */
+  suspend fun needsSetup(): Boolean = data.sources.first().isEmpty() && !data.addDefaultSources()
+
   /** Runs the setup server for as long as the flow is collected. */
   fun setupStates(): Flow<SetupUiState> = channelFlow {
     val host = data.setupHost()
