@@ -492,27 +492,36 @@ class RepositoryLibrary(
     val hero = resumed ?: tonightHero(shelves, context, evening)
 
     val preferences = personal.homeCategories ?: HomeCategoryPreferences()
-    val libraries = shelves.libraries
-    val libraryIds = HomeLayout.libraryRows(libraries)
-    val genres = HomeGenre.entries.associateBy { it.id }
+    val counts = index.categoryCounts()
+    val top250 = shelves.top250()
     val rows = ArrayList<HomeSnapshot.Row>()
     fun add(id: String, title: String, ids: List<String>, style: RowStyle = RowStyle.Poster) {
       if (ids.isNotEmpty()) rows.add(HomeSnapshot.Row(id, title, style, ids))
     }
-    val specs = arranged(HomeLayout.arrange(HomeLayout.defaults(libraries), preferences), preferences)
+    val specs = HomeLayout.arrange(HomeLayout.defaults(counts.keys, top250.isNotEmpty()), preferences)
     val discovered =
       if (!HomeLayout.isShown(preferences, HomeLayout.RECOMMENDED)) emptyList()
       else discoveryRows(index.records, shelves, personal, context, evening, hero)
         .filter { row -> subRow(row.id).let { it == null || HomeLayout.isShown(preferences, it) } }
-    // A genre of its own makes the fixed row of the same genre a repeat.
-    val suggestedGenres = discovered.filter { it.id.startsWith(GENRE_PREFIX) }
-      .mapTo(HashSet()) { HomeGenre.canonical(it.title.removeSuffix(" for You")).lowercase() }
     for (spec in specs) {
       if (!HomeLayout.isShown(preferences, spec.id)) continue
       when (spec.id) {
         // The hero is the first of them that is not World; every other one stays, World titles included.
         HomeLayout.CONTINUE -> add(UP_NEXT_ROW, spec.title, watching.filter { it != resumed }, RowStyle.Landscape)
+        // A tile for each category that Home shows, in the same order as their rows.
+        HomeLayout.BROWSE -> {
+          val kinds = specs.mapNotNull { HomeCategoryKind.fromId(it.id) }.filter { HomeLayout.isShown(preferences, it.id) }
+          val leads = shelves.leads(kinds)
+          if (leads.isNotEmpty()) {
+            rows.add(HomeSnapshot.Row(
+              spec.id, spec.title, RowStyle.Browse, leads.values.toList(),
+              tiles = leads.keys.map { it.id to counts.getValue(it) },
+            ))
+          }
+        }
         HomeLayout.NEW -> add(spec.id, spec.title, shelves.newOnServers())
+        HomeLayout.LATEST -> add(spec.id, spec.title, shelves.latest())
+        HomeLayout.TOP_250 -> add(spec.id, spec.title, top250)
         HomeLayout.TOP_RATED -> add(spec.id, spec.title, shelves.topRated())
         // Discovery's rows share the place, and the Customise Home switch, of "Recommended for You".
         HomeLayout.RECOMMENDED ->
@@ -539,10 +548,8 @@ class RepositoryLibrary(
               index.records.filter { it.id in collection.titleIDs && !it.isWorld }.map { it.id }.take(HomeShelves.ROW),
             )
           }
-        else -> {
-          val genre = genres[spec.id]
-          if (genre != null && genre.label.lowercase() in suggestedGenres) continue
-          add(spec.id, spec.title, libraryIds[spec.id]?.let { shelves.library(it) } ?: genre?.let { shelves.genre(it) }.orEmpty())
+        else -> HomeCategoryKind.fromId(spec.id)?.let {
+          add(spec.id, spec.title, shelves.category(it, pinned = spec.id in preferences.pinned))
         }
       }
     }
@@ -552,9 +559,8 @@ class RepositoryLibrary(
     wanted = (head + shelves.needingDetails(rows.flatMap { it.ids }, WANTED)).distinct()
     headWanted.value = head
     if (preferences.isShown(HomeSection.TONIGHT)) {
-      // Before the long run of library rows, so that it is found without scrolling past them.
-      val at = rows.indexOfFirst { it.id.startsWith("lib-") || it.id.startsWith("genre-") }
-      rows.add(if (at < 0) rows.size else at, HomeSnapshot.Row(MOODS_ROW, "Tonight's pick", RowStyle.Moods, emptyList()))
+      // As on the Mac, near the top: right after what is half watched.
+      rows.add(rows.indexOfFirst { it.id == UP_NEXT_ROW } + 1, HomeSnapshot.Row(MOODS_ROW, "Tonight's pick", RowStyle.Moods, emptyList()))
     }
     return HomeSnapshot(hero, if (resumed != null) CONTINUE_EYEBROW else "Tonight's pick", rows, choices, evening)
   }
@@ -588,15 +594,6 @@ class RepositoryLibrary(
     return pick
   }
 
-  /** Without an order of the viewer's own, Discovery's rows come right after Continue Watching. */
-  private fun arranged(specs: List<HomeRowSpec>, preferences: HomeCategoryPreferences): List<HomeRowSpec> {
-    if (preferences.order.isNotEmpty()) return specs
-    val suggested = specs.firstOrNull { it.id == HomeLayout.RECOMMENDED } ?: return specs
-    val rest = specs - suggested
-    val at = rest.indexOfFirst { it.id == HomeLayout.CONTINUE } + 1
-    return rest.take(at) + suggested + rest.drop(at)
-  }
-
   /** The Customise Home switch of a Discovery row other than Top Picks. */
   private fun subRow(id: String): String? = when {
     id.startsWith("because:") -> BECAUSE_SWITCH
@@ -607,15 +604,19 @@ class RepositoryLibrary(
 
   private suspend fun feed(snapshot: HomeSnapshot, current: Catalogue?, marks: Marks): HomeFeed {
     val cards = cards(snapshot.titleIds, current, marks).associateBy { it.id }
-    val libraryNames = HomeLayout.libraryRows(current?.index?.records?.flatMapTo(HashSet()) { it.libraries }.orEmpty())
     val rows = snapshot.rows.map { row ->
       if (row.style == RowStyle.Moods) UiRow(row.id, row.title, row.style, moods = pickMoods)
+      else if (row.style == RowStyle.Browse) UiRow(row.id, row.title, row.style, categories = row.ids.zip(row.tiles).mapNotNull { (lead, tile) ->
+        val card = cards[lead] ?: return@mapNotNull null
+        val kind = HomeCategoryKind.fromId(tile.first) ?: return@mapNotNull null
+        CategoryCard(kind.id, kind.displayName, kind.rule, tile.second, card.poster, card.backdrop)
+      })
       else UiRow(
         row.id, row.title, row.style,
         row.ids.mapNotNull { id -> cards[id]?.let { card -> row.notes[id]?.let { card.copy(match = it.first, reason = it.second) } ?: card } },
-        seeAll = seeAll(row.id, row.title, libraryNames),
+        seeAll = seeAll(row.id, row.title),
       )
-    }.filter { it.style == RowStyle.Moods || it.items.isNotEmpty() }
+    }.filter { it.style == RowStyle.Moods || it.items.isNotEmpty() || it.categories.isNotEmpty() }
     val hero = snapshot.hero?.let(cards::get)?.let { HeroItem(it, snapshot.eyebrow) }
     return HomeFeed(hero, if (cards.isEmpty()) emptyList() else rows)
   }
@@ -746,6 +747,7 @@ class RepositoryLibrary(
     return combine(catalogue, data.personal, hasFranchises) { current, personal, franchises ->
       val preferences = personal.homeCategories ?: HomeCategoryPreferences()
       val rows = homeRows(current, preferences, franchises)
+      val counts = current?.index?.categoryCounts().orEmpty()
       // Tonight's moods keep their place, so they can only be shown or hidden.
       val tonight = HomeChoice(
         HomeSection.TONIGHT.id, "Tonight's pick", category = false, shown = preferences.isShown(HomeSection.TONIGHT),
@@ -762,6 +764,7 @@ class RepositoryLibrary(
           canMoveUp = samePart(movable.getOrNull(index - 1)),
           canMoveDown = samePart(movable.getOrNull(index + 1)),
           pinnable = row.id !in SWITCHES,
+          count = HomeCategoryKind.fromId(row.id)?.let { counts[it] },
         )
       })
     }.distinctUntilChanged().flowOn(compute)
@@ -771,9 +774,11 @@ class RepositoryLibrary(
   private val hasFranchises: Flow<Boolean> get() = franchiseSet.map { set -> set.listed.isNotEmpty() }.distinctUntilChanged()
 
   private fun homeRows(current: Catalogue?, preferences: HomeCategoryPreferences, franchises: Boolean): List<HomeRowSpec> {
-    val libraries = current?.index?.records?.flatMapTo(HashSet()) { it.libraries }.orEmpty()
-    val defaults = HomeLayout.defaults(libraries).filter { franchises || it.id != HomeLayout.FRANCHISES }
-    return arranged(HomeLayout.arrange(defaults, preferences), preferences).flatMap { spec ->
+    val index = current?.index
+    val defaults = HomeLayout.defaults(
+      index?.categoryCounts()?.keys.orEmpty(), index?.records?.any { SourceLibraries.IMDB in it.libraries } == true,
+    ).filter { franchises || it.id != HomeLayout.FRANCHISES }
+    return HomeLayout.arrange(defaults, preferences).flatMap { spec ->
       if (spec.id != HomeLayout.RECOMMENDED) listOf(spec) else listOf(
         spec, HomeRowSpec(BECAUSE_SWITCH, "Because you watched"), HomeRowSpec(GENRES_SWITCH, "Genres for you"),
         HomeRowSpec(SHORT_SWITCH, "Short on Time"),
@@ -982,6 +987,13 @@ class RepositoryLibrary(
 
   private fun kindOf(kind: TitleKind) = if (kind == TitleKind.Movie) Kind.MOVIE else Kind.SERIES
 
+  override fun categories(kind: TitleKind): Flow<List<CategoryChip>> = ready.map { current ->
+    val wanted = kindOf(kind)
+    val unknown = current.index.records.count { it.kind == wanted && it.categories.primary == null }
+    current.index.categoryCounts(wanted).map { (category, count) -> CategoryChip(category.id, category.displayName, count) } +
+      listOfNotNull(CategoryChip(HomeCategoryKind.LANGUAGE_UNKNOWN, "Language unknown", unknown).takeIf { unknown > 0 })
+  }.distinctUntilChanged().flowOn(compute)
+
   override fun worlds(): Flow<List<WorldLanguage>> = ready.map { current ->
     var present = 0
     for (record in current.index.records) {
@@ -1041,19 +1053,21 @@ class RepositoryLibrary(
       sources = chosen(Facet.Source),
     )
     fun TitleRecord.has(name: String) = traits.genres.any { HomeGenre.canonical(it) == name }
+    val shelf = filter.shelf?.let(HomeCategoryKind::fromId)
     var found = current.index.filtered(marks.personal, HomeFilter(selection = selection)).asSequence()
       // An unselected kind filter returns everything, so the kind is checked here too.
       .filter { both || it.kind == kindOf(kind) }
       .filter { world == null || WorldLanguage.has(it.worldMask, world) }
+      .filter {
+        when (filter.shelf) {
+          null -> true
+          HomeCategoryKind.LANGUAGE_UNKNOWN -> it.categories.primary == null
+          else -> shelf != null && shelf in it.categories
+        }
+      }
       .filter { chosenLibraries.isEmpty() || it.libraries.any(chosenLibraries::contains) }
       .filter { chosenGenres.isEmpty() || chosenGenres.any(it::has) }
-      .filter {
-        when (filter.category) {
-          "All" -> true
-          "Other Languages" -> it.traits.language.let { code -> code != null && code != "en" }
-          else -> it.has(filter.category)
-        }
-      }.toList()
+      .filter { filter.category == "All" || it.has(filter.category) }.toList()
     found = discovery.filtered(
       DiscoveryFilter(
         runtimeMin = filter.runtime?.min, runtimeMax = filter.runtime?.max,

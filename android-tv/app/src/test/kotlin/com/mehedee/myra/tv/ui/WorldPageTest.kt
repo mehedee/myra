@@ -43,15 +43,15 @@ class WorldPageTest : TvTest() {
     assertFalse(com.mehedee.myra.tv.ui.pages.showLibraryRow(WorldLanguage.HINDI, listOf("All")))
     assertFalse(com.mehedee.myra.tv.ui.pages.showLibraryRow(WorldLanguage.HINDI, listOf("All", "Hindi")))
     assertTrue(com.mehedee.myra.tv.ui.pages.showLibraryRow(WorldLanguage.HINDI, listOf("All", "Hindi", "IMDb Top 250")))
-    // Movies and Series keep the row whatever it holds.
-    assertTrue(com.mehedee.myra.tv.ui.pages.showLibraryRow(null, listOf("All")))
+    // Movies and Series have categories in its place.
+    assertFalse(com.mehedee.myra.tv.ui.pages.showLibraryRow(null, listOf("All")))
   }
 
   @Test fun aWorldTabListsOnlyTheLibrariesOfItsTitles() {
     openWorld()
     press(Key.DirectionRight)
     assertFocused("tab:SOUTH_INDIAN")
-    // Each sample tab holds one library, so its row is gone; Movies keeps its row.
+    // Each sample tab holds one library, so its row is gone.
     rule.onNodeWithTag("library:All").assertDoesNotExist()
     rule.onNodeWithTag("library:English").assertDoesNotExist()
   }

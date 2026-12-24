@@ -17,6 +17,7 @@ import androidx.paging.cachedIn
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
 import androidx.tv.material3.Text
+import com.mehedee.myra.tv.core.home.HomeCategoryKind
 import com.mehedee.myra.tv.core.home.WorldLanguage
 import com.mehedee.myra.tv.ui.components.*
 import com.mehedee.myra.tv.ui.model.*
@@ -106,7 +107,7 @@ internal fun BrowseContent(
     if (shell.menu != null) shell.close(false, scope)
   }
   /** Everything off, in the same order. */
-  fun cleared() = filter.cleared()
+  fun cleared() = filter.cleared().copy(shelf = preset?.shelf)
   fun order(next: BrowseFilter) {
     apply(next)
     if (world == null && preset == null) scope.launch { shell.source.saveBrowseSort(kind, next.sort, next.reverse) }
@@ -167,7 +168,11 @@ internal fun BrowseContent(
     }
     shell.showMenu(panel(0))
   }
-  val categories = listOf("All") + options[Facet.Genre].orEmpty() + listOf("Other Languages").filter { world == null }
+  val categories = listOf("All") + options[Facet.Genre].orEmpty()
+  // Movies and Series start with the library's categories. A page of one Home row has its own set of titles.
+  val shelves = if (world != null || preset != null) emptyList()
+    else (rememberLoad("shelves:${kind.name}") { shell.source.categories(kind) }.first as? Load.Ready)?.value.orEmpty()
+  val category = preset?.shelf?.let(HomeCategoryKind::fromId)
   val libraries = listOf("All") + options[Facet.Library].orEmpty()
   val chosenLibraries = filter.values[Facet.Library].orEmpty()
   Column(Modifier.fillMaxSize().padding(top = 32.dp, bottom = Layout.safeY)) {
@@ -177,7 +182,7 @@ internal fun BrowseContent(
         count?.let { "$it ${if (it == 1) "title" else "titles"}" }.orEmpty(),
         Modifier.padding(start = 12.dp).weight(1f).testTag("count"), style = MyraType.label, color = MyraColors.text2,
       )
-      if (filter.filtered) {
+      if (filter.filtered || filter.shelf != preset?.shelf) {
         PillButton("Clear filters", {
           apply(cleared())
           memory.key = initialFocus
@@ -185,10 +190,15 @@ internal fun BrowseContent(
         }, Modifier.remembersFocus(memory, "clear").testTag("clear"))
         Spacer(Modifier.width(9.dp))
       }
+      if (category != null) PinButton(category, memory)
       PillButton("Sort: ${filter.sort.label}", ::sorts, Modifier.remembersFocus(memory, "sort").testTag("sort"))
       Spacer(Modifier.width(9.dp))
       PillButton("Filters", ::filters, Modifier.remembersFocus(memory, "filters").testTag("filters"), MyraIcons.settings)
     }
+    if (category != null) Text(
+      category.rule, Modifier.padding(start = Layout.contentStart, top = 6.dp, bottom = 9.dp).widthIn(max = 640.dp),
+      style = MyraType.detail, color = MyraColors.text3, maxLines = 2, overflow = TextOverflow.Ellipsis,
+    )
     if (tabs != null) ChipRow(Modifier.padding(top = 9.dp)) { tabs(memory) }
     // A World tab lists only the libraries its own titles are in, and no row for one library or none.
     if (showLibraryRow(world, libraries)) ChipRow(Modifier.padding(top = 9.dp)) {
@@ -200,10 +210,18 @@ internal fun BrowseContent(
         }, Modifier.leftOpensRail(library == "All").remembersFocus(memory, key).testTag(key))
       }
     }
+    if (shelves.size > 1) ChipRow(Modifier.padding(top = 9.dp)) {
+      (listOf<CategoryChip?>(null) + shelves).forEach { chip ->
+        val key = "shelf:${chip?.id ?: "all"}"
+        Chip(chip?.let { "${it.name}  ${"%,d".format(it.count)}" } ?: "All", filter.shelf == chip?.id, {
+          apply(filter.copy(shelf = chip?.id))
+        }, Modifier.leftOpensRail(chip == null).remembersFocus(memory, key).testTag(key))
+      }
+    }
     ChipRow {
       categories.forEach { category ->
-        Chip(category, filter.category == category, {
-          apply(if (category == "All") cleared() else filter.copy(category = category))
+        Chip(if (category == "All") "All genres" else category, filter.category == category, {
+          apply(filter.copy(category = category))
         }, Modifier.leftOpensRail(category == "All").remembersFocus(memory, category).testTag("category:$category"))
       }
     }
@@ -235,7 +253,7 @@ internal fun BrowseContent(
   }
   LaunchedEffect(refresh, cards.itemCount) {
     if (refresh is LoadState.NotLoading && memory.key !in categories && memory.key != "filters" &&
-      memory.key != "sort" && memory.key != "clear" && !memory.key.startsWith("library:") && !memory.key.startsWith("tab:") &&
+      memory.key != "sort" && memory.key != "clear" && !memory.key.startsWith("library:") && !memory.key.startsWith("shelf:") && memory.key != "pin" && !memory.key.startsWith("tab:") &&
       shell.menu == null && cards.itemSnapshotList.items.none { it.id == memory.key }) {
       memory.key = cards.itemSnapshotList.items.firstOrNull()?.id ?: "All"
       memory.restore()
@@ -244,8 +262,22 @@ internal fun BrowseContent(
   PageFocus(memory)
 }
 
-/** [libraries] begins with "All". A World tab needs two or more real libraries to filter by. */
-internal fun showLibraryRow(world: WorldLanguage?, libraries: List<String>): Boolean = world == null || libraries.size > 2
+/** [libraries] begins with "All". A World tab needs two or more real libraries to filter by; other pages have categories. */
+internal fun showLibraryRow(world: WorldLanguage?, libraries: List<String>): Boolean = world != null && libraries.size > 2
+
+/** Pins the category of this page to the top of Home, or takes it off again. */
+@Composable
+private fun PinButton(category: HomeCategoryKind, memory: FocusMemory) {
+  val source = LocalShell.current.source as? HomeCustomiser ?: return
+  val scope = rememberCoroutineScope()
+  val choices = (rememberLoad("homeChoices") { source.homeChoices() }.first as? Load.Ready)?.value ?: return
+  val pinned = choices.categories.firstOrNull { it.id == category.id }?.pinned ?: return
+  PillButton(
+    if (pinned) "Unpin from Home" else "Pin to Home", { scope.launch { source.setHomePinned(category.id, !pinned) } },
+    Modifier.remembersFocus(memory, "pin").testTag("pin"),
+  )
+  Spacer(Modifier.width(9.dp))
+}
 
 @Composable
 internal fun ChipRow(modifier: Modifier = Modifier, chips: @Composable () -> Unit) {

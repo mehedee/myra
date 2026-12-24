@@ -97,4 +97,6 @@ internal fun CustomiseHomeScreen() {
 }
 
 private fun state(choice: HomeChoice) =
-  listOfNotNull("Pinned".takeIf { choice.pinned }, if (choice.shown) "Shown" else "Hidden").joinToString(" · ")
+  listOfNotNull(
+    choice.count?.let { if (it == 1) "1 title" else "%,d titles".format(it) }, "Pinned".takeIf { choice.pinned }, if (choice.shown) "Shown" else "Hidden",
+  ).joinToString(" · ")

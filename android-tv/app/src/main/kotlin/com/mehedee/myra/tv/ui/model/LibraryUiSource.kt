@@ -58,6 +58,9 @@ interface LibraryUiSource {
   /** The options of a browse page. With [world], those of its films and series together; [kind] is ignored. */
   fun facets(kind: TitleKind, world: WorldLanguage? = null): Flow<Map<Facet, List<String>>>
 
+  /** The categories of the Movies or Series page, with how many titles each has. */
+  fun categories(kind: TitleKind): Flow<List<CategoryChip>> = flowOf(emptyList())
+
   /** The World languages that have a title, in tab order. Empty when the servers have none. */
   fun worlds(): Flow<List<WorldLanguage>> = flowOf(emptyList())
   fun browse(kind: TitleKind, filter: BrowseFilter): Flow<PagingData<TitleCard>>
@@ -147,6 +150,8 @@ data class HomeChoice(
   val canMoveDown: Boolean = false,
   /** False for a switch that has no place of its own. */
   val pinnable: Boolean = true,
+  /** How many titles a category has; null for any other row. */
+  val count: Int? = null,
 )
 
 data class HomeChoices(val sections: List<HomeChoice>, val categories: List<HomeChoice>)

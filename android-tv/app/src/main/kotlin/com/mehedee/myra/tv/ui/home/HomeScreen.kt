@@ -72,6 +72,10 @@ import com.mehedee.myra.tv.ui.model.HeroItem
 import com.mehedee.myra.tv.ui.model.HomeFeed
 import com.mehedee.myra.tv.ui.model.HomeRow
 import com.mehedee.myra.tv.ui.model.RowStyle
+import com.mehedee.myra.tv.library.categoryPage
+import com.mehedee.myra.tv.ui.components.CategoryTile
+import com.mehedee.myra.tv.ui.components.titles
+import com.mehedee.myra.tv.ui.model.CategoryCard
 import com.mehedee.myra.tv.ui.model.TitleCard
 import com.mehedee.myra.tv.ui.shell.FocusMemory
 import com.mehedee.myra.tv.ui.shell.leftOpensRail
@@ -119,6 +123,7 @@ private const val DETAIL_DELAY = 600L
 private fun HomeRow.keys(): List<String> = when (style) {
   RowStyle.Moods -> moods.map { cardKey(id, it.id) }
   RowStyle.Franchises -> franchises.map { cardKey(id, it.id) } + cardKey(id, SEE_ALL)
+  RowStyle.Browse -> categories.map { cardKey(id, it.id) }
   else -> items.map { cardKey(id, it.id) } + listOfNotNull(seeAll?.let { cardKey(id, SEE_ALL) })
 }
 
@@ -199,6 +204,12 @@ private fun HomeContent(feed: HomeFeed) {
     }
   }
 
+  val categoryCards = remember(feed) {
+    buildMap { feed.rows.forEach { row -> row.categories.forEach { put(cardKey(row.id, it.id), it) } } }
+  }
+  val currentCategories by rememberUpdatedState(categoryCards)
+  val categoryPreview = remember(memory) { derivedStateOf { currentCategories[memory.key] } }
+
   // Focus is never lost: when the focused card leaves its row, move to a neighbour.
   val order = remember(memory) { HashMap<String, List<String>>() }
   // The last focused key of each row, for a Home without a hero.
@@ -267,10 +278,10 @@ private fun HomeContent(feed: HomeFeed) {
   }
   val settledInsight by remember(settled) { settled?.let(shell.source::insight) ?: flowOf(null) }.collectAsStateWithLifecycle(null)
   Box(Modifier.fillMaxSize()) {
-    HomeBackdrop(feed.hero, inRows, preview, franchisePreview)
+    HomeBackdrop(feed.hero, inRows, preview, franchisePreview, categoryPreview)
     Column(Modifier.fillMaxSize()) {
       Header(
-        feed.hero, memory, inRows, preview, franchisePreview, heroFraction, heroInsight,
+        feed.hero, memory, inRows, preview, franchisePreview, categoryPreview, heroFraction, heroInsight,
         { card -> settledInsight?.takeIf { it.id == card.id && settled == card.id } },
       )
       Pivot(rowTitleHeight) {
@@ -294,9 +305,10 @@ private fun HomeBackdrop(
   inRows: androidx.compose.runtime.State<Boolean>,
   preview: androidx.compose.runtime.State<TitleCard?>,
   franchise: androidx.compose.runtime.State<FranchiseCard?>,
+  category: androidx.compose.runtime.State<CategoryCard?>,
 ) {
   HeroBackdrop(
-    (if (inRows.value) franchise.value?.art ?: preview.value?.backdrop else hero?.card?.backdrop),
+    (if (inRows.value) category.value?.backdrop ?: franchise.value?.art ?: preview.value?.backdrop else hero?.card?.backdrop),
     compact = inRows.value,
   )
 }
@@ -308,6 +320,7 @@ private fun Header(
   inRows: androidx.compose.runtime.State<Boolean>,
   preview: androidx.compose.runtime.State<TitleCard?>,
   franchise: androidx.compose.runtime.State<FranchiseCard?>,
+  category: androidx.compose.runtime.State<CategoryCard?>,
   fraction: androidx.compose.runtime.State<Float>,
   insight: TitleInsight?,
   focusedInsight: (TitleCard) -> TitleInsight?,
@@ -345,7 +358,9 @@ private fun Header(
     }
     if (inRows.value) {
       val focused = franchise.value
-      if (focused != null) Column(Modifier.padding(bottom = 13.dp).testTag("franchise:header")) { FranchiseSummary(focused) }
+      val group = category.value
+      if (group != null) Column(Modifier.padding(bottom = 13.dp).testTag("category:header")) { CategorySummary(group) }
+      else if (focused != null) Column(Modifier.padding(bottom = 13.dp).testTag("franchise:header")) { FranchiseSummary(focused) }
       else preview.value?.let { Column(Modifier.padding(bottom = 13.dp)) { Summary(it, compact = true, focusedInsight(it)) } }
     }
   }
@@ -398,6 +413,16 @@ private fun Labelled(label: String?, content: @Composable () -> Unit) {
     Text(label, style = MyraType.section, color = MyraColors.section)
     content()
   }
+}
+
+/** The header over a focused category tile: its name, its size and how titles join it. */
+@Composable
+private fun CategorySummary(card: CategoryCard) {
+  Text(titles(card.count).uppercase(), style = MyraType.section, color = MyraColors.currentIcon, maxLines = 1)
+  Spacer(Modifier.height(4.dp))
+  Text(card.name, Modifier.widthIn(max = 580.dp), style = MyraType.headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+  Spacer(Modifier.height(7.dp))
+  Text(card.rule, Modifier.widthIn(max = 480.dp), style = MyraType.label, color = MyraColors.body, maxLines = 3, overflow = TextOverflow.Ellipsis)
 }
 
 /** The header over a focused franchise card: what it is, how far along, and what plays next. */
@@ -509,9 +534,9 @@ private fun RowSection(row: HomeRow, page: FocusMemory) {
           }
           .focusGroup(),
         // Posters grow 6% upward, so they need the room above; tiles only draw the ring.
-        contentPadding = PaddingValues(start = Layout.contentStart, end = Layout.ringSpace * 2, top = when (row.style) { RowStyle.Landscape -> 6.5.dp; RowStyle.Franchises -> 14.dp; else -> 16.dp }, bottom = 6.dp),
+        contentPadding = PaddingValues(start = Layout.contentStart, end = Layout.ringSpace * 2, top = when (row.style) { RowStyle.Landscape, RowStyle.Browse -> 6.5.dp; RowStyle.Franchises -> 14.dp; else -> 16.dp }, bottom = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(when (row.style) {
-          RowStyle.Landscape -> 12.dp
+          RowStyle.Landscape, RowStyle.Browse -> 12.dp
           RowStyle.Poster, RowStyle.Franchises -> 16.dp
           RowStyle.Moods -> 7.dp
         }),
@@ -526,6 +551,14 @@ private fun RowSection(row: HomeRow, page: FocusMemory) {
               onClick = { shell.showPick(mood.id) },
               modifier = Modifier.leftOpensRail(index == 0).remembersFocus(page, key).remembersFocus(inRow, key)
                 .testTag(tag),
+            )
+          }
+        } else if (row.style == RowStyle.Browse) {
+          itemsIndexed(row.categories, key = { _, card -> card.id }) { index, card ->
+            val key = cardKey(row.id, card.id)
+            CategoryTile(
+              card, { shell.showBrowse(categoryPage(card.id, card.name)) },
+              Modifier.leftOpensRail(index == 0).remembersFocus(page, key).remembersFocus(inRow, key).testTag(cardTag(row.id, card.id)),
             )
           }
         } else if (row.style == RowStyle.Franchises) {

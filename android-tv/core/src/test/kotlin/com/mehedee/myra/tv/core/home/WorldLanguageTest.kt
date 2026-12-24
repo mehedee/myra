@@ -110,18 +110,18 @@ class WorldHomeTest {
       put("heroWithoutDetails", listOfNotNull(shelves.heroWithoutDetails(context)))
       put("details", shelves.needingDetails(emptyList(), 100))
       put("visible", shelves.visibleOf(all.map { it.id }))
-      for (library in SourceLibraries.known + "Sam English Movies") put("library:$library", shelves.library(library))
-      for (genre in HomeGenre.entries) put("genre:${genre.label}", shelves.genre(genre))
+      put("latest", shelves.latest(Int.MAX_VALUE))
+      put("top250", shelves.top250())
+      for (kind in HomeCategoryKind.entries.filterNot { it.isWorld }) put(kind.id, shelves.category(kind, pinned = true))
+      put("leads", shelves.leads(HomeCategoryKind.entries.filterNot { it.isWorld }).values.toList())
     }
     for ((row, ids) in rows) assertTrue("$row: ${ids.filter { it in worldIds }}", ids.none { it in worldIds })
     assertTrue(rows.getValue("new").size == english.size)
   }
 
   @Test fun worldLibrariesHaveNoHomeRow() {
-    val shelves = shelves()
-    assertEquals(listOf("English 1080p"), shelves.libraries)
-    assertTrue(HomeLayout.defaults(SourceLibraries.known).none { it.title in WorldLanguage.libraries })
-    assertEquals(listOf("English 1080p", "Animation", "IMDb Top 250"), HomeLayout.defaults(SourceLibraries.known).filter { it.id.startsWith("lib-") }.map { it.title })
+    val rows = HomeLayout.defaults(HomeCategoryKind.entries, hasTop250 = true)
+    assertEquals(listOf("IMDb Top 250"), rows.filter { it.id.startsWith("lib-") }.map { it.title })
   }
 
   @Test fun theHeroIsNeverAWorldTitleEvenWhenOnlyWorldTitlesExist() {
@@ -147,7 +147,6 @@ class WorldHomeTest {
     )
     val shelves = shelves(records = english + copy("Sam English Movies", "Bahubali") + copy("Hindi Movies", "Bahubali 2015"))
     assertTrue(shelves.newOnServers(Int.MAX_VALUE).none { it.startsWith("movie|bahubali") })
-    assertEquals(listOf("English 1080p"), shelves.libraries)
   }
 
   @Test fun savedChoicesThatMentionRemovedRowsStillArrange() {
@@ -155,10 +154,10 @@ class WorldHomeTest {
       order = listOf("lib-hindi", HomeLayout.NEW, "lib-korean", "lib-english-1080p"),
       hidden = setOf("lib-bangla"), pinned = setOf("lib-south-indian"),
     )
-    val rows = HomeLayout.arrange(HomeLayout.defaults(listOf("English 1080p", "Hindi", "Korean")), old)
+    val rows = HomeLayout.arrange(HomeLayout.defaults(listOf(HomeCategoryKind.ENGLISH_MOVIES)), old)
     val ids = rows.map { it.id }
     assertTrue(ids.none { it == "lib-hindi" || it == "lib-korean" || it == "lib-south-indian" || it == "lib-bangla" })
-    assertTrue("lib-english-1080p" in ids)
+    assertTrue("english-movies" in ids)
     assertEquals(ids.distinct(), ids)
     // A stored order that names them stays valid when moving what is left.
     val moved = HomeLayout.moving(old, HomeLayout.NEW, 0, ids)

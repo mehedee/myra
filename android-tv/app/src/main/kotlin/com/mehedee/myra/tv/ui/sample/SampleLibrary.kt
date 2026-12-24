@@ -2,7 +2,13 @@ package com.mehedee.myra.tv.ui.sample
 
 import androidx.paging.*
 import com.mehedee.myra.tv.R
+import com.mehedee.myra.tv.core.home.HomeCategoryKind
+import com.mehedee.myra.tv.core.home.HomeCategoryRules
 import com.mehedee.myra.tv.core.home.WorldLanguage
+import com.mehedee.myra.tv.core.home.isWorld
+import com.mehedee.myra.tv.library.categoryPage
+import com.mehedee.myra.tv.ui.model.CategoryCard
+import com.mehedee.myra.tv.ui.model.CategoryChip
 import com.mehedee.myra.tv.ui.model.Art
 import com.mehedee.myra.tv.ui.model.BrowseFilter
 import com.mehedee.myra.tv.ui.model.EpisodeItem
@@ -188,6 +194,29 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
     else -> null
   }
 
+  /** The Home categories of a title, as the real classifier would file it. */
+  private fun shelvesOf(card: TitleCard): Set<HomeCategoryKind> = buildSet {
+    val library = library(card)
+    add(
+      when {
+        card.language == "Japanese" -> HomeCategoryKind.ANIME
+        card.kind == TitleKind.Series -> if (library == "Korean") HomeCategoryKind.KOREAN_SERIES else HomeCategoryKind.TV_SERIES
+        library == "Hindi" -> HomeCategoryKind.HINDI_MOVIES
+        card.language != "English" -> HomeCategoryKind.OTHER_LANGUAGES
+        else -> HomeCategoryKind.ENGLISH_MOVIES
+      }
+    )
+    if (card.genre == "Documentary") add(HomeCategoryKind.DOCUMENTARIES)
+    if (library == "Animation") add(HomeCategoryKind.KIDS_AND_FAMILY)
+  }
+
+  private fun BrowseFilter.holds(card: TitleCard) =
+    (shelf == null || shelvesOf(card).any { it.id == shelf }) && (category == "All" || card.genre == category)
+
+  override fun categories(kind: TitleKind) = flowOf(HomeCategoryKind.entries.mapNotNull { category ->
+    catalogue.count { it.kind == kind && category in shelvesOf(it) }.takeIf { it > 0 }?.let { CategoryChip(category.id, category.displayName, it) }
+  })
+
   private fun episodeId(titleId: String, season: Int, episode: Int) = "$titleId#s${season}e$episode"
 
   /** Fixed in-progress state: (title, progress, minutes left, episode). */
@@ -239,25 +268,29 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
       .filter { worldOf(it) == null }
     fun posters(id: String, title: String, list: List<TitleCard>) =
       HomeRow(id, title, RowStyle.Poster, cards(list.filter { worldOf(it) == null }))
-    // The order of the real Home: what is new and well rated, then each library, then genres.
+    val kinds = HomeCategoryKind.entries.filter { kind -> !kind.isWorld && catalogue.any { kind in shelvesOf(it) } }
+    // The order of the real Home: Tonight, the category tiles, suggestions and lists, then each category.
     val rows = listOf(
       HomeRow("upnext", "Continue Watching", RowStyle.Landscape, upNext.drop(1)),
-      posters("recent", "New on your servers", recommended),
-      posters("topRated", "Top rated", catalogue.filter { (it.score?.toDoubleOrNull() ?: 0.0) >= 7.5 } + series.drop(3).take(6)),
       HomeRow("moods", "Tonight's pick", RowStyle.Moods, moods = pickMoods.map { it.copy(selected = it.id == s.mood) }),
-    ) + libraryNames.filter { name -> films.any { library(it) == name && worldOf(it) == null } }.map { name ->
-      posters("lib-${name.lowercase().replace(' ', '-')}", name, films.filter { library(it) == name }.take(20))
-    } + listOf("Action", "Thriller", "Comedy", "Drama", "Sci-Fi").map { genre ->
-      val label = if (genre == "Sci-Fi") "Science Fiction" else genre
-      posters("genre-${label.lowercase().replace(' ', '-')}", label, films.filter { it.genre == genre }.take(20))
-    } + listOf(
-      posters("recommended", "Recommended for You", recommended),
+      HomeRow("browse", "Browse", RowStyle.Browse, categories = kinds.mapIndexed { i, kind ->
+        val members = catalogue.filter { kind in shelvesOf(it) }
+        val lead = members[i % members.size]
+        CategoryCard(kind.id, kind.displayName, kind.rule, members.size, lead.poster, lead.backdrop)
+      }),
+      posters("recommended", "Recommended for You", recommended.drop(1)),
+      posters("recent", "New on your servers", recommended),
       HomeRow("watchlist", "Watchlist", RowStyle.Poster, s.watchlist.map { s.decorate(byId.getValue(it)) }),
-    )
+      posters("topRated", "Top rated", catalogue.filter { (it.score?.toDoubleOrNull() ?: 0.0) >= 7.5 } + series.drop(3).take(6)),
+      posters("lib-imdb-top-250", "IMDb Top 250", films.filter { library(it) == "IMDb Top 250" }),
+      posters("latest", "Latest Releases", catalogue.sortedByDescending { it.year }.take(20)),
+    ) + kinds.filter { kind -> catalogue.count { kind in shelvesOf(it) } >= HomeCategoryRules.MINIMUM_TITLE_COUNT }.map { kind ->
+      posters(kind.id, kind.displayName, catalogue.filter { kind in shelvesOf(it) }.take(20)).copy(seeAll = categoryPage(kind.id, kind.displayName))
+    }
     val hero = (upNext.firstOrNull() ?: s.decorate(recommended.first())).let {
       HeroItem(it, if (it.resume != null) "Continue watching" else "Tonight's pick")
     }
-    HomeFeed(hero, rows.filter { it.style == RowStyle.Moods || it.items.isNotEmpty() })
+    HomeFeed(hero, rows.filter { it.style == RowStyle.Moods || it.items.isNotEmpty() || it.categories.isNotEmpty() })
   }
 
   override fun title(titleId: String): Flow<TitleDetail?> = state.map { s ->
@@ -532,7 +565,7 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
   override fun browseCount(kind: TitleKind, filter: BrowseFilter): Flow<Int?> = state.map { s ->
     catalogue.count { (if (filter.world == null) filter.allKinds || it.kind == kind else worldOf(it) == filter.world) &&
       (!filter.unwatchedOnly || it.id !in s.watched) && filter.values.all { (facet, value) -> it.value(facet) in value } &&
-      (filter.category == "All" || filter.category == "Other Languages" && it.language != "English" || it.genre == filter.category) }
+      filter.holds(it) }
   }
 
   @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -547,11 +580,7 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
           val results = catalogue.asSequence().filter { card ->
             (if (filter.world == null) filter.allKinds || card.kind == kind else worldOf(card) == filter.world) && (!filter.unwatchedOnly || card.id !in s.watched) &&
               filter.values.all { (facet, value) -> card.value(facet) in value } &&
-              when (filter.category) {
-                "All" -> true
-                "Other Languages" -> card.language != "English"
-                else -> card.genre == filter.category
-              }
+              filter.holds(card)
           }.drop(start).take(count + 1).map { s.decorate(it) }.toList()
           return LoadResult.Page(
             results.take(count),

@@ -41,6 +41,9 @@ enum class HomeCategoryKind(val id: String, val displayName: String, val rule: S
   val isPrimaryShelf: Boolean get() = this != DOCUMENTARIES && this != KIDS_AND_FAMILY
 
   companion object {
+    /** The id of the Movies chip for titles that no evidence gives a language. */
+    const val LANGUAGE_UNKNOWN = "language-unknown"
+
     fun fromId(id: String): HomeCategoryKind? = entries.firstOrNull { it.id == id }
   }
 }
@@ -51,6 +54,16 @@ object HomeCategoryRules {
   /** A category gets a Browse tile and its own page from the first title. */
   const val MINIMUM_BROWSE_COUNT = 1
 }
+
+/**
+ * A category of titles that have the World page. Home leaves it out until the viewer pins it, while
+ * Movies and Series always offer it.
+ */
+val HomeCategoryKind.isWorld: Boolean
+  get() = this == HomeCategoryKind.HINDI_MOVIES || this == HomeCategoryKind.KOREAN_SERIES
+
+/** All the shelves a title is on: its language or type shelf and its genre shelves. */
+operator fun HomeCategoryAssignment.contains(kind: HomeCategoryKind): Boolean = primary == kind || kind in genreShelves
 
 /** An automatic shelf. [titleIds] are ordered rating first, then name, then id. */
 data class HomeCategory(val kind: HomeCategoryKind, val titleIds: List<String>) {

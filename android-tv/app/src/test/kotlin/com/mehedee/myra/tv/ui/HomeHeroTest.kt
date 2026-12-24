@@ -59,14 +59,14 @@ class HomeHeroTest : TvTest() {
 
   @Test fun theFocusedPosterIsRingedAndItsRowStaysPut() {
     launch()
-    press(Key.DirectionDown, 2)
+    press(Key.DirectionDown, 5)
     assertFocused(orbit)
     shot("home_card_focus")
   }
 
   @Test fun onlyTitlesWithTwoAudioLanguagesShowABadge() {
     launch()
-    press(Key.DirectionDown, 2)
+    press(Key.DirectionDown, 5)
     // The Last Orbit is English and Hindi.
     rule.onNodeWithTag(orbit).assertIsFocused()
     rule.onAllNodesWithText("English · Hindi").assertCountEquals(1)
@@ -76,7 +76,7 @@ class HomeHeroTest : TvTest() {
 
   @Test fun theTitlePageNamesTheLanguagesAndWhatPlays() {
     launch()
-    press(Key.DirectionDown, 2)
+    press(Key.DirectionDown, 5)
     press(Key.DirectionCenter)
     assertFocused("btn:play")
     rule.onNodeWithTag("languages").assertExists()
@@ -89,7 +89,7 @@ class HomeHeroTest : TvTest() {
 
   @Test fun noTrailerLinkMeansNoTrailerButton() {
     launch(withoutTrailer())
-    press(Key.DirectionDown, 2)
+    press(Key.DirectionDown, 5)
     press(Key.DirectionCenter)
     assertFocused("btn:play")
     rule.onNodeWithText("Trailer").assertDoesNotExist()
@@ -100,7 +100,7 @@ class HomeHeroTest : TvTest() {
 
   @Test fun aTrailerLinkShowsTheButton() {
     launch()
-    press(Key.DirectionDown, 2)
+    press(Key.DirectionDown, 5)
     press(Key.DirectionCenter)
     rule.onNodeWithText("Trailer").assertExists()
   }

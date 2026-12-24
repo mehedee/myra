@@ -131,6 +131,22 @@ class HomeCatalogueIndex(source: Iterable<TitleRecord>) {
     )
   }
 
+  /** How many titles each category has, of one kind or of both. Categories without one are left out. */
+  fun categoryCounts(kind: Kind? = null): Map<HomeCategoryKind, Int> = counts.getValue(kind)
+
+  private val counts: Map<Kind?, Map<HomeCategoryKind, Int>> by lazy {
+    fun count(kind: Kind?): Map<HomeCategoryKind, Int> {
+      val found = IntArray(HomeCategoryKind.entries.size)
+      for (record in records) {
+        if (kind != null && record.kind != kind) continue
+        record.categories.primary?.let { found[it.ordinal]++ }
+        for (shelf in record.categories.genreShelves) found[shelf.ordinal]++
+      }
+      return HomeCategoryKind.entries.filter { found[it.ordinal] > 0 }.associateWith { found[it.ordinal] }
+    }
+    (Kind.entries + null).associateWith(::count)
+  }
+
   /** Shelves at least [HomeCategoryRules.MINIMUM_TITLE_COUNT] strong. */
   val categories: List<HomeCategory> get() = browseCategories.filter { it.count >= HomeCategoryRules.MINIMUM_TITLE_COUNT }
 

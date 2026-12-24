@@ -1,5 +1,17 @@
 # Myra TV changelog
 
+## Unreleased
+
+Home and Movies use the same categories as Myra for Mac, in place of one row per server library.
+
+- Home has a Browse row with a tile for each category: English Movies, Anime, Other Languages, TV Series, Documentaries, and Kids and Family. A tile opens a page with every title of the category, how titles join it, and Pin to Home.
+- A category with 8 titles or more also has a row on Home. One that you pin has a row whatever its size.
+- Hindi Movies and Korean Series stay off Home, as before. Pin one, or show it in Customise Home, to put it there. The World page is unchanged.
+- The order of Home follows the Mac: Continue Watching, Tonight's pick, Browse, New Episodes, recommendations, New on your servers, Franchises, Watchlist, Top rated, IMDb Top 250, Latest Releases, collections, then the categories. An order, pin or hidden category from a Mac export applies here too.
+- The rows for each server and the seven fixed genre rows are gone from Home. The server libraries are under Filters, Library in Movies and Series.
+- Movies and Series start with category chips and their counts. "Language unknown" lists the films that nothing gives a language.
+- A film from a source such as "Sam English Movies" counts as English before TMDB knows it.
+
 ## 0.4.0
 
 Discovery: rows that find something to watch on your servers, thumbs, ratings, credits and trailers.

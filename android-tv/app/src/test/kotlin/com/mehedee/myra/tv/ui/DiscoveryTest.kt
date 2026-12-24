@@ -62,7 +62,7 @@ class DiscoveryTest : TvTest() {
 
   @Test fun pick() {
     launch()
-    press(Key.DirectionDown, 4)
+    press(Key.DirectionDown, 2)
     press(Key.DirectionRight)
     press(Key.DirectionCenter)
     assertFocused("pick:play")

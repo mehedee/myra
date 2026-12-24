@@ -133,13 +133,13 @@ class RemoteFixesTest : TvTest() {
   }
 
   @Test
-  fun leftFromALibraryChipOpensTheRail() {
+  fun leftFromACategoryChipOpensTheRail() {
     launch()
     press(Key.DirectionLeft)
     press(Key.DirectionDown)
     press(Key.DirectionCenter)
     press(Key.DirectionUp)
-    assertFocused("library:All")
+    assertFocused("shelf:all")
     press(Key.DirectionLeft)
     assertFocused("rail:movies")
   }

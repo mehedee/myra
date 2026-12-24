@@ -18,20 +18,15 @@ data class HomeFilters(val hideBelow720p: Boolean = true, val hideBefore2000: Bo
       (hideBefore2000 && record.year.let { it != null && it < 2000 })
 }
 
-/** The genre rows of Home, in order. TMDB's joined series genres count for the film genre. */
-enum class HomeGenre(val label: String, private val names: Set<String>) {
-  ACTION("Action", setOf("action", "action & adventure")),
-  THRILLER("Thriller", setOf("thriller")),
-  COMEDY("Comedy", setOf("comedy")),
-  DRAMA("Drama", setOf("drama")),
-  SCIENCE_FICTION("Science Fiction", setOf("science fiction", "sci-fi & fantasy")),
-  HORROR("Horror", setOf("horror")),
-  FAMILY("Family", setOf("family", "kids"));
-
-  val id: String get() = "genre-" + label.lowercase().replace(' ', '-')
-
-  /** [genres] are lowercased TMDB names. */
-  fun holds(genres: List<String>): Boolean = genres.any { it in names }
+/** The genres that TMDB names differently for films and series. TMDB's joined series genres count for the film genre. */
+enum class HomeGenre(val label: String) {
+  ACTION("Action"),
+  THRILLER("Thriller"),
+  COMEDY("Comedy"),
+  DRAMA("Drama"),
+  SCIENCE_FICTION("Science Fiction"),
+  HORROR("Horror"),
+  FAMILY("Family");
 
   companion object {
     /** The film name of a genre, so filters do not list "Action" and "Action & Adventure". */
@@ -50,65 +45,54 @@ data class HomeRowSpec(val id: String, val title: String)
 
 object HomeLayout {
   const val CONTINUE = "continueWatching"
+  const val BROWSE = "browse"
   const val NEW = "recent"
   const val FRANCHISES = "franchises"
   const val TOP_RATED = "topRated"
+  const val LATEST = "latest"
   const val NEW_EPISODES = "newEpisodes"
   const val RECOMMENDED = "recommended"
   const val WATCHLIST = "watchlist"
   const val COLLECTIONS = "collections"
 
-  /**
-   * The row id of a library. A name with anything besides letters, digits and single spaces gets a
-   * suffix from the whole name, so "Archive A" and "Archive-A" stay apart whatever else exists.
-   */
-  fun libraryId(library: String): String {
-    val slug = library.lowercase().map { if (it.isLetterOrDigit()) it else '-' }.joinToString("")
-    val plain = library.split(' ').all { word -> word.isNotEmpty() && word.all(Char::isLetterOrDigit) }
-    return "lib-" + if (plain) slug else "$slug-${suffix(library)}"
-  }
-
-  private fun suffix(name: String) = Integer.toHexString(name.hashCode())
-
-  /** Library by row id, in row order. Names that differ only in case get a suffix too. */
-  fun libraryRows(libraries: Collection<String>): Map<String, String> {
-    val rows = LinkedHashMap<String, String>()
-    for (library in SourceLibraries.sorted(libraries)) {
-      var id = libraryId(library)
-      while (id in rows) id += "-" + suffix(library)
-      rows[id] = library
-    }
-    return rows
-  }
+  /** The one server library with a row of its own: it is a list of films, not a place. */
+  const val TOP_250 = "lib-imdb-top-250"
 
   /**
-   * Every row that can show for these libraries, in the default order. The Hindi, South Indian,
-   * Bangla and Korean libraries have no row: those titles have the World page.
+   * Every row that can show, in the Mac's order: what to go on with, the category tiles, then
+   * suggestions, lists and a row for each of [categories]. The World ones come last.
    */
-  fun defaults(libraries: Collection<String>): List<HomeRowSpec> =
-    listOf(
+  fun defaults(categories: Collection<HomeCategoryKind>, hasTop250: Boolean = false): List<HomeRowSpec> =
+    listOfNotNull(
       HomeRowSpec(CONTINUE, "Continue Watching"),
+      HomeRowSpec(BROWSE, "Browse"),
+      HomeRowSpec(NEW_EPISODES, "New Episodes"),
+      HomeRowSpec(RECOMMENDED, "Recommended for You"),
       HomeRowSpec(NEW, "New on your servers"),
       HomeRowSpec(FRANCHISES, "Franchises"),
+      HomeRowSpec(WATCHLIST, "Watchlist"),
       HomeRowSpec(TOP_RATED, "Top rated"),
-    ) +
-      libraryRows(libraries.filterNot { it in WorldLanguage.libraries }).map { (id, library) -> HomeRowSpec(id, library) } +
-      HomeGenre.entries.map { HomeRowSpec(it.id, it.label) } +
-      listOf(
-        HomeRowSpec(NEW_EPISODES, "New Episodes"),
-        HomeRowSpec(RECOMMENDED, "Recommended for You"),
-        HomeRowSpec(WATCHLIST, "Watchlist"),
-        HomeRowSpec(COLLECTIONS, "Your Collections"),
-      )
+      HomeRowSpec(TOP_250, SourceLibraries.IMDB).takeIf { hasTop250 },
+      HomeRowSpec(LATEST, "Latest Releases"),
+      HomeRowSpec(COLLECTIONS, "Your Collections"),
+    ) + HomeCategoryKind.entries.filter { it in categories }.sortedBy { it.isWorld }.map { HomeRowSpec(it.id, it.displayName) }
+
+  /** A World category shows only when it is pinned: its titles are kept off Home otherwise. */
+  private fun needsPin(id: String) = HomeCategoryKind.fromId(id)?.isWorld == true
 
   fun isShown(preferences: HomeCategoryPreferences, id: String): Boolean =
-    id !in preferences.hidden && preferences.hiddenSections?.contains(id) != true
+    id !in preferences.hidden && preferences.hiddenSections?.contains(id) != true &&
+      (!needsPin(id) || id in preferences.pinned)
 
   /**
    * A row the Mac has as a section is hidden in [HomeCategoryPreferences.hiddenSections], every
    * other row in [HomeCategoryPreferences.hidden]: that is where each is read.
    */
   fun settingShown(preferences: HomeCategoryPreferences, id: String, shown: Boolean): HomeCategoryPreferences {
+    if (needsPin(id)) {
+      return if (shown) preferences.copy(pinned = preferences.pinned + id, hidden = preferences.hidden - id)
+      else preferences.copy(pinned = preferences.pinned - id)
+    }
     if (!shown) {
       return if (HomeSection.fromId(id) == null) preferences.copy(hidden = preferences.hidden + id)
       else preferences.copy(hiddenSections = preferences.hiddenSections.orEmpty() + id)
@@ -197,34 +181,49 @@ class HomeShelves(
       .sortedWith(compareByDescending<TitleRecord> { it.shelfRating }.thenByDescending { it.voteCount }.thenBy { it.id })
       .take(limit).map { it.id }
 
-  private class Shelved(val libraries: Map<String, List<String>>, val genres: Map<HomeGenre, List<String>>)
+  /** The newest release dates first. */
+  fun latest(limit: Int = ROW): List<String> =
+    suggestible.filter { it.latestReleaseDate != null }
+      .sortedWith(compareByDescending<TitleRecord> { it.latestReleaseDate }.thenByDescending { it.shelfRating }.thenBy { it.id })
+      .take(limit).map { it.id }
 
-  /** Every library and genre row, from one pass over the ranked titles. Only 3D's own row has 3D. */
-  private val shelved: Shelved by lazy {
-    val libraries = HashMap<String, ArrayList<String>>()
-    val genres = HashMap<HomeGenre, ArrayList<String>>()
+  private val shelved: Map<HomeCategoryKind, List<TitleRecord>> by lazy {
+    val rows = HashMap<HomeCategoryKind, ArrayList<TitleRecord>>()
     for (record in ranked) {
-      for (library in record.libraries) {
-        if (record.isOnly3D && library != SourceLibraries.THREE_D) continue
-        val row = libraries.getOrPut(library) { ArrayList(ROW) }
-        if (row.size < ROW) row.add(record.id)
-      }
       if (record.isOnly3D) continue
-      for (genre in HomeGenre.entries) {
-        if (!genre.holds(record.genres)) continue
-        val row = genres.getOrPut(genre) { ArrayList(ROW) }
-        if (row.size < ROW) row.add(record.id)
-      }
+      record.categories.primary?.let { rows.getOrPut(it) { ArrayList() }.add(record) }
+      for (kind in record.categories.genreShelves) rows.getOrPut(kind) { ArrayList() }.add(record)
     }
-    Shelved(libraries, genres)
+    rows
   }
 
-  fun library(library: String): List<String> = shelved.libraries[library].orEmpty()
+  /** The titles of a category that Home may show. A World category has its World titles. */
+  private fun members(kind: HomeCategoryKind): List<TitleRecord> =
+    if (!kind.isWorld) shelved[kind].orEmpty()
+    else unique.filter { kind in it.categories && !filters.hides(it) && !it.isOnly3D }
+      .sortedWith(compareBy<TitleRecord> { it.id in personal.watched }
+        .thenByDescending { score(it, currentYear) }.thenBy { it.id })
 
-  fun genre(genre: HomeGenre): List<String> = shelved.genres[genre].orEmpty()
+  /** A category's row, unwatched and best first. As on the Mac, one that is not [pinned] needs 8 titles. */
+  fun category(kind: HomeCategoryKind, pinned: Boolean = false): List<String> =
+    members(kind).takeIf { it.size >= if (pinned) 1 else HomeCategoryRules.MINIMUM_TITLE_COUNT }.orEmpty()
+      .take(ROW).map { it.id }
 
-  /** The libraries that have a Home title, in row order. World libraries never show. */
-  val libraries: List<String> get() = SourceLibraries.sorted(homeTitles.flatMapTo(HashSet()) { it.libraries })
+  /** The title whose artwork stands for each of [kinds]; tiles share one only when they must. */
+  fun leads(kinds: List<HomeCategoryKind>): Map<HomeCategoryKind, String> {
+    val used = HashSet<String>()
+    val result = LinkedHashMap<HomeCategoryKind, String>()
+    for (kind in kinds) {
+      val members = members(kind)
+      val lead = members.firstOrNull { it.hasPoster && it.id !in used } ?: members.firstOrNull { it.hasPoster } ?: members.firstOrNull()
+      if (lead != null) result[kind] = lead.id.also(used::add)
+    }
+    return result
+  }
+
+  /** The films of the IMDb Top 250 library. */
+  fun top250(): List<String> =
+    ranked.filter { !it.isOnly3D && SourceLibraries.IMDB in it.libraries }.take(ROW).map { it.id }
 
   /** Keeps only titles Home may show, in the given order, one release each. */
   fun visibleOf(ids: List<String>): List<String> {

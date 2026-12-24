@@ -114,12 +114,29 @@ data class ResumeInfo(
   val episodeTitle: String? = null,
 )
 
-enum class RowStyle { Poster, Landscape, Moods, Franchises }
+enum class RowStyle { Poster, Landscape, Moods, Franchises, Browse }
+
+/** One category of the library, such as "English Movies", as a Home tile. */
+@Immutable
+data class CategoryCard(
+  val id: String,
+  val name: String,
+  /** How titles join it, in one or two plain sentences. */
+  val rule: String,
+  val count: Int,
+  /** The poster and backdrop of its leading title. */
+  val art: Art,
+  val backdrop: Art,
+)
+
+/** A category chip of the Movies or Series page. */
+@Immutable
+data class CategoryChip(val id: String, val name: String, val count: Int)
 
 @Immutable
 data class Mood(val id: String, val label: String, val selected: Boolean = false)
 
-/** One Home row. [items] is used by Poster and Landscape rows, [moods] by the Moods row, [franchises] by the Franchises row. */
+/** One Home row. [items] is used by Poster and Landscape rows, [moods] by the Moods row, [franchises] by the Franchises row, [categories] by the Browse row. */
 @Immutable
 data class HomeRow(
   val id: String,
@@ -128,6 +145,7 @@ data class HomeRow(
   val items: List<TitleCard> = emptyList(),
   val moods: List<Mood> = emptyList(),
   val franchises: List<FranchiseCard> = emptyList(),
+  val categories: List<CategoryCard> = emptyList(),
   /** What the "See All" tile at the end of the row opens; null for a row without one. */
   val seeAll: BrowseRequest? = null,
 )
@@ -276,6 +294,8 @@ data class BrowseFilter(
   val similarTo: String? = null,
   /** A suggestion row's list: what Home would never suggest (watched, turned down) stays out. */
   val suggested: Boolean = false,
+  /** Only titles of this Home category, by its id, or those of unknown language. */
+  val shelf: String? = null,
 ) {
   val filtered: Boolean get() = category != "All" || values.isNotEmpty() || unwatchedOnly || runtime != null || minRating != null
 

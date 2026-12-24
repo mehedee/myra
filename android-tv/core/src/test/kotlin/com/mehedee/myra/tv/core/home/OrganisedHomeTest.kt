@@ -63,8 +63,6 @@ class OrganisedHomeTest {
 
   private val evening = MyraViewingContext(Instant.parse("2026-12-18T14:00:00Z").toEpochMilli(), zone)
 
-  private fun HomeShelves.ids(library: String) = library(library)
-
   @Test fun sourcesMapToLibraries() {
     fun map(name: String, url: String = "http://x/") = SourceLibraries.defaultFor(name, url)
     val owner = mapOf(
@@ -104,7 +102,7 @@ class OrganisedHomeTest {
     val personal = EntertainmentPersonalData(watched = setOf("movie|seen|2025"))
     assertEquals(
       listOf("movie|newer|2025", "movie|soft|2025", "movie|older|2001", "movie|weak|2020", "movie|seen|2025"),
-      shelves(records, personal).ids("English 1080p"),
+      shelves(records, personal).category(HomeCategoryKind.ENGLISH_MOVIES, pinned = true),
     )
   }
 
@@ -117,8 +115,8 @@ class OrganisedHomeTest {
       record("Home", rating = null, id = "folder|a|home"), record("Home", rating = null, id = "folder|b|home"),
     )
     val shelves = shelves(records)
-    assertEquals(1, shelves.ids("English 1080p").count { "dune" in it })
-    assertEquals(listOf("movie|dune|2020"), shelves.ids("IMDb Top 250"))
+    assertEquals(1, shelves.category(HomeCategoryKind.ENGLISH_MOVIES, pinned = true).count { "dune" in it })
+    assertEquals(listOf("movie|dune|2020"), shelves.top250())
     assertEquals(3, shelves.newOnServers().size)
   }
 
@@ -153,45 +151,32 @@ class OrganisedHomeTest {
     assertTrue(shelves.suggestible.isEmpty())
     assertTrue(shelves.topRated().isEmpty())
     assertTrue(shelves.newOnServers().isEmpty())
-    assertTrue(shelves.genre(HomeGenre.DRAMA).isEmpty())
-    assertTrue(shelves.library("English 1080p").isEmpty())
-    assertEquals(listOf("movie|filed|2020"), shelves.library(SourceLibraries.THREE_D))
+    assertTrue(HomeCategoryKind.entries.all { shelves.category(it, pinned = true).isEmpty() })
     assertNull(shelves.hero(evening))
     assertNull(shelves.heroWithoutDetails(evening))
     records.forEach { assertFalse(shelves.stillSuitsHero(it.id, evening, needsDetails = false)) }
-  }
-
-  @Test fun libraryRowIdsAreUnique() {
-    val names = listOf("Archive A", "Archive-A", "Archive_A", "archive a", "English 1080p")
-    val rows = HomeLayout.libraryRows(names)
-    assertEquals(names.toSet(), rows.values.toSet())
-    assertEquals(names.size, HomeLayout.defaults(names).map { it.id }.count { it.startsWith("lib-") })
-    assertEquals(HomeLayout.defaults(names).size, HomeLayout.defaults(names).map { it.id }.toSet().size)
-    // Ordinary names keep their id, and another source does not change one.
-    assertEquals("lib-english-1080p", HomeLayout.libraryId("English 1080p"))
-    assertEquals(HomeLayout.libraryId("Archive-A"), rows.entries.first { it.value == "Archive-A" }.key)
   }
 
   @Test fun movingARowKeepsTheMacsChoices() {
     val mac = """{"version":1,"order":["english-movies","hindi-movies","anime"],"hidden":["anime"],""" +
       """"pinned":["hindi-movies"],"hiddenSections":["browse"],"sectionOrder":["recent","browse"]}"""
     val imported = Json.decodeFromString(HomeCategoryPreferences.serializer(), mac)
-    val ids = HomeLayout.arrange(HomeLayout.defaults(listOf("Hindi")), imported).map { it.id }
+    val ids = HomeLayout.arrange(HomeLayout.defaults(listOf(HomeCategoryKind.TV_SERIES)), imported).map { it.id }
     var moved = HomeLayout.moving(imported, "topRated", 0, ids)
     assertEquals(listOf("english-movies", "hindi-movies", "anime", "topRated"), moved.order.take(4))
     // A second move, with a legacy id between rows of this TV, keeps it behind its neighbour.
     val between = moved.copy(order = listOf("topRated", "kids-and-family") + moved.order.filter { it != "topRated" })
-    val again = HomeLayout.moving(between, "topRated", 1, HomeLayout.arrange(HomeLayout.defaults(listOf("Hindi")), between).map { it.id })
+    val again = HomeLayout.moving(between, "topRated", 1, HomeLayout.arrange(HomeLayout.defaults(listOf(HomeCategoryKind.TV_SERIES)), between).map { it.id })
     assertEquals(again.order.indexOf("topRated") + 1, again.order.indexOf("kids-and-family"))
     assertTrue(again.order.containsAll(listOf("english-movies", "hindi-movies", "anime")))
 
     // Sections are hidden where the Mac reads sections, TV rows where it reads categories.
     moved = HomeLayout.settingShown(moved, "recent", false)
-    moved = HomeLayout.settingShown(moved, "genre-action", false)
+    moved = HomeLayout.settingShown(moved, "tv-series", false)
     val exported = Json.parseToJsonElement(Json.encodeToString(HomeCategoryPreferences.serializer(), moved)).jsonObject
     fun list(name: String) = exported.getValue(name).jsonArray.map { it.jsonPrimitive.content }.toSet()
     assertEquals(setOf("browse", "recent"), list("hiddenSections"))
-    assertEquals(setOf("anime", "genre-action"), list("hidden"))
+    assertEquals(setOf("anime", "tv-series"), list("hidden"))
     assertEquals(listOf("recent", "browse"), exported.getValue("sectionOrder").jsonArray.map { it.jsonPrimitive.content })
     assertEquals(setOf("hindi-movies"), list("pinned"))
     assertFalse(HomeLayout.isShown(moved, "recent"))
@@ -233,10 +218,8 @@ class OrganisedHomeTest {
     val shelves = shelves(listOf(only, both))
     assertEquals(listOf("movie|tide|2020"), shelves.suggestible.map { it.id })
     assertEquals(listOf("movie|tide|2020"), shelves.topRated())
-    assertEquals(listOf("movie|tide|2020"), shelves.genre(HomeGenre.DRAMA))
+    assertEquals(listOf("movie|tide|2020"), shelves.category(HomeCategoryKind.ENGLISH_MOVIES, pinned = true))
     assertEquals("movie|tide|2020", shelves.hero(evening))
-    // Its own library row still lists it.
-    assertTrue("movie|glass|2020" in shelves.ids("3D Movies"))
   }
 
   @Test fun heroRules() {
@@ -296,12 +279,6 @@ class OrganisedHomeTest {
     assertEquals(listOf("movie|third|2020", "movie|second|2020", "movie|old show|2020"), shelves(records).newOnServers())
   }
 
-  @Test fun genreRowsIncludeTheSeriesNames() {
-    assertTrue(HomeGenre.ACTION.holds(listOf("action & adventure")))
-    assertTrue(HomeGenre.SCIENCE_FICTION.holds(listOf("sci-fi & fantasy")))
-    assertEquals("Action", HomeGenre.canonical("Action & Adventure"))
-  }
-
   @Test fun titlesNeedingDetailsComeInRowOrder() {
     val records = listOf(
       record("Rated"), record("Shown", year = 2001, rating = null), record("Newest", year = 2026, rating = null),
@@ -314,9 +291,9 @@ class OrganisedHomeTest {
   }
 
   @Test fun franchisesRowFollowsNewOnYourServersUntilMovedOrHidden() {
-    val rows = HomeLayout.defaults(listOf("English 1080p"))
+    val rows = HomeLayout.defaults(listOf(HomeCategoryKind.TV_SERIES))
     // A viewer who ordered rows before the Franchises row existed gets it after its default neighbour.
-    val old = HomeCategoryPreferences(order = listOf("genre-action", "topRated"))
+    val old = HomeCategoryPreferences(order = listOf("tv-series", "topRated"))
     val ids = HomeLayout.arrange(rows, old).map { it.id }
     assertEquals(ids.indexOf("recent") + 1, ids.indexOf("franchises"))
     assertTrue(ids.indexOf("franchises") >= 0)
@@ -326,18 +303,76 @@ class OrganisedHomeTest {
   }
 
   @Test fun rowsArrangeByPinThenOrderThenDefault() {
-    val rows = HomeLayout.defaults(listOf("Animation", "English 1080p"))
+    val rows = HomeLayout.defaults(HomeCategoryKind.entries, hasTop250 = true)
     assertEquals(
-      listOf("continueWatching", "recent", "franchises", "topRated", "lib-english-1080p", "lib-animation", "genre-action"),
-      rows.take(7).map { it.id },
+      listOf(
+        "continueWatching", "browse", "newEpisodes", "recommended", "recent", "franchises", "watchlist", "topRated",
+        "lib-imdb-top-250", "latest", "collections", "english-movies", "anime", "other-languages", "tv-series",
+        "documentaries", "kids-and-family", "hindi-movies", "korean-series",
+      ),
+      rows.map { it.id },
     )
-    val chosen = HomeCategoryPreferences(order = listOf("topRated", "continueWatching", "recent"), pinned = setOf("lib-animation"))
-    assertEquals(
-      listOf("lib-animation", "topRated", "lib-english-1080p", "genre-action"),
-      HomeLayout.arrange(rows, chosen).map { it.id }.take(4),
-    )
+    assertTrue(HomeLayout.defaults(emptyList()).none { it.id == HomeLayout.TOP_250 })
+    // The Mac's category order and pins hold here: the ids are the same.
+    val mac = HomeCategoryPreferences(order = listOf("tv-series", "english-movies"), pinned = setOf("anime"))
+    val ids = HomeLayout.arrange(rows, mac).map { it.id }
+    assertEquals("anime", ids.first())
+    assertTrue(ids.indexOf("tv-series") < ids.indexOf("english-movies"))
     val hidden = HomeLayout.settingShown(HomeCategoryPreferences(hiddenSections = setOf("recent")), "recent", true)
     assertTrue(HomeLayout.isShown(hidden, "recent"))
-    assertFalse(HomeLayout.isShown(HomeLayout.settingShown(hidden, "lib-animation", false), "lib-animation"))
+    assertFalse(HomeLayout.isShown(HomeLayout.settingShown(hidden, "anime", false), "anime"))
+  }
+
+  @Test fun aWorldCategoryIsOffHomeUntilItIsPinned() {
+    var choices = HomeCategoryPreferences()
+    assertFalse(HomeLayout.isShown(choices, "hindi-movies"))
+    assertFalse(HomeLayout.isShown(choices, "korean-series"))
+    assertTrue(HomeLayout.isShown(choices, "other-languages"))
+    choices = HomeLayout.settingShown(choices, "hindi-movies", true)
+    assertEquals(setOf("hindi-movies"), choices.pinned)
+    assertTrue(HomeLayout.isShown(choices, "hindi-movies"))
+    assertFalse(HomeLayout.isShown(choices, "korean-series"))
+    assertFalse(HomeLayout.isShown(HomeLayout.settingShown(choices, "hindi-movies", false), "hindi-movies"))
+  }
+
+  @Test fun aCategoryNeedsEightTitlesUnlessItIsPinned() {
+    fun english(count: Int) = shelves((1..count).map { record("Film $it", added = it.toLong()) })
+    assertTrue(english(7).category(HomeCategoryKind.ENGLISH_MOVIES).isEmpty())
+    assertEquals(7, english(7).category(HomeCategoryKind.ENGLISH_MOVIES, pinned = true).size)
+    assertEquals(8, english(8).category(HomeCategoryKind.ENGLISH_MOVIES).size)
+    assertEquals(HomeShelves.ROW, english(40).category(HomeCategoryKind.ENGLISH_MOVIES).size)
+  }
+
+  @Test fun aCategoryListsWatchedTitlesLastAndTheBestFirst() {
+    val shelves = shelves(
+      listOf(record("Seen", rating = 9.5), record("Fair", rating = 6.0), record("Good", rating = 9.0)),
+      EntertainmentPersonalData(watched = setOf("movie|seen|2020")),
+    )
+    assertEquals(
+      listOf("movie|good|2020", "movie|fair|2020", "movie|seen|2020"),
+      shelves.category(HomeCategoryKind.ENGLISH_MOVIES, pinned = true),
+    )
+  }
+
+  @Test fun tilesPreferALeadOfTheirOwn() {
+    val shelves = shelves(listOf(
+      record("Best", rating = 9.0, genres = listOf("Family")).copy(hasPoster = true),
+      record("Next", rating = 8.0, genres = listOf("Family")).copy(hasPoster = true),
+      record("Bare", rating = 9.9),
+    ))
+    assertEquals(
+      mapOf(HomeCategoryKind.ENGLISH_MOVIES to "movie|best|2020", HomeCategoryKind.KIDS_AND_FAMILY to "movie|next|2020"),
+      shelves.leads(listOf(HomeCategoryKind.ENGLISH_MOVIES, HomeCategoryKind.KIDS_AND_FAMILY, HomeCategoryKind.ANIME)),
+    )
+  }
+
+  @Test fun theTop250KeepsItsRowAndLatestFollowsTheReleaseDate() {
+    val shelves = shelves(listOf(
+      record("Classic", year = 1957, source = "IMDb Top 250").copy(latestReleaseDate = "1957-04-10"),
+      record("Fresh", year = 2026).copy(latestReleaseDate = "2026-11-01"),
+      record("Undated").copy(latestReleaseDate = null),
+    ))
+    assertEquals(listOf("movie|classic|1957"), shelves.top250())
+    assertEquals(listOf("movie|fresh|2026", "movie|classic|1957"), shelves.latest())
   }
 }

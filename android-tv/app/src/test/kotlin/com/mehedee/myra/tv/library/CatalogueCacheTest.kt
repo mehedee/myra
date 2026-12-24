@@ -77,8 +77,9 @@ class CatalogueCacheTest {
     // World followed the resolved language, dual audio was judged per release and years were corrected.
     // 2 was the build before records carried audio languages, from file names or from the played tracks.
     // 3 was the build before records carried what Discovery v2 compares.
-    assertEquals(4, bytes[15].toInt())
-    bytes[15] = 3
+    // 4 was the build before a film without a language took it from its source.
+    assertEquals(5, bytes[15].toInt())
+    bytes[15] = 4
     file.writeBytes(bytes)
     assertNull(CatalogueCache(file, 7).read())
   }

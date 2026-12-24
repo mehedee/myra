@@ -88,9 +88,11 @@ Motion:
    unwatched, not 3D only, not turned down; with a TMDB token also a backdrop and a rating of
    7.0 or more). Without a hero, focus starts on the first row and Back returns there.
 2. Rows, in Customise Home order: Continue Watching (16:9 tiles with progress and "32 min
-   left"), New on your servers, Top rated, one row per library, genre rows, then New Episodes,
-   Recommended, Watchlist and collections. Tonight's pick moods (chips) sit before the library
-   rows. Each title (the same id or TMDB match) shows once, in its best release.
+   left"), Tonight's pick moods (chips), Browse (a tile per category), New Episodes, Recommended,
+   New on your servers, Franchises, Watchlist, Top rated, IMDb Top 250, Latest Releases,
+   collections, then a row per category of 8 titles or more. Categories are the Mac's
+   (`HomeCategoryClassifier`), never the server a title came from. Hindi Movies and Korean Series
+   show only when pinned. Each title (the same id or TMDB match) shows once, in its best release.
    "Recommended for You" (Top Picks, Because you watched, genre rows, Short on Time) follows
    Continue Watching unless the viewer set an order; a suggested genre row replaces the fixed one,
    and rows end with See All. A card that keeps focus for 600 ms shows its details.
@@ -99,7 +101,7 @@ Motion:
 
 ### Movies and Series
 Header with a title count, Clear filters, Sort (the Discovery v2 keys and Reverse; kept per page) and a filter button, then
-a row of library chips and a row of genre chips. The filter button opens a side panel:
+a row of category chips with counts and a row of genre chips. The filter button opens a side panel:
 Library, Genre, Language, Year, Quality, Source (several values each), Runtime, Minimum rating,
 Unwatched only. Grid of posters, 6 per row.
 

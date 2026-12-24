@@ -85,7 +85,7 @@ class RepositoryLibraryTest {
     settle()
     var feed = feeds.last()
     assertEquals("Tonight's pick", feed.hero!!.eyebrow)
-    assertEquals(listOf("recommended", "recent", "moods"), feed.rows.take(3).map { it.id })
+    assertEquals(listOf("moods", "recommended", "recent"), feed.rows.take(3).map { it.id })
     assertEquals(5, feed.rows.first { it.id == "recent" }.items.size)
     assertTrue(feed.rows.none { it.id == "upnext" })
 
@@ -312,17 +312,16 @@ class RepositoryLibraryTest {
     fun ids() = feeds.last().rows.map { it.id }
     fun section(id: String) = choices.last().sections.first { it.id == id }
     fun row(id: String) = choices.last().categories.first { it.id == id }
-    // The fake source is "Living room", so its library row carries that name.
-    assertTrue(ids().containsAll(listOf("moods", "recommended", "recent", "lib-living-room")))
+    assertTrue(ids().containsAll(listOf("moods", "browse", "recommended", "recent")))
 
     library.setHomeShown(row("recent"), false)
     library.setHomeShown(section("tonight"), false)
-    library.setHomePinned("lib-living-room", true)
+    library.setHomePinned("tv-series", true)
     settle()
     assertFalse("recent" in ids())
     assertFalse("moods" in ids())
-    assertEquals("lib-living-room", ids().first())
-    assertTrue(row("lib-living-room").pinned)
+    assertEquals("tv-series", ids().first())
+    assertTrue(row("tv-series").pinned)
 
     // A row moves past its neighbour, never past the pinned ones.
     val before = choices.last().categories.map { it.id }
@@ -330,7 +329,7 @@ class RepositoryLibraryTest {
     settle()
     val after = choices.last().categories.map { it.id }
     assertEquals(before.indexOf("recommended") - 1, after.indexOf("recommended"))
-    assertEquals("lib-living-room", after.first())
+    assertEquals("tv-series", after.first())
 
     // The next launch never shows rows saved under other choices.
     val slow = object : LibraryData by data {
@@ -509,7 +508,6 @@ class RepositoryLibraryTest {
     assertEquals(HomeHiding(below720p = true, before2000 = false), library.homeHiding())
     assertEquals(listOf("New", "Old"), row("recent"))
     assertEquals(listOf("New", "Old"), row("topRated"))
-    assertEquals(listOf("New", "Old"), row("genre-action"))
     library.saveHomeHiding(HomeHiding(below720p = true, before2000 = true))
     settle()
     assertEquals(listOf("New"), row("recent"))
@@ -522,7 +520,7 @@ class RepositoryLibraryTest {
     assertEquals(HomeHiding(false, false), library(data).homeHiding())
   }
 
-  @Test fun aDiscoveryGenreRowHidesTheFixedRowAndItsSeeAllIsFiltered() = runTest {
+  @Test fun aDiscoveryGenreRowsSeeAllIsFiltered() = runTest {
     val data = FakeData((10..69).map { rated("Film$it") })
     data.data.value = EntertainmentPersonalData(watched = setOf("movie|film10|2020"))
     val library = library(data)
@@ -530,7 +528,6 @@ class RepositoryLibraryTest {
     settle()
     val rows = feeds.last().rows
     val genre = rows.first { it.id == "recommended:genre:action" }
-    assertTrue(rows.none { it.id == "genre-action" })
     assertTrue(genre.items.all { it.match != null && it.reason != null })
     val request = genre.seeAll!!
     assertEquals(null, request.kind)
@@ -794,16 +791,44 @@ class RepositoryLibraryTest {
     assertEquals(450, library.currentCatalogue!!.index.count)
   }
 
-  @Test fun librariesWithLookAlikeNamesGetRowsOfTheirOwn() = runTest {
-    fun from(source: String, name: String) = movie(name).let { title ->
-      title.copy(versions = title.versions.map { it.copy(media = it.media.copy(sourceId = source, sourceName = source)) })
-    }
-    val data = FakeData(listOf(from("Archive A", "One"), from("Archive-A", "Two")))
-    val feeds = record(library(data).home())
+  @Test fun homeShowsTheMacsCategoriesAsTilesAndRows() = runTest {
+    val spanish = (1..8).map { n -> rated("Cine$n").let { it.copy(metadata = it.metadata!!.copy(language = "es")) } }
+    val hindi = (1..9).map { n -> rated("Hind$n").let { it.copy(metadata = it.metadata!!.copy(language = "hi")) } }
+    val data = FakeData((1..9).map { n -> rated("Film$n").let { it.copy(metadata = it.metadata!!.copy(language = "en")) } } + spanish + hindi + show())
+    val library = library(data)
+    val feeds = record(library.home())
+    val choices = record(library.homeChoices())
+    val chips = record(library.categories(TitleKind.Movie))
     settle()
-    val rows = feeds.last().rows.filter { it.id.startsWith("lib-") }
-    assertEquals(listOf("Archive A", "Archive-A"), rows.map { it.title }.sorted())
-    assertEquals(2, rows.map { it.id }.toSet().size)
+    fun row(id: String) = feeds.last().rows.firstOrNull { it.id == id }
+    // A tile from the first title on; a row from 8 on; no Hindi at all.
+    assertEquals(
+      listOf("english-movies" to 9, "other-languages" to 8, "tv-series" to 1),
+      row("browse")!!.categories.map { it.id to it.count },
+    )
+    assertEquals(9, row("english-movies")!!.items.size)
+    assertEquals(8, row("other-languages")!!.items.size)
+    assertNull(row("tv-series"))
+    assertNull(row("hindi-movies"))
+    // Movies offers every film category, Hindi too, and its page holds exactly the titles of the chip.
+    assertEquals(
+      listOf("english-movies" to 9, "hindi-movies" to 9, "other-languages" to 8), chips.last().map { it.id to it.count },
+    )
+    fun matching(filter: BrowseFilter) =
+      library.matching(library.currentCatalogue!!, TitleKind.Movie, filter, Marks(data.data.value, emptyMap()))
+    assertEquals(hindi.map { it.id }.toSet(), matching(BrowseFilter(shelf = "hindi-movies")).toSet())
+    assertEquals(8, matching(row("other-languages")!!.seeAll!!.filter).size)
+
+    // The viewer may still put Hindi on Home.
+    val choice = choices.last().categories.first { it.id == "hindi-movies" }
+    assertEquals(9, choice.count)
+    assertFalse(choice.shown)
+    library.setHomeShown(choice, true)
+    settle()
+    assertEquals(9, row("hindi-movies")!!.items.size)
+    assertTrue(row("browse")!!.categories.any { it.id == "hindi-movies" })
+    // The other rows stay without it.
+    assertTrue(row("recent")!!.items.none { it.title.startsWith("Hind") })
   }
 
   @Test fun movingARowKeepsTheMacsOrder() = runTest {
@@ -815,11 +840,13 @@ class RepositoryLibraryTest {
     val choices = record(library.homeChoices())
     record(library.home())
     settle()
-    library.moveHomeChoice(choices.last().categories.first { it.id == "topRated" }, -1)
-    settle()
+    // Past the Watchlist, then past New on your servers: this library has no franchise and so no Franchises row.
+    repeat(2) {
+      library.moveHomeChoice(choices.last().categories.first { it.id == "topRated" }, -1)
+      settle()
+    }
     val saved = data.data.value.homeCategories!!
     assertEquals(listOf("english-movies", "anime"), saved.order.filter { it == "english-movies" || it == "anime" })
-    // This library has no franchise, so Customise Home lists no Franchises row; one step up passes New on your servers.
     assertTrue(choices.last().categories.none { it.id == "franchises" })
     assertTrue(saved.order.indexOf("topRated") < saved.order.indexOf("recent"))
     library.setHomeShown(choices.last().categories.first { it.id == "recent" }, false)

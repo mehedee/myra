@@ -20,7 +20,7 @@ class ScreenshotTest : TvTest() {
   @Test
   fun homeRows() {
     launch()
-    press(Key.DirectionDown, 3)
+    press(Key.DirectionDown, 7)
     shot("home_row_focus")
   }
 
@@ -43,7 +43,7 @@ class ScreenshotTest : TvTest() {
   @Test
   fun contextMenu() {
     launch()
-    press(Key.DirectionDown, 3)
+    press(Key.DirectionDown, 7)
     longPressOk()
     shot("context_menu")
   }
@@ -51,7 +51,7 @@ class ScreenshotTest : TvTest() {
   @Test
   fun titlePage() {
     launch()
-    press(Key.DirectionDown, 3)
+    press(Key.DirectionDown, 7)
     press(Key.DirectionCenter)
     assertFocused("btn:play")
     shot("title_page")
@@ -65,14 +65,20 @@ class ScreenshotTest : TvTest() {
     shot("series_page")
   }
 
-  /** The library and genre rows further down. */
+  /** The Browse tiles, a tile's page, and the category rows further down. */
   @Test
-  fun homeLibraryRows() {
+  fun homeCategories() {
     launch()
-    press(Key.DirectionDown, 6)
-    shot("home_library_rows")
-    press(Key.DirectionDown, 6)
-    shot("home_genre_rows")
+    press(Key.DirectionDown, 3)
+    assertFocused("browse:english-movies")
+    press(Key.DirectionRight)
+    shot("home_browse_tiles")
+    press(Key.DirectionCenter)
+    shot("category_page")
+    rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+    settle()
+    press(Key.DirectionDown, 7)
+    shot("home_category_rows")
   }
 
   @Test

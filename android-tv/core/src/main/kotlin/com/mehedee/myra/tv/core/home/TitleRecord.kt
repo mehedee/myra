@@ -106,7 +106,13 @@ class TitleRecordFactory(private val libraryOf: (MediaFile) -> String = SourceLi
   fun record(title: Title, movie: OmdbEvidence? = null): TitleRecord {
     val metadata = title.metadata
     val traits = TitleFacetDerivation.traits(title, folders)
-    val categories = HomeCategoryClassifier.classify(title, movie, traits.folder, folderKeys)
+    val libraries = title.versions.map { libraryOf(it.media) }.distinct()
+    val categories = HomeCategoryClassifier.classify(title, movie, traits.folder, folderKeys).let {
+      // Unlike the Mac: a film that nothing gives a language follows its source, so that "Sam English
+      // Movies" is English before TMDB knows its films.
+      if (it.primary != null || title.kind != Kind.MOVIE || SourceLibraries.ENGLISH !in libraries) it
+      else it.copy(primary = HomeCategoryKind.ENGLISH_MOVIES, primarySource = HomeCategorySource.FOLDER)
+    }
     val resume = title.resumeVersion
     val planned =
       resume ?: title.versions.minWithOrNull { a, b ->
@@ -151,7 +157,7 @@ class TitleRecordFactory(private val libraryOf: (MediaFile) -> String = SourceLi
       minutesNeeded = needed,
       lastPlayed = title.versions.mapNotNull { it.lastPlayed }.maxOrNull(),
       resumePlayed = resume?.lastPlayed,
-      libraries = share(title.versions.map { libraryOf(it.media) }.distinct()),
+      libraries = share(libraries),
       height = ReleaseFacts.bestHeight(title.versions),
       hasBackdrop = metadata?.backdropUrl != null,
       firstDiscovered = title.firstDiscovered,

@@ -67,10 +67,10 @@ class FranchiseTest : TvTest() {
     settle()
   }
 
-  /** Three rows down from the hero: Continue Watching, New on your servers, Franchises. */
+  /** Six rows down from the hero: Franchises follows New on your servers. */
   private fun toFranchiseRow() {
     launch(franchiseSource())
-    press(Key.DirectionDown, 3)
+    press(Key.DirectionDown, 6)
     assertFocused("franchises:orbital")
   }
 
@@ -83,7 +83,7 @@ class FranchiseTest : TvTest() {
   @Test
   fun homeRowFollowsNewOnYourServers() {
     launch(franchiseSource())
-    press(Key.DirectionDown, 2)
+    press(Key.DirectionDown, 5)
     assertEquals("recent:$LAST_ORBIT", focusedTag())
     press(Key.DirectionDown)
     assertFocused("franchises:orbital")
@@ -167,7 +167,7 @@ class FranchiseTest : TvTest() {
   @Test
   fun homeKeepsNoFranchiseRowWithoutFranchises() {
     launch()
-    press(Key.DirectionDown, 3)
+    press(Key.DirectionDown, 6)
     assertFalse(focusedTag().startsWith("franchises:"))
     rule.onNodeWithTag("franchises:orbital").assertDoesNotExist()
   }
@@ -180,6 +180,8 @@ class FranchiseTest : TvTest() {
         listOf(HomeChoice("tonight", "Tonight's pick", false, true)),
         listOf(
           HomeChoice("continueWatching", "Continue Watching", true, true),
+          HomeChoice("browse", "Browse", true, true),
+          HomeChoice("recommended", "Recommended for You", true, true),
           HomeChoice("recent", "New on your servers", true, true),
           HomeChoice("topRated", "Top rated", true, true),
           HomeChoice("franchises", "Franchises", true, shown),
@@ -196,22 +198,22 @@ class FranchiseTest : TvTest() {
   @Test
   fun aHiddenFranchisesRowStaysOffHome() {
     launch(Customised(franchiseSource(), shown = false))
-    press(Key.DirectionDown, 3)
+    press(Key.DirectionDown, 6)
     rule.onNodeWithTag("franchises:orbital").assertDoesNotExist()
   }
 
   @Test
   fun aMovedFranchisesRowFollowsTheCustomiseHomeOrder() {
-    // Customise Home puts Franchises right after Continue Watching, so it is the second row down.
+    // Customise Home puts Franchises right after Continue Watching, so only the moods come between.
     launch(Customised(franchiseSource(), shown = true).also {
       it.choices.value = it.choices.value.copy(categories = it.choices.value.categories.let { rows ->
         listOf(rows.first()) + rows.first { row -> row.id == "franchises" } + rows.drop(1).filter { row -> row.id != "franchises" }
       })
     })
-    press(Key.DirectionDown, 2)
+    press(Key.DirectionDown, 3)
     assertFocused("franchises:orbital")
     press(Key.DirectionDown)
-    assertTrue(focusedTag(), focusedTag().startsWith("recent:"))
+    assertTrue(focusedTag(), focusedTag().startsWith("browse:"))
   }
 
   @Test
@@ -350,7 +352,7 @@ class FranchiseTest : TvTest() {
   @Test
   fun backFromTheFranchisesTabReturnsToAllFilms() {
     launch(franchiseSource())
-    press(Key.DirectionDown, 3)
+    press(Key.DirectionDown, 6)
     press(Key.DirectionRight, 8)
     press(Key.DirectionCenter)
     assertFocused("grid:orbital")
@@ -362,7 +364,7 @@ class FranchiseTest : TvTest() {
   @Test
   fun aFranchiseCardOpensTheDetailPageAndBackReturnsToTheCard() {
     launch(franchiseSource())
-    press(Key.DirectionDown, 3)
+    press(Key.DirectionDown, 6)
     press(Key.DirectionRight, 8)
     press(Key.DirectionCenter)
     press(Key.DirectionRight)
@@ -375,7 +377,7 @@ class FranchiseTest : TvTest() {
   @Test
   fun sortAndFilterPanelsWork() {
     launch(franchiseSource())
-    press(Key.DirectionDown, 3)
+    press(Key.DirectionDown, 6)
     press(Key.DirectionRight, 8)
     press(Key.DirectionCenter)
     press(Key.DirectionUp, 3)
@@ -438,7 +440,7 @@ class FranchiseTest : TvTest() {
       override fun homeFranchises() = flowOf(listOf(detail.card))
       override fun franchise(id: String) = flowOf(detail.takeIf { id == "gaps" })
     })
-    press(Key.DirectionDown, 3)
+    press(Key.DirectionDown, 6)
     assertFocused("franchises:gaps")
     press(Key.DirectionCenter)
     press(Key.DirectionCenter)
@@ -473,7 +475,7 @@ class FranchiseTest : TvTest() {
   @Test
   fun theOrderToggleIsHiddenWithoutAStoryOrder() {
     launch(franchiseSource())
-    press(Key.DirectionDown, 3)
+    press(Key.DirectionDown, 6)
     press(Key.DirectionRight)
     press(Key.DirectionCenter)
     assertFocused("btn:play")
@@ -583,7 +585,7 @@ class FranchiseTest : TvTest() {
   @Test
   fun aTitleInNoFranchiseHasNoLinkAndNoRow() {
     launch()
-    press(Key.DirectionDown, 2)
+    press(Key.DirectionDown, 5)
     press(Key.DirectionCenter)
     assertFocused("btn:play")
     rule.onNodeWithTag("franchise:link").assertDoesNotExist()

@@ -146,7 +146,9 @@ class WorldLibraryTest {
     settle()
     val titles = choices.last().categories.map { it.title }
     assertTrue(titles.none { it in WorldLanguage.libraries })
-    assertTrue("English 1080p" in titles || "Living room" in titles)
+    assertTrue("English Movies" in titles)
+    // They are listed, so that they can be pinned, but are off.
+    assertTrue(choices.last().categories.filter { it.id == "hindi-movies" || it.id == "korean-series" }.let { it.size == 2 && it.none { row -> row.shown } })
   }
 
   @Test fun oldSavedChoicesNamingRemovedRowsStillWork() = runTest {
@@ -161,7 +163,8 @@ class WorldLibraryTest {
     val feeds = record(library.home())
     val choices = record(library.homeChoices())
     settle()
-    assertEquals("recent", feeds.last().rows.first { it.style == RowStyle.Poster }.id)
+    val shown = feeds.last().rows.map { it.id }
+    assertTrue(shown.indexOf("recent") in 0 until shown.indexOf("topRated"))
     assertTrue(feeds.last().rows.none { it.id.startsWith("lib-") && it.id.substringAfter("lib-") in setOf("hindi", "bangla", "south-indian", "korean") })
     val ids = choices.last().categories.map { it.id }
     assertTrue(ids.none { it in setOf("lib-hindi", "lib-korean", "lib-south-indian", "lib-bangla") })

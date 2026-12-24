@@ -34,7 +34,7 @@ class NavigationTest : TvTest() {
   @Test
   fun backFromTitlePageRestoresTheCardAndRowScroll() {
     launch()
-    press(Key.DirectionDown, 2)
+    press(Key.DirectionDown, 5)
     press(Key.DirectionRight, 6)
     val tag = focusedTag()
     val left = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.left
@@ -80,7 +80,7 @@ class NavigationTest : TvTest() {
       @Composable override fun Screen() = Box(Modifier.testTag("player"))
     }
     launch(playback = player)
-    press(Key.DirectionDown, 2)
+    press(Key.DirectionDown, 5)
     press(Key.DirectionRight, 2)
     val tag = focusedTag()
     rule.runOnUiThread { player.active = true }
@@ -95,7 +95,7 @@ class NavigationTest : TvTest() {
   @Test
   fun rowsRememberTheirOwnPosition() {
     launch()
-    press(Key.DirectionDown, 2)
+    press(Key.DirectionDown, 5)
     press(Key.DirectionRight, 2)
     press(Key.DirectionDown)
     press(Key.DirectionUp)
@@ -136,7 +136,7 @@ class NavigationTest : TvTest() {
   @Test
   fun longOkOpensTheMenuWithoutChoosingAndReturnsFocus() {
     launch()
-    press(Key.DirectionDown, 2)
+    press(Key.DirectionDown, 5)
     longPressOk()
     rule.onNodeWithText("Add to Watchlist").assertExists()
     assertFocused("menu:0")
@@ -148,7 +148,7 @@ class NavigationTest : TvTest() {
   @Test
   fun leftFromTheFirstCardOpensTheRailAndRightReturns() {
     launch()
-    press(Key.DirectionDown, 2)
+    press(Key.DirectionDown, 5)
     press(Key.DirectionLeft)
     assertFocused("rail:home")
     press(Key.DirectionRight)
@@ -188,8 +188,8 @@ class NavigationTest : TvTest() {
   @Test
   fun removingTheFocusedCardKeepsFocusInItsRow() {
     launch()
-    // The watchlist follows the library and genre rows.
-    press(Key.DirectionDown, 17)
+    // The watchlist follows New on your servers.
+    press(Key.DirectionDown, 6)
     press(Key.DirectionRight, 4)
     val removed = focusedTag()
     longPressOk()
@@ -212,7 +212,7 @@ class NavigationTest : TvTest() {
   @Test
   fun versionsIsAChildMenuAndRestoresThePoster() {
     launch()
-    press(Key.DirectionDown, 2)
+    press(Key.DirectionDown, 5)
     longPressOk()
     press(Key.DirectionDown, 2)
     press(Key.DirectionRight)
@@ -246,7 +246,7 @@ class NavigationTest : TvTest() {
   @Test
   fun titleRatingAndNoteReturnToTheOpeningControl() {
     launch()
-    press(Key.DirectionDown, 2)
+    press(Key.DirectionDown, 5)
     press(Key.DirectionCenter)
     press(Key.DirectionUp)
     assertFocused("rating")

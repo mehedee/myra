@@ -92,7 +92,7 @@ fun SettingsScreen() {
   fun libraryPanel(library: LibrarySettings, source: SourceStatus, parent: MenuSpec) {
     // The known rows, those other sources use, and a row of its own.
     val names = (SourceLibraries.known + SourceLibraries.THREE_D + sources.map { it.library } + source.name).distinct()
-    shell.showMenu(MenuSpec("Home row", source.name, parent = parent, items = names.map { name ->
+    shell.showMenu(MenuSpec("Library", source.name, parent = parent, items = names.map { name ->
       MenuItem(name, if (name == source.library) MyraIcons.check else null) {
         run("Sources") { library.setSourceLibrary(source.id, name) }
       }
@@ -108,7 +108,7 @@ fun SettingsScreen() {
             close()
             library.refreshSource(source.id)
           },
-          MenuItem("Home row", MyraIcons.home, detail = source.library) { libraryPanel(library, source, detail) },
+          MenuItem("Library", MyraIcons.home, detail = source.library) { libraryPanel(library, source, detail) },
           MenuItem("Remove", MyraIcons.delete) {
             shell.showMenu(MenuSpec("Remove ${source.name}?", "Watchlist, history and ratings stay.", parent = detail, items = listOf(
               MenuItem("Keep") { close() },
