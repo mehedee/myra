@@ -536,6 +536,22 @@ class RepositoryLibraryTest {
     assertEquals(HomeHiding(false, false), library(data).homeHiding())
   }
 
+  @Test fun favouriteGenresComeFirstAtOnceAndAreKept() = runTest {
+    val data = FakeData((10..69).map { rated("Film$it") })
+    val library = library(data)
+    val feeds = record(library.home())
+    settle()
+    assertEquals(emptySet<String>(), library.favouriteGenres())
+    library.saveFavouriteGenres(setOf("Thriller", "Science Fiction"))
+    library.saveHomeHiding(HomeHiding(below720p = false, before2000 = true))
+    settle()
+    assertEquals(setOf("Thriller", "Science Fiction"), library.favouriteGenres())
+    assertEquals(setOf("Thriller", "Science Fiction"), library(data).favouriteGenres())
+    assertTrue(feeds.last().rows.isNotEmpty())
+    library.saveFavouriteGenres(emptySet())
+    assertEquals(emptySet<String>(), library(data).favouriteGenres())
+  }
+
   @Test fun aDiscoveryGenreRowsSeeAllIsFiltered() = runTest {
     val data = FakeData((10..69).map { rated("Film$it") })
     data.data.value = EntertainmentPersonalData(watched = setOf("movie|film10|2020"))

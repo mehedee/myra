@@ -147,7 +147,8 @@ class MyraRecommenderTest {
     val personal = EntertainmentPersonalData(watched = setOf("arrival", "oppenheimer"))
     assertEquals(1.0, Discovery(library, personal, context(15).now).genreAffinity("drama"), 0.0)
     val hereditary = recommend(context(15), personal).first { it.id == "hereditary" }
-    assertEquals(listOf("You often watch drama"), hereditary.reasons)
+    // Two dramas are not "often".
+    assertEquals(listOf("Unwatched in your library", "Rated 7.3"), hereditary.reasons)
     assertEquals("Wednesday evening · about 2h 40m free", MyraRecommender.headline(context(19), java.util.Locale.US))
     assertEquals("45m", MyraRecommender.duration(45))
   }

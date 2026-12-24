@@ -31,6 +31,7 @@ import com.mehedee.myra.tv.player.tracks.PreferredLanguages
 import com.mehedee.myra.tv.ui.model.PlayerChoices
 import com.mehedee.myra.tv.ui.model.SourceStatus
 import com.mehedee.myra.tv.ui.model.WeekendChoice
+import com.mehedee.myra.tv.ui.model.favouriteGenreChoices
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.mehedee.myra.tv.ui.components.*
@@ -63,6 +64,7 @@ fun SettingsScreen() {
   var schedule by rememberSaveable { mutableStateOf(RefreshSchedule.DAILY) }
   var weekend by rememberSaveable { mutableStateOf(WeekendChoice.AUTOMATIC) }
   var hiding by remember { mutableStateOf(HomeHiding()) }
+  var favourites by remember { mutableStateOf<Set<String>>(emptySet()) }
   var token by remember { mutableStateOf<Boolean?>(null) }
   var sources by remember { mutableStateOf<List<SourceStatus>>(emptyList()) }
   LaunchedEffect(library) {
@@ -78,6 +80,7 @@ fun SettingsScreen() {
     schedule = library.refreshSchedule()
     weekend = library.weekendChoice()
     hiding = library.homeHiding()
+    favourites = library.favouriteGenres()
     token = library.hasToken()
     library.sources().catch { }.collect { sources = it }
   }
@@ -158,6 +161,18 @@ fun SettingsScreen() {
         scope.launch { library.saveWeekendChoice(choice) }
       }
     }))
+  }
+  /** Stays open, so that several genres can be picked. */
+  fun favouritesPanel(library: LibrarySettings, at: Int = 0) {
+    shell.showMenu(MenuSpec("Favourite genres", "These come first in every suggestion", initialIndex = at,
+      items = favouriteGenreChoices.mapIndexed { index, genre ->
+        MenuItem(genre, MyraIcons.check.takeIf { genre in favourites }) {
+          val next = if (genre in favourites) favourites - genre else favourites + genre
+          favourites = next
+          scope.launch { library.saveFavouriteGenres(next) }
+          favouritesPanel(library, index)
+        }
+      }))
   }
   fun homePanel() {
     fun toggle(label: String, on: Boolean, next: HomeHiding) = option(label, if (on) "On" else "Off") {
@@ -244,6 +259,11 @@ fun SettingsScreen() {
       )))
     },
     MenuItem("Subtitles", MyraIcons.info, "$style   ·   $languageLine", onSelect = shell.showSubtitleSettings),
+    library?.let {
+      MenuItem("Favourite genres", MyraIcons.bookmark, favourites.joinToString().ifEmpty { "None · Myra learns from what you watch" }) {
+        favouritesPanel(it)
+      }
+    },
     MenuItem("Home", MyraIcons.home, "Customise Home", onSelect = ::homePanel),
     MenuItem("About", MyraIcons.info, "Myra for Google TV") {
       scope.launch {
@@ -314,7 +334,7 @@ fun SettingsScreen() {
 private val settingGroups = listOf(
   "Library" to listOf("Sources", "Metadata", "Needs Attention"),
   "Playback" to listOf("Player", "Subtitles"),
-  "Home" to listOf("Home"),
+  "Home" to listOf("Favourite genres", "Home"),
   "Data" to listOf("Import from Mac", "Back up to phone", "Export", "Insights", "Clear Continue Watching"),
   "About" to listOf("About", "Demo mode"),
 )

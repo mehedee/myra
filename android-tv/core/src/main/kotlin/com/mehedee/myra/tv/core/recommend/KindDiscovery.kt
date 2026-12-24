@@ -146,7 +146,7 @@ object KindDiscovery {
       for (name in record.genreNames) liking.merge(HomeGenre.canonical(name), discovery.genreAffinity(name.lowercase()), ::maxOf)
     }
     return sizes.keys.filter { (liking[it] ?: 0.0) >= 0 }.sortedWith(
-      compareByDescending<String> { liking[it] ?: 0.0 }.thenByDescending { sizes.getValue(it) }.thenBy { it },
+      compareByDescending<String> { it in discovery.favourites }.thenByDescending { liking[it] ?: 0.0 }.thenByDescending { sizes.getValue(it) }.thenBy { it },
     )
   }
 

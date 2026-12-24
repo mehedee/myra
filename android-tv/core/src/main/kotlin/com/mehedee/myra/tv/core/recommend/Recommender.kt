@@ -105,6 +105,8 @@ data class MyraViewingContext(
   val seed: Long = 0,
   /** Off leaves the novelty term at zero. */
   val jitter: Boolean = true,
+  /** Genres that come first while no mood is chosen. */
+  val favourites: Set<String> = emptySet(),
 ) {
   val local: ZonedDateTime get() = Instant.ofEpochMilli(now).atZone(zone)
   val dayPart: MyraDayPart get() = MyraDayPart.ofHour(local.hour)
@@ -156,7 +158,7 @@ object MyraRecommender {
   private val light = listOf("comedy", "animation", "family", "documentary")
   private const val DAY = 86_400_000L
 
-  private class Scored(val record: TitleRecord, val score: Double)
+  private class Scored(val record: TitleRecord, val score: Double, val favourite: Boolean)
 
   /**
    * The best [limit] unwatched titles for the moment, by the six-term mood score. Watched, completed,
@@ -172,15 +174,15 @@ object MyraRecommender {
     eligible: (TitleRecord) -> Boolean = { true },
   ): List<MyraRecommendation> {
     if (limit <= 0) return emptyList()
-    val discovery = Discovery(records, personal, context.now, zone = context.zone)
+    val discovery = Discovery(records, personal, context.now, zone = context.zone, favourites = context.favourites)
     val budget = context.effectiveMinutes
     val part = context.dayPart
     val avoided = (context.avoidGenres + context.mood?.avoidedGenres.orEmpty()).map { it.lowercase() }.toSet()
     val excluded = context.avoidGenres.map { it.lowercase() }.toSet()
     val recentCutoff = context.now - 3 * DAY
-    // Worst first: the reverse of score, then the standard tie-break.
+    // Worst first: a favourite genre is best, then the score, then the standard tie-break, all reversed.
     val worstFirst = Comparator<Scored> { a, b ->
-      if (a.score != b.score) a.score.compareTo(b.score) else discovery.standardOrder.compare(b.record, a.record)
+      if (a.favourite != b.favourite) a.favourite.compareTo(b.favourite) else if (a.score != b.score) a.score.compareTo(b.score) else discovery.standardOrder.compare(b.record, a.record)
     }
     val best = PriorityQueue(worstFirst)
     for (record in discovery.records) {
@@ -204,7 +206,7 @@ object MyraRecommender {
       if (genres.any { it in avoided }) score -= 0.5
       val played = record.playedAt
       if (played != null && played > recentCutoff && record.completed) score -= 0.2
-      val candidate = Scored(record, score)
+      val candidate = Scored(record, score, context.mood == null && discovery.favouriteOf(record) != null)
       if (best.size < limit) {
         best.add(candidate)
       } else if (worstFirst.compare(candidate, best.peek()) > 0) {
@@ -227,8 +229,10 @@ object MyraRecommender {
     val reasons = ArrayList<String>()
     val name = context.mood?.title
     if (name != null && moodScore(record, context) >= 0.3) reasons.add("Fits ${name.lowercase()}")
-    val favourite = record.genres.maxByOrNull(discovery::genreAffinity)
-    if (favourite != null && discovery.genreAffinity(favourite) > 0.5) reasons.add("You often watch $favourite")
+    val favourite = discovery.favouriteOf(record)
+    val often = record.genres.filter(discovery::isOftenWatched).maxByOrNull(discovery::genreAffinity)
+    if (favourite != null) reasons.add(Discovery.favouriteReason(favourite))
+    else if (often != null) reasons.add("You often watch $often")
     // Only a real runtime is named, never the estimate.
     val runtime = record.metadataRuntime ?: record.runtimeMinutes
     if (runtime != null && budget != null) reasons.add("${duration(runtime)} · fits your time")

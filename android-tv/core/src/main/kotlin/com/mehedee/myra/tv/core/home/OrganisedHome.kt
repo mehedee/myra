@@ -11,7 +11,12 @@ import java.time.LocalTime
 import java.time.ZoneId
 
 /** What Home leaves out. Movies, Series and Search still list it. */
-data class HomeFilters(val hideBelow720p: Boolean = true, val hideBefore2000: Boolean = false) {
+data class HomeFilters(
+  val hideBelow720p: Boolean = true,
+  val hideBefore2000: Boolean = false,
+  /** Genres that suggestions put first, as [HomeGenre] writes them. */
+  val favourites: Set<String> = emptySet(),
+) {
   /** A title of unknown resolution or year is not hidden. */
   fun hides(record: TitleRecord): Boolean =
     (hideBelow720p && record.height in 1 until 720) ||
@@ -29,6 +34,11 @@ enum class HomeGenre(val label: String) {
   FAMILY("Family");
 
   companion object {
+    /** [genre] and the name that TMDB gives it for series. */
+    fun namesOf(genre: String): List<String> = listOf(genre) + JOINED.filter { canonical(it) == genre }
+
+    private val JOINED = listOf("Action & Adventure", "Sci-Fi & Fantasy")
+
     /** The film name of a genre, so filters do not list "Action" and "Action & Adventure". */
     fun canonical(genre: String): String =
       when (genre) {
