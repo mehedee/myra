@@ -76,6 +76,21 @@ class FavouriteGenresTest {
     assertEquals("Thriller, your favourite", found.first().reasons.first())
   }
 
+  @Test fun aRealThrillerGoesBeforeAComedyOrDramaWithThatLabel() {
+    fun of(vararg genres: String) = film(1, "Thriller").copy(genres = genres.map { it.lowercase() }, genreNames = genres.toList())
+    val taste = discovery(emptyList(), favourites = setOf("Thriller"))
+    // Se7en, North by Northwest, Gone Girl, The Silence of the Lambs.
+    assertEquals(2, taste.favouriteRank(of("Crime", "Mystery", "Thriller")))
+    assertEquals(2, taste.favouriteRank(of("Adventure", "Thriller")))
+    assertEquals(2, taste.favouriteRank(of("Mystery", "Thriller", "Drama")))
+    assertEquals(2, taste.favouriteRank(of("Crime", "Drama", "Thriller")))
+    // After Hours, The Mauritanian.
+    assertEquals(1, taste.favouriteRank(of("Comedy", "Thriller", "Drama")))
+    assertEquals(1, taste.favouriteRank(of("Drama", "Thriller")))
+    assertEquals(0, taste.favouriteRank(of("Drama")))
+    assertEquals(2, discovery(emptyList(), favourites = setOf("Thriller", "Comedy")).favouriteRank(of("Comedy", "Thriller")))
+  }
+
   @Test fun aSeriesHasAFavouriteUnderItsJoinedName() {
     val show = film(1, "Action & Adventure").copy(kind = Kind.SERIES)
     assertEquals("Action", discovery(listOf(show), favourites = setOf("Action")).favouriteOf(show))

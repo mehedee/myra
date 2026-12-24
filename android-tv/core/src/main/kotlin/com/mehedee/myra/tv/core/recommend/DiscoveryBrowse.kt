@@ -82,7 +82,7 @@ fun Discovery.comparator(
       }
     }
   return when (sort) {
-    DiscoverySort.RECOMMENDED -> by(true) { favouriteOf(it) != null }.then(by(true, ::personalScore)).then(standardOrder)
+    DiscoverySort.RECOMMENDED -> by(true, ::favouriteRank).then(by(true, ::personalScore)).then(standardOrder)
     DiscoverySort.MATCH ->
       by(true, ::match).thenByDescending(::personalScore).then(standardOrder)
     DiscoverySort.YOUR_RATING -> by(true) { stars[it.id] }.then(standardOrder)

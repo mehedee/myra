@@ -4,6 +4,7 @@ import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.SeriesOutline
 import com.mehedee.myra.tv.core.Version
+import com.mehedee.myra.tv.core.home.HomeGenre
 import com.mehedee.myra.tv.core.home.AudioLanguageParser
 import com.mehedee.myra.tv.core.home.AudioLanguages
 import com.mehedee.myra.tv.core.home.TitleFacetDerivation
@@ -68,7 +69,10 @@ internal fun languageInfo(languages: AudioLanguages): LanguageInfo? {
   )
 }
 
-internal fun card(summary: TitleSummary, record: TitleRecord?, marks: Marks, seasons: Int?): TitleCard {
+internal fun favouritesFirst(genres: List<String>, favourites: Set<String>): List<String> =
+  if (favourites.isEmpty()) genres else genres.sortedBy { HomeGenre.canonical(it) !in favourites }
+
+internal fun card(summary: TitleSummary, record: TitleRecord?, marks: Marks, seasons: Int?, favourites: Set<String> = emptySet()): TitleCard {
   val series = summary.kind == Kind.SERIES
   val resume = marks.resume[summary.id]
   val length = if (series) seasons?.takeIf { it > 0 }?.let(::seasonsLabel)
@@ -95,7 +99,8 @@ internal fun card(summary: TitleSummary, record: TitleRecord?, marks: Marks, sea
     watched = summary.id in marks.personal.watched,
     resume = resume,
     language = language.takeIf { it.isNotEmpty() }?.let(TitleFacetDerivation::languageLabel),
-    genre = summary.genres.firstOrNull() ?: record?.traits?.genres?.firstOrNull(),
+    // One genre fits. A favourite says more to the viewer than TMDB's first.
+    genre = favouritesFirst(summary.genres, favourites).firstOrNull() ?: record?.traits?.genres?.firstOrNull(),
     score = summary.rating?.takeIf { it > 0 }?.let { String.format(Locale.US, "%.1f", it) },
     tile = backdrop,
     languages = record?.languages?.let(::languageInfo),

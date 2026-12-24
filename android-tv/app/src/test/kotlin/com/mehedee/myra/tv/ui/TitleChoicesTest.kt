@@ -240,7 +240,13 @@ class TitleChoicesTest : TvTest() {
 
   @Test fun favouriteGenresArePickedInOnePanel() {
     val source = Configured(sample)
-    openSetting(source, "Favourite genres")
+    launch(source)
+    press(Key.DirectionLeft)
+    press(Key.DirectionDown, 6)
+    press(Key.DirectionCenter)
+    press(Key.DirectionDown, 4)
+    assertFocused("settings:Favourite genres")
+    press(Key.DirectionCenter)
     press(Key.DirectionCenter)
     assertEquals(setOf("Thriller"), source.genres)
     // The panel stays open, with the focus where it was.
@@ -252,6 +258,7 @@ class TitleChoicesTest : TvTest() {
     assertEquals(setOf("Thriller"), source.genres)
     back()
     rule.onNodeWithText("Thriller").assertExists()
+    assertFocused("settings:Favourite genres")
   }
 
   private companion object {

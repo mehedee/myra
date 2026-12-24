@@ -59,6 +59,19 @@ class Discovery(
     HomeGenre.namesOf(name).map { it.lowercase() to name }
   }.toMap()
 
+  /**
+   * How well [record] fits the favourite genres: 2 for one that is mainly that, 1 for one that has it among
+   * others, 0 for none. TMDB also calls many comedies and dramas thrillers; those come after the real ones.
+   */
+  fun favouriteRank(record: TitleRecord): Int {
+    val key = record.genres.firstOrNull(favouriteKeys::containsKey) ?: return 0
+    if (key !in DARK) return 2
+    val genres = record.genres
+    if (genres.any { it in LIGHT && it !in favouriteKeys }) return 1
+    val leansToDrama = "drama" in genres && "drama" !in favouriteKeys && genres.indexOf("drama") < genres.indexOf(key)
+    return if (leansToDrama && genres.none { it != key && it in TENSE }) 1 else 2
+  }
+
   /** The favourite genre that [record] has, as the viewer chose it; null for none. */
   fun favouriteOf(record: TitleRecord): String? =
     if (favouriteKeys.isEmpty()) null else record.genres.firstNotNullOfOrNull(favouriteKeys::get)
@@ -226,7 +239,7 @@ class Discovery(
 
   internal fun byPersonalScore(records: List<TitleRecord>): List<TitleRecord> =
     records.sortedWith(
-      compareByDescending<TitleRecord> { favouriteOf(it) != null }.thenByDescending(::personalScore).then(standardOrder),
+      compareByDescending(::favouriteRank).thenByDescending(::personalScore).then(standardOrder),
     )
 
   internal fun bySimilarity(to: TitleRecord, candidates: Sequence<TitleRecord>, minimum: Double): List<TitleRecord> =
@@ -312,6 +325,9 @@ class Discovery(
     const val SHORT_MINUTES = 100
     private const val SEEDS = 3
     private const val OFTEN = 3
+    private val DARK = setOf("thriller", "horror", "crime", "mystery")
+    private val TENSE = DARK + setOf("action", "science fiction", "war")
+    private val LIGHT = setOf("comedy", "family", "animation", "romance", "music")
     /** A film stopped before this share of it was only tried, and says nothing about taste. */
     private const val TRIED = 0.2
     private const val TOP = 3

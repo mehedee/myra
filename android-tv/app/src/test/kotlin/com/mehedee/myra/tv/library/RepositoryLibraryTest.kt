@@ -552,6 +552,12 @@ class RepositoryLibraryTest {
     assertEquals(emptySet<String>(), library(data).favouriteGenres())
   }
 
+  @Test fun aCardNamesAFavouriteGenreFirst() {
+    assertEquals(listOf("Thriller", "Drama"), favouritesFirst(listOf("Drama", "Thriller"), setOf("Thriller")))
+    assertEquals(listOf("Sci-Fi & Fantasy", "Drama"), favouritesFirst(listOf("Drama", "Sci-Fi & Fantasy"), setOf("Science Fiction")))
+    assertEquals(listOf("Drama", "Thriller"), favouritesFirst(listOf("Drama", "Thriller"), emptySet()))
+  }
+
   @Test fun aDiscoveryGenreRowsSeeAllIsFiltered() = runTest {
     val data = FakeData((10..69).map { rated("Film$it") })
     data.data.value = EntertainmentPersonalData(watched = setOf("movie|film10|2020"))

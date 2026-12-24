@@ -10,7 +10,7 @@ Myra TV gets the look of Myra for Mac, and Movies and Series now suggest what to
 - Tonight: Home lays the evening out on a time line and shows when each title ends. Set a finish time or a mood, shuffle, or show it as a list.
 - Calmer title and series pages: three controls each, the rest under More. Thumbs and stars share one Rate panel.
 - Genres, ratings and posters for well-known titles arrive in minutes, from TMDB's public lists. Nothing about your library is sent.
-- Settings, Favourite genres: pick the genres you want, and they come first on Home, on Movies and in Tonight. A mood picked for the evening still wins.
+- Settings, Favourite genres: pick the genres you want, and they come first on Home, on Movies and in Tonight. A mood picked for the evening still wins. Real thrillers go before comedies and dramas that TMDB also calls thrillers, and cards name your favourite genre.
 - Fixed: a film that was opened for a minute counted as taste, and "You often watch" named a genre after one film. A film now counts from a fifth of its length, and "often" needs three titles.
 - Collections: make, rename and delete your own, and add a title from its menu or page. Smart collections fill themselves by rules and can show on Home.
 - Needs Attention lists titles without a match, with a wrong match, without a poster, or saved twice.

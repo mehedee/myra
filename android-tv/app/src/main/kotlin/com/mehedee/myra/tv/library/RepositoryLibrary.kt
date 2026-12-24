@@ -474,7 +474,7 @@ class RepositoryLibrary(
   }
 
   private fun card(summary: TitleSummary, catalogue: Catalogue?, marks: Marks) =
-    card(summary, catalogue?.index?.record(summary.id), marks, catalogue?.seasons?.get(summary.id))
+    card(summary, catalogue?.index?.record(summary.id), marks, catalogue?.seasons?.get(summary.id), favourites)
 
   // Home
 
@@ -1064,8 +1064,8 @@ class RepositoryLibrary(
       metadata?.backdropUrl, metadata?.overview.orEmpty(), metadata?.genres.orEmpty(), metadata?.language.orEmpty(),
       metadata?.runtimeMinutes,
     )
-    val card = card(summary, record, marks, outline?.seasons?.size)
-    val genres = metadata?.genres?.takeIf { it.isNotEmpty() } ?: record.traits.genres
+    val card = card(summary, record, marks, outline?.seasons?.size, favourites)
+    val genres = favouritesFirst(metadata?.genres?.takeIf { it.isNotEmpty() } ?: record.traits.genres, favourites)
     val versions = if (series) emptyList()
     else Releases.offered(title.versions, title.id, marks.personal).map { it.info() }
     val next = outline?.continueWith()?.takeUnless { it.isFinished }

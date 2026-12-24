@@ -158,7 +158,7 @@ object MyraRecommender {
   private val light = listOf("comedy", "animation", "family", "documentary")
   private const val DAY = 86_400_000L
 
-  private class Scored(val record: TitleRecord, val score: Double, val favourite: Boolean)
+  private class Scored(val record: TitleRecord, val score: Double, val favourite: Int)
 
   /**
    * The best [limit] unwatched titles for the moment, by the six-term mood score. Watched, completed,
@@ -211,7 +211,7 @@ object MyraRecommender {
       if (genres.any { it in avoided }) score -= 0.5
       val played = record.playedAt
       if (played != null && played > recentCutoff && record.completed) score -= 0.2
-      val candidate = Scored(record, score, context.mood == null && discovery.favouriteOf(record) != null)
+      val candidate = Scored(record, score, if (context.mood == null) discovery.favouriteRank(record) else 0)
       if (best.size < limit) {
         best.add(candidate)
       } else if (worstFirst.compare(candidate, best.peek()) > 0) {

@@ -67,6 +67,7 @@ fun rememberFocusMemory(initialKey: String): FocusMemory =
 
 /** Marks an element as focusable under [key]. */
 fun Modifier.remembersFocus(memory: FocusMemory, key: String): Modifier = composed {
+  val shell = LocalShell.current
   val target by remember(memory, key) { derivedStateOf { memory.key == key } }
   if (target) {
     DisposableEffect(memory) {
@@ -75,7 +76,8 @@ fun Modifier.remembersFocus(memory: FocusMemory, key: String): Modifier = compos
     }
   }
   (if (target) Modifier.focusRequester(memory.requester) else Modifier)
-    .onFocusChanged { if (it.isFocused) memory.key = key }
+    // While a menu changes its rows, the focus can pass through the page behind it. That is not a choice.
+    .onFocusChanged { if (it.isFocused && !(shell.menu != null && shell.page === memory)) memory.key = key }
 }
 
 /**
