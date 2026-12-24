@@ -46,6 +46,8 @@ internal fun ruleLabel(rule: SmartRule): String {
 
 internal fun rulesLabel(rules: List<SmartRule>) = rules.joinToString("  ·  ", transform = ::ruleLabel)
 
+private fun matching(count: Int) = titles(count) + if (count == 1) " matches now" else " match now"
+
 private fun operatorLabel(op: SmartOperator) = when (op) {
   SmartOperator.IS -> "Is"
   SmartOperator.IS_NOT -> "Is not"
@@ -180,7 +182,7 @@ internal class SmartEditor(
     }
     return MenuSpec(
       if (isNew) "New smart collection" else "Edit rules",
-      if (complete) "${titles(library.count(rules))} match now" else "Complete every rule to save.",
+      if (complete) matching(library.count(rules)) else "Complete every rule to save.",
       items, initialIndex = at.coerceIn(0, items.lastIndex),
     )
   }
@@ -215,7 +217,7 @@ internal class SmartEditor(
           show(index.coerceAtMost(draft.rules.size))
         })
       }
-      val count = if (draft.rules.all { it.isValid }) "${titles(library.count(draft.rules))} match all rules" else "Choose a value"
+      val count = if (draft.rules.all { it.isValid }) matching(library.count(draft.rules)) else "Choose a value"
       shell.showMenu(MenuSpec(ruleLabel(rule), count, items, parent = root(index + 1), initialIndex = at.coerceAtMost(items.lastIndex)))
     }
   }

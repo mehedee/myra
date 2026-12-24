@@ -15,6 +15,7 @@ import com.mehedee.myra.tv.core.Metadata
 import com.mehedee.myra.tv.core.Title
 import com.mehedee.myra.tv.data.ContinueWatching
 import com.mehedee.myra.tv.data.TitleSummary
+import com.mehedee.myra.tv.data.tmdb.BulkStep
 import com.mehedee.myra.tv.ui.model.*
 import com.mehedee.myra.tv.player.subtitles.SubtitleBackground
 import com.mehedee.myra.tv.player.subtitles.SubtitleColor
@@ -383,6 +384,19 @@ class RepositoryLibraryTest {
     assertTrue(data.enrichCalls.any { it.second.first() == avatar.id && it.second.size > 1 })
   }
 
+  @Test fun thePopularListsOfTmdbComeBeforeTheSingleLookupsAndTheOthersShareTheTime() = runTest {
+    val data = FakeData(films(3)).also { it.token = true }
+    data.bulkSteps += listOf(BulkStep.POPULAR, BulkStep.POPULAR, BulkStep.LANGUAGES, BulkStep.LANGUAGES)
+    record(library(data).home())
+    advanceTimeBy(2_000)
+    runCurrent()
+    // What Home shows is looked up at once.
+    data.tmdbWork.clear()
+    advanceTimeBy(24_000)
+    runCurrent()
+    assertEquals(listOf("bulk", "bulk", "bulk", "lookup", "bulk", "lookup"), data.tmdbWork)
+  }
+
   @Test fun nothingIsLookedUpWithoutATokenOrWhilePlaying() = runTest {
     val data = FakeData(films(3))
     val avatar = movie("Avatar")
@@ -392,6 +406,7 @@ class RepositoryLibraryTest {
     advanceTimeBy(30_000)
     runCurrent()
     assertTrue(data.enrichCalls.isEmpty())
+    assertTrue(data.tmdbWork.isEmpty())
     data.token = true
     data.playing = true
     advanceTimeBy(30_000)

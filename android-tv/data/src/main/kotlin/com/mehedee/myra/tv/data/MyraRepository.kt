@@ -49,6 +49,8 @@ import com.mehedee.myra.tv.data.setup.SetupOverview
 import com.mehedee.myra.tv.data.setup.SetupServer
 import com.mehedee.myra.tv.data.setup.SetupSource
 import com.mehedee.myra.tv.data.tmdb.AmbiguousMatchException
+import com.mehedee.myra.tv.data.tmdb.BulkPass
+import com.mehedee.myra.tv.data.tmdb.BulkStep
 import com.mehedee.myra.tv.data.tmdb.EncryptedTokenStore
 import com.mehedee.myra.tv.data.tmdb.MetadataService
 import com.mehedee.myra.tv.data.tmdb.NotIdleException
@@ -109,6 +111,9 @@ class MyraRepository internal constructor(
   private val archives = ArchiveService(db, personal, writer, backups, clock)
   private val metadata =
     MetadataService(tmdb, db.metadata(), discovery.discovery(), { db.catalogueState().advance() }, clock)
+  private val bulk = BulkPass(tmdb, db, personal, clock, { block -> CatalogueReader(db, discovery.discovery()).forEach(400, block) })
+  /** No bulk step before this: the last one could not reach TMDB. */
+  @Volatile private var bulkAfter = 0L
   private val enriching = Mutex()
   /** No background lookups before this: TMDB failed too often in a row. */
   @Volatile private var outageUntil = 0L
@@ -662,6 +667,31 @@ class MyraRepository internal constructor(
     }
   }
 
+  /**
+   * One step of the bulk pass, at most [pages] of TMDB's lists, matched on this device ([BulkPass]). It
+   * keeps the rules of every lookup: a token, no request while something plays or a source is read, one
+   * request at a time, and no request during a pause that TMDB asked for.
+   */
+  suspend fun bulkMatch(pages: Int = 50): BulkStep = withContext(Dispatchers.IO) {
+    enriching.withLock {
+      val token = tokens.read()
+      if (token.isEmpty() || tmdb.tokenRefused.value || !isIdle() || tmdb.pausedForMillis() > 0 || clock() < bulkAfter) return@withLock BulkStep.NONE
+      if (!bulk.isDue()) return@withLock BulkStep.NONE
+      lookingUp.value = true
+      try {
+        bulk.step(token, pages, ::isIdle)
+      } catch (_: NotIdleException) {
+        BulkStep.NONE
+      } catch (error: IOException) {
+        // A pause has its own clock, and a refused token stops everything until a new one is saved.
+        if ((error as? TmdbException)?.status !in listOf(401, 429)) bulkAfter = clock() + OUTAGE_PAUSE
+        BulkStep.NONE
+      } finally {
+        lookingUp.value = false
+      }
+    }
+  }
+
   /** True when at least one of [ids] still waits for its TMDB details (not looked up, or its retry time passed). */
   suspend fun anyNeedingMetadata(ids: List<String>): Boolean = withContext(Dispatchers.IO) {
     val now = clock()
@@ -673,13 +703,19 @@ class MyraRepository internal constructor(
 
   private suspend fun pendingLookups(limit: Int, priority: List<String>): List<String> {
     val now = clock()
-    val first = ArrayList<String>()
+    val first = LinkedHashSet<String>()
     for (chunk in priority.chunked(SQL_CHUNK)) {
       if (first.size >= limit) break
       val due = db.titles().stillNeedingMetadata(chunk, now).toHashSet()
       chunk.filterTo(first) { it in due }
     }
-    return (first + db.titles().needingMetadata(now, limit)).distinct().take(limit)
+    // Then the newest and the most voted by turns.
+    val voted = db.titles().votedSummaries(limit)
+    db.titles().needingMetadata(now, limit).forEachIndexed { at, id ->
+      first.add(id)
+      voted.getOrNull(at)?.let(first::add)
+    }
+    return first.take(limit)
   }
 
   /**

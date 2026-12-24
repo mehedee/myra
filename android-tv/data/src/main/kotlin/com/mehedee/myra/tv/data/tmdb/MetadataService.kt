@@ -238,7 +238,7 @@ internal class MetadataService(
   }
 
   companion object {
-    private const val AMBIGUOUS_RETRY = 7 * 86_400_000L
+    const val AMBIGUOUS_RETRY = 7 * 86_400_000L
     private const val FAILURE_RETRY = 86_400_000L
     /** Details older than this are stale: still used, and asked for again by the background queue. */
     const val FRESHNESS = 7 * 86_400_000L

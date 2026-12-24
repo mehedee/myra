@@ -19,6 +19,7 @@ import com.mehedee.myra.tv.data.TitleDetail
 import com.mehedee.myra.tv.data.TitleSummary
 import com.mehedee.myra.tv.data.index.IndexProgress
 import com.mehedee.myra.tv.data.setup.SetupState
+import com.mehedee.myra.tv.data.tmdb.BulkStep
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -71,6 +72,8 @@ interface LibraryData {
   val tokenRefused: StateFlow<Boolean> get() = MutableStateFlow(false)
   suspend fun loadMetadata(titleId: String)
   suspend fun enrichPending(limit: Int, priority: List<String>): Int
+  /** One step of the pass that matches the library with TMDB's lists. */
+  suspend fun bulkMatch(): BulkStep = BulkStep.NONE
   /** True while a batch of TMDB lookups runs. */
   val enriching: StateFlow<Boolean> get() = MutableStateFlow(false)
   /** True while something plays; background work then waits. */
@@ -165,6 +168,7 @@ class RepositoryData(private val repository: MyraRepository) : LibraryData {
     repository.loadMetadata(titleId)
   }
   override suspend fun enrichPending(limit: Int, priority: List<String>) = repository.enrichPending(limit, priority)
+  override suspend fun bulkMatch() = repository.bulkMatch()
   override val enriching get() = repository.enrichingBatch
   override val isPlaying get() = repository.playback.isPlaying
   override suspend fun awaitIdle() = repository.playback.awaitIdle()

@@ -34,6 +34,7 @@ import com.mehedee.myra.tv.data.SavedReleaseTracks
 import com.mehedee.myra.tv.data.TitleSummary
 import com.mehedee.myra.tv.data.index.IndexProgress
 import com.mehedee.myra.tv.data.setup.SetupState
+import com.mehedee.myra.tv.data.tmdb.BulkStep
 import com.mehedee.myra.tv.playback.Releases
 import com.mehedee.myra.tv.playback.continueWith
 import com.mehedee.myra.tv.player.PlayerEngine
@@ -600,8 +601,13 @@ class RepositoryLibrary(
     }
     // The hero and what is being watched first: they are the first thing on screen and sit in no row
     // of `shown` (the hero) or outside the suggestions (resumed and World titles).
-    val head = (listOfNotNull(hero) + watching).distinct().filter { id -> index.record(id)?.let { it.metadataRating == null } == true }
-    wanted = (head + shelves.needingDetails(rows.flatMap { it.ids }, WANTED)).distinct()
+    val head = (listOfNotNull(hero) + watching).distinct().filter { id ->
+      // Not looked up, or known from a TMDB list only.
+      index.record(id)?.let { it.metadataRating == null || (it.metadataRuntime == null && it.facts == DiscoveryFacts.NONE) } == true
+    }
+    // A title that is known from a list only has no cast or runtime yet, so every shown title is asked for.
+    val shown = rows.flatMap { it.ids }
+    wanted = (head + shown + shelves.needingDetails(shown, WANTED)).distinct()
     headWanted.value = head
     if (preferences.isShown(HomeSection.TONIGHT)) {
       // As on the Mac, near the top: right after what is half watched.
@@ -704,6 +710,8 @@ class RepositoryLibrary(
       delay(ENRICH_PAUSE)
       if (data.progress.value.isRunning || data.isPlaying || !data.hasToken()) continue
       if (waitOutPause()) continue
+      val lists = if (catalogue.value != null) matchLists() else BulkStep.NONE
+      if (waitOutPause()) continue
       cycle++
       val found = try {
         data.enrichPending(ENRICH_BATCH, wanted)
@@ -722,7 +730,26 @@ class RepositoryLibrary(
       } catch (_: Exception) {
         0
       }
-      if (filled == 0 && found == 0) delay(ENRICH_REST)
+      if (filled == 0 && found == 0 && lists == BulkStep.NONE) delay(ENRICH_REST)
+    }
+  }
+
+  /**
+   * Makes most titles known from TMDB's lists before they are looked up one by one. The popular lists run
+   * without a break but for a moment that lets the rows of Home catch up; the lists by language share
+   * the time with the single lookups.
+   */
+  private suspend fun matchLists(): BulkStep {
+    while (true) {
+      val left = try {
+        data.bulkMatch()
+      } catch (error: CancellationException) {
+        throw error
+      } catch (_: Exception) {
+        return BulkStep.NONE
+      }
+      if (left != BulkStep.POPULAR) return left
+      delay(BULK_PAUSE)
     }
   }
 
@@ -1520,6 +1547,8 @@ class RepositoryLibrary(
     const val HEAD_RETRY = 5_000L
     const val ENRICH_PAUSE = 10_000L
     const val WANTED = 500
+    /** Between two steps of the bulk pass: long enough for a waiting rebuild to start. */
+    const val BULK_PAUSE = 2_000L
     const val HERO = "home.hero"
     const val CONTINUE_EYEBROW = "Continue watching"
     const val ROLLOVER_CHECK = 60_000L

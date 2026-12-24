@@ -28,6 +28,33 @@ class TmdbException(message: String, val status: Int, val retryAfterMillis: Long
 
 @Serializable internal data class SearchResponse(val results: List<Item> = emptyList())
 
+/** One entry of a TMDB list of films or series. */
+@Serializable
+internal data class ListItem(
+  val id: Int,
+  val title: String? = null,
+  val name: String? = null,
+  @SerialName("original_title") val originalTitle: String? = null,
+  @SerialName("original_name") val originalName: String? = null,
+  val overview: String? = null,
+  @SerialName("poster_path") val posterPath: String? = null,
+  @SerialName("backdrop_path") val backdropPath: String? = null,
+  @SerialName("vote_average") val voteAverage: Double? = null,
+  @SerialName("vote_count") val voteCount: Int? = null,
+  @SerialName("release_date") val releaseDate: String? = null,
+  @SerialName("first_air_date") val firstAirDate: String? = null,
+  @SerialName("original_language") val originalLanguage: String? = null,
+  @SerialName("genre_ids") val genreIds: List<Int>? = null,
+)
+
+@Serializable
+internal data class ListResponse(
+  val results: List<ListItem> = emptyList(),
+  @SerialName("total_pages") val totalPages: Int = 0,
+)
+
+@Serializable internal data class GenreList(val genres: List<Named> = emptyList())
+
 @Serializable internal data class Genre(val name: String)
 
 @Serializable

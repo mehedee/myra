@@ -138,8 +138,17 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
   var pausedFor = 0L
   override suspend fun enrichPending(limit: Int, priority: List<String>): Int {
     enrichCalls.add(limit to priority)
+    tmdbWork.add("lookup")
     onEnrich()
     return enrichFound
+  }
+  /** What each step of the bulk pass reports, in turn; nothing is left after the last. */
+  val bulkSteps = ArrayDeque<com.mehedee.myra.tv.data.tmdb.BulkStep>()
+  /** "bulk" and "lookup" in the order they ran. */
+  val tmdbWork = ArrayList<String>()
+  override suspend fun bulkMatch(): com.mehedee.myra.tv.data.tmdb.BulkStep {
+    tmdbWork.add("bulk")
+    return bulkSteps.removeFirstOrNull() ?: com.mehedee.myra.tv.data.tmdb.BulkStep.NONE
   }
   override suspend fun anyNeedingMetadata(ids: List<String>) = wantedPending
   override fun tmdbPausedForMillis() = pausedFor
