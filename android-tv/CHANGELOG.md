@@ -1,6 +1,6 @@
 # Myra TV changelog
 
-## Unreleased
+## 0.5.0
 
 Follow, notes, a quality for each title, automatic refresh, and more player choices.
 
