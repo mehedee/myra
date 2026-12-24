@@ -17,6 +17,7 @@ import com.mehedee.myra.tv.ui.shell.NameRequest
 import com.mehedee.myra.tv.ui.shell.PageIcons
 import com.mehedee.myra.tv.ui.shell.Shell
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** A value as the panels show it: "4K", "Series", "90 min", "Korean". */
@@ -58,22 +59,28 @@ private fun operatorLabel(op: SmartOperator) = when (op) {
 
 /** The collections of one title, a check on those it is in. The panel stays open, so several can be picked. */
 internal fun addToCollection(
-  shell: Shell, library: CollectionLibrary, titleId: String, title: String, scope: CoroutineScope, parent: MenuSpec? = null, at: Int = 0,
+  shell: Shell, library: CollectionLibrary, titleId: String, title: String, scope: CoroutineScope, parent: MenuSpec? = null,
 ) {
-  scope.launch {
+  // The panel on screen, renewed after each choice while it is still the one that is open.
+  var open = shell.menu
+  fun show(at: Int): Job = scope.launch {
     val list = library.memberships(titleId)
+    if (shell.menu !== open) return@launch
     val items = list.mapIndexed { index, (collection, member) ->
       MenuItem(collection.name, if (member) MyraIcons.check else PageIcons.collection) {
         scope.launch {
           library.setMember(collection.id, titleId, !member)
-          addToCollection(shell, library, titleId, title, scope, parent, index)
+          if (shell.menu === open) show(index)
         }
       }
     } + MenuItem("New collection", MyraIcons.plus) {
       newCollection(shell, library, scope, titleId)
     }
-    shell.showMenu(MenuSpec("Add to collection", title, items, parent = parent, initialIndex = at.coerceAtMost(items.lastIndex)))
+    val panel = MenuSpec("Add to collection", title, items, parent = parent, initialIndex = at.coerceAtMost(items.lastIndex))
+    open = panel
+    shell.showMenu(panel)
   }
+  show(0)
 }
 
 internal fun newCollection(shell: Shell, library: CollectionLibrary, scope: CoroutineScope, titleId: String? = null) =

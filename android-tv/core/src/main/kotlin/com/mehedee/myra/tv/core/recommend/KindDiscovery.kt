@@ -82,7 +82,7 @@ object KindDiscovery {
       if (from.isEmpty() || limit <= 0) return emptyList()
       val ids = from.mapTo(HashSet()) { it.id }
       fun ranked(context: MyraViewingContext) =
-        MyraRecommender.recommend(discovery.records, personal, context.copy(kind = kind), limit) { it.id in ids }.map { it.record }
+        MyraRecommender.recommend(discovery.records, personal, context.copy(kind = kind), limit, discovery.checkCancelled) { it.id in ids }.map { it.record }
       // The evening's length orders the picks, and must not end them.
       val fitting = ranked(context)
       if (fitting.size >= limit) return fitting

@@ -231,13 +231,10 @@ class HomeShelves(
     return ids.filter { it in shown }
   }
 
-  /** The least a hero needs, with or without TMDB details. */
-  private fun playable(record: TitleRecord): Boolean =
-    !record.isOnly3D && record.height >= 720 && record.id !in personal.watched
+  private fun playable(record: TitleRecord): Boolean = mayHeadline(record, personal, needsDetails = false)
 
   /** What may headline the evening. */
-  fun suitsHero(record: TitleRecord): Boolean =
-    playable(record) && record.hasBackdrop && record.shelfRating >= HERO_RATING
+  fun suitsHero(record: TitleRecord): Boolean = mayHeadline(record, personal, needsDetails = true)
 
   private var excluded: Pair<MyraViewingContext, Set<String>>? = null
 
@@ -262,10 +259,10 @@ class HomeShelves(
     newOnServers(Int.MAX_VALUE).firstOrNull { stillSuitsHero(it, context, needsDetails = false) }
 
   /** Tonight's pick for the hero, or null when nothing qualifies. */
-  fun hero(context: MyraViewingContext): String? {
+  fun hero(context: MyraViewingContext, checkCancelled: () -> Unit = {}): String? {
     val excluded = excludedFilms(context)
     fun pick(context: MyraViewingContext) =
-      MyraRecommender.recommend(unique, personal, context, 1) {
+      MyraRecommender.recommend(unique, personal, context, 1, checkCancelled) {
         it.id in suggestibleById && suitsHero(it) && Discovery.filmKey(it) !in excluded
       }.firstOrNull()?.id
     // A short evening must not leave the hero empty.
@@ -292,6 +289,11 @@ class HomeShelves(
     const val TOP_RATING = 7.5
     const val TOP_VOTES = 500
     const val HERO_RATING = 7.0
+
+    /** The least a hero needs, with or without TMDB details. It looks at the title alone, so it takes no time. */
+    fun mayHeadline(record: TitleRecord, personal: EntertainmentPersonalData, needsDetails: Boolean): Boolean =
+      !record.isOnly3D && record.height >= 720 && record.id !in personal.watched &&
+        (!needsDetails || record.hasBackdrop && record.shelfRating >= HERO_RATING)
 
     private val ROLLOVER: LocalTime = LocalTime.of(5, 0)
 

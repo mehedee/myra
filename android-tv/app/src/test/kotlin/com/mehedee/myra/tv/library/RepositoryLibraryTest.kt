@@ -647,11 +647,86 @@ class RepositoryLibraryTest {
     record(library.home())
     settle()
     val filter = BrowseFilter(sort = BrowseSort.TMDB_RATING)
-    val counts = record(library.browseCount(TitleKind.Movie, filter))
-    record(library.browse(TitleKind.Movie, filter))
+    val pages = record(library.browsePage(TitleKind.Movie, filter))
     settle()
-    assertEquals(10, counts.last())
+    assertEquals(10, pages.last().options!!.shown)
     assertEquals(1, library.rankings)
+    val titles = pages.last().titles
+    // A rebuild with the same titles does not read the grid again, also for a page that comes back.
+    data.library.value = LinkedHashMap(data.library.value + ("series|other|2020" to rated("Other").copy(id = "series|other|2020", kind = Kind.SERIES)))
+    advanceTimeBy(60_000)
+    settle()
+    assertTrue(library.rankings > 1)
+    assertSame(titles, pages.last().titles)
+    assertSame(titles, library.browsePage(TitleKind.Movie, filter, titles).first().titles)
+    // One more film is another list, with its own count.
+    data.library.value = data.library.value + rated("Film20").let { it.id to it }
+    advanceTimeBy(60_000)
+    settle()
+    assertNotSame(titles, pages.last().titles)
+    assertEquals(11, pages.last().options!!.shown)
+  }
+
+  @Test fun aTitleHasOneMatchOnEveryPage() = runTest {
+    val day = 86_400_000L
+    var now = 1_700_000_000_000
+    val data = FakeData((10..69).map { rated("Film$it", rating = 6.0 + it % 30 / 10.0, added = now - (it - 9) * 7 * day) })
+    data.data.value = EntertainmentPersonalData(watched = setOf("movie|film10|2020"))
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val library = RepositoryLibrary(
+      data, File(folder, "home.json"), folder, scope = backgroundScope, io = dispatcher, compute = dispatcher,
+      clock = { now }, zone = { ZoneId.of("UTC") },
+    )
+    val homes = record(library.home())
+    val pages = record(library.discover(TitleKind.Movie))
+    settle()
+    suspend fun compare(at: String) {
+      val home = homes.last().rows.flatMap { it.items }.filter { it.match != null }.associate { it.id to it.match }
+      val movies = (pages.last().picks + pages.last().rows.flatMap { it.items }).associate { it.id to it.match }
+      assertTrue(at, home.size > 5 && movies.size > 5)
+      for ((id, match) in home + movies) assertEquals("$at $id", library.insight(id).first()!!.match, match)
+      for (id in home.keys intersect movies.keys) assertEquals("$at $id", home[id], movies[id])
+    }
+    compare("at first")
+    // The page keeps its order for the evening, and its numbers follow what the viewer said.
+    data.data.value = data.data.value.copy(watched = data.data.value.watched + "movie|film12|2020", thumbs = mapOf("movie|film13|2020" to "love"))
+    settle()
+    compare("after a thumb")
+    // Later the same evening nothing has changed in the library.
+    now += 5 * 3_600_000
+    compare("five hours later")
+  }
+
+  /** The followed series is read from the database, so the held read stands for a slow ranking of a large library. */
+  @Test fun whatIsTakenOffContinueWatchingLeavesHomeBeforeAnythingIsRanked() = runTest {
+    val started = listOf("Harbour", "Cove", "Beacon").map { rated(it) }
+    val series = movie("Show").copy(id = "series|show|2020", kind = Kind.SERIES)
+    val data = FakeData(started + series + (10..39).map { rated("Film$it") }).also { it.token = true }
+    data.data.value = EntertainmentPersonalData(followed = setOf(series.id))
+    data.watching.value = started.map(::watching)
+    val feeds = record(library(data).home())
+    settle()
+    fun hero() = feeds.last().hero?.card?.title
+    fun upNext() = feeds.last().rows.firstOrNull { it.id == "upnext" }?.items.orEmpty().map { it.title }
+    assertEquals("Harbour", hero())
+    assertEquals(listOf("Cove", "Beacon"), upNext())
+    data.titleGate = kotlinx.coroutines.CompletableDeferred()
+    data.watching.value = started.drop(1).map(::watching)
+    settle()
+    assertEquals("Cove", hero())
+    assertEquals(listOf("Beacon"), upNext())
+    data.watching.value = emptyList()
+    settle()
+    val next = hero()
+    assertNotNull(next)
+    assertFalse(next in started.map { it.name })
+    assertEquals("Tonight's pick", feeds.last().hero!!.eyebrow)
+    assertNull(feeds.last().hero!!.card.resume)
+    assertEquals(emptyList<String>(), upNext())
+    // The ranking that follows keeps the new hero.
+    data.titleGate!!.complete(Unit)
+    settle()
+    assertEquals(next, hero())
   }
 
   @Test fun otherRowsStepOverTheDiscoverySwitches() = runTest {

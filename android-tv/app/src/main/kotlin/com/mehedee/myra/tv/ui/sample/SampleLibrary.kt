@@ -59,6 +59,8 @@ import com.mehedee.myra.tv.core.recommend.Thumb
 import kotlinx.coroutines.flow.flatMapLatest
 import com.mehedee.myra.tv.core.recommend.TonightPlanner
 import com.mehedee.myra.tv.ui.model.TonightChoice
+import com.mehedee.myra.tv.ui.model.BrowsePage
+import com.mehedee.myra.tv.ui.model.GridTitles
 import com.mehedee.myra.tv.ui.model.TonightFeed
 import com.mehedee.myra.tv.ui.model.about
 import com.mehedee.myra.tv.ui.model.feed
@@ -663,11 +665,17 @@ class SampleLibrary(
     { card, facet -> card.values(facet) },
   ).also { tally -> page(kind, filter).filter { !filter.unwatchedOnly || it.id !in watched }.forEach(tally::add) }
 
-  override fun browseCount(kind: TitleKind, filter: BrowseFilter): Flow<Int?> = state.map { it.tally(kind, filter).passed.size }
+  override fun browsePage(kind: TitleKind, filter: BrowseFilter, shown: GridTitles?): Flow<BrowsePage> = flow {
+    var last = shown as? Listing
+    state.collect { s ->
+      val tally = s.tally(kind, filter)
+      val listing = Listing(tally.passed.map { s.decorate(it) })
+      emit(BrowsePage(s.options(kind, filter, tally), last?.takeIf { it.cards == listing.cards } ?: listing.also { last = it }))
+    }
+  }
 
-  override fun browseOptions(kind: TitleKind, filter: BrowseFilter): Flow<BrowseOptions?> = state.map { s ->
-    val tally = s.tally(kind, filter)
-    BrowseOptions(tally.passed.size, s.page(kind, filter).size, Facet.entries.associateWith { facet ->
+  private fun State.options(kind: TitleKind, filter: BrowseFilter, tally: FacetTally<TitleCard, Facet>) =
+    BrowseOptions(tally.passed.size, page(kind, filter).size, Facet.entries.associateWith { facet ->
       val found = tally.byCount(facet).map { FacetValue(it.value, it.count) }
       val order = when (facet) {
         Facet.Year -> found.sortedWith(compareBy(newestYearFirst) { it.label })
@@ -678,7 +686,6 @@ class SampleLibrary(
       }
       order + filter.values[facet].orEmpty().filter { value -> found.none { it.label == value } }.map { FacetValue(it, 0) }
     })
-  }
 
   /** The page as the real library ranks it: a hero that can change, and rows with each title once. */
   override fun discover(kind: TitleKind): Flow<KindFeed> = state.map { s ->
@@ -707,21 +714,18 @@ class SampleLibrary(
     KindFeed(picks, withTiles(rows, genreTiles(kind, own.size, genres)))
   }
 
-  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-  override fun browse(kind: TitleKind, filter: BrowseFilter) = state.flatMapLatest { s ->
-    val results = s.tally(kind, filter).passed
-    Pager(PagingConfig(pageSize = 12, initialLoadSize = 18, enablePlaceholders = false, maxSize = 48)) {
-      object : PagingSource<Int, TitleCard>() {
-        override fun getRefreshKey(state: PagingState<Int, TitleCard>) = state.anchorPosition
-        override suspend fun load(params: LoadParams<Int>): LoadResult<Int, TitleCard> {
-          val offset = params.key ?: 0
-          val start = if (params is LoadParams.Prepend) (offset - params.loadSize).coerceAtLeast(0) else offset
-          val end = if (params is LoadParams.Prepend) offset else (start + params.loadSize).coerceAtMost(results.size)
-          return LoadResult.Page(
-            results.subList(start, end).map { s.decorate(it) }, start.takeIf { it > 0 }, end.takeIf { it < results.size },
-          )
+  private class Listing(val cards: List<TitleCard>) : GridTitles {
+    override fun read(first: Int) =
+      Pager(PagingConfig(pageSize = 12, initialLoadSize = first.coerceIn(18, 48), enablePlaceholders = false, maxSize = 48)) {
+        object : PagingSource<Int, TitleCard>() {
+          override fun getRefreshKey(state: PagingState<Int, TitleCard>) = state.anchorPosition
+          override suspend fun load(params: LoadParams<Int>): LoadResult<Int, TitleCard> {
+            val offset = params.key ?: 0
+            val start = if (params is LoadParams.Prepend) (offset - params.loadSize).coerceAtLeast(0) else offset
+            val end = if (params is LoadParams.Prepend) offset else (start + params.loadSize).coerceAtMost(cards.size)
+            return LoadResult.Page(cards.subList(start, end), start.takeIf { it > 0 }, end.takeIf { it < cards.size })
+          }
         }
-      }
-    }.flow
+      }.flow
   }
 }

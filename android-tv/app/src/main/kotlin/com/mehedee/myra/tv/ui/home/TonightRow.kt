@@ -23,6 +23,8 @@ import androidx.compose.foundation.relocation.bringIntoViewResponder
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -87,7 +89,7 @@ private val lineHeight = 48.dp
 private val WIDE = 200.dp
 private val NAMED = 76.dp
 
-internal fun HomeRow.tonightKeys() =
+internal fun HomeRow.tonightKeys(tonight: TonightFeed?) =
   tonight?.blocks.orEmpty().map { cardKey(id, it.card.id) } + controls.map { cardKey(id, it) }
 
 /**
@@ -95,8 +97,8 @@ internal fun HomeRow.tonightKeys() =
  * below it, so Down lands on the evening itself. Nothing here starts by itself.
  */
 @Composable
-internal fun TonightSection(row: HomeRow, page: FocusMemory) {
-  val feed = row.tonight
+internal fun TonightSection(row: HomeRow, tonight: State<TonightFeed?>?, page: FocusMemory) {
+  val feed = tonight?.value
   val hours24 = hours24()
   fun clock(time: LocalTime) = clockText(time, hours24)
   val ends = feed?.blocks?.lastOrNull()?.let { clock(feed.time(it.end)) }
@@ -157,11 +159,14 @@ private fun Line(row: String, feed: TonightFeed, page: FocusMemory, clock: (Loca
           Spacer(Modifier.offset(x = minute * feed.limit - 1.dp).width(2.dp).fillMaxHeight().background(MyraColors.accent).testTag("tonight:limit"))
         }
         feed.blocks.forEachIndexed { index, block ->
-          Block(
-            block, clock(feed.time(block.end)), (minute * block.minutes - 3.dp).coerceAtLeast(8.dp),
-            Modifier.offset(x = minute * block.start).leftOpensRail(index == 0)
-              .remembersFocus(page, keys[index]).remembersFocus(inLine, keys[index]).testTag("$row:${block.card.id}"),
-          )
+          // Keyed, so that the focus stays with its title when the others move up.
+          key(block.card.id) {
+            Block(
+              block, clock(feed.time(block.end)), (minute * block.minutes - 3.dp).coerceAtLeast(8.dp),
+              Modifier.offset(x = minute * block.start).leftOpensRail(index == 0)
+                .remembersFocus(page, keys[index]).remembersFocus(inLine, keys[index]).testTag("$row:${block.card.id}"),
+            )
+          }
         }
       }
       Ticks(feed, minute, clock)
@@ -237,7 +242,7 @@ private fun length(block: TonightBlock) = duration(block.minutes) + if (block.re
 private fun BlockList(row: String, feed: TonightFeed, page: FocusMemory, clock: (LocalTime) -> String) {
   val shell = LocalShell.current
   Column(Modifier.fillMaxWidth().focusGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    feed.blocks.forEach { block ->
+    feed.blocks.forEach { block -> key(block.card.id) {
       val card = block.card
       val ends = "${length(block)}, ends ${clock(feed.time(block.end))}"
       FocusSurface(
@@ -255,7 +260,7 @@ private fun BlockList(row: String, feed: TonightFeed, page: FocusMemory, clock: 
           Text(ends, Modifier.padding(horizontal = 10.dp), style = MyraType.label, maxLines = 1)
         }
       }
-    }
+    } }
   }
 }
 

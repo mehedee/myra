@@ -29,10 +29,15 @@ data class TonightBlock(val card: TitleCard, val start: Int, val minutes: Int, v
 @Immutable
 data class FinishTime(val at: Long, val time: LocalTime)
 
-/** The evening from [now]. Minutes count from there. */
+/** The clock [minutes] after [now], also where the clocks change in between. */
+fun timeAfter(now: Long, minutes: Int, zone: ZoneId): LocalTime =
+  Instant.ofEpochMilli(now + minutes * 60_000L).atZone(zone).toLocalTime()
+
+/** The evening from [start], in epoch milliseconds. Minutes count from there. */
 @Immutable
 data class TonightFeed(
-  val now: LocalTime,
+  val start: Long,
+  val zone: ZoneId,
   val blocks: List<TonightBlock>,
   val choice: TonightChoice,
   val finish: LocalTime?,
@@ -42,19 +47,20 @@ data class TonightFeed(
   val blocked: TonightBlock?,
   val finishTimes: List<FinishTime>,
 ) {
-  fun time(minute: Int): LocalTime = now.plusMinutes(minute.toLong())
+  val now: LocalTime get() = time(0)
+  fun time(minute: Int): LocalTime = timeAfter(start, minute, zone)
 }
 
 /** [choice]'s finish time, while it lies ahead. */
 internal fun TonightChoice.finishAfter(now: Long): Long? = finishBy?.takeIf { it > now }
 
 internal fun TonightPlan.feed(choice: TonightChoice, zone: ZoneId, cards: Map<String, TitleCard>): TonightFeed {
-  fun time(at: Long) = Instant.ofEpochMilli(at).atZone(zone).toLocalTime()
+  fun time(at: Long) = timeAfter(at, 0, zone)
   fun block(block: TonightPlan.Block) = cards[block.titleId]?.let { card ->
     TonightBlock(card.copy(reason = block.reasons.firstOrNull() ?: card.reason), block.start, block.minutes, block.isResume)
   }
   return TonightFeed(
-    time(now), blocks.mapNotNull(::block), choice, choice.finishAfter(now)?.let(::time), limit, blocked?.let(::block),
+    now, zone, blocks.mapNotNull(::block), choice, choice.finishAfter(now)?.let(::time), limit, blocked?.let(::block),
     TonightPlanner.finishTimes(now, zone).map { FinishTime(it, time(it)) },
   )
 }

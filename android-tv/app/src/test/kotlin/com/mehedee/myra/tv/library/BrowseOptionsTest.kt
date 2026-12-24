@@ -15,6 +15,7 @@ import java.time.ZoneId
 import kotlin.system.measureTimeMillis
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -158,22 +159,52 @@ class BrowseOptionsTest {
       clock = { now }, zone = { ZoneId.of("UTC") },
     )
     val filter = BrowseFilter()
-    val seen = ArrayList<BrowseOptions?>()
-    val old = listOf(
-      backgroundScope.launch(dispatcher) { library.browseOptions(TitleKind.Movie, filter).collect { seen.add(it) } },
-      backgroundScope.launch(dispatcher) { library.browse(TitleKind.Movie, filter).collect {} },
-    )
+    val seen = ArrayList<BrowsePage>()
+    val old = backgroundScope.launch(dispatcher) { library.browsePage(TitleKind.Movie, filter).collect { seen.add(it) } }
     advanceTimeBy(1_000)
     runCurrent()
-    assertEquals(4, seen.last()!!.shown)
+    assertEquals(4, seen.last().options!!.shown)
     assertEquals(1, library.rankings)
     // The page moves on: the old pass ends at once and is made again only when asked for.
-    old.forEach { it.cancel() }
+    old.cancel()
     assertEquals(3, library.browseOptions(TitleKind.Movie, filter.copy(unwatchedOnly = false, values = mapOf(Facet.Genre to setOf("Drama")))).first()!!.shown)
     assertEquals(2, library.rankings)
     runCurrent()
-    (library as LibraryUiSource).browseOptions(TitleKind.Movie, filter).first()
+    library.browseOptions(TitleKind.Movie, filter).first()
     assertEquals(3, library.rankings)
+  }
+
+  /** A page that lives long tries many filters. None may leave work behind in the app's scope. */
+  @Test fun aFilterThatWasLeftHoldsNothing() = runTest {
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val folder: File = Files.createTempDirectory("library").toFile()
+    val library = RepositoryLibrary(
+      FakeData(titles), File(folder, "home.json"), folder, scope = backgroundScope, io = dispatcher, compute = dispatcher,
+      clock = { now }, zone = { ZoneId.of("UTC") },
+    )
+    suspend fun filterBy(genre: String) = library.browseOptions(TitleKind.Movie, BrowseFilter(values = mapOf(Facet.Genre to setOf(genre)))).first()
+    fun jobs() = backgroundScope.coroutineContext.job.children.count()
+    filterBy("Drama")
+    advanceTimeBy(20_000)
+    runCurrent()
+    val before = jobs()
+    for (genre in listOf("Comedy", "Action", "Horror", "Drama")) filterBy(genre)
+    advanceTimeBy(20_000)
+    runCurrent()
+    assertEquals(before, jobs())
+  }
+
+  @Test fun seeAllOfASuggestionRowLeavesOut3dOnlyTitles() {
+    val flat = title("Flat", "en", "2020", "Drama")
+    val deep = title("Deep", "en", "2020", "Drama").copy(versions = listOf(version("Deep.2020.1080p.3D.HSBS.mkv")))
+    val index = HomeCatalogueIndex.of(sequenceOf(flat, deep))
+    assertTrue(index.record(deep.id)!!.isOnly3D)
+    fun ids(filter: BrowseFilter) =
+      browsePass(index, TitleKind.Movie, filter, Marks(personal, emptyMap()), Discovery(index.records, personal, now, zone = ZoneId.of("UTC"))).ids
+    assertEquals(listOf(flat.id), ids(seeAll(TitleKind.Movie, "topPicks", "Top picks for you").filter))
+    assertEquals(listOf(flat.id), ids(seeAll("recommended", "Recommended for You")!!.filter))
+    // The whole list has them.
+    assertEquals(setOf(flat.id, deep.id), ids(BrowseFilter()).toSet())
   }
 
   /** The size of the real library. The bound is loose: it guards against a pass that grows with the values. */

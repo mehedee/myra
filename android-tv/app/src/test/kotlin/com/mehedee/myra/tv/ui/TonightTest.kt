@@ -8,8 +8,11 @@ import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import com.mehedee.myra.tv.core.recommend.TonightPlanner
 import com.mehedee.myra.tv.ui.model.LibraryUiSource
 import com.mehedee.myra.tv.ui.model.TitleKind
+import com.mehedee.myra.tv.ui.model.TonightChoice
+import com.mehedee.myra.tv.ui.model.feed
 import com.mehedee.myra.tv.ui.sample.SampleLibrary
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -162,5 +165,18 @@ class TonightTest : TvTest() {
 
   @Test fun noWorldTitleIsOnTheSampleLine() = runBlocking {
     assertTrue(SampleLibrary().tonight().first()!!.blocks.none { it.card.language == "Hindi" || it.card.kind == TitleKind.Series && it.start > 0 })
+  }
+
+  /** The clocks go back at 2 in the morning of 2 November 2025 in New York, and forward on 8 March 2026. */
+  @Test fun theTimesAreRightAcrossAChangeOfTheClocks() {
+    val zone = java.time.ZoneId.of("America/New_York")
+    fun ends(start: String): List<String> {
+      val now = java.time.Instant.parse(start).toEpochMilli()
+      val plan = TonightPlanner.fit(listOf(TonightPlanner.Candidate("a", 90, false)), now, now + 120 * 60_000)
+      val feed = plan.feed(TonightChoice(finishBy = now + 120 * 60_000), zone, emptyMap())
+      return listOf(feed.time(90), feed.finish!!).map { it.toString() }
+    }
+    assertEquals(listOf("01:30", "02:00"), ends("2025-11-02T05:00:00Z"))
+    assertEquals(listOf("04:00", "04:30"), ends("2026-03-08T06:30:00Z"))
   }
 }

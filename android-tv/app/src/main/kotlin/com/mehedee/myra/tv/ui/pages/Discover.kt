@@ -78,11 +78,18 @@ private fun Suggestions(kind: TitleKind, found: KindFeed) {
   var again by rememberSaveable { mutableStateOf(false) }
   val picks = found.picks
   val pick = picks.firstOrNull { it.id == shown } ?: picks.firstOrNull { it.id !in seen } ?: picks.firstOrNull()
+  // Every suggestion that was on screen counts as shown, and stays while it may be suggested: one that a rebuild takes
+  // away and brings back must not return to the hero.
+  LaunchedEffect(pick?.id) {
+    val now = pick?.id ?: return@LaunchedEffect
+    shown = now
+    if (now !in seen) seen = seen + now
+  }
   fun another() {
     val now = pick?.id ?: return
     val next = picks.firstOrNull { it.id != now && it.id !in seen }
     if (next == null) again = true
-    seen = if (next == null) listOf(now) else seen + now
+    if (next == null) seen = listOf(now)
     shown = (next ?: picks.firstOrNull { it.id != now } ?: return).id
   }
   val feed = remember(pick, found.rows, franchises) {

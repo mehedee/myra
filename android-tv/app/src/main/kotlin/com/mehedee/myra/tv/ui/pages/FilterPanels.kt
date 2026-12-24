@@ -30,11 +30,13 @@ import androidx.tv.material3.Text
 import com.mehedee.myra.tv.ui.components.*
 import com.mehedee.myra.tv.ui.model.*
 import com.mehedee.myra.tv.core.home.HomeCategoryKind
+import com.mehedee.myra.tv.ui.shell.FocusMemory
 import com.mehedee.myra.tv.ui.shell.Load
 import com.mehedee.myra.tv.ui.shell.LocalShell
 import com.mehedee.myra.tv.ui.shell.MenuSpec
 import com.mehedee.myra.tv.ui.shell.Pivot
 import com.mehedee.myra.tv.ui.shell.rememberLoad
+import com.mehedee.myra.tv.ui.shell.remembersFocus
 import com.mehedee.myra.tv.ui.theme.*
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -76,6 +78,28 @@ private fun ColumnScope.FacetList(controls: FilterControls, facet: Facet, first:
   val scope = rememberCoroutineScope()
   val row = remember { FocusRequester() }
   val field = remember { FocusRequester() }
+  // Once there, the field stays: the list may shrink while the viewer types.
+  var searchable by remember { mutableStateOf(false) }
+  if (all.size > FIND_FROM) searchable = true
+  // A rebuild can take away the value that has the focus. Then the value in its place gets it.
+  val memory = remember { FocusMemory(shown.getOrNull(start)?.let { valueKey(it.label) } ?: NO_VALUES) }
+  val labels = shown.map { it.label }
+  val last = remember { arrayOf(emptyList<String>()) }
+  LaunchedEffect(labels) {
+    val before = last[0]
+    last[0] = labels
+    val key = memory.key
+    if (editing || key == FIND || key == CLEAR || labels.any { valueKey(it) == key } || labels.isEmpty() && key == NO_VALUES) return@LaunchedEffect
+    val at = if (key == NO_VALUES) start else before.indexOfFirst { valueKey(it) == key }
+    val next = labels.getOrNull(at.coerceIn(0, maxOf(0, labels.lastIndex)))
+    memory.key = when {
+      next != null -> valueKey(next)
+      all.isEmpty() -> NO_VALUES
+      else -> FIND
+    }
+    if (next != null) list.scrollToItem(labels.indexOf(next))
+    memory.restore()
+  }
   suspend fun focusList() {
     list.scrollToItem(0)
     withFrameNanos { }
@@ -94,10 +118,10 @@ private fun ColumnScope.FacetList(controls: FilterControls, facet: Facet, first:
         focusList()
         controls.change(filter.choosing(facet, emptySet()))
       }
-    }, Modifier.testTag("facet:clear"))
+    }, Modifier.remembersFocus(memory, CLEAR).testTag("facet:clear"))
   }
-  if (all.size > FIND_FROM) FindField(
-    find, "Find a ${facet.label.lowercase()}", editing, field,
+  if (searchable) FindField(
+    find, "Find a ${facet.label.lowercase()}", editing, field, Modifier.remembersFocus(memory, FIND),
     onEdit = { editing = true }, onChange = { find = it },
     onDone = {
       editing = false
@@ -107,11 +131,11 @@ private fun ColumnScope.FacetList(controls: FilterControls, facet: Facet, first:
   Spacer(Modifier.height(6.dp))
   if (all.isEmpty()) {
     // Something always holds the focus while the panel is open.
-    PanelRow("Nothing to filter by", {}, Modifier.focusRequester(first).testTag("facet:none"))
+    PanelRow("Nothing to filter by", {}, Modifier.focusRequester(first).remembersFocus(memory, NO_VALUES).testTag("facet:none"))
     return
   }
   if (shown.isEmpty()) Text("No match", Modifier.padding(12.dp), style = MyraType.menu, color = MyraColors.text2)
-  val rows = if (all.size > FIND_FROM) 5 else 6
+  val rows = if (searchable) 5 else 6
   Pivot(rowGap + rowStep * 2) {
     LazyColumn(
       Modifier.heightIn(max = listHeight(rows)).focusGroup().testTag("facet:list"), state = list,
@@ -121,7 +145,7 @@ private fun ColumnScope.FacetList(controls: FilterControls, facet: Facet, first:
         val on = value.isChosen(facet, filter)
         PanelRow(
           value.label, { controls.change((controls.filter.value ?: filter).toggling(facet, value.label)) },
-          Modifier.testTag("value:${value.label}")
+          Modifier.testTag("value:${value.label}").remembersFocus(memory, valueKey(value.label))
             .then(if (index == 0) Modifier.focusRequester(row) else Modifier)
             .then(if (find.isBlank() && index == start) Modifier.focusRequester(first) else Modifier),
           count = value.count, checked = on,
@@ -131,10 +155,15 @@ private fun ColumnScope.FacetList(controls: FilterControls, facet: Facet, first:
   }
 }
 
+private const val FIND = "find"
+private const val CLEAR = "clear"
+private const val NO_VALUES = "none"
+private fun valueKey(label: String) = "value:$label"
+
 /** Shows what is typed; OK opens the TV keyboard, and its Done key goes on to the matches. */
 @Composable
 private fun FindField(
-  text: String, hint: String, editing: Boolean, requester: FocusRequester,
+  text: String, hint: String, editing: Boolean, requester: FocusRequester, remembers: Modifier,
   onEdit: () -> Unit, onChange: (String) -> Unit, onDone: () -> Unit,
 ) {
   val keyboard = LocalSoftwareKeyboardController.current
@@ -158,7 +187,7 @@ private fun FindField(
       keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { done() }),
     )
   } else FocusSurface(
-    onEdit, if (text.isEmpty()) hint else "$hint, $text", MyraShapes.option, size.focusRequester(requester).testTag("find"),
+    onEdit, if (text.isEmpty()) hint else "$hint, $text", MyraShapes.option, size.focusRequester(requester).then(remembers).testTag("find"),
     containerColor = MyraColors.surfaceRaised, focusedContainerColor = MyraColors.focusFill, focusedContentColor = MyraColors.ink,
   ) {
     Row(Modifier.align(Alignment.CenterStart).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {

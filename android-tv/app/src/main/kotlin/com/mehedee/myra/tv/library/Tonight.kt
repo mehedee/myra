@@ -31,8 +31,9 @@ internal class RankedTonight(
 internal fun rankTonight(
   records: List<TitleRecord>, shelves: HomeShelves, personal: EntertainmentPersonalData, context: MyraViewingContext,
   unfinished: Map<String, Int>, record: (String) -> TitleRecord?, finishBy: Long?,
+  checkCancelled: () -> Unit = {},
 ): RankedTonight {
-  val discovery = Discovery(records, personal, context.now, zone = context.zone)
+  val discovery = Discovery(records, personal, context.now, zone = context.zone, checkCancelled = checkCancelled)
   val out = discovery.excludedFilms()
   val turnedDown = discovery.turnedDownFilms()
   val resume = unfinished.entries.firstNotNullOfOrNull { (id, minutes) ->
@@ -41,7 +42,7 @@ internal fun rankTonight(
   }
   val suggestible = shelves.suggestible.mapTo(HashSet()) { it.id }
   val first = resume?.let(Discovery::filmKey)
-  val ranked = TonightPlanner.fitting(records, personal, context, finishBy) {
+  val ranked = TonightPlanner.fitting(records, personal, context, finishBy, checkCancelled) {
     val film = Discovery.filmKey(it)
     it.id in suggestible && it.minutesNeeded != null && (film == null || film !in out && film != first)
   }

@@ -168,11 +168,13 @@ object MyraRecommender {
     personal: EntertainmentPersonalData,
     context: MyraViewingContext,
     limit: Int = 8,
+    /** Called inside the long loops; throws to give up, as `Job.ensureActive` does. */
+    checkCancelled: () -> Unit = {},
     /** Narrows what may be suggested; taste still comes from all [records]. */
     eligible: (TitleRecord) -> Boolean = { true },
   ): List<MyraRecommendation> {
     if (limit <= 0) return emptyList()
-    val discovery = Discovery(records, personal, context.now, zone = context.zone)
+    val discovery = Discovery(records, personal, context.now, zone = context.zone, checkCancelled = checkCancelled)
     val budget = context.effectiveMinutes
     val part = context.dayPart
     val avoided = (context.avoidGenres + context.mood?.avoidedGenres.orEmpty()).map { it.lowercase() }.toSet()
@@ -184,6 +186,7 @@ object MyraRecommender {
     }
     val best = PriorityQueue(worstFirst)
     for (record in discovery.records) {
+      checkCancelled()
       // Hard constraints are never traded for score.
       if (discovery.isExcluded(record) || record.id in context.disliked || record.id in context.dismissed) continue
       if (context.kind != null && record.kind != context.kind) continue

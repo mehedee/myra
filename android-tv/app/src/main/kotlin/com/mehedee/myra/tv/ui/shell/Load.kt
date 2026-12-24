@@ -4,6 +4,7 @@ package com.mehedee.myra.tv.ui.shell
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -29,7 +30,8 @@ class LoadViewModel<T>(source: () -> Flow<T>) : ViewModel() {
   val state = attempt.flatMapLatest {
     source().map<T, Load<T>> { Load.Ready(it) }
       .catch { emit(Load.Failed(it.message ?: "The library could not be read.")) }
-  }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Load.Loading)
+    // A page that is left stops its work at once. What it showed stays, and is read again when it comes back.
+  }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), Load.Loading)
 
   fun retry() {
     attempt.value++
@@ -46,3 +48,8 @@ fun <T> rememberLoad(key: String, source: () -> Flow<T>): Pair<Load<T>, () -> Un
     state to model::retry
   }
 }
+
+/** Like [rememberLoad], for a value that changes often: only what reads the state is drawn again. */
+@Composable
+fun <T> rememberLoadState(key: String, source: () -> Flow<T>): State<Load<T>> =
+  viewModel(key = key) { LoadViewModel(source) }.state.collectAsStateWithLifecycle()

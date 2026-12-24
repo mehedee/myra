@@ -21,7 +21,7 @@ internal fun browsePass(
   val world = filter.world
   val pageKind = if (world != null || filter.allKinds) null else kind.core
   val shelf = filter.shelf?.let(HomeCategoryKind::fromId)
-  // As the row: by film too, so that another release of one does not come back.
+  // As the row: nothing that exists only in 3D, and by film too, so that another release of one does not come back.
   val out = if (filter.suggested) discovery.excludedFilms() else emptySet()
   var page = index.records.filterIndexed { i, record ->
     if (i % CHECK == 0) checkCancelled()
@@ -30,7 +30,7 @@ internal fun browsePass(
       (!filter.withoutWorld || !record.isWorld) &&
       (filter.shelf == null || shelf != null && shelf in record.categories) &&
       filter.rule.holds(record) &&
-      (!filter.suggested || !discovery.isExcluded(record) && Discovery.filmKey(record) !in out)
+      (!filter.suggested || !record.isOnly3D && !discovery.isExcluded(record) && Discovery.filmKey(record) !in out)
   }
   val seed = filter.similarTo?.let(index::record)
   if (seed != null) {

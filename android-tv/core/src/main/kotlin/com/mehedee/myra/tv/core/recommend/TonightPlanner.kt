@@ -114,11 +114,11 @@ object TonightPlanner {
   /** What fits the line, best first. [eligible] narrows it; taste still comes from all [records]. */
   fun fitting(
     records: List<TitleRecord>, personal: EntertainmentPersonalData, context: MyraViewingContext, finishBy: Long?,
-    eligible: (TitleRecord) -> Boolean = { true },
+    checkCancelled: () -> Unit = {}, eligible: (TitleRecord) -> Boolean = { true },
   ): List<MyraRecommendation> {
     val limit = if (finishBy == null) LINE_MINUTES else ((finishBy - context.now) / 60_000).coerceIn(1L, LINE_MINUTES.toLong()).toInt()
     val moodLimit = context.mood?.maximumMinutes ?: LINE_MINUTES
-    fun ranked(minutes: Int) = MyraRecommender.recommend(records, personal, context.copy(availableMinutes = minutes), RANKED, eligible)
+    fun ranked(minutes: Int) = MyraRecommender.recommend(records, personal, context.copy(availableMinutes = minutes), RANKED, checkCancelled, eligible)
     // Nothing fits: rank for the whole line, so the line can name what would.
     return ranked(minOf(limit, moodLimit)).ifEmpty { ranked(moodLimit) }
   }

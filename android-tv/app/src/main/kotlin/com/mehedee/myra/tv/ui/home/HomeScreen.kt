@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package com.mehedee.myra.tv.ui.home
 
@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -42,7 +43,9 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,6 +94,7 @@ import com.mehedee.myra.tv.ui.shell.PageFocus
 import com.mehedee.myra.tv.ui.shell.Pivot
 import com.mehedee.myra.tv.ui.shell.rememberFocusMemory
 import com.mehedee.myra.tv.ui.shell.rememberLoad
+import com.mehedee.myra.tv.ui.shell.rememberLoadState
 import com.mehedee.myra.tv.ui.shell.remembersFocus
 import com.mehedee.myra.tv.ui.theme.Layout
 import com.mehedee.myra.tv.ui.theme.LocalReducedMotion
@@ -100,6 +104,11 @@ import com.mehedee.myra.tv.ui.theme.Quiet
 import com.mehedee.myra.tv.ui.theme.Spacing
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
@@ -125,14 +134,15 @@ private fun cardTag(row: String, id: String) = "$row:$id"
 /** How long a card holds focus before its details are read and shown. */
 private const val DETAIL_DELAY = 600L
 
-private fun HomeRow.keys(): List<String> = when (style) {
-  RowStyle.Tonight -> tonightKeys()
+/** [tonight] is read by the Tonight row only: it changes every minute, and a feed does not hold it. */
+private fun HomeRow.keys(tonight: TonightFeed? = null): List<String> = when (style) {
+  RowStyle.Tonight -> tonightKeys(tonight)
   RowStyle.Franchises -> franchises.map { cardKey(id, it.id) } + cardKey(id, SEE_ALL)
   RowStyle.Browse -> categories.map { cardKey(id, it.id) }
   else -> items.map { cardKey(id, it.id) } + listOfNotNull(seeAll?.let { cardKey(id, SEE_ALL) })
 }
 
-private fun HomeFeed.firstRowKey(): String = rows.firstOrNull()?.keys()?.firstOrNull() ?: HERO_KEY
+private fun HomeFeed.firstRowKey(tonight: TonightFeed?): String = rows.firstOrNull()?.keys(tonight)?.firstOrNull() ?: HERO_KEY
 
 @Composable
 fun HomeScreen() {
@@ -162,14 +172,14 @@ fun HomeScreen() {
       val customiser = shell.source as? HomeCustomiser
       val layout = if (customiser != null) rememberLoad("homeChoices") { customiser.homeChoices() }.first else null
       val ready = customiser == null || layout is Load.Ready
-      // The Tonight line moves on by the minute, and only its own row is drawn again.
-      val (tonight) = rememberLoad("tonight") { shell.source.tonight() }
-      val home = remember(load.value, franchises, layout) {
+      // The Tonight line moves on by the minute. It is not read here, so that only its own row is drawn again.
+      val evening = rememberLoadState("tonight") { shell.source.tonight() }
+      val tonight = remember(evening) { derivedStateOf { (evening.value as? Load.Ready)?.value } }
+      val feed = remember(load.value, franchises, layout) {
         val cards = (franchises as? Load.Ready)?.value.orEmpty()
         if (!ready) load.value else load.value.withFranchises(cards, ((layout as? Load.Ready<*>)?.value as? HomeChoices))
       }
-      val feed = remember(home, tonight) { home.withTonight((tonight as? Load.Ready)?.value) }
-      ShelfPage(feed, { if (it.card.resume != null) "Pick up where you left off" else "A good one for tonight" }) { hero, memory, play ->
+      ShelfPage(feed, { if (it.card.resume != null) "Pick up where you left off" else "A good one for tonight" }, tonight) { hero, memory, play ->
         HomeButtons(hero.card, memory, play)
       }
     }
@@ -179,34 +189,40 @@ fun HomeScreen() {
 /**
  * A hero over rows: Home, Movies and Series. [line] stands over the hero's title. [buttons] draws the hero's
  * buttons; their focus keys start with "hero", and the first one is "hero:play" on the given requester.
+ * [tonight] is what the Tonight row shows.
  */
 @Composable
 internal fun ShelfPage(
   feed: HomeFeed,
   line: (HeroItem) -> String,
+  tonight: State<TonightFeed?>? = null,
   buttons: @Composable (HeroItem, FocusMemory, FocusRequester) -> Unit,
 ) {
   val shell = LocalShell.current
-  val memory = rememberFocusMemory(if (feed.hero != null) HERO_KEY else feed.firstRowKey())
+  val memory = rememberFocusMemory(
+    if (feed.hero != null) HERO_KEY else feed.firstRowKey(Snapshot.withoutReadObservation { tonight?.value }),
+  )
   val list = rememberLazyListState()
   val scope = rememberCoroutineScope()
   val cards = remember(feed) {
     buildMap {
       feed.rows.forEach { row ->
         row.items.forEach { put(cardKey(row.id, it.id), it) }
-        row.tonight?.blocks?.forEach { put(cardKey(row.id, it.card.id), it.card) }
       }
     }
   }
   val currentFeed by rememberUpdatedState(feed)
   val currentCards by rememberUpdatedState(cards)
+  fun cardOf(key: String): TitleCard? = currentCards[key] ?: tonight?.value?.blocks?.takeIf { blocks ->
+    blocks.isNotEmpty() && currentFeed.rows.any { it.style == RowStyle.Tonight && it.id == rowOfKey(key) }
+  }?.firstOrNull { it.card.id == key.substringAfter(KEY_SEPARATOR) }?.card
 
   // In the rows the hero shrinks and the backdrop and header follow the focused card.
   val inRows = remember(memory) { derivedStateOf { !memory.key.startsWith("hero") } }
   val preview = remember(memory) {
     var last: TitleCard? = null
     derivedStateOf {
-      (currentCards[memory.key] ?: last?.let { previous -> currentCards.values.firstOrNull { it.id == previous.id } }
+      (cardOf(memory.key) ?: last?.let { previous -> currentCards.values.firstOrNull { it.id == previous.id } }
         ?: currentFeed.hero?.card).also { last = it }
     }
   }
@@ -236,26 +252,43 @@ internal fun ShelfPage(
   // The last focused key of each row, for a Home without a hero.
   val lastInRow = remember(memory) { HashMap<String, String>() }
   LaunchedEffect(memory) { snapshotFlow { memory.key }.collect { lastInRow[rowOfKey(it)] = it } }
-  LaunchedEffect(feed) {
+  val rowStates = remember(memory) { HashMap<String, LazyListState>() }
+  SideEffect {
+    memory.reveal = { key ->
+      val at = currentFeed.rows.indexOfFirst { it.id == rowOfKey(key) }
+      if (at >= 0) {
+        list.scrollToItem(at)
+        withFrameNanos { }
+        val item = currentFeed.rows.getOrNull(at)?.takeIf { it.style != RowStyle.Tonight }?.keys()?.indexOf(key) ?: -1
+        if (item >= 0) rowStates[rowOfKey(key)]?.scrollToItem(item)
+      }
+    }
+  }
+  /** After a change of the rows, or of the titles on the Tonight line. */
+  suspend fun follow() {
+    val evening = tonight?.value
     val key = memory.key
     val rowId = rowOfKey(key)
-    val now = feed.rows.firstOrNull { it.id == rowId }?.keys().orEmpty()
+    val now = feed.rows.firstOrNull { it.id == rowId }?.keys(evening).orEmpty()
     val hero = feed.hero
     val moved = when {
-      rowId == "hero" && hero == null -> feed.firstRowKey()
+      rowId == "hero" && hero == null -> feed.firstRowKey(evening)
       rowId == "hero" || key in now -> null
       else -> {
         val index = order[rowId]?.indexOf(key) ?: 0
         now.getOrNull(index.coerceIn(0, maxOf(0, now.lastIndex)))
-          ?: if (hero != null) HERO_KEY else feed.firstRowKey()
+          ?: if (hero != null) HERO_KEY else feed.firstRowKey(evening)
       }
     }
-    feed.rows.forEach { order[it.id] = it.keys() }
+    feed.rows.forEach { order[it.id] = it.keys(evening) }
     if (moved != null) {
       memory.key = moved
       if (rowId == "hero" && hero == null) list.scrollToItem(0)
       if (shell.menu == null && !shell.railFocused) memory.restore()
     }
+  }
+  LaunchedEffect(feed) {
+    snapshotFlow { tonight?.value?.blocks?.map { it.card.id } }.collect { follow() }
   }
 
   DisposableEffect(memory) {
@@ -266,7 +299,7 @@ internal fun ShelfPage(
       val wasInRows = if (hero) inRows.value else first != null && rowOfKey(memory.key) != first.id
       if (wasInRows) {
         memory.key = if (hero) HERO_KEY
-        else lastInRow[first!!.id]?.takeIf { it in first.keys() } ?: currentFeed.firstRowKey()
+        else lastInRow[first!!.id]?.takeIf { it in first.keys(tonight?.value) } ?: currentFeed.firstRowKey(tonight?.value)
         scope.launch {
           list.scrollToItem(0)
           memory.restore()
@@ -286,20 +319,16 @@ internal fun ShelfPage(
 
   val heroId = feed.hero?.card?.id
   val heroInsight by remember(heroId) { heroId?.let(shell.source::insight) ?: flowOf(null) }.collectAsStateWithLifecycle(null)
-  // Details are read only for a card that keeps the focus.
-  var settled by remember { mutableStateOf<String?>(null) }
-  LaunchedEffect(memory) {
-    snapshotFlow { preview.value?.id?.takeIf { inRows.value && memory.key in currentCards } }.collectLatest {
-      settled = null
-      delay(DETAIL_DELAY)
-      settled = it
-    }
-  }
-  val settledInsight by remember(settled) { settled?.let(shell.source::insight) ?: flowOf(null) }.collectAsStateWithLifecycle(null)
-  val plane = rememberPlane(
+  // What follows the focus is read in [RowsHeader] and while drawing. A move must not compose this page.
+  val plane = rememberPlane {
     if (inRows.value) categoryPreview.value?.backdrop ?: franchisePreview.value?.art ?: preview.value?.backdrop
-    else feed.hero?.card?.backdrop,
-  )
+    else currentFeed.hero?.card?.backdrop
+  }
+  // The hidden buttons of the hero keep their ink while the plane follows the rows.
+  val heroInk = remember(plane) {
+    var last = Color.Unspecified
+    derivedStateOf { if (inRows.value && last.isSpecified) last else plane.ink.value.also { last = it } }
+  }
   Column(Modifier.fillMaxSize()) {
     Box(
       // The height is read in layout, so the animation does not recompose the header.
@@ -311,7 +340,7 @@ internal fun ShelfPage(
       contentAlignment = Alignment.CenterStart,
     ) {
       HeroPlane(plane, Modifier.matchParentSize())
-      OnPlane(plane) {
+      OnPlane(plane, heroInk) {
         val hero = feed.hero
         if (hero != null) {
           val play = remember { FocusRequester() }
@@ -323,13 +352,7 @@ internal fun ShelfPage(
               .graphicsLayer { alpha = if (inRows.value) 0f else 1f },
           ) { HeroButtonRow(play, shell.rail) { buttons(hero, memory, play) } }
         }
-        if (inRows.value) Column(Modifier.padding(start = Layout.contentStart).widthIn(max = HeroText)) {
-          val group = categoryPreview.value
-          val franchise = franchisePreview.value
-          if (group != null) CategorySummary(group)
-          else if (franchise != null) FranchiseSummary(franchise)
-          else preview.value?.let { CardSummary(it, settledInsight?.takeIf { found -> found.id == it.id && settled == it.id }) }
-        }
+        if (inRows.value) RowsHeader(categoryPreview, franchisePreview, preview) { cardOf(memory.key) != null }
       }
     }
     Pivot(rowTitleHeight) {
@@ -340,7 +363,7 @@ internal fun ShelfPage(
         verticalArrangement = Arrangement.spacedBy(26.dp),
       ) {
         items(feed.rows, key = { it.id }, contentType = { it.style }) { row ->
-          if (row.style == RowStyle.Tonight) TonightSection(row, memory) else RowSection(row, memory)
+          if (row.style == RowStyle.Tonight) TonightSection(row, tonight, memory) else RowSection(row, memory, rowStates)
         }
       }
     }
@@ -351,6 +374,30 @@ internal fun ShelfPage(
 /** The hero takes 318 of the 540 dp, and 212 dp while the focus is in the rows. */
 private const val FULL_HERO = 318f / 540f
 private const val COMPACT_HERO = 212f / 540f
+
+/** The header over the rows. It alone is composed again when the focus moves. */
+@Composable
+private fun RowsHeader(category: State<CategoryCard?>, franchise: State<FranchiseCard?>, card: State<TitleCard?>, onCard: () -> Boolean) {
+  val source = LocalShell.current.source
+  // Details are read only for a card that keeps the focus.
+  var settled by remember { mutableStateOf<String?>(null) }
+  val focused by rememberUpdatedState(onCard)
+  LaunchedEffect(card) {
+    snapshotFlow { card.value?.id?.takeIf { focused() } }.collectLatest {
+      settled = null
+      delay(DETAIL_DELAY)
+      settled = it
+    }
+  }
+  val insight by remember(settled) { settled?.let(source::insight) ?: flowOf(null) }.collectAsStateWithLifecycle(null)
+  Column(Modifier.padding(start = Layout.contentStart).widthIn(max = HeroText)) {
+    val group = category.value
+    val part = franchise.value
+    if (group != null) CategorySummary(group)
+    else if (part != null) FranchiseSummary(part)
+    else card.value?.let { CardSummary(it, insight?.takeIf { found -> found.id == it.id && settled == it.id }) }
+  }
+}
 
 /** The header over a focused card: its name, its facts, and what it is about. */
 @Composable
@@ -409,10 +456,6 @@ private fun FranchiseSummary(card: FranchiseCard) {
   }
 }
 
-private fun HomeFeed.withTonight(tonight: TonightFeed?) =
-  if (tonight == null) this
-  else copy(rows = rows.map { if (it.style == RowStyle.Tonight) it.copy(tonight = tonight) else it })
-
 /** Play, the title's page, and everything else a title offers. */
 @Composable
 private fun HomeButtons(card: TitleCard, memory: FocusMemory, play: FocusRequester) {
@@ -435,9 +478,19 @@ private fun Modifier.endsAtRail() = drawWithContent {
   clipRect(left = Layout.railEdge.toPx(), top = -size.height, bottom = 2 * size.height) { this@drawWithContent.drawContent() }
 }
 
+/** Posters that fit beside each other on the screen. */
+private const val CARDS_IN_VIEW = 7
+
 /** One horizontal row. It returns to its own last focused item when entered from above or below. */
 @Composable
-private fun RowSection(row: HomeRow, page: FocusMemory) {
+private fun RowSection(row: HomeRow, page: FocusMemory, states: MutableMap<String, LazyListState>) {
+  // The row below is composed while nothing moves, with every card that will show, not in the frame that scrolls to it.
+  val ahead = remember { LazyListPrefetchStrategy(CARDS_IN_VIEW) }
+  val state = rememberLazyListState(prefetchStrategy = ahead)
+  DisposableEffect(row.id, state) {
+    states[row.id] = state
+    onDispose { states.remove(row.id, state) }
+  }
   val shell = LocalShell.current
   val scope = rememberCoroutineScope()
   val keys = remember(row) { row.keys() }
@@ -453,6 +506,7 @@ private fun RowSection(row: HomeRow, page: FocusMemory) {
     } else Text(row.title, Modifier.padding(start = Layout.contentStart), style = MyraType.title, maxLines = 1)
     Pivot(Layout.contentStart) {
       LazyRow(
+        state = state,
         modifier = Modifier
           .fillMaxWidth()
           .endsAtRail()

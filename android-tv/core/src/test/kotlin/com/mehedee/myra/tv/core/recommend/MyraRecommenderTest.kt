@@ -281,4 +281,29 @@ class TonightAndPickTest {
     assertEquals(begin().picks.map { it.id }, begin().picks.map { it.id })
     assertEquals(library.size, begin().picks.size)
   }
+
+  /** A page that is left gives up in the middle of the ranking, not after it. */
+  @Test
+  fun rankingStopsInsideItsLoop() {
+    val many = List(2_000) { record("film$it", listOf("Drama"), 100) }
+    var looked = 0
+    var left = false
+    val error = runCatching {
+      MyraRecommender.recommend(many, EntertainmentPersonalData(), context(20), checkCancelled = { check(!left) { "left" } }) {
+        if (++looked == 10) left = true
+        true
+      }
+    }.exceptionOrNull()
+    assertEquals("left", error?.message)
+    assertEquals(10, looked)
+    left = false
+    looked = 0
+    assertTrue(runCatching {
+      TonightPlanner.fitting(many, EntertainmentPersonalData(), context(20), null, { check(!left) }) {
+        if (++looked == 10) left = true
+        true
+      }
+    }.isFailure)
+    assertEquals(10, looked)
+  }
 }

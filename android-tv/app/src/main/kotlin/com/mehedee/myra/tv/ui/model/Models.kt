@@ -148,15 +148,13 @@ data class CategoryChip(val id: String, val name: String, val count: Int)
 @Immutable
 data class Mood(val id: String, val label: String)
 
-/** One Home row. [items] is used by Poster and Landscape rows, [tonight] by the Tonight row, [franchises] by the Franchises row, [categories] by the Browse row. */
+/** One Home row. [items] is used by Poster and Landscape rows, [franchises] by the Franchises row, [categories] by the Browse row. */
 @Immutable
 data class HomeRow(
   val id: String,
   val title: String,
   val style: RowStyle,
   val items: List<TitleCard> = emptyList(),
-  /** Null until the evening is planned. */
-  val tonight: TonightFeed? = null,
   val franchises: List<FranchiseCard> = emptyList(),
   val categories: List<CategoryCard> = emptyList(),
   /** What the "See All" tile at the end of the row opens; null for a row without one. */

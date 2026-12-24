@@ -1,6 +1,5 @@
 package com.mehedee.myra.tv.ui.model
 
-import androidx.paging.PagingData
 import com.mehedee.myra.tv.core.home.WorldLanguage
 import com.mehedee.myra.tv.core.recommend.Thumb
 import kotlinx.coroutines.flow.Flow
@@ -39,12 +38,6 @@ interface LibraryUiSource {
    */
   suspend fun thumbPrompt(titleId: String, url: String): ThumbPrompt? = null
 
-  /** How many titles [browse] lists, or null when the source cannot count. */
-  fun browseCount(kind: TitleKind, filter: BrowseFilter): Flow<Int?> = flowOf(null)
-
-  /** The size and the filter values, with counts, of what [browse] lists; null when the source cannot count. */
-  fun browseOptions(kind: TitleKind, filter: BrowseFilter): Flow<BrowseOptions?> = flowOf(null)
-
   /** Seasons of a series in order. Empty for a film. */
   fun seasons(titleId: String): Flow<List<SeasonInfo>>
 
@@ -69,7 +62,12 @@ interface LibraryUiSource {
 
   /** The World languages that have a title, in tab order. Empty when the servers have none. */
   fun worlds(): Flow<List<WorldLanguage>> = flowOf(emptyList())
-  fun browse(kind: TitleKind, filter: BrowseFilter): Flow<PagingData<TitleCard>>
+
+  /**
+   * The titles and the counts of a grid page, together from one pass. While they are the same titles as
+   * [shown], what the page already has, that object is emitted again.
+   */
+  fun browsePage(kind: TitleKind, filter: BrowseFilter, shown: GridTitles? = null): Flow<BrowsePage>
 
   /** The saved order of one browse page. */
   suspend fun browseSort(kind: TitleKind): BrowseSort = BrowseSort.RECENT

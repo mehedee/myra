@@ -17,9 +17,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.paging.LoadState
+import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
+import androidx.paging.map
 import androidx.tv.material3.Text
 import com.mehedee.myra.tv.core.home.HomeCategoryKind
 import com.mehedee.myra.tv.core.home.WorldLanguage
@@ -27,28 +29,74 @@ import com.mehedee.myra.tv.ui.components.*
 import com.mehedee.myra.tv.ui.model.*
 import com.mehedee.myra.tv.ui.shell.*
 import com.mehedee.myra.tv.ui.theme.*
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+
+/** A poster, and which reading of the titles it belongs to. */
+private class Poster(val serial: Int, val card: TitleCard)
+
+/** What the page shows for one filter. [serial] changes with the titles, not with the counts. */
+private class Grid(
+  val serial: Int, val filter: BrowseFilter, val options: BrowseOptions?, val titles: GridTitles,
+  val posters: Flow<PagingData<Poster>>, val job: Job,
+)
+
+/** The [Grid] whose posters are on screen. */
+private class OnScreen(var grid: Grid? = null)
 
 private class BrowseModel(source: LibraryUiSource, request: BrowseRequest) : ViewModel() {
   private val kind = request.kind ?: TitleKind.Movie
 
   /** Null until the saved order is read, so the grid is not drawn twice. */
   val filter = MutableStateFlow<BrowseFilter?>(null)
-  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-  val pages = filter.filterNotNull().flatMapLatest { source.browse(kind, it) }.cachedIn(viewModelScope)
+  private val attempt = MutableStateFlow(0)
+  val failed = MutableStateFlow(false)
+  /** How many posters the grid has read, so that a rebuild reads as many and the page keeps its place. */
+  var read = 0
+  private var last: Grid? = null
 
-  /** Holds the last counts until the next ones are ready, so an open panel never empties. */
+  /**
+   * The one result of the page: what is counted and what is listed come from the same pass over the library. The
+   * pass belongs to the page, so it ends when the page is left, and with the filter.
+   */
   @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-  val options: StateFlow<BrowseOptions?> = filter.filterNotNull()
-    .flatMapLatest { chosen -> source.browseOptions(kind, chosen).catch { emit(null) } }
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+  val grid: StateFlow<Grid?> = combine(filter.filterNotNull(), attempt) { filter, _ -> filter }
+    .flatMapLatest { filter ->
+      flow { emitAll(source.browsePage(kind, filter, last?.titles)) }
+        .map {
+          failed.value = false
+          next(filter, it)
+        }
+        .catch { failed.value = true }
+    }
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
+
+  /** The posters. The last ones stay, so that the page comes back as it was left. */
+  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+  val posters: Flow<PagingData<Poster>> = grid.filterNotNull().distinctUntilChangedBy { it.serial }.flatMapLatest { it.posters }
+    .shareIn(viewModelScope, SharingStarted.WhileSubscribed(), 1)
+
+  /** The counts of the posters on screen, for the panel. */
+  val options = MutableStateFlow<BrowseOptions?>(null)
+
+  private fun next(filter: BrowseFilter, page: BrowsePage): Grid {
+    val old = last
+    if (old != null && old.titles === page.titles) return Grid(old.serial, filter, page.options, old.titles, old.posters, old.job).also { last = it }
+    old?.job?.cancel()
+    val job = SupervisorJob(viewModelScope.coroutineContext.job)
+    val serial = (old?.serial ?: 0) + 1
+    val posters = page.titles.read(if (old?.filter == filter) read else 0).map { data -> data.map { Poster(serial, it) } }
+      .cachedIn(CoroutineScope(viewModelScope.coroutineContext + job))
+    return Grid(serial, filter, page.options, page.titles, posters, job).also { last = it }
+  }
+
+  fun retry() {
+    attempt.value++
+  }
 
   init {
     viewModelScope.launch {
@@ -76,10 +124,23 @@ private fun GridPage(request: BrowseRequest, initialFocus: String? = null, tabs:
   val model = viewModel(key = "grid:${request.title}:${world?.name}") { BrowseModel(shell.source, request) }
   val saved by model.filter.collectAsState()
   val filter = saved ?: request.filter
-  val options by model.options.collectAsStateWithLifecycle()
-  val cards = model.pages.collectAsLazyPagingItems()
-  // Nothing is loading yet while the saved order is read.
-  val refresh = if (saved == null) LoadState.Loading else cards.loadState.refresh
+  val found by model.grid.collectAsStateWithLifecycle()
+  val failed by model.failed.collectAsStateWithLifecycle()
+  val cards = model.posters.collectAsLazyPagingItems()
+  val posters = cards.itemSnapshotList.items
+  // Nothing is loading yet while the saved order is read, and while the titles are looked up.
+  val refresh = if (found == null) LoadState.Loading else cards.loadState.refresh
+  // New counts wait for their posters, so that both change together.
+  val onScreen = remember(model) { OnScreen() }
+  found?.let { next ->
+    val drawn = if (posters.isEmpty()) (next.options?.shown ?: 0) == 0 else posters[0].serial == next.serial
+    if (drawn || refresh is LoadState.Error) onScreen.grid = next
+  }
+  val shown = onScreen.grid
+  SideEffect {
+    if (shown != null) model.options.value = shown.options
+    if (posters.isNotEmpty()) model.read = posters.size
+  }
   // The button holds the focus until there is a poster to give it to.
   val memory = rememberFocusMemory(initialFocus ?: FILTER)
   val grid = rememberLazyGridState()
@@ -112,7 +173,9 @@ private fun GridPage(request: BrowseRequest, initialFocus: String? = null, tabs:
       if (tabs != null) Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(9.dp)) { tabs(memory) }
       else Text(request.title, style = MyraType.headline, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 340.dp).testTag("page:title"))
       Text(
-        options?.let { listOf(count(it, active > 0), filter.summary).filter(String::isNotEmpty).joinToString(" · ") }.orEmpty(),
+        shown?.options?.let { counts ->
+          listOf(count(counts, shown.filter.activeCount > 0), shown.filter.summary).filter(String::isNotEmpty).joinToString(" · ")
+        }.orEmpty(),
         Modifier.padding(start = 14.dp, end = 14.dp, top = if (tabs == null) 6.dp else 0.dp).weight(1f).testTag("count"),
         style = MyraType.label, color = MyraColors.text2, maxLines = 1, overflow = TextOverflow.Ellipsis,
       )
@@ -122,6 +185,7 @@ private fun GridPage(request: BrowseRequest, initialFocus: String? = null, tabs:
       )
     }
     when {
+      failed && cards.itemCount == 0 -> ErrorState("Could not load ${request.title}.", model::retry)
       refresh is LoadState.Error -> ErrorState("Could not load ${request.title}.", cards::retry)
       refresh is LoadState.Loading && cards.itemCount == 0 -> GridSkeleton()
       cards.itemCount == 0 -> EmptyState(
@@ -139,8 +203,8 @@ private fun GridPage(request: BrowseRequest, initialFocus: String? = null, tabs:
         LazyVerticalGrid(GridCells.Fixed(COLUMNS), Modifier.fillMaxSize().testTag("grid"), state = grid,
           contentPadding = PaddingValues(start = Layout.contentStart, end = Layout.safeX, top = 20.dp, bottom = 12.dp),
           horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-          items(cards.itemCount, key = cards.itemKey { it.id }) { index ->
-            val card = cards[index]
+          items(cards.itemCount, key = cards.itemKey { it.card.id }) { index ->
+            val card = cards[index]?.card
             if (card == null) SkeletonCard() else PosterCard(card, { shell.open(card, request.title) },
               Modifier.leftOpensRail(index % COLUMNS == 0).remembersFocus(memory, card.id).testTag("grid:${card.id}"),
               { shell.showCardMenu(card) }, { shell.playCard(card) }, grid = true)
@@ -155,17 +219,32 @@ private fun GridPage(request: BrowseRequest, initialFocus: String? = null, tabs:
   // The first poster takes the focus once, when the page opens.
   var entered by rememberSaveable { mutableStateOf(initialFocus != null) }
   val menuOpen = shell.menu != null
-  LaunchedEffect(refresh, cards.itemCount, menuOpen) {
+  val current by rememberUpdatedState(posters)
+  SideEffect {
+    memory.reveal = { key ->
+      val at = current.indexOfFirst { it.card.id == key }
+      if (at >= 0) grid.scrollToItem(at)
+    }
+  }
+  LaunchedEffect(refresh, posters, menuOpen) {
     if (refresh !is LoadState.NotLoading) return@LaunchedEffect
-    val shown = cards.itemSnapshotList.items
     val start = !entered && memory.key == FILTER && !menuOpen
     entered = true
-    // A poster that left the page hands the focus to the first one, also after its menu closed.
-    val lost = !isControl(memory.key) && shown.none { it.id == memory.key }
-    if (!menuOpen && (start && shown.isNotEmpty() || lost)) {
-      memory.key = shown.firstOrNull()?.id ?: FILTER
-      memory.restore()
+    if (menuOpen) return@LaunchedEffect
+    val first = posters.firstOrNull()?.card?.id
+    when {
+      // "Clear filters" goes when a rebuild brings titles.
+      first != null && (start || memory.key == "clear") -> memory.key = first
+      isControl(memory.key) -> return@LaunchedEffect
+      posters.any { it.card.id == memory.key } -> {
+        // It may have moved out of the part of the grid that is drawn.
+        repeat(2) { withFrameNanos { } }
+        if (memory.isDrawn) return@LaunchedEffect
+      }
+      // A poster that left the page, also behind a title or a menu, hands the focus to one in view.
+      else -> memory.key = posters.getOrNull(grid.firstVisibleItemIndex.coerceAtMost(posters.lastIndex))?.card?.id ?: FILTER
     }
+    if (!shell.railFocused) memory.restore()
   }
   PageFocus(memory)
 }

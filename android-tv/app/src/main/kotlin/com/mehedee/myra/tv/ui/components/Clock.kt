@@ -16,7 +16,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.tv.material3.Text
 import com.mehedee.myra.tv.ui.theme.MyraType
 import com.mehedee.myra.tv.ui.theme.Quiet
+import com.mehedee.myra.tv.ui.model.timeAfter
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -59,8 +61,12 @@ fun TvClock(modifier: Modifier = Modifier) = Text(
 /** "2h 04m, ends 10:22 PM", or "32m left, ends 8:50 PM". */
 @Composable
 fun EndsAt(minutes: Int, left: Boolean, modifier: Modifier = Modifier) {
-  val ends = clockText(rememberTime().plusMinutes(minutes.toLong()), hours24())
-  Text("${duration(minutes)}${if (left) " left" else ""}, ends $ends", modifier, style = MyraType.detail, color = Quiet.text2, maxLines = 1)
+  val fixed = LocalFixedTime.current
+  val now = rememberTime()
+  val ends = remember(now, minutes) {
+    fixed?.plusMinutes(minutes.toLong()) ?: timeAfter(System.currentTimeMillis(), minutes, ZoneId.systemDefault())
+  }
+  Text("${duration(minutes)}${if (left) " left" else ""}, ends ${clockText(ends, hours24())}", modifier, style = MyraType.detail, color = Quiet.text2, maxLines = 1)
 }
 
 /** "2h 04m", "2h", "44m". */

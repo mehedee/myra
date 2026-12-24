@@ -30,8 +30,10 @@ class Discovery(
   private val jitterSeed: Long? = null,
   /** Where 5 in the morning is, for "Not tonight". */
   zone: ZoneId = ZoneId.systemDefault(),
+  /** The moment that ages count from. Two pages that share it, the library and the personal data show one [match]. */
+  private val scoredAt: Long = now,
   /** Called inside the long loops; throws to give up, as `Job.ensureActive` does. */
-  private val checkCancelled: () -> Unit = {},
+  internal val checkCancelled: () -> Unit = {},
 ) {
   /** In catalogue order. */
   val records: List<TitleRecord> = records as? List<TitleRecord> ?: records.toList()
@@ -167,7 +169,7 @@ class Discovery(
   private val scores = HashMap<String, Double>()
 
   fun personalScore(record: TitleRecord): Double = scores.getOrPut(record.id) {
-    val age = (now - record.latestDiscovered) / 1000.0 / DAY_SECONDS
+    val age = (scoredAt - record.latestDiscovered) / 1000.0 / DAY_SECONDS
     var score = 0.40 * ((taste(record) + 1.0) / 2.0)
     score += 0.30 * closest(record).similarity
     score += 0.20 * (weightedRating(record) / 10.0)

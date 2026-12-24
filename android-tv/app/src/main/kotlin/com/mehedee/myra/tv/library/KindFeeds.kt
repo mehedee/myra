@@ -14,15 +14,16 @@ internal class RankedKind(val index: Any, val key: KindKey, val suggestions: Kin
 
 /**
  * The page without what the viewer watched or turned down since it was ranked. The rest keeps its place, so that
- * the page does not change under the viewer.
+ * the page does not change under the viewer. Match and reason are those of [discovery], as on every other page.
  */
 internal fun KindSuggestions.without(discovery: Discovery, record: (String) -> TitleRecord?): KindSuggestions {
   val films = discovery.excludedFilms()
   fun stays(item: DiscoveryItem) = record(item.id)?.let { !discovery.isExcluded(it) && Discovery.filmKey(it) !in films } == true
-  return copy(
-    picks = picks.filter(::stays),
-    rows = rows.map { it.copy(items = it.items.filter(::stays)) }.filter { it.items.isNotEmpty() },
-  )
+  fun now(items: List<DiscoveryItem>) = items.filter(::stays).map { item ->
+    val title = record(item.id)!!
+    DiscoveryItem(item.id, discovery.match(title), discovery.reason(title))
+  }
+  return copy(picks = now(picks), rows = rows.map { it.copy(items = now(it.items)) }.filter { it.items.isNotEmpty() })
 }
 
 /** Every title the page shows, each once. */
