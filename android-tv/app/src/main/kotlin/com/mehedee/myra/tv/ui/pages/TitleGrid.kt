@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.paging.LoadState
@@ -28,15 +29,26 @@ import com.mehedee.myra.tv.ui.shell.LocalShell
 import com.mehedee.myra.tv.ui.shell.Pivot
 import com.mehedee.myra.tv.ui.shell.remembersFocus
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 
-private class PagesModel<T : Any>(source: () -> Flow<PagingData<T>>) : ViewModel() {
-  val pages = source().cachedIn(viewModelScope)
+private class PagesModel<T : Any>(source: (visible: Flow<Boolean>) -> Flow<PagingData<T>>) : ViewModel() {
+  val visible = MutableStateFlow(false)
+  val pages = source(visible).cachedIn(viewModelScope)
 }
 
-/** The pages of one list, kept while a page is open and after coming back to it. */
+/**
+ * The pages of one list, kept while a page is open and after coming back to it. The cache collects for as
+ * long as the page is on the back stack, so [source] gets a flow that says when the page is visible.
+ */
 @Composable
-internal fun <T : Any> rememberPages(key: String, source: () -> Flow<PagingData<T>>): LazyPagingItems<T> =
-  viewModel(key = "pages:$key") { PagesModel(source) }.pages.collectAsLazyPagingItems()
+internal fun <T : Any> rememberPages(key: String, source: (visible: Flow<Boolean>) -> Flow<PagingData<T>>): LazyPagingItems<T> {
+  val model = viewModel(key = "pages:$key") { PagesModel(source) }
+  LifecycleStartEffect(model) {
+    model.visible.value = true
+    onStopOrDispose { model.visible.value = false }
+  }
+  return model.pages.collectAsLazyPagingItems()
+}
 
 /** Posters in six columns, on a page without the rail. */
 @Composable

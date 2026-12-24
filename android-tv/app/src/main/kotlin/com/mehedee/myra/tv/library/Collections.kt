@@ -76,9 +76,9 @@ internal class Collections(
 
   private data class Page(val ids: List<String>, val catalogue: Catalogue, val marks: Marks)
 
-  override fun titles(id: String): Flow<PagingData<TitleCard>> = combine(ready, marks, ::Pair).mapLatest { (current, marks) ->
+  override fun titles(id: String, visible: Flow<Boolean>): Flow<PagingData<TitleCard>> = combine(ready, marks, ::Pair).mapLatest { (current, marks) ->
     Page(find(id, marks.personal, current.index.records)?.ids.orEmpty(), current, marks)
-  }.distinctUntilChanged { old, new -> old.ids == new.ids && old.marks == new.marks }.flowOn(compute)
+  }.whileVisible(visible).distinctUntilChanged { old, new -> old.ids == new.ids && old.marks == new.marks }.flowOn(compute)
     .flatMapLatest { (ids, current, marks) -> pagedIds(ids) { cards(it, current, marks) } }
 
   override suspend fun memberships(titleId: String): List<Pair<CollectionInfo, Boolean>> =

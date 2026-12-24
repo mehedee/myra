@@ -40,7 +40,8 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
   /** Titles that TMDB answered without a match. */
   var unmatched = emptySet<String>()
   var plays = emptyList<PlaybackFact>()
-  override suspend fun unmatchedTitles() = unmatched
+  var unmatchedReads = 0
+  override suspend fun unmatchedTitles() = unmatched.also { unmatchedReads++ }
   override suspend fun playbackHistory() = plays
   /** What a clear returns, and the clears that were asked for. */
   var cleared = emptySet<String>()
@@ -113,6 +114,18 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
     saved.add(Triple(fileUrl, seconds, duration))
   }
   val ended = ArrayList<String>()
+  /** Runs between the answer of [recordPlayback] and what the caller does with it. */
+  var afterRecord: () -> Unit = {}
+  override suspend fun recordPlayback(
+    titleId: String, fileUrl: String, session: Long, ended: Boolean, next: (Pair<Double, Double>?) -> Pair<Double, Double>?,
+  ): Boolean {
+    if (session in 1..clearedAt) return false
+    val (seconds, duration) = next(playbackPosition(fileUrl)) ?: return false
+    saveProgress(fileUrl, seconds, duration)
+    if (ended) playbackEnded(fileUrl)
+    afterRecord()
+    return true
+  }
   var markers = emptyMap<String, SkipMarkers>()
   override suspend fun playbackEnded(fileUrl: String) {
     ended.add(fileUrl)

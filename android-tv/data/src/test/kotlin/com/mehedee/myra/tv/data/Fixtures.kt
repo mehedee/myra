@@ -116,11 +116,11 @@ class Library(
   val tokens = FakeTokens()
   val scheduler = FakeScheduler()
   val backups = File(context.cacheDir, "backups-${System.nanoTime()}")
-  val repository = MyraRepository(
-    context, db, discovery, tokens, scheduler, backups, DirectoryFetcher(),
-    if (tmdbServer == null) TmdbClient() else TmdbClient(tmdbServer.url("/3/"), http, 0, clock),
-    clock,
-  )
+  private val tmdb = if (tmdbServer == null) TmdbClient() else TmdbClient(tmdbServer.url("/3/"), http, 0, clock)
+  val repository = restarted()
+
+  /** The repository of the next start of the app: the same storage, and nothing in memory. */
+  fun restarted() = MyraRepository(context, db, discovery, tokens, scheduler, backups, DirectoryFetcher(), tmdb, clock)
 
   override fun close() {
     db.close()

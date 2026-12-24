@@ -41,12 +41,12 @@ internal class Attention(
     AttentionSummary(AttentionKind.entries.associateWith { counts[it.ordinal] }, waiting, data.hasToken())
   }.distinctUntilChanged().flowOn(compute)
 
-  override fun rows(kind: AttentionKind): Flow<PagingData<AttentionRow>> = ready.mapLatest { current ->
+  override fun rows(kind: AttentionKind, visible: Flow<Boolean>): Flow<PagingData<AttentionRow>> = ready.mapLatest { current ->
     data.awaitIdle()
     val asked = if (kind == AttentionKind.UNMATCHED) data.unmatchedTitles() else null
     current.index.records.filter { AttentionAnalysis.has(it.attention, kind) && (asked == null || it.id in asked) }
       .map { it.id to EntertainmentGrouping.sortKey(it.displayName) }.sortedBy { it.second }.map { it.first }
-  }.distinctUntilChanged().flowOn(compute).flatMapLatest { ids ->
+  }.whileVisible(visible).distinctUntilChanged().flowOn(compute).flatMapLatest { ids ->
     pagedIds(ids, PAGE) { page ->
       data.awaitIdle()
       val shown = cards(page).associateBy { it.id }

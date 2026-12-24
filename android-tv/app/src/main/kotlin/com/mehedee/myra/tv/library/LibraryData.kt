@@ -62,6 +62,13 @@ interface LibraryData {
   suspend fun saveProgress(fileUrl: String, seconds: Double, duration: Double)
   suspend fun playbackEnded(fileUrl: String)
   suspend fun playbackPosition(fileUrl: String): Pair<Double, Double>?
+  /**
+   * Saves the result of a playback that began at [session], as `MyraRepository.recordPlayback`. False when
+   * nothing was saved.
+   */
+  suspend fun recordPlayback(
+    titleId: String, fileUrl: String, session: Long, ended: Boolean, next: (Pair<Double, Double>?) -> Pair<Double, Double>?,
+  ): Boolean
   suspend fun skipMarkers(): Map<String, SkipMarkers>
   suspend fun correctMatch(titleId: String, name: String, year: String?, kind: Kind, providerId: Int?): String?
   suspend fun searchMatches(name: String, year: String?, kind: Kind): List<MatchCandidate>
@@ -159,6 +166,9 @@ class RepositoryData(private val repository: MyraRepository) : LibraryData {
   }
   override suspend fun saveProgress(fileUrl: String, seconds: Double, duration: Double) =
     repository.saveProgress(fileUrl, seconds, duration)
+  override suspend fun recordPlayback(
+    titleId: String, fileUrl: String, session: Long, ended: Boolean, next: (Pair<Double, Double>?) -> Pair<Double, Double>?,
+  ) = repository.recordPlayback(titleId, fileUrl, session, ended, next)
   override suspend fun playbackEnded(fileUrl: String) {
     repository.playbackEnded(fileUrl)
   }

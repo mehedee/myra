@@ -107,7 +107,7 @@ private fun Groups(summary: AttentionSummary, library: AttentionLibrary) {
 @Composable
 private fun Rows(kind: AttentionKind, summary: AttentionSummary, library: AttentionLibrary, memory: FocusMemory, group: FocusRequester) {
   val shell = LocalShell.current
-  val rows = rememberPages("attention:$kind") { library.rows(kind) }
+  val rows = rememberPages("attention:$kind") { library.rows(kind, it) }
   val help = when {
     kind != AttentionKind.UNMATCHED || summary.waiting == 0 -> null
     !summary.hasToken -> "Save a TMDB token in Settings, Metadata, so that Myra can match your titles."

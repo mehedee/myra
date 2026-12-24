@@ -196,7 +196,7 @@ private fun Titles(collection: CollectionInfo, library: CollectionLibrary) {
   val shell = LocalShell.current
   val scope = rememberCoroutineScope()
   val smart = collection.smart
-  val cards = rememberPages("collection:${collection.id}") { library.titles(collection.id) }
+  val cards = rememberPages("collection:${collection.id}") { library.titles(collection.id, it) }
   val memory = rememberFocusMemory("")
   Column(Modifier.fillMaxSize().padding(top = 30.dp)) {
     ReturnLabel("Collections", Modifier.padding(start = 52.dp))

@@ -9,6 +9,7 @@ import com.mehedee.myra.tv.core.SmartRule
 import com.mehedee.myra.tv.core.home.AttentionItem
 import com.mehedee.myra.tv.core.home.AttentionKind
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /** Optional capability for sources that have the pages about the viewer's own library. */
 interface LibraryPages {
@@ -34,8 +35,8 @@ data class AttentionRow(val card: TitleCard, val item: AttentionItem)
 /** Titles that need a decision by the viewer. */
 interface AttentionLibrary {
   fun summary(): Flow<AttentionSummary>
-  /** The titles of one kind by name. */
-  fun rows(kind: AttentionKind): Flow<PagingData<AttentionRow>>
+  /** The titles of one kind by name. The list follows the library only while [visible]. */
+  fun rows(kind: AttentionKind, visible: Flow<Boolean> = flowOf(true)): Flow<PagingData<AttentionRow>>
 }
 
 interface InsightsLibrary {
@@ -64,7 +65,7 @@ interface CollectionLibrary {
   fun shelf(): Flow<CollectionShelf>
   /** Null once the collection is gone. */
   fun collection(id: String): Flow<CollectionInfo?>
-  fun titles(id: String): Flow<PagingData<TitleCard>>
+  fun titles(id: String, visible: Flow<Boolean> = flowOf(true)): Flow<PagingData<TitleCard>>
 
   /** The viewer's own collections, and whether [titleId] is in each. */
   suspend fun memberships(titleId: String): List<Pair<CollectionInfo, Boolean>>

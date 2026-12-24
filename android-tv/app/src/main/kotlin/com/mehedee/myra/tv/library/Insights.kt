@@ -8,11 +8,16 @@ import com.mehedee.myra.tv.core.InsightsSample
 import com.mehedee.myra.tv.core.InsightsSummary
 import com.mehedee.myra.tv.core.home.TitleRecord
 import com.mehedee.myra.tv.ui.model.InsightsLibrary
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
 
@@ -28,11 +33,22 @@ internal class Insights(
   private val clock: () -> Long,
   private val zone: () -> ZoneId,
 ) : InsightsLibrary {
-  override fun insights(period: InsightsPeriod): Flow<InsightsSummary> = combine(ready, marks, ::Pair).mapLatest { (current, marks) ->
+  override fun insights(period: InsightsPeriod): Flow<InsightsSummary> = combine(ready, marks, days(), ::Triple).mapLatest { (current, marks, day) ->
     data.awaitIdle()
     val watched = marks.personal.watched
-    InsightsSummary.make(insightsSamples(data.playbackHistory(), watched, current.index::record), watched, period, clock(), zone())
+    InsightsSummary.make(insightsSamples(data.playbackHistory(), watched, current.index::record), watched, period, clock(), day.second)
   }.distinctUntilChanged().flowOn(compute)
+
+  /** The local day and time zone, again at midnight and when either changes. Runs only while collected. */
+  private fun days(): Flow<Pair<LocalDate, ZoneId>> = flow {
+    while (true) {
+      val now = Instant.ofEpochMilli(clock()).atZone(zone())
+      emit(now.toLocalDate() to now.zone)
+      val midnight = Duration.between(now, now.toLocalDate().plusDays(1).atStartOfDay(now.zone)).toMillis()
+      // A new time zone or clock is seen within a minute.
+      delay(midnight.coerceIn(1, 60_000))
+    }
+  }.distinctUntilChanged()
 }
 
 /** One sample per played file, and one for each title that was only marked watched. */

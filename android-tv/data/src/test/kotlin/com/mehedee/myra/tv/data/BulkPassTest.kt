@@ -173,19 +173,17 @@ class BulkPassTest {
     assertEquals(4, row("movie|heat|1995")!!.providerId)
   }
 
-  @Test fun aRivalAlsoTakesBackAMatchAfterARestart() {
+  @Test fun aRivalIsStillKnownAfterARestart() = runBlocking<Unit> {
     scan("Dune.2021.mkv")
     lists["movie" to 1] = listOf(film(1, "Dune", "2021-09-15", 9000))
     lists["movie" to 14] = listOf(film(5, "Dune", "2021-03-01", 900))
-    step(10)
-    assertEquals(1, row("movie|dune|2021")!!.providerId)
-    // Playback drops everything that was held in memory.
-    onRequest = { repository.playback.player(true) }
-    step(1)
-    onRequest = {}
-    repository.playback.player(false)
-    step()
+    step(20)
+    assertNull("not settled: the other lists are not read yet", row("movie|dune|2021"))
+    requests.clear()
+    library.restarted().bulkMatch(1_000)
+    assertEquals("21", requests.first { "discover" in it }.substringAfterLast('='))
     assertNull(row("movie|dune|2021")!!.providerId)
+    assertNotNull(row("movie|dune|2021")!!.retryAt)
   }
 
   @Test fun aSeriesWithoutAYearNeedsAUniqueNameAndTwoHundredVotes() {
@@ -265,10 +263,11 @@ class BulkPassTest {
     requests.clear()
     assertEquals(BulkStep.POPULAR, step(2))
     assertEquals(listOf("11", "12"), requests.map { it.substringAfterLast('=') })
-    assertEquals(4, row("movie|heat|1995")!!.providerId)
+    assertNull(row("movie|heat|1995"))
     // Films end at page 27, series after 15 more.
     assertEquals(BulkStep.LANGUAGES, step(30))
     assertEquals(BulkStep.NONE, step())
+    assertEquals(4, row("movie|heat|1995")!!.providerId)
   }
 
   @Test fun nothingIsSentWhileSomethingPlays() {
@@ -344,5 +343,91 @@ class BulkPassTest {
     val asked = requests.map { it.substringAfter("/3/").substringBefore("&").substringBefore("?append") }
     assertEquals(listOf("search/movie?query=Film3", "search/movie?query=Film1", "movie/60", "search/movie?query=Film2"), asked)
     assertNotNull(row("movie|film5|2001"))
+  }
+
+  @Test fun anEntryWhoseTwoNamesFitTwoTitlesMatchesNeither() {
+    scan("Parasite.2019.mkv", "Gisaengchung.2019.mkv")
+    lists["movie" to 1] = listOf(film(2, "Parasite", "2019-05-30", 8000, original = "Gisaengchung"))
+    step()
+    assertNull(row("movie|parasite|2019"))
+    assertNull(row("movie|gisaengchung|2019"))
+  }
+
+  @Test fun aMatchAppearsAsSoonAsNoRivalCanCome() {
+    scan("Dune.2021.mkv", "Heat.1995.mkv")
+    lists["movie" to 1] = listOf(film(1, "Dune", "2021-09-15", 9000), film(4, "Heat", "1995-12-15", 8990))
+    lists["movie" to 2] = listOf(film(90, "Filler", "2000-01-01", 900))
+    lists["movie" to 11] = listOf(film(91, "Filler", "2000-01-01", 899))
+    assertEquals(BulkStep.POPULAR, step(10))
+    assertNull(row("movie|dune|2021"))
+    assertEquals(BulkStep.POPULAR, step(1))
+    assertEquals(1, row("movie|dune|2021")!!.providerId)
+    // An unseen film may still have exactly a tenth of these votes.
+    assertNull(row("movie|heat|1995"))
+  }
+
+  @Test fun theLanguageListWithTheMostVotesIsReadNext() {
+    scan("Dune.2021.mkv", "Heat.1995.mkv")
+    totalPages = 3
+    lists["movie" to 1] = listOf(film(1, "Dune", "2021-09-15", 500))
+    for ((language, votes) in listOf("hi" to 40, "ta" to 90)) for (page in 1..3) {
+      lists["movie:$language" to page] = listOf(film(100 + page, "Other", "2000-01-01", votes / page))
+    }
+    step()
+    val pages = requests.filter { "movie?" in it && "language=" in it }.map { it.substringAfter("language=").replace("&page=", "") }
+    // Every list is opened first, since its votes are unknown; 90, 45 and 40 votes then decide.
+    assertTrue(pages.indexOf("ta2") < pages.indexOf("hi2"))
+  }
+
+  @Test fun aBulkMatchNeverReplacesDetailsOrACorrectionThatCameMeanwhile() = runBlocking<Unit> {
+    scan("Dune.2021.mkv", "Heat.1995.mkv")
+    lists["movie" to 1] = listOf(film(11, "Dune", "2021-09-15", 9000), film(4, "Heat", "1995-12-15", 8000))
+    lists["movie" to 14] = listOf(film(12, "Dune", "2021-03-01", 900))
+    step(10)
+    assertEquals(155, repository.loadMetadata("movie|dune|2021")!!.runtimeMinutes)
+    val details = row("movie|dune|2021")!!
+    val corrected = repository.correctMatch("movie|heat|1995", "Heat", "1995", Kind.MOVIE, 77)!!
+    step()
+    assertEquals(details, row("movie|dune|2021"))
+    assertNull(row(corrected))
+  }
+
+  @Test fun aCutOffLineOfTheJournalIsReadAgain() = runBlocking<Unit> {
+    scan("Dune.2021.mkv")
+    lists["movie" to 1] = listOf(film(1, "Dune", "2021-09-15", 9000))
+    step(1)
+    val journal = java.io.File(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().noBackupFilesDir, "bulk-pass.jsonl")
+    assertTrue(journal.exists())
+    journal.appendText("{\"cursors\":[{\"page\":9")
+    requests.clear()
+    val next = library.restarted()
+    next.bulkMatch(1)
+    assertEquals("2", requests.last().substringAfterLast('='))
+    assertEquals(BulkStep.NONE, library.restarted().bulkMatch(1_000))
+    assertEquals(1, row("movie|dune|2021")!!.providerId)
+    assertFalse("a complete pass keeps no journal", journal.exists())
+  }
+
+  @Test fun aSummaryWhoseDetailsFailStaysASummaryAndWaits() = runBlocking<Unit> {
+    scan("Dune.2021.mkv")
+    lists["movie" to 1] = listOf(film(1, "Dune", "2021-09-15", 9000))
+    step()
+    status = 500
+    requests.clear()
+    assertEquals(0, repository.enrichPending())
+    assertEquals(1, requests.size)
+    val failed = row("movie|dune|2021")!!
+    assertTrue(failed.isSummary)
+    assertEquals(time + 86_400_000L, failed.retryAt)
+    status = 200
+    assertEquals(0, repository.enrichPending())
+    assertFalse(repository.anyNeedingMetadata(listOf("movie|dune|2021")))
+    assertEquals(1, repository.loadMetadata("movie|dune|2021")!!.providerId)
+    assertEquals(1, requests.size)
+    assertEquals(0, repository.franchiseBackfillRemaining())
+    time += 86_400_000L
+    assertEquals(1, repository.enrichPending())
+    assertEquals(155, row("movie|dune|2021")!!.runtimeMinutes)
+    assertFalse(row("movie|dune|2021")!!.isSummary)
   }
 }

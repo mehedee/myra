@@ -11,6 +11,7 @@ import java.io.File
 import java.nio.file.Files
 import java.time.ZoneId
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -109,5 +110,48 @@ class AttentionInsightsLibraryTest {
     assertEquals(listOf<String?>(started.id), data.clears)
     assertEquals(listOf(started.id), launcher)
     assertNull(library.currentCatalogue!!.index.record(started.id)!!.lastPlayed)
+  }
+
+  @Test fun aHiddenListReadsNothingAndKeepsItsPagesWhenNothingChanged() = runTest {
+    val data = FakeData(listOf(movie("Alpha").copy(metadata = null))).apply { unmatched = setOf(movie("Alpha").id) }
+    val library = library(data)
+    val visible = MutableStateFlow(true)
+    var lists = 0
+    backgroundScope.launch(StandardTestDispatcher(testScheduler)) { library.attention.rows(AttentionKind.UNMATCHED, visible).collect { lists++ } }
+    advanceTimeBy(1_000); runCurrent()
+    assertEquals(1 to 1, data.unmatchedReads to lists)
+    visible.value = false
+    runCurrent()
+    data.library.value += movie("Bravo").let { it.id to it }
+    advanceTimeBy(120_000); runCurrent()
+    assertEquals(2, library.currentCatalogue!!.index.count)
+    assertEquals("nothing while another page covers it", 1, data.unmatchedReads)
+    visible.value = true
+    runCurrent()
+    assertEquals("read again, and the same list stays", 2 to 1, data.unmatchedReads to lists)
+  }
+
+  @Test fun theStreakFollowsMidnightAndTheTimeZone() = runTest {
+    val seen = title("Alpha")
+    // 23:00 on 14 November 2023 in UTC; played the evening before.
+    val start = 1_700_002_800_000L
+    var zone = ZoneId.of("UTC")
+    val data = FakeData(listOf(seen)).apply { plays = listOf(PlaybackFact(seen.id, 600.0, 7_200.0, start - 24 * 3_600_000)) }
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val library = RepositoryLibrary(
+      data, File(folder, "home.json"), File(folder, "exports"), scope = backgroundScope, io = dispatcher, compute = dispatcher,
+      clock = { start + testScheduler.currentTime }, zone = { zone },
+    )
+    val streaks = ArrayList<Int>()
+    val watching = backgroundScope.launch(dispatcher) { library.insights.insights(InsightsPeriod.ALL_TIME).collect { streaks.add(it.currentStreakDays) } }
+    advanceTimeBy(3_599_000); runCurrent()
+    assertEquals(listOf(1), streaks)
+    advanceTimeBy(2_000); runCurrent()
+    assertEquals("the day before yesterday is no streak", listOf(1, 0), streaks)
+    // It is still the 14th there.
+    zone = ZoneId.of("America/New_York")
+    advanceTimeBy(60_000); runCurrent()
+    assertEquals(listOf(1, 0, 1), streaks)
+    watching.cancel()
   }
 }

@@ -103,7 +103,7 @@ internal class SamplePages(
 
     override fun collection(id: String): Flow<CollectionInfo?> = combine(shelf(), personal) { shelf, _ -> (shelf.own + shelf.smart).firstOrNull { it.id == id } }
 
-    override fun titles(id: String): Flow<PagingData<TitleCard>> = combine(personal, watched) { data, watched -> ids(id, data, watched).orEmpty() }
+    override fun titles(id: String, visible: Flow<Boolean>): Flow<PagingData<TitleCard>> = combine(personal, watched) { data, watched -> ids(id, data, watched).orEmpty() }
       .flatMapLatest { ids -> pagedIds(ids) { page -> page.map { decorated(it).first() } } }
 
     override suspend fun memberships(titleId: String) =
@@ -146,7 +146,7 @@ internal class SamplePages(
     private fun items(kind: AttentionKind) = faulty.mapNotNull { AttentionAnalysis.item(it, kind) }.sortedBy { it.name }
     override fun summary(): Flow<AttentionSummary> =
       flowOf(AttentionSummary(AttentionKind.entries.associateWith { items(it).size }, waiting, hasToken = true))
-    override fun rows(kind: AttentionKind): Flow<PagingData<AttentionRow>> = items(kind).associateBy { it.titleId }.let { items ->
+    override fun rows(kind: AttentionKind, visible: Flow<Boolean>): Flow<PagingData<AttentionRow>> = items(kind).associateBy { it.titleId }.let { items ->
       pagedIds(items.keys.toList()) { page -> page.map { AttentionRow(decorated(it).first(), items.getValue(it)) } }
     }
   }

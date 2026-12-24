@@ -113,21 +113,24 @@ internal class PlaybackRecorder(
     if (!result.completed && announced.remove(session to result.url)) {
       finished.value?.takeIf { it.url == result.url }?.let(::consume)
     }
-    // VLC may still report a run that began before the viewer cleared Continue Watching.
-    if (session in 1..data.continueClearedAt(titleId)) return
-    val before = data.playbackPosition(result.url)
-    // A failed or empty result must not replace the progress already saved.
-    if (!SavedProgress.shouldSave(before?.first?.let { (it * 1000).toLong() }, result)) return
-    newest[result.url] = session
-    val duration = if (result.durationMs > 0) result.durationMs / 1000.0 else before?.second ?: 0.0
-    data.saveProgress(result.url, result.positionMs.coerceAtLeast(0) / 1000.0, duration)
-    if (result.completed) {
-      data.playbackEnded(result.url)
-      if (announced.add(session to result.url)) finished.value = Completion(titleId, result.url)
+    var before: Pair<Double, Double>? = null
+    // VLC may still report a run that began before the viewer cleared Continue Watching: that saves nothing.
+    val saved = data.recordPlayback(titleId, result.url, session, result.completed) { stored ->
+      before = stored
+      // A failed or empty result must not replace the progress already saved.
+      if (!SavedProgress.shouldSave(stored?.first?.let { (it * 1000).toLong() }, result)) null
+      else result.positionMs.coerceAtLeast(0) / 1000.0 to (if (result.durationMs > 0) result.durationMs / 1000.0 else stored?.second ?: 0.0)
     }
+    if (!saved) return
+    newest[result.url] = session
+    if (result.completed && announced.add(session to result.url)) finished.value = Completion(titleId, result.url)
     val title = data.title(titleId)?.title ?: return
     when (val action = watchNextAction(title, result, data.personal.first(), today(), clock(), before)) {
-      is WatchNextAction.Publish -> watchNext.publish(action.entry)
+      is WatchNextAction.Publish -> {
+        watchNext.publish(action.entry)
+        // A clear that came after the save has already emptied the launcher's row.
+        if (session > 0 && session <= data.continueClearedAt(titleId)) watchNext.remove(action.entry.contentId)
+      }
       is WatchNextAction.Remove -> watchNext.remove(action.contentId)
       null -> Unit
     }

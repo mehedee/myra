@@ -87,8 +87,11 @@ FuzzySearch, MyraRecommender, DirectoryService) as JUnit tests.
   read by votes, 20 titles per request, then again for hi, ta, te, ml, bn, ko and ja. They are matched on the
   device by normalised title or original title, exact year and kind (`BulkIndex`). Requests name only a list
   and a page. A match is a normal `metadata` row whose `cacheKey` starts with `list|`: genres, rating, votes,
-  language and artwork are known, and the next single lookup fetches the rest by the known id. The place
-  reached is an app setting, written with every 10 pages. The pass runs again after 30 days or 300 new titles.
+  language and artwork are known, and the next single lookup fetches the rest by the known id. A match
+  is written only when it is settled: every list left has passed below a tenth of its votes, so no rival can
+  come. A series without a year settles when all lists of series have ended. A row or a correction that came
+  meanwhile stays. The entries that fit a library title and the places reached go to a journal in
+  `noBackupFilesDir` every 10 pages, for a restart. The pass runs again after 30 days or 300 new titles.
 - Single lookups go in this order: titles on Home, then the newest and the most voted by turns.
 - TMDB: bearer read token stored with `EncryptedSharedPreferences` (or Keystore-wrapped
   DataStore). Lookups are cached in Room; a failed lookup is cached with a retry time.

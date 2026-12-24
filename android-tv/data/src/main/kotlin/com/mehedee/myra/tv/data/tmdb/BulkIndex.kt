@@ -4,112 +4,124 @@ import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.Title
 import com.mehedee.myra.tv.core.home.TitleYears
 
-/** What a TMDB list result means for one title of the library. */
+/** What TMDB's lists mean for one title of the library, once no later entry can change it. */
 internal sealed interface BulkChange {
   val titleId: String
 
   /** The title is this TMDB entry. */
   data class Match(override val titleId: String, val item: ListItem, val kind: Kind) : BulkChange
 
-  /** TMDB has more than one entry for the name and year. [providerId] is the match taken back. */
-  data class Ambiguous(override val titleId: String, val providerId: Int) : BulkChange
+  /** TMDB has more than one entry for the name and year. */
+  data class Ambiguous(override val titleId: String) : BulkChange
 }
 
 /**
- * The names of the library, for matching TMDB's lists on the device. A match needs one library title
- * and one TMDB entry for a normalised name, year and kind. Lists come by votes, the most voted first,
- * so the first entry takes the title, and a later one with a tenth of its votes or more takes the match
- * back. A series without a year in its name takes only an entry whose name is unique and that has at
- * least [SOLE_NAME_VOTES] votes.
+ * The names of the library, for matching TMDB's lists on the device. A match needs one library title and
+ * one TMDB entry for a normalised name, year and kind. Entries are only collected here, the best two by
+ * votes for each title, and [settle] decides when no list can bring another rival. So the order of the
+ * lists does not matter.
+ *
+ * The most voted entry wins when the next one has less than a tenth of its votes. A series without a year
+ * in its name takes only an entry whose name is unique and that has at least [SOLE_NAME_VOTES] votes. An
+ * entry whose two names fit two library titles is the match of neither, but still a rival.
  */
 internal class BulkIndex {
-  enum class State { OPEN, MATCHED, CLOSED }
+  private class Candidate(val item: ListItem, val shared: Boolean) {
+    val votes: Int get() = item.voteCount ?: 0
+  }
 
-  private class Entry(val titleId: String, val kind: Kind, val yearless: Boolean, var state: State, var providerId: Int, var votes: Int)
+  /** [next] is another library title with the same name, year and kind. */
+  private class Entry(val titleId: String, val kind: Kind, val yearless: Boolean, var open: Boolean, val next: Entry?) {
+    var best: Candidate? = null
+    var second: Candidate? = null
 
-  private val entries = HashMap<String, Entry>()
+    fun offer(candidate: Candidate) {
+      val id = candidate.item.id
+      if (!open || best?.item?.id == id || second?.item?.id == id) return
+      val first = best
+      if (first == null || candidate.votes > first.votes) {
+        best = candidate
+        second = first
+      } else if (candidate.votes > (second?.votes ?: -1)) second = candidate
+    }
 
-  /** Titles that a list result can still match. */
-  val open: Int get() = entries.values.count { it.state == State.OPEN }
+    fun close() {
+      open = false
+      best = null
+      second = null
+    }
+  }
 
-  /**
-   * [state] is CLOSED for a title that must not change: it has its details, a correction or a recorded
-   * ambiguous lookup. MATCHED is a match of an earlier run, with its [providerId] and [votes].
-   */
-  fun add(title: Title, state: State, providerId: Int = 0, votes: Int = 0) {
+  /** What an entry of a list has to do with the library. */
+  enum class Hit { NONE, KNOWN, OPEN }
+
+  private val dated = HashMap<String, Entry>()
+  private val yearless = HashMap<String, Entry>()
+  /** Names of series that have a year. A series without one is not sure of such a name. */
+  private val datedSeries = HashSet<String>()
+
+  private fun entries() = (dated.values.asSequence() + yearless.values).flatMap { generateSequence(it) { entry -> entry.next } }
+
+  /** Titles that a list can still match. */
+  val open: Int get() = entries().count { it.open }
+
+  /** [open] is false for a title that must not change: it was looked up, matched or corrected before. */
+  fun add(title: Title, open: Boolean) {
     // The same name and year as a search would use.
     val (text, year) = TitleYears.lookup(title)
     val name = MetadataService.comparable(text)
     if (name.isEmpty() || (year == null && title.kind != Kind.SERIES)) return
-    put(key(title.kind, name, year), Entry(title.id, title.kind, year == null, state, providerId, votes))
-    // A series without a year is only sure of its name when no other series here has it.
-    if (year != null && title.kind == Kind.SERIES) put(key(title.kind, name, null), TAKEN_NAME)
-  }
-
-  private fun put(key: String, entry: Entry) {
-    val old = entries[key]
-    entries[key] = when {
-      old == null -> entry
-      old === TAKEN_NAME && entry === TAKEN_NAME -> entry
-      else -> CLASH
+    if (year == null) {
+      yearless[name] = Entry(title.id, title.kind, true, open, yearless[name])
+    } else {
+      val key = key(title.kind, name, year)
+      dated[key] = Entry(title.id, title.kind, false, open, dated[key])
+      if (title.kind == Kind.SERIES) datedSeries += name
     }
   }
 
-  /** What [item] changes, and whether the library has its name and year at all. */
-  fun offer(item: ListItem, kind: Kind): Pair<List<BulkChange>, Boolean> {
+  fun offer(item: ListItem, kind: Kind): Hit {
     val year = (item.releaseDate ?: item.firstAirDate)?.take(4)?.takeIf { it.length == 4 }
     val names = setOfNotNull(item.title ?: item.name, item.originalTitle ?: item.originalName)
       .mapTo(LinkedHashSet(), MetadataService::comparable).filter { it.isNotEmpty() }
-    var known = false
-    val changes = ArrayList<BulkChange>()
+    // All library titles over both names first: only then is it clear whether the entry fits one.
+    val fits = LinkedHashMap<String, Entry>()
+    fun collect(first: Entry?) = generateSequence(first) { it.next }.forEach { fits[it.titleId] = it }
     for (name in names) {
-      if (year != null) entries[key(kind, name, year)]?.let {
-        known = true
-        change(it, item)?.let(changes::add)
-      }
-      if (kind == Kind.SERIES) entries[key(kind, name, null)]?.takeIf { it !== TAKEN_NAME }?.let {
-        known = true
-        change(it, item)?.let(changes::add)
-      }
+      if (year != null) collect(dated[key(kind, name, year)])
+      if (kind == Kind.SERIES && name !in datedSeries) collect(yearless[name])
     }
-    return changes to known
+    if (fits.isEmpty()) return Hit.NONE
+    val candidate = Candidate(item, shared = fits.size > 1)
+    val open = fits.values.any { it.open }
+    fits.values.forEach { it.offer(candidate) }
+    return if (open) Hit.OPEN else Hit.KNOWN
   }
 
-  private fun change(entry: Entry, item: ListItem): BulkChange? {
-    val votes = item.voteCount ?: 0
-    fun take(): BulkChange {
-      entry.state = State.MATCHED
-      entry.providerId = item.id
-      entry.votes = votes
-      return BulkChange.Match(entry.titleId, item, entry.kind)
-    }
-    return when (entry.state) {
-      State.CLOSED -> null
-      State.OPEN -> if (entry.yearless && votes < SOLE_NAME_VOTES) null else take()
-      State.MATCHED -> when {
-        entry.providerId == item.id -> null
-        !entry.yearless && votes * 10L < entry.votes -> null
-        !entry.yearless && entry.votes * 10L < votes -> take()
-        else -> {
-          entry.state = State.CLOSED
-          BulkChange.Ambiguous(entry.titleId, entry.providerId)
-        }
+  /**
+   * Decides the titles of [kind] whose entries are complete, and closes them. [unseen] is the most votes
+   * that an entry not seen yet can have; -1 when the lists are read to their ends.
+   */
+  fun settle(kind: Kind, unseen: Int): List<BulkChange> {
+    val changes = ArrayList<BulkChange>()
+    for (entry in entries()) {
+      val best = entry.best?.takeIf { entry.open && entry.kind == kind } ?: continue
+      // Every entry of that name counts against a series without a year, however few votes it has.
+      if (unseen >= 0 && (entry.yearless || unseen * 10L >= best.votes)) continue
+      val rival = entry.second?.takeIf { entry.yearless || it.votes * 10L >= best.votes }
+      when {
+        entry.yearless && best.votes < SOLE_NAME_VOTES -> Unit
+        rival != null -> changes += BulkChange.Ambiguous(entry.titleId)
+        !best.shared -> changes += BulkChange.Match(entry.titleId, best.item, entry.kind)
       }
+      entry.close()
     }
+    return changes
   }
 
-  /** Another lookup was first for these titles: its answer stays. */
-  fun close(titleIds: Set<String>) {
-    if (titleIds.isNotEmpty()) for (entry in entries.values) if (entry.titleId in titleIds) entry.state = State.CLOSED
-  }
-
-  private fun key(kind: Kind, name: String, year: String?) = "${kind.id}|$name|${year.orEmpty()}"
+  private fun key(kind: Kind, name: String, year: String) = "${kind.id}|$name|$year"
 
   companion object {
     const val SOLE_NAME_VOTES = 200
-    /** The name of a series that has a year; it only stops a title without one. */
-    private val TAKEN_NAME = Entry("", Kind.SERIES, false, State.CLOSED, 0, 0)
-    /** Two library titles have the same name, year and kind. */
-    private val CLASH = Entry("", Kind.MOVIE, false, State.CLOSED, 0, 0)
   }
 }

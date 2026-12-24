@@ -17,8 +17,6 @@ internal const val LIST_KEY = "list|"
 
 private const val SUMMARY = "substr(m.cacheKey, 1, 5) = '$LIST_KEY'"
 
-data class MetadataStamp(val titleId: String, val providerId: Int?, val voteCount: Int, val summary: Boolean)
-
 @Dao
 interface SourceDao {
   @Query("SELECT * FROM sources ORDER BY position, name") suspend fun all(): List<SourceEntity>
@@ -68,7 +66,7 @@ interface TitleDao {
   /** Titles with no metadata yet, with only a summary, or whose failed lookup may be tried again. */
   @Query(
     """SELECT t.id FROM titles t LEFT JOIN metadata m ON m.titleId = t.id
-    WHERE m.titleId IS NULL OR (m.retryAt IS NOT NULL AND m.retryAt <= :now) OR $SUMMARY
+    WHERE m.titleId IS NULL OR (m.retryAt IS NOT NULL AND m.retryAt <= :now) OR ($SUMMARY AND m.retryAt IS NULL)
     ORDER BY t.latestAdded DESC, t.sortKey LIMIT :limit"""
   )
   suspend fun needingMetadata(now: Long, limit: Int): List<String>
@@ -77,16 +75,16 @@ interface TitleDao {
   @Query(
     """SELECT t.id FROM titles t LEFT JOIN metadata m ON m.titleId = t.id
     WHERE t.id IN (:ids) AND (m.titleId IS NULL OR (m.retryAt IS NOT NULL AND m.retryAt <= :now)
-      OR $SUMMARY)"""
+      OR ($SUMMARY AND m.retryAt IS NULL))"""
   )
   suspend fun stillNeedingMetadata(ids: List<String>, now: Long): List<String>
 
   /** Matches from a TMDB list that wait for their details, the most voted first. */
   @Query(
     """SELECT t.id FROM titles t JOIN metadata m ON m.titleId = t.id
-    WHERE $SUMMARY ORDER BY m.voteCount DESC, t.sortKey LIMIT :limit"""
+    WHERE $SUMMARY AND (m.retryAt IS NULL OR m.retryAt <= :now) ORDER BY m.voteCount DESC, t.sortKey LIMIT :limit"""
   )
-  suspend fun votedSummaries(limit: Int): List<String>
+  suspend fun votedSummaries(now: Long, limit: Int): List<String>
 
   /** Matched titles with no failed lookup pending, newest first: those whose details can go stale. */
   @Query(
@@ -207,9 +205,7 @@ interface MetadataDao {
 
   @Query("SELECT titleId FROM metadata WHERE providerId IS NULL") suspend fun unmatched(): List<String>
 
-  /** What the bulk pass needs to know of every row, without its texts. */
-  @Query("SELECT m.titleId AS titleId, m.providerId AS providerId, m.voteCount AS voteCount, $SUMMARY AS summary FROM metadata m")
-  suspend fun stamps(): List<MetadataStamp>
+  @Query("SELECT titleId FROM metadata") suspend fun titleIds(): List<String>
 }
 
 data class UnfinishedRow(val fileUrl: String, val titleId: String?)

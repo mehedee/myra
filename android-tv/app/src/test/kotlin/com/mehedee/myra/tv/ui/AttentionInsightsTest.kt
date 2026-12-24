@@ -10,6 +10,8 @@ import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
+import com.mehedee.myra.tv.core.home.AttentionKind
+import com.mehedee.myra.tv.ui.model.AttentionLibrary
 import com.mehedee.myra.tv.ui.model.FixResult
 import com.mehedee.myra.tv.ui.model.LibraryPages
 import com.mehedee.myra.tv.ui.model.LibraryUiSource
@@ -17,7 +19,11 @@ import com.mehedee.myra.tv.ui.model.MatchFixer
 import com.mehedee.myra.tv.ui.model.MatchOption
 import com.mehedee.myra.tv.ui.model.TitleKind
 import com.mehedee.myra.tv.ui.sample.SampleLibrary
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -25,7 +31,12 @@ import org.junit.Test
 class AttentionInsightsTest : TvTest() {
   private class Fixer(val sample: SampleLibrary) : LibraryUiSource by sample, LibraryPages, MatchFixer {
     override val collections get() = sample.collections
-    override val attention get() = sample.attention
+    /** Whether the list was told that its page is visible. */
+    var visible: Flow<Boolean>? = null
+    override val attention = object : AttentionLibrary {
+      override fun summary() = sample.attention.summary()
+      override fun rows(kind: AttentionKind, visible: Flow<Boolean>) = sample.attention.rows(kind, visible).also { this@Fixer.visible = visible }
+    }
     override val insights get() = sample.insights
     override suspend fun clearContinueWatching(titleId: String?) = sample.clearContinueWatching(titleId)
     override suspend fun canSearchMatches() = false
@@ -52,7 +63,9 @@ class AttentionInsightsTest : TvTest() {
   }
 
   @Test fun theGroupsShowTheirTitlesAndBackReturnsToTheRow() {
-    open("Needs Attention", Fixer(SampleLibrary(waiting = 1_284)))
+    val source = Fixer(SampleLibrary(waiting = 1_284))
+    open("Needs Attention", source)
+    fun visible() = runBlocking { source.visible!!.first() }
     assertFocused("attention:UNMATCHED")
     rule.onNodeWithTag("attention:waiting").assertIsDisplayed()
     shot("attention_waiting")
@@ -69,7 +82,9 @@ class AttentionInsightsTest : TvTest() {
     press(Key.DirectionCenter)
     // Duplicates are settled on the title page.
     assertFocused("btn:play")
+    assertFalse("a covered page follows nothing", visible())
     back()
+    assertTrue(visible())
     assertTrue(focusedTag().startsWith("attention:movie|"))
     back()
     assertFocused("settings:Needs Attention")
