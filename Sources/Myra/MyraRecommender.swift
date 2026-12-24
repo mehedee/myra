@@ -97,6 +97,8 @@ struct MyraViewingContext: Sendable {
   var moodTags: [String: [String]] = [:]
   /// Varies novelty jitter so "Another" can rotate results deterministically.
   var seed: UInt64 = 0
+  /// Adds the novelty term. Off in the shared fixtures, where the term is 0.
+  var jitter = true
 
   var dayPart: MyraDayPart { MyraDayPart(date: date, calendar: calendar) }
   var isWeekend: Bool { calendar.isDateInWeekend(date) }
@@ -121,25 +123,27 @@ struct MyraRecommendation: Identifiable, Sendable {
 }
 
 enum MyraRecommender {
+  /// Mood picks: the six-term v1 scorer with Discovery v2 inputs (spec 4.9). Taste comes from the
+  /// v2 profile, runtime is never unknown, and watched, "not for me" and dismissed titles are out.
   static func recommend(
     titles: [EntertainmentTitle], personal: EntertainmentPersonalData,
-    context: MyraViewingContext, limit: Int = 8
+    context: MyraViewingContext, discovery: DiscoveryContext? = nil, limit: Int = 8
   ) -> [MyraRecommendation] {
-    let taste = tasteProfile(titles: titles, personal: personal, context: context)
+    let state =
+      discovery
+      ?? DiscoveryContext(
+        titles: titles, personal: personal, now: context.date, jitter: context.jitter,
+        seed: context.seed)
     let budget = context.effectiveMinutes
     let avoided = Set(
       (context.avoidGenres.union(context.mood?.avoidedGenres ?? [])).map { $0.lowercased() })
+    let avoidedOnly = Set(context.avoidGenres.map { $0.lowercased() })
     let recentCutoff = context.date.addingTimeInterval(-3 * 86_400)
-    // Read once: looking each liked title up again for every candidate is quadratic on large libraries.
-    let likedGenres = Set(
-      context.liked.isEmpty
-        ? []
-        : titles.filter { context.liked.contains($0.id) }
-          .flatMap { ($0.metadata?.genres ?? []).map { $0.lowercased() } })
-    var results: [MyraRecommendation] = []
+    var results: [(offset: Int, value: MyraRecommendation)] = []
     for title in titles {
+      guard let offset = state.indexByID[title.id] else { continue }
       // Hard constraints are never traded for score.
-      if personal.watched.contains(title.id) || context.disliked.contains(title.id)
+      if state.isExcluded(offset) || context.disliked.contains(title.id)
         || context.dismissed.contains(title.id)
       {
         continue
@@ -150,51 +154,41 @@ enum MyraRecommender {
       {
         continue
       }
-      let genres = Set((title.metadata?.genres ?? []).map { $0.lowercased() })
-      if !context.avoidGenres.isEmpty,
-        !genres.isDisjoint(with: context.avoidGenres.map { $0.lowercased() })
-      {
-        continue
-      }
-      let runtime = MyraAIContext.runtime(title)
-      if let budget, budget.explicit {
-        guard let runtime, runtime <= budget.minutes else { continue }
-      } else if let budget, let runtime, runtime > budget.minutes {
-        continue
-      }
+      let genres = Set(state.genres(offset))
+      if !avoidedOnly.isEmpty, !genres.isDisjoint(with: avoidedOnly) { continue }
+      let runtime = state.runtime[offset]
+      if let budget, runtime > budget.minutes { continue }
 
       var reasons: [String] = []
       let mood = moodScore(title: title, genres: genres, context: context)
       if mood >= 0.3, let name = context.mood?.title { reasons.append("Fits \(name.lowercased())") }
-      let tasteScore = genres.isEmpty ? 0 : genres.map { taste[$0] ?? 0 }.max() ?? 0
-      if tasteScore > 0.5, let genre = genres.max(by: { (taste[$0] ?? 0) < (taste[$1] ?? 0) }) {
-        reasons.append("You often watch \(genre)")
+      let tasteScore = min(max(state.taste(offset), 0.0), 1.0)
+      let genreFeatures = state.features[offset][DiscoveryFamily.genre.rawValue]
+      if let best = genreFeatures.max(by: {
+        state.affinity(.genre, $0) < state.affinity(.genre, $1)
+      }), state.affinity(.genre, best) > 0.5 {
+        reasons.append("You often watch \(state.genreKeys[best])")
       }
-      var timeFit = 0.5
-      if let runtime {
-        if let budget {
-          timeFit = 1 - Double(budget.minutes - runtime) / Double(max(budget.minutes, 1)) * 0.6
-          reasons.append("\(duration(runtime)) · fits your time")
-        } else {
-          timeFit = 0.7
-        }
+      var timeFit = 0.7
+      if let budget {
+        timeFit = 1 - Double(budget.minutes - runtime) / Double(max(budget.minutes, 1)) * 0.6
+        reasons.append("\(duration(runtime)) · fits your time")
       }
       let dayFit = dayPartScore(genres: genres, runtime: runtime, part: context.dayPart)
       let rating = min(max((title.metadata?.rating ?? 5) / 10, 0), 1)
       if rating >= 0.8 { reasons.append(String(format: "Rated %.1f", rating * 10)) }
-      let novelty = Double(jitter(title.id, seed: context.seed) % 1000) / 1000
+      let novelty =
+        context.jitter
+        ? Double(DiscoveryContext.jitterValue(title.id, seed: context.seed)) / 1000 : 0
 
       var score =
         0.35 * mood + 0.2 * tasteScore + 0.15 * timeFit + 0.1 * dayFit + 0.1 * rating
         + 0.1 * novelty
       if !genres.isDisjoint(with: avoided) { score -= 0.5 }
-      if let played = title.versions.compactMap(\.lastPlayed).max(), played > recentCutoff,
-        title.resumeVersion == nil
+      if let latest = state.latest[offset], latest.updated > recentCutoff,
+        !state.isResumable(offset)
       {
         score -= 0.2
-      }
-      if !likedGenres.isDisjoint(with: genres) {
-        score += 0.05
       }
       if title.resumeVersion != nil { reasons.insert("Continue where you left off", at: 0) }
       if reasons.isEmpty {
@@ -203,10 +197,20 @@ enum MyraRecommender {
             ? "New in your library" : "Unwatched in your library")
         if rating > 0.6 { reasons.append(String(format: "Rated %.1f", rating * 10)) }
       }
-      results.append(.init(title: title, score: score, reasons: Array(reasons.prefix(3))))
+      results.append(
+        (offset, .init(title: title, score: score, reasons: Array(reasons.prefix(3)))))
     }
-    return Array(
-      results.sorted { $0.score == $1.score ? $0.id < $1.id : $0.score > $1.score }.prefix(limit))
+    results.sort { left, right in
+      if left.value.score != right.value.score { return left.value.score > right.value.score }
+      let a = left.offset
+      let b = right.offset
+      if state.weighted[a] != state.weighted[b] { return state.weighted[a] > state.weighted[b] }
+      if state.titleKeys[a] != state.titleKeys[b] {
+        return DiscoveryContext.codePointLess(state.titleKeys[a], state.titleKeys[b])
+      }
+      return DiscoveryContext.codePointLess(state.titles[a].id, state.titles[b].id)
+    }
+    return Array(results.prefix(limit).map(\.value))
   }
 
   /// A short line for the Home banner, e.g. "Friday evening · about 2h 40m free".
@@ -218,26 +222,6 @@ enum MyraRecommender {
 
   static func duration(_ minutes: Int) -> String {
     minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes)m"
-  }
-
-  /// Normalised genre affinity (0...1) from watched titles, playback history and likes.
-  static func tasteProfile(
-    titles: [EntertainmentTitle], personal: EntertainmentPersonalData,
-    context: MyraViewingContext
-  ) -> [String: Double] {
-    var counts: [String: Double] = [:]
-    for title in titles {
-      var weight = 0.0
-      if personal.watched.contains(title.id) { weight += 1 }
-      if title.versions.contains(where: { $0.lastPlayed != nil }) { weight += 0.5 }
-      if context.liked.contains(title.id) { weight += 2 }
-      if context.disliked.contains(title.id) { weight -= 1 }
-      guard weight != 0 else { continue }
-      for genre in title.metadata?.genres ?? [] { counts[genre.lowercased(), default: 0] += weight }
-    }
-    let maximum = counts.values.max() ?? 0
-    guard maximum > 0 else { return [:] }
-    return counts.mapValues { max($0, 0) / maximum }
   }
 
   private static func moodScore(
@@ -252,12 +236,14 @@ enum MyraRecommender {
     let tagMatch =
       tags.contains { $0 == mood.rawValue.lowercased() || $0 == mood.title.lowercased() } ? 1.0 : 0
     let overview = (title.metadata?.overview ?? "").lowercased()
-    let keywordMatch = mood.keywords.contains { overview.contains($0) } ? 1.0 : 0
+    // A TMDB keyword equal to a mood word counts as well (spec 4.9).
+    let names = Set((title.metadata?.keywords ?? []).map { $0.name.lowercased() })
+    let keywordMatch =
+      mood.keywords.contains { overview.contains($0) || names.contains($0) } ? 1.0 : 0
     return min(0.6 * genreMatch + 0.3 * tagMatch + 0.2 * keywordMatch, 1)
   }
 
-  private static func dayPartScore(genres: Set<String>, runtime: Int?, part: MyraDayPart) -> Double
-  {
+  private static func dayPartScore(genres: Set<String>, runtime: Int, part: MyraDayPart) -> Double {
     let heavy: Set<String> = ["horror", "war", "drama", "thriller"]
     let light: Set<String> = ["comedy", "animation", "family", "documentary"]
     switch part {
@@ -267,18 +253,8 @@ enum MyraRecommender {
       return 0.7
     case .lateNight:
       var score = genres.isDisjoint(with: heavy) ? 0.6 : 0.8
-      if let runtime, runtime > 130 { score -= 0.3 }
+      if runtime > 130 { score -= 0.3 }
       return score
     }
-  }
-
-  /// Stable FNV-1a hash so ordering is reproducible for a given seed.
-  private static func jitter(_ id: String, seed: UInt64) -> UInt64 {
-    var hash: UInt64 = 0xcbf2_9ce4_8422_2325 ^ seed
-    for byte in id.utf8 {
-      hash ^= UInt64(byte)
-      hash = hash &* 0x0000_0100_0000_01b3
-    }
-    return hash
   }
 }

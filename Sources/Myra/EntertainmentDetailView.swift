@@ -30,6 +30,7 @@ struct EntertainmentDetailView: View {
       VStack(alignment: .leading, spacing: 24) {
         header
         hero
+        DiscoveryInfoSection(title: current, store: store)
         personalSection
         castSection
         if let aiAction {

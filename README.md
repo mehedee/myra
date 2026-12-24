@@ -182,7 +182,7 @@ Before a release, run `zsh Scripts/check-upgrade-launch.sh <previous Myra.app> <
 
 ## Storage, safety, and rollback
 
-Myra stores data under `~/Library/Application Support/com.mehedee.Myra/`: `Myra.store`, `LibraryIndex.sqlite`, and `EntertainmentPersonal.json`. The default download destination is `~/Downloads/Myra`; explicit existing destinations are preserved by migration. API keys remain in Keychain. AI settings use `myra.ai.settings`; icon preferences use separate Myra defaults.
+Myra stores data under `~/Library/Application Support/com.mehedee.Myra/`: `Myra.store`, `LibraryIndex.sqlite`, `EntertainmentPersonal.json` and `DiscoveryPersonal.json` (Discovery v2 thumbs, kept apart so an earlier version can still open the profile; liked and disliked in the profile stay in step, and `EntertainmentPersonal.json.pre-discovery-v2.bak` is the copy saved before the first thumb). The default download destination is `~/Downloads/Myra`; explicit existing destinations are preserved by migration. API keys remain in Keychain. AI settings use `myra.ai.settings`; icon preferences use separate Myra defaults.
 
 Directory traversal stays inside the configured scheme/host/port/path. Download destinations are sanitized and checked before aria2 receives them. Network restrictions on media sources still apply; Myra does not tunnel or spoof source access.
 

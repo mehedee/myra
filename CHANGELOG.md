@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Add Discovery v2, the shared recommendation spec in `docs/discovery-v2/` (also used by Android TV and the desktop app). Home shows Top Picks, "Because you watched", genre rows and Short on Time. Each card shows a match percentage and a reason.
+- Add thumbs: Not for Me, I Like This and Love This!. Earlier likes, dislikes and star ratings are read as thumbs; they are never rewritten.
+- Show the tagline, US certification, directors or creators, cast, TMDB rating and cached IMDb and Rotten Tomatoes ratings, thumbs and More Like This on title pages.
+- See All has eight sorts with a reverse button, plus More Filters for unwatched, rating, runtime and release decade.
+- Ask "Did you like it?" when the player closes after 70% or more of a title.
+- Thumbs are saved in `DiscoveryPersonal.json`. A copy of `EntertainmentPersonal.json` is saved once as `EntertainmentPersonal.json.pre-discovery-v2.bak` before the first thumb, so an earlier version still opens the profile after a rollback.
+
 ## 5.1.2 (build 20) — 2026-12-24
 
 - Put the movie synopsis beside its poster and group playback controls above a compact source summary. Choose alternate files with Change.

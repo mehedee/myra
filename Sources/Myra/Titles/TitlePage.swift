@@ -122,14 +122,20 @@ struct MoviePage: View {
             : AnyLayout(HStackLayout(alignment: .top, spacing: 44))
           columns {
             releases.frame(maxWidth: .infinity, alignment: .leading)
-            if let credits = title.metadata?.credits, !credits.isEmpty {
-              VStack(alignment: .leading, spacing: 10) {
-                Text("Cast").font(.system(size: 17, weight: .bold))
-                Text(credits.map(\.name).joined(separator: " · "))
-                  .font(.system(size: 15)).lineSpacing(4).textSelection(.enabled)
-              }.frame(maxWidth: .infinity, alignment: .leading)
-            }
+            VStack(alignment: .leading, spacing: 10) {
+              DiscoveryInfoSection(title: title, store: store)
+              if title.metadata?.cast?.isEmpty ?? true, let credits = title.metadata?.credits,
+                !credits.isEmpty
+              {
+                VStack(alignment: .leading, spacing: 10) {
+                  Text("Cast").font(.system(size: 17, weight: .bold))
+                  Text(credits.map(\.name).joined(separator: " · "))
+                    .font(.system(size: 15)).lineSpacing(4).textSelection(.enabled)
+                }
+              }
+            }.frame(maxWidth: .infinity, alignment: .leading)
           }
+          MoreLikeThisShelf(titleID: title.id, coordinator: coordinator, store: store)
         }
         .frame(maxWidth: 1100, alignment: .leading)
         .padding(narrow ? 24 : 44)

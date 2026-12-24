@@ -51,6 +51,11 @@ final class AppCoordinator: ObservableObject {
   @Published var scanProgress = ScanProgress()
   @Published var errorMessage: String?
   @Published var toastMessage: String?
+  /// "Did you like it?" after the player closes on a mostly watched title (Discovery v2).
+  @Published var postPlayPrompt: PostPlayPrompt?
+  /// The title the next prompt is about, and the file that made it qualify.
+  private var postPlayCandidate: PostPlayPrompt?
+  private var postPlayMediaID: GlobalSearchResultID?
   @Published var settings: AppSettings?
   @Published var hasMoreGlobalResults = false
   let library: LibraryController
@@ -159,10 +164,14 @@ final class AppCoordinator: ObservableObject {
           return
         }
         self?.entertainment.recordPlayback(media: media, seconds: seconds, duration: duration)
+        if PostPlayPrompt.qualifies(seconds: seconds, duration: duration, ended: false) {
+          self?.notePostPlay(media)
+        }
       }
       player.onPlaybackEnded = { [weak self] media in
         guard self?.torrents.isTorrent(media) != true else { return }
         self?.entertainment.markPlaybackEnded(media: media)
+        self?.notePostPlay(media)
       }
       player.onPlaybackStarted = { [weak self] media in
         guard self?.torrents.isTorrent(media) != true else { return }
@@ -180,7 +189,10 @@ final class AppCoordinator: ObservableObject {
         guard let self, self.torrents.isTorrent(media) != true else { return nil }
         return self.episodeContext(for: media)
       }
-      player.onPlayerClosed = { [weak self] in self?.torrents.playerClosed() }
+      player.onPlayerClosed = { [weak self] in
+        self?.torrents.playerClosed()
+        self?.askPostPlay()
+      }
       torrents.playStream = { [weak self] media, resume in
         guard let self else { return }
         self.player.start(media, library: self.library, resumeSeconds: resume ?? 0)
@@ -939,6 +951,30 @@ final class AppCoordinator: ObservableObject {
     settings.splitCount = min(16, max(1, settings.splitCount))
     settings.retryCount = min(20, max(1, settings.retryCount))
     try? modelContext?.save()
+  }
+
+  /// Remembers a title that was mostly watched. Looked up once per file, not on every position.
+  private func notePostPlay(_ media: GlobalSearchResult) {
+    guard postPlayMediaID != media.id else { return }
+    postPlayMediaID = media.id
+    guard
+      let title = entertainment.catalogue.first(where: {
+        $0.versions.contains { $0.media.id == media.id }
+      })
+    else { return }
+    postPlayCandidate = PostPlayPrompt(titleID: title.id, name: title.displayName)
+  }
+
+  /// Asks once, when the player closes, unless the title already has a thumb.
+  private func askPostPlay() {
+    defer {
+      postPlayCandidate = nil
+      postPlayMediaID = nil
+    }
+    guard let candidate = postPlayCandidate,
+      MyraThumbs.chosen(entertainment.personal, candidate.titleID) == nil
+    else { return }
+    postPlayPrompt = candidate
   }
 
   func showToast(_ message: String) {
