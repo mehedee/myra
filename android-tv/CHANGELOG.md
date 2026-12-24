@@ -1,6 +1,8 @@
 # Myra TV changelog
 
-## Unreleased
+## 0.3.2
+
+Myra TV connects to the SamOnline servers by itself.
 
 - On the SamOnline network, Myra TV works without setup: the first launch adds the DhakaFlix film and series folders as sources and starts to index them. On any other network the phone setup opens as before. A TV that already has sources keeps its list, and sources you remove are not added again.
 
