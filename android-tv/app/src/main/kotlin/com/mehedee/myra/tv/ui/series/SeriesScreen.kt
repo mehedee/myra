@@ -87,6 +87,7 @@ import com.mehedee.myra.tv.ui.title.qualityItem
 import com.mehedee.myra.tv.ui.title.ratePanel
 import com.mehedee.myra.tv.ui.title.ratingText
 import com.mehedee.myra.tv.ui.shell.FocusMemory
+import com.mehedee.myra.tv.ui.shell.KeepsRowFocus
 import com.mehedee.myra.tv.ui.shell.LocalShell
 import com.mehedee.myra.tv.ui.shell.Load
 import com.mehedee.myra.tv.ui.shell.MenuItem
@@ -343,6 +344,8 @@ private fun Episodes(
   val list = rememberLazyListState(
     if (similarFirst) similarAt else maxOf(0, episodes.indexOfFirst { it.id == target?.id } - 1),
   )
+  val similarState = rememberLazyListState()
+  KeepsRowFocus(memory, "more:", similar.map { "more:${it.id}" }, similarState, "season:${episodes.firstOrNull()?.season ?: 1}")
   // Left and Right move within "More Like This"; elsewhere Left goes to the season tabs.
   var inSimilar by remember { mutableStateOf(false) }
   val shell = LocalShell.current
@@ -421,7 +424,7 @@ private fun Episodes(
           Column(Modifier.onFocusChanged { inSimilar = it.hasFocus }.testTag("series:similar")) {
             Text("More like this", Modifier.padding(bottom = Spacing.xs), style = MyraType.title)
             LazyRow(
-              Modifier.focusGroup(), contentPadding = PaddingValues(6.dp),
+              Modifier.focusGroup(), state = similarState, contentPadding = PaddingValues(6.dp),
               horizontalArrangement = Arrangement.spacedBy(13.dp),
             ) {
               items(similar, key = { it.id }) { other ->

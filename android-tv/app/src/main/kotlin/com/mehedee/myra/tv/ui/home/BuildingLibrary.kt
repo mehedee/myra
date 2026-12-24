@@ -69,6 +69,9 @@ internal fun LoadingHome() {
  */
 @Composable
 fun BuildingLibrary(build: LibraryBuild, indexing: String? = null) {
+  // It stays for a while, so the page that follows must not take the focus from the rail.
+  val shell = LocalShell.current
+  LaunchedEffect(shell) { if (shell.railFocused) shell.entering = false }
   val numbers = remember { NumberFormat.getIntegerInstance(Locale.US) }
   val line = if (build.total > 0) {
     "Reading ${numbers.format(build.done)} of ${numbers.format(build.total)} titles"

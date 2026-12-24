@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package com.mehedee.myra.tv.ui.title
 
@@ -12,7 +12,12 @@ import com.mehedee.myra.tv.ui.components.greyed
 import com.mehedee.myra.tv.ui.franchise.openEntry
 import com.mehedee.myra.tv.ui.franchise.playEntry
 import com.mehedee.myra.tv.ui.model.FranchiseLink
+import androidx.compose.foundation.relocation.BringIntoViewResponder
+import androidx.compose.foundation.relocation.bringIntoViewResponder
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.text.font.FontWeight
@@ -74,6 +79,8 @@ import com.mehedee.myra.tv.ui.model.LanguageInfo
 import com.mehedee.myra.tv.ui.model.TitleChoices
 import com.mehedee.myra.tv.ui.model.TitleDetail
 import com.mehedee.myra.tv.ui.shell.FocusMemory
+import com.mehedee.myra.tv.ui.shell.KeepsRowFocus
+import androidx.compose.foundation.lazy.rememberLazyListState
 import com.mehedee.myra.tv.ui.shell.LocalShell
 import com.mehedee.myra.tv.ui.shell.Shell
 import kotlinx.coroutines.CoroutineScope
@@ -141,10 +148,18 @@ private fun Content(detail: TitleDetail, showSimilar: Boolean, from: String) {
     after.take(NEXT_IN_FRANCHISE)
   }
   val nextRow = rememberFocusMemory("next:${following.firstOrNull()?.tmdbId}")
+  val similarState = rememberLazyListState()
+  val nextState = rememberLazyListState()
+  // The library may be rebuilt while the page is open, or behind another one.
+  KeepsRowFocus(memory, "more:", similar.map { "more:${it.id}" }, similarState, "btn:play", row)
+  KeepsRowFocus(memory, "next:", following.map { "next:${it.tmdbId}" }, nextState, "btn:play", nextRow, known = franchise != null)
 
   val plane = rememberPlane(card.backdrop)
   val second = remember { FocusRequester() }
+  val screen = with(LocalDensity.current) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
+  val top = remember(screen) { FromTheTop(screen) }
   Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+   Column(Modifier.bringIntoViewResponder(top)) {
     Box(Modifier.fillMaxWidth().heightIn(min = HeroHeight)) {
       HeroPlane(plane, Modifier.matchParentSize())
       OnPlane(plane) {
@@ -180,6 +195,7 @@ private fun Content(detail: TitleDetail, showSimilar: Boolean, from: String) {
     }
     Spacer(Modifier.height(10.dp))
     MoreButtons(detail, insight, memory, second)
+   }
     Column(Modifier.padding(start = Layout.titleStart, end = Layout.safeX, top = 10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
       card.languages?.takeIf { it.audio.isNotEmpty() || it.subtitles.isNotEmpty() }?.let { LanguageLine(it) }
       insight?.directors?.takeIf { it.isNotEmpty() }?.let { Text("Directed by ${it.joinToString(", ")}", style = MyraType.label, color = MyraColors.text2, maxLines = 1) }
@@ -196,7 +212,8 @@ private fun Content(detail: TitleDetail, showSimilar: Boolean, from: String) {
       Text("Next in ${link.name}", Modifier.padding(start = Layout.titleStart), style = MyraType.title, maxLines = 1)
       Pivot(Layout.titleStart) {
         LazyRow(
-          Modifier
+          state = nextState,
+          modifier = Modifier
             .fillMaxWidth()
             .testTag("franchise:next")
             .focusProperties {
@@ -231,7 +248,8 @@ private fun Content(detail: TitleDetail, showSimilar: Boolean, from: String) {
     Text("More like this", Modifier.padding(start = Layout.titleStart), style = MyraType.title)
     Pivot(Layout.titleStart) {
       LazyRow(
-        Modifier
+        state = similarState,
+        modifier = Modifier
           .fillMaxWidth()
           .focusProperties {
             enter = { if (it == FocusDirection.Down) row.entry else FocusRequester.Default }
@@ -264,6 +282,16 @@ private fun Content(detail: TitleDetail, showSimilar: Boolean, from: String) {
 }
 
 private const val NEXT_IN_FRANCHISE = 8
+
+/**
+ * A focused button of the hero shows the page from its top, as far down as the button. A TV scrolls the focused
+ * element to a fixed height by itself, which would push the title out of view. What no longer fits scrolls as usual.
+ */
+private class FromTheTop(private val screen: Float) : BringIntoViewResponder {
+  override fun calculateRectForParent(localRect: Rect) =
+    if (localRect.bottom <= screen) Rect(localRect.left, 0f, localRect.right, localRect.bottom) else localRect
+  override suspend fun bringChildIntoView(localRect: () -> Rect?) {}
+}
 
 /** Text on the plane ends before the diagonal. The page starts further left than Home, which has the rail. */
 private val TITLE_TEXT = 372.dp

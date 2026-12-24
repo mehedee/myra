@@ -229,6 +229,7 @@ fun MyraApp(
     val fade = if (LocalReducedMotion.current) 0 else Motion.page
 
     fun select(destination: Destination) {
+      shell.entering = true
       if (destination == Destination.Search) {
         micRequest = 0
         nav.navigate("search")

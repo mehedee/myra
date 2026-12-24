@@ -118,6 +118,8 @@ class Shell(
   val rail = FocusRequester()
   /** True while the rail holds focus, so that a page never takes it away. */
   var railFocused = false
+  /** True from the choice of a page in the rail, or the launch, until the page has the focus or the viewer goes on in the rail. */
+  var entering = true
   var menu by mutableStateOf<MenuSpec?>(null)
   /** The title whose Fix match form is open. */
   var fix by mutableStateOf<TitleCard?>(null)

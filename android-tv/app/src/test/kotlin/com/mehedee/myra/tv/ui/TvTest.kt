@@ -2,6 +2,7 @@
 
 package com.mehedee.myra.tv.ui
 
+import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import com.mehedee.myra.tv.ui.pages.SetupUiState
@@ -24,10 +25,13 @@ import com.mehedee.myra.tv.ui.sample.SampleLibrary
 import com.mehedee.myra.tv.ui.shell.MyraApp
 import com.mehedee.myra.tv.ui.shell.PlayActions
 import com.mehedee.myra.tv.ui.shell.PlaybackHost
+import com.mehedee.myra.tv.ui.components.decoding
+import kotlinx.coroutines.Dispatchers
 import org.junit.Before
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -45,6 +49,10 @@ abstract class TvTest {
   @Before
   fun leaveTouchMode() {
     InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+    // Compose scrolls in another way on a device with this feature: the focused element goes to a fixed place.
+    shadowOf(InstrumentationRegistry.getInstrumentation().targetContext.packageManager).setSystemFeature(PackageManager.FEATURE_LEANBACK, true)
+    // Pictures are ready when the test looks at them.
+    decoding = Dispatchers.Unconfined
   }
 
   protected fun launch(source: LibraryUiSource = SampleLibrary(), playback: PlaybackHost? = null) {

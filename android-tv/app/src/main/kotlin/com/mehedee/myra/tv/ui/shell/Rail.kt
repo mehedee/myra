@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -103,6 +104,9 @@ fun Rail(
     label = "railWidth",
   )
 
+  // A page without the rail finds no focus in it.
+  DisposableEffect(Unit) { onDispose { onFocusChange(false) } }
+
   Box(
     modifier
       .fillMaxHeight()
@@ -138,6 +142,7 @@ fun Rail(
           onFocusChange(it.hasFocus)
         }
         .onPreviewKeyEvent { event ->
+          if (event.type == KeyEventType.KeyDown) shell.entering = false
           if (event.key != Key.DirectionRight) return@onPreviewKeyEvent false
           if (event.type == KeyEventType.KeyDown) scope.launch { shell.page?.restore() }
           true

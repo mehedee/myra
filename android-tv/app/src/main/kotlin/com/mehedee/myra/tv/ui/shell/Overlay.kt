@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -111,7 +112,7 @@ fun SidePanel(menu: MenuSpec, onDismiss: () -> Unit) = key(menu) {
             focusedContentColor = MyraColors.ink,
             modifier = Modifier
               .fillMaxWidth()
-              .height(if (item.detail == null) 42.dp else 56.dp)
+              .heightIn(min = if (item.detail == null) 42.dp else 56.dp)
               .testTag("menu:$index")
               .onFocusChanged { if (it.isFocused) menu.initialIndex = index }
               .onPreviewKeyEvent {
@@ -122,13 +123,13 @@ fun SidePanel(menu: MenuSpec, onDismiss: () -> Unit) = key(menu) {
               }
               .then(if (index == initial) Modifier.focusRequester(first) else Modifier),
           ) {
-            Row(Modifier.align(Alignment.CenterStart).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.align(Alignment.CenterStart).padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
               item.icon?.let {
                 Icon(it, null, Modifier.size(16.dp))
                 Spacer(Modifier.width(12.dp))
               }
               Column(Modifier.weight(1f)) {
-                Text(item.label, style = MyraType.menu, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(item.label, style = MyraType.menu, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 item.detail?.let { Text(it, style = MyraType.caption, maxLines = 1, overflow = TextOverflow.Ellipsis) }
               }
               item.count?.let {
