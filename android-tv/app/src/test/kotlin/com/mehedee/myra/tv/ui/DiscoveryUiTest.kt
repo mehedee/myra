@@ -70,28 +70,29 @@ class DiscoveryUiTest : TvTest() {
     shot("discovery_focused_info")
   }
 
-  @Test fun titlePageHasThumbs() {
+  @Test fun titlePageRatesInOneButton() {
     launch()
     press(Key.DirectionDown, 8)
     press(Key.DirectionCenter)
     rule.onNodeWithText("Directed by Ana Rahman").assertExists()
-    rule.onNodeWithTag("thumb:love").assertExists()
+    rule.onNodeWithTag("btn:rate").assertExists()
+    rule.onNodeWithTag("thumb:love").assertDoesNotExist()
     shot("discovery_title")
   }
 
-  @Test fun seriesPageHasTrailerThumbsAndMoreLikeThis() {
+  @Test fun seriesPageKeepsItsControlsBelowTheText() {
     launch()
     press(Key.DirectionRight)
     press(Key.DirectionCenter)
-    rule.onNodeWithTag("btn:trailer").assertExists()
-    rule.onNodeWithTag("thumb:up").assertExists()
     rule.onNodeWithTag("series:about").assertExists()
     rule.onNodeWithTag("series:match").assertExists()
     rule.onNodeWithText("44 min episodes · Created by Ana Rahman").assertExists()
-    rule.onNodeWithTag("rating").assertExists()
     val about = rule.onNodeWithTag("series:about").getUnclippedBoundsInRoot()
-    val thumbs = rule.onNodeWithTag("thumb:up").getUnclippedBoundsInRoot()
-    assertTrue("about ends at ${about.bottom}, thumbs start at ${thumbs.top}", about.bottom <= thumbs.top)
+    val buttons = rule.onNodeWithTag("btn:follow").getUnclippedBoundsInRoot()
+    assertTrue("about ends at ${about.bottom}, the buttons start at ${buttons.top}", about.bottom <= buttons.top)
+    // The trailer and the thumbs are under More.
+    rule.onNodeWithTag("thumb:up").assertDoesNotExist()
+    rule.onNodeWithTag("btn:more").assertExists()
     shot("discovery_series")
   }
 

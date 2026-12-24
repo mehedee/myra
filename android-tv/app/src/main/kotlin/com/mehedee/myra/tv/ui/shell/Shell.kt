@@ -50,10 +50,15 @@ class PlayActions(
 class MenuItem(
   val label: String,
   val icon: ImageVector? = null,
-  val detail: String? = null,
+  detail: String? = null,
   val count: Int? = null,
+  /** The detail of an item whose own panel can change it: read again when the viewer comes back. */
+  private val liveDetail: (() -> String?)? = null,
   val onSelect: () -> Unit,
-)
+) {
+  private val fixedDetail = detail
+  val detail: String? get() = if (liveDetail != null) liveDetail.invoke() else fixedDetail
+}
 
 /** A side panel: context menu, version picker or confirmation. */
 @Stable
@@ -66,6 +71,8 @@ class MenuSpec(
   var initialIndex: Int = 0,
   /** Draws the panel in place of [items], for one that changes while it is open. The element that takes focus first gets the requester. */
   val body: (@Composable ColumnScope.(first: FocusRequester) -> Unit)? = null,
+  /** Left returns to [parent]. Not in a panel whose rows go sideways. */
+  val leftCloses: Boolean = parent != null,
 )
 
 /** What a page can ask of the shell. */

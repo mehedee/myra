@@ -5,6 +5,8 @@ package com.mehedee.myra.tv.ui
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
@@ -39,6 +41,7 @@ class TitleChoicesTest : TvTest() {
 
   @Test fun aSeriesIsFollowedAndSavedFromItsPage() {
     openSeries()
+    // Three controls: Follow, Watchlist, More.
     press(Key.DirectionLeft, 2)
     assertFocused("btn:follow")
     shot("series_follow")
@@ -46,13 +49,13 @@ class TitleChoicesTest : TvTest() {
     assertTrue(detail(SHOW).followed)
     rule.onNodeWithText("Following").assertExists()
     assertFocused("btn:follow")
-    press(Key.DirectionLeft)
+    press(Key.DirectionRight)
     assertFocused("btn:watchlist")
     val before = detail(SHOW).card.watchlisted
     press(Key.DirectionCenter)
     assertEquals(!before, detail(SHOW).card.watchlisted)
     shot("series_following")
-    press(Key.DirectionRight)
+    press(Key.DirectionLeft)
     press(Key.DirectionCenter)
     assertFalse(detail(SHOW).followed)
   }
@@ -60,8 +63,8 @@ class TitleChoicesTest : TvTest() {
   @Test fun theQualityOfASeriesIsChosenUnderMore() {
     openSeries()
     press(Key.DirectionCenter)
-    press(Key.DirectionDown)
-    press(Key.DirectionCenter)
+    shot("series_more")
+    choose("Always play in")
     shot("quality_menu")
     press(Key.DirectionDown, 2)
     press(Key.DirectionCenter)
@@ -74,9 +77,11 @@ class TitleChoicesTest : TvTest() {
     press(Key.DirectionDown, 6)
     press(Key.DirectionCenter)
     press(Key.DirectionDown)
-    press(Key.DirectionRight, 4)
-    assertFocused("note")
+    press(Key.DirectionRight, 2)
+    assertFocused("btn:more")
     press(Key.DirectionCenter)
+    shot("title_more")
+    choose("Private note")
     assertFocused("note:text")
     press(Key.DirectionCenter)
     rule.onNodeWithTag("note:input").assertIsFocused()
@@ -87,16 +92,73 @@ class TitleChoicesTest : TvTest() {
     assertFocused("note:save")
     shot("note_panel")
     press(Key.DirectionCenter)
-    assertFocused("note")
+    assertFocused("btn:more")
     val id = runBlocking { sample.home().first().rows.first { it.id == "recent" }.items[0].id }
     assertTrue(detail(id).note!!.endsWith("Ask Rafiq first."))
     press(Key.DirectionCenter)
+    choose("Private note")
     press(Key.DirectionDown)
     press(Key.DirectionRight)
     assertFocused("note:delete")
     press(Key.DirectionCenter)
     assertNull(detail(id).note)
-    rule.onNodeWithText("Add a note").assertExists()
+    press(Key.DirectionCenter)
+    rule.onNodeWithText("None").assertExists()
+  }
+
+  @Test fun theRatePanelHoldsThumbsAndStarsAndTheButtonShowsThem() {
+    launch(sample)
+    val id = runBlocking { sample.home().first().rows.first { it.id == "recent" }.items[0].id }
+    runBlocking { sample.setRating(id, 0) }
+    press(Key.DirectionDown, 6)
+    press(Key.DirectionCenter)
+    press(Key.DirectionDown)
+    assertFocused("btn:rate")
+    rule.onNodeWithText("Rate").assertExists()
+    press(Key.DirectionCenter)
+    assertFocused("thumb:up")
+    press(Key.DirectionRight)
+    press(Key.DirectionCenter)
+    press(Key.DirectionDown)
+    press(Key.DirectionLeft, 4)
+    assertFocused("star:1")
+    press(Key.DirectionRight, 3)
+    press(Key.DirectionCenter)
+    assertEquals(4, detail(id).userStars)
+    shot("rate_panel")
+    back()
+    assertFocused("btn:rate")
+    rule.onNodeWithText("Love · 4 of 5 stars").assertExists()
+    // The chosen star clears the stars, and the thumb stays.
+    press(Key.DirectionCenter)
+    press(Key.DirectionDown)
+    while (rule.onAllNodes(isFocused() and hasTestTag("star:4")).fetchSemanticsNodes().isEmpty()) press(Key.DirectionRight)
+    press(Key.DirectionCenter)
+    assertEquals(0, detail(id).userStars)
+    back()
+    rule.onNodeWithText("Love").assertExists()
+  }
+
+  @Test fun aSeriesIsRatedUnderMore() {
+    openSeries()
+    press(Key.DirectionCenter)
+    choose("Your rating")
+    // Left moves in the panel, and Back returns to the menu.
+    press(Key.DirectionLeft)
+    assertFocused("thumb:down")
+    press(Key.DirectionCenter)
+    rule.onNodeWithText("Thumbs down · 4 of 5 stars").assertExists()
+    back()
+    // The menu shows the new rating, not the one it was opened with.
+    rule.onNodeWithText("Always play in").assertExists()
+    rule.onNodeWithText("Thumbs down · 4 of 5 stars").assertExists()
+    back()
+    assertFocused("btn:more")
+  }
+
+  private fun back() {
+    rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+    settle()
   }
 
   private class Configured(sample: SampleLibrary) : LibraryUiSource by sample, LibrarySettings {

@@ -126,8 +126,8 @@ enum class RowStyle { Poster, Landscape, Tonight, Franchises, Browse }
 data class CategoryCard(
   val id: String,
   val name: String,
-  /** How titles join it, in one or two plain sentences. */
-  val rule: String,
+  /** What it holds, in one plain sentence. */
+  val about: String,
   val count: Int,
   /** The poster and backdrop of its leading title. */
   val art: Art,

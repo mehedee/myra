@@ -80,7 +80,7 @@ fun SidePanel(menu: MenuSpec, onDismiss: () -> Unit) = key(menu) {
         .padding(25.dp)
         .testTag("panel")
         .onPreviewKeyEvent {
-          if (menu.parent != null && it.key == Key.DirectionLeft) {
+          if (menu.leftCloses && it.key == Key.DirectionLeft) {
             if (it.type == KeyEventType.KeyDown) onDismiss()
             true
           } else false
@@ -129,7 +129,7 @@ fun SidePanel(menu: MenuSpec, onDismiss: () -> Unit) = key(menu) {
               }
               Column(Modifier.weight(1f)) {
                 Text(item.label, style = MyraType.menu, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                item.detail?.let { Text(it, style = MyraType.caption, maxLines = 1) }
+                item.detail?.let { Text(it, style = MyraType.caption, maxLines = 1, overflow = TextOverflow.Ellipsis) }
               }
               item.count?.let {
                 Text(it.toString(), style = MyraType.menu)

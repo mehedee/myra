@@ -12,7 +12,6 @@ import com.mehedee.myra.tv.ui.components.greyed
 import com.mehedee.myra.tv.ui.franchise.openEntry
 import com.mehedee.myra.tv.ui.franchise.playEntry
 import com.mehedee.myra.tv.ui.model.FranchiseLink
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.width
@@ -20,8 +19,6 @@ import androidx.compose.ui.text.font.FontWeight
 import com.mehedee.myra.tv.ui.components.ReturnLabel
 import com.mehedee.myra.tv.ui.components.FocusSurface
 import com.mehedee.myra.tv.ui.theme.MyraShapes
-import com.mehedee.myra.tv.ui.model.MatchFixer
-import com.mehedee.myra.tv.ui.model.RatingWriter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,7 +49,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
-import com.mehedee.myra.tv.core.recommend.Thumb
 import com.mehedee.myra.tv.ui.components.EndsAt
 import com.mehedee.myra.tv.ui.components.HeroHeight
 import com.mehedee.myra.tv.ui.components.HeroPlane
@@ -92,7 +88,7 @@ import com.mehedee.myra.tv.ui.theme.MyraColors
 import com.mehedee.myra.tv.ui.theme.MyraType
 import com.mehedee.myra.tv.ui.theme.Spacing
 import kotlinx.coroutines.launch
-import com.mehedee.myra.tv.ui.components.ThumbButtons
+import com.mehedee.myra.tv.ui.components.icon
 
 @Composable
 fun TitleScreen(titleId: String, showSimilar: Boolean, from: String = "Home") {
@@ -347,62 +343,6 @@ internal fun LanguageLine(languages: LanguageInfo, modifier: Modifier = Modifier
   }
 }
 
-@Composable
-internal fun Rating(
-  detail: TitleDetail, memory: FocusMemory, modifier: Modifier = Modifier,
-  /** Only the stars, for a page with little room. */
-  compact: Boolean = false,
-) {
-  val shell = LocalShell.current
-  val scope = rememberCoroutineScope()
-  val stars = detail.userStars
-  val writer = shell.source as? RatingWriter
-  fun close() = shell.close(false, scope)
-  Row(modifier.padding(start = 1.dp).focusGroup(), verticalAlignment = Alignment.CenterVertically) {
-    FocusSurface(
-      onClick = {
-        val items = if (writer != null) (5 downTo 0).map { rating ->
-          MenuItem(if (rating == 0) "Clear rating" else "$rating / 5", MyraIcons.star) {
-            scope.launch {
-              writer.setRating(detail.card.id, rating)
-              close()
-            }
-          }
-        } else listOf(MenuItem("Close") { close() })
-        shell.showMenu(MenuSpec("Your rating", if (stars == 0) "Not rated" else "$stars / 5", items))
-      },
-      description = if (stars == 0) "Your rating, not rated" else "Your rating: $stars of 5 stars",
-      shape = MyraShapes.option,
-      modifier = Modifier.remembersFocus(memory, "rating").testTag("rating"),
-    ) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Row(horizontalArrangement = Arrangement.spacedBy(3.5.dp)) {
-          repeat(5) {
-            Icon(if (it < stars) MyraIcons.star else MyraIcons.emptyStar, null, Modifier.size(15.dp), tint = MyraColors.gold)
-          }
-        }
-      }
-    }
-    val editable = shell.source is TitleChoices
-    if (!compact && (detail.hasNote || editable)) {
-      Spacer(Modifier.width(14.dp))
-      FocusSurface(
-        onClick = {
-          if (editable) shell.note = detail
-          else shell.showMenu(MenuSpec("Private note", detail.note ?: "View this note on your Mac.", listOf(MenuItem("Close") { close() })))
-        },
-        description = if (detail.hasNote) "Private note" else "Add a note", shape = MyraShapes.option,
-        modifier = Modifier.remembersFocus(memory, "note").testTag("note"),
-      ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Icon(MyraIcons.note, null, Modifier.size(14.dp), tint = MyraColors.text2)
-          Text(if (detail.hasNote) "Private note" else "Add a note", Modifier.padding(start = 5.dp), style = MyraType.label, color = MyraColors.text2)
-        }
-      }
-    }
-  }
-}
-
 /** "Always play in": the resolution this title plays in from now on. Null with one resolution. */
 internal fun qualityItem(shell: Shell, detail: TitleDetail, scope: CoroutineScope, parent: () -> MenuSpec): MenuItem? {
   val choices = shell.source as? TitleChoices ?: return null
@@ -455,50 +395,52 @@ private fun MainButtons(detail: TitleDetail, memory: FocusMemory, play: FocusReq
   }
 }
 
-/** The second row, under the plane: thumbs and stars, versions, and the rest. */
+/** The second row, under the plane: the viewer's rating, the releases, and the rest in a menu. */
 @Composable
 private fun MoreButtons(detail: TitleDetail, insight: TitleInsight?, memory: FocusMemory, first: FocusRequester) {
   val shell = LocalShell.current
   val scope = rememberCoroutineScope()
   val card = detail.card
+  fun close() = shell.close(false, scope)
   Row(
     Modifier
-      .horizontalScroll(rememberScrollState())
       .padding(start = Layout.titleStart, end = Layout.safeX, top = 6.dp, bottom = 6.dp)
       .focusProperties { enter = { if (it == FocusDirection.Enter) FocusRequester.Default else first } }
       .focusGroup(),
     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
   ) {
-    ThumbButtons(insight?.thumb, { thumb -> scope.launch { shell.source.setThumb(card.id, thumb) } }) {
-      Modifier.remembersFocus(memory, "thumb:${it.value}").then(if (it == Thumb.entries.first()) Modifier.focusRequester(first) else Modifier)
-    }
-    Rating(detail, memory, Modifier.padding(horizontal = 10.dp))
+    PillButton(
+      ratingText(insight?.thumb, detail.userStars) ?: "Rate", { shell.showMenu(ratePanel(shell, detail)) },
+      Modifier.focusRequester(first).remembersFocus(memory, "btn:rate").testTag("btn:rate"),
+      insight?.thumb?.icon ?: if (detail.userStars > 0) MyraIcons.star else MyraIcons.thumbUp,
+    )
     if (detail.versions.size > 1) {
       PillButton("Versions · ${detail.versions.size}", {
         lateinit var menu: MenuSpec
         menu = MenuSpec("Versions", card.title, detail.versions.map { version ->
           MenuItem(version.label, detail = version.detail) {
-            shell.close(false, scope)
+            close()
             shell.play.onPlay(card.id, version.id)
           }
         } + listOfNotNull(qualityItem(shell, detail, scope) { menu }))
         shell.showMenu(menu)
       }, Modifier.remembersFocus(memory, "btn:versions").testTag("btn:versions"), MyraIcons.versions)
     }
-    PillButton(
-      if (card.watched) "Watched" else "Mark watched",
-      { scope.launch { shell.source.setWatched(card.id, !card.watched) } },
-      Modifier.remembersFocus(memory, "btn:watched").testTag("btn:watched"),
-      MyraIcons.check,
-    )
-    PillButton(
-      "Play in VLC",
-      { shell.play.onPlayInVlc(card.id, card.resume?.versionId ?: detail.versions.firstOrNull()?.id) },
-      Modifier.remembersFocus(memory, "btn:vlc").testTag("btn:vlc"),
-      MyraIcons.external,
-    )
-    if (shell.source is MatchFixer) {
-      PillButton("Fix match", { shell.fix = card }, Modifier.remembersFocus(memory, "btn:fix").testTag("btn:fix"), MyraIcons.info)
-    }
+    PillButton("More", {
+      shell.showMenu(MenuSpec(card.title, "Film", listOfNotNull(
+        MenuItem(if (card.watched) "Mark unwatched" else "Mark watched", MyraIcons.check, if (card.watched) "Watched" else "Not watched") {
+          scope.launch {
+            shell.source.setWatched(card.id, !card.watched)
+            close()
+          }
+        },
+        noteItem(shell, detail, ::close),
+        MenuItem("Play in VLC", MyraIcons.external) {
+          close()
+          shell.play.onPlayInVlc(card.id, card.resume?.versionId ?: detail.versions.firstOrNull()?.id)
+        },
+        fixItem(shell, detail),
+      )))
+    }, Modifier.remembersFocus(memory, "btn:more").testTag("btn:more"))
   }
 }

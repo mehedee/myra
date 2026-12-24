@@ -236,7 +236,7 @@ internal fun filterPanel(controls: FilterControls, open: (MenuSpec) -> Unit): Me
   // Kept while a list is open over this panel.
   var at = SORT
   var facets: List<Facet>? = null
-  spec = MenuSpec("Filter and sort", controls.category?.rule, items = emptyList(), body = { first ->
+  spec = MenuSpec("Filter and sort", items = emptyList(), body = { first ->
     val filter = controls.filter.collectAsState().value ?: BrowseFilter()
     val options by controls.options.collectAsState()
     val pin = controls.category?.let { pinEntry(it) }

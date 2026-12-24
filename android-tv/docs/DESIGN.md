@@ -145,8 +145,15 @@ check marks; OK toggles and the focus stays. Counts follow the other filters. Wh
 is not a filter and cannot be taken off. A new page starts without filters; Back from a title page keeps them. The sort
 of All movies and All series is remembered.
 
+### Title page
+A plane with the title, facts, reason, franchise link, tagline and synopsis, then Resume/Play, Trailer and
+Watchlist, and when it ends. Under it a second row of three: **Rate** (it shows the rating; thumbs and stars are in
+one panel), **Versions** (when more than one release), **More** (Mark watched, note, Play in VLC, Fix match). Then
+languages, director and cast. Below: Next in the franchise and More Like This.
+
 ### Series page
-A low plane with title, facts and synopsis. Season line with the viewer's controls, season tabs (S1, S2 ...
+A low plane with title, facts and synopsis. Season line with **Follow**, **Watchlist** and **More**
+(Trailer, rating, note, quality, Fix match, each with its state), season tabs (S1, S2 ...
 with a small progress ring). Episode list: 16:9 still or numbered tile, "E5 · The Bear", runtime, progress,
 watched tick. Missing episodes appear as dim placeholders ("E6 missing"). Other Files appear at the end.
 Focus enters on the next unwatched episode.

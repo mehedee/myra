@@ -379,13 +379,13 @@ private fun CardSummary(card: TitleCard, insight: TitleInsight?) {
   }
 }
 
-/** The header over a focused category tile: its name, its size and how titles join it. */
+/** The header over a focused category tile: its name, its size and what it holds. */
 @Composable
 private fun CategorySummary(card: CategoryCard) {
   Column(Modifier.testTag("category:header")) {
     PlaneTitle(card.name, large = MyraType.headline)
     Text(titles(card.count), Modifier.padding(top = 6.dp), style = MyraType.label, maxLines = 1)
-    Text(card.rule, Modifier.padding(top = 8.dp), style = MyraType.body, color = Quiet.text2, maxLines = 3, overflow = TextOverflow.Ellipsis)
+    Text(card.about, Modifier.padding(top = 8.dp), style = MyraType.body, color = Quiet.text2, maxLines = 3, overflow = TextOverflow.Ellipsis)
   }
 }
 

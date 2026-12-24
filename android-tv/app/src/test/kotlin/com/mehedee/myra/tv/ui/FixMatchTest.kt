@@ -59,8 +59,10 @@ class FixMatchTest : TvTest() {
     press(Key.DirectionDown, 8)
     press(Key.DirectionCenter)
     assertFocused("btn:play")
-    rule.onNodeWithTag("btn:fix").requestFocusAndSettle()
+    press(Key.DirectionDown)
+    press(Key.DirectionRight, 2)
     press(Key.DirectionCenter)
+    choose("Fix match")
     assertFocused("fix:name")
   }
 
@@ -89,7 +91,7 @@ class FixMatchTest : TvTest() {
     rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
     settle()
     rule.onNodeWithTag("fix").assertDoesNotExist()
-    assertFocused("btn:fix")
+    assertFocused("btn:more")
   }
 
   @Test
@@ -148,10 +150,7 @@ class FixMatchTest : TvTest() {
     press(Key.DirectionUp)
     assertFocused("btn:more")
     press(Key.DirectionCenter)
-    // Note, quality, then Fix match.
-    press(Key.DirectionDown, 2)
-    shot("series_fix_match")
-    press(Key.DirectionCenter)
+    choose("Fix match")
     assertFocused("fix:name")
   }
 

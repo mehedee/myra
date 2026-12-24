@@ -19,7 +19,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -140,13 +139,16 @@ fun OnPlane(plane: Plane, content: @Composable () -> Unit) =
 @Composable
 fun rememberPlaneColour(art: Art): State<Color> {
   val context = LocalContext.current
-  return produceState(Color(art.url?.let(planes::get) ?: art.startColor), art) {
-    value = when {
-      art.drawable != null -> Color(ImageBitmap.imageResource(context.resources, art.drawable).planeColour())
-      art.url != null -> planeColour(context, art.url)?.let { Color(it) } ?: Color(art.startColor)
-      else -> Color(art.startColor)
+  val colour = remember(art) { mutableStateOf(Color(art.url?.let(planes::get) ?: art.startColor)) }
+  LaunchedEffect(art) {
+    val found = when {
+      art.drawable != null -> ImageBitmap.imageResource(context.resources, art.drawable).planeColour()
+      art.url != null -> planeColour(context, art.url)
+      else -> null
     }
+    colour.value = Color(found ?: art.startColor)
   }
+  return colour
 }
 
 private suspend fun load(context: Context, art: Art): Layer = coroutineScope {

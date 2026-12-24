@@ -59,6 +59,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import com.mehedee.myra.tv.core.recommend.TonightPlanner
 import com.mehedee.myra.tv.ui.model.TonightChoice
 import com.mehedee.myra.tv.ui.model.TonightFeed
+import com.mehedee.myra.tv.ui.model.about
 import com.mehedee.myra.tv.ui.model.feed
 import com.mehedee.myra.tv.ui.model.finishAfter
 import java.time.ZoneId
@@ -304,7 +305,7 @@ class SampleLibrary(
       HomeRow("browse", "Browse", RowStyle.Browse, categories = kinds.mapIndexed { i, kind ->
         val members = catalogue.filter { kind in shelvesOf(it) }
         val lead = members[i % members.size]
-        CategoryCard(kind.id, kind.displayName, kind.rule, members.size, lead.poster, lead.backdrop)
+        CategoryCard(kind.id, kind.displayName, kind.about, members.size, lead.poster, lead.backdrop)
       } + allTitlesTile(catalogue.size)),
       posters("recommended", "Recommended for You", recommended.drop(1)),
       posters("recent", "New on your servers", recommended),

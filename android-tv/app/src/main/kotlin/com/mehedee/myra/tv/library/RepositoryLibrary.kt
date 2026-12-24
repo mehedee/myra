@@ -641,7 +641,7 @@ class RepositoryLibrary(
       else if (row.style == RowStyle.Browse) UiRow(row.id, row.title, row.style, categories = row.ids.zip(row.tiles).mapNotNull { (lead, tile) ->
         val card = cards[lead] ?: return@mapNotNull null
         val kind = HomeCategoryKind.fromId(tile.first) ?: return@mapNotNull null
-        CategoryCard(kind.id, kind.displayName, kind.rule, tile.second, card.poster, card.backdrop)
+        CategoryCard(kind.id, kind.displayName, kind.about, tile.second, card.poster, card.backdrop)
       } + listOfNotNull(current?.index?.count?.let(::allTitlesTile)))
       else UiRow(
         row.id, row.title, row.style,

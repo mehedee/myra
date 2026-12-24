@@ -505,7 +505,7 @@ class FranchiseTest : TvTest() {
     press(Key.DirectionCenter)
     rule.onNodeWithText("Next in Orbital Universe").assertExists()
     press(Key.DirectionDown)
-    assertFocused("thumb:down")
+    assertFocused("btn:rate")
     press(Key.DirectionDown)
     // Entry 6 is the series.
     assertFocused("next:${"orbital6".hashCode()}")

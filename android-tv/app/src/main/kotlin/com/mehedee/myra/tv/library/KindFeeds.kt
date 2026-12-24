@@ -47,12 +47,12 @@ internal fun genreTiles(kind: TitleKind, total: Int, genres: List<Triple<String,
   val all = allOf(kind)
   val films = kind == TitleKind.Movie
   val everything = CategoryCard(
-    CategoryCard.ALL, all.title, if (films) "Every film on your servers, in every language." else "Every series on your servers, in every language.",
+    CategoryCard.ALL, all.title, if (films) "Every film you have." else "Every series you have.",
     total, artOf(all.title), artOf(all.title), all,
   )
   return HomeRow("genres", "Browse by genre", RowStyle.Browse, categories = listOf(everything) + genres.map { (genre, count, lead) ->
     CategoryCard(
-      "genre:$genre", genre, if (films) "Every film of this genre, the best for you first." else "Every series of this genre, the best for you first.",
+      "genre:$genre", genre, "The best for you first.",
       count, lead.poster, lead.backdrop, genrePage(kind, genre),
     )
   })

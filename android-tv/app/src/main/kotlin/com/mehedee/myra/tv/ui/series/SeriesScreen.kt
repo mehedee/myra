@@ -3,7 +3,6 @@
 package com.mehedee.myra.tv.ui.series
 
 import androidx.compose.ui.text.font.FontWeight
-import com.mehedee.myra.tv.ui.title.Rating
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
@@ -30,6 +29,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -75,12 +75,15 @@ import androidx.compose.ui.input.key.*
 import com.mehedee.myra.tv.ui.components.ProgressBar
 import com.mehedee.myra.tv.ui.components.SkeletonBlock
 import com.mehedee.myra.tv.ui.model.EpisodeItem
-import com.mehedee.myra.tv.ui.model.MatchFixer
 import com.mehedee.myra.tv.ui.components.PillButton
 import com.mehedee.myra.tv.ui.model.SeasonInfo
 import com.mehedee.myra.tv.ui.model.TitleChoices
 import com.mehedee.myra.tv.ui.model.TitleDetail
+import com.mehedee.myra.tv.ui.title.fixItem
+import com.mehedee.myra.tv.ui.title.noteItem
 import com.mehedee.myra.tv.ui.title.qualityItem
+import com.mehedee.myra.tv.ui.title.ratePanel
+import com.mehedee.myra.tv.ui.title.ratingText
 import com.mehedee.myra.tv.ui.shell.FocusMemory
 import com.mehedee.myra.tv.ui.shell.LocalShell
 import com.mehedee.myra.tv.ui.shell.Load
@@ -97,9 +100,7 @@ import com.mehedee.myra.tv.ui.theme.MyraShapes
 import com.mehedee.myra.tv.ui.theme.MyraType
 import com.mehedee.myra.tv.ui.theme.Spacing
 import kotlinx.coroutines.launch
-import com.mehedee.myra.tv.core.recommend.Thumb
 import com.mehedee.myra.tv.ui.components.LandscapeTile
-import com.mehedee.myra.tv.ui.components.ThumbButtons
 
 private val stillSize = DpSize(112.dp, 63.dp)
 private val episodeHeight = 78.dp
@@ -143,29 +144,27 @@ private fun Content(detail: TitleDetail, seasons: List<SeasonInfo>, showSimilar:
   val scope = rememberCoroutineScope()
   val insight by remember(card.id) { shell.source.insight(card.id) }.collectAsStateWithLifecycle(null)
   val tab = remember { FocusRequester() }
-  val vote = remember { FocusRequester() }
   val more = remember { FocusRequester() }
   val choices = shell.source as? TitleChoices
   // What Home called new is seen now.
   LaunchedEffect(card.id, detail.followed) { if (detail.followed) runCatching { choices?.episodesSeen(card.id) } }
+  val rating by rememberUpdatedState(ratingText(insight?.thumb, detail.userStars) ?: "Not rated")
   fun moreMenu() {
     lateinit var menu: MenuSpec
     menu = MenuSpec(card.title, "Series", listOfNotNull(
-      choices?.let {
-        MenuItem(if (detail.hasNote) "Private note" else "Add a note", MyraIcons.note) {
-          shell.menu = null
-          shell.note = detail
-        }
+      MenuItem("Trailer", MyraIcons.trailer) {
+        shell.close(false, scope)
+        shell.play.onTrailer(card.id)
+      }.takeIf { insight?.hasTrailer == true },
+      MenuItem("Your rating", MyraIcons.star, liveDetail = { rating }) {
+        shell.showMenu(ratePanel(shell, detail, menu))
       },
+      noteItem(shell, detail) { shell.close(false, scope) },
       qualityItem(shell, detail, scope) { menu },
-      MenuItem("Fix match", MyraIcons.info) {
-        shell.menu = null
-        shell.fix = card
-      }.takeIf { shell.source is MatchFixer },
+      fixItem(shell, detail),
     ))
     shell.showMenu(menu)
   }
-  val hasMore = choices != null || shell.source is MatchFixer
   val (episodes, retry) = rememberLoad("episodes:${card.id}:$season") { shell.source.episodes(card.id, season) }
   // The franchise this series is part of (a series joins one only through the curated list).
   val links by remember(card.id) { shell.source.titleFranchises(card.id) }.collectAsStateWithLifecycle(emptyList())
@@ -228,23 +227,7 @@ private fun Content(detail: TitleDetail, seasons: List<SeasonInfo>, showSimilar:
         Modifier.padding(start = 14.dp), style = MyraType.label, color = MyraColors.text2,
       )
       Spacer(Modifier.weight(1f))
-      Rating(detail, memory, Modifier.focusProperties { down = tab }, compact = true)
-      Spacer(Modifier.width(12.dp))
-      ThumbButtons(insight?.thumb, { thumb -> scope.launch { shell.source.setThumb(card.id, thumb) } }) {
-        Modifier.focusProperties { down = tab }.remembersFocus(memory, "thumb:${it.value}")
-          .then(if (it == Thumb.UP) Modifier.focusRequester(vote) else Modifier)
-      }
-      Spacer(Modifier.width(7.dp))
-      FocusSurface(
-        onClick = { scope.launch { shell.source.toggleWatchlist(card.id) } },
-        description = if (card.watchlisted) "Remove from Watchlist" else "Add to Watchlist",
-        shape = MyraShapes.card, containerColor = if (card.watchlisted) MyraColors.accent else MyraColors.surfaceRaised,
-        focusedContainerColor = MyraColors.focusFill, contentColor = if (card.watchlisted) MyraColors.ink else MyraColors.text,
-        focusedContentColor = MyraColors.ink,
-        modifier = Modifier.size(38.dp).focusProperties { down = tab }.remembersFocus(memory, "btn:watchlist").testTag("btn:watchlist"),
-      ) { Icon(if (card.watchlisted) MyraIcons.bookmarkFilled else MyraIcons.bookmark, null, Modifier.align(Alignment.Center).size(16.dp)) }
       if (choices != null) {
-        Spacer(Modifier.width(10.dp))
         PillButton(
           if (detail.followed) "Following" else "Follow",
           { scope.launch { choices.setFollowed(card.id, !detail.followed) } },
@@ -252,20 +235,15 @@ private fun Content(detail: TitleDetail, seasons: List<SeasonInfo>, showSimilar:
           if (detail.followed) MyraIcons.check else MyraIcons.bell,
         )
       }
-      if (insight?.hasTrailer == true) {
-        Spacer(Modifier.width(10.dp))
-        PillButton(
-          "Trailer", { shell.play.onTrailer(card.id) },
-          Modifier.focusProperties { down = tab }.remembersFocus(memory, "btn:trailer").testTag("btn:trailer"), MyraIcons.trailer,
-        )
-      }
-      if (hasMore) {
-        Spacer(Modifier.width(10.dp))
-        PillButton(
-          "More", ::moreMenu,
-          Modifier.focusRequester(more).focusProperties { down = tab }.remembersFocus(memory, "btn:more").testTag("btn:more"),
-        )
-      }
+      PillButton(
+        if (card.watchlisted) "In Watchlist" else "Watchlist", { scope.launch { shell.source.toggleWatchlist(card.id) } },
+        Modifier.padding(horizontal = 10.dp).focusProperties { down = tab }.remembersFocus(memory, "btn:watchlist").testTag("btn:watchlist"),
+        if (card.watchlisted) MyraIcons.bookmarkFilled else MyraIcons.bookmark,
+      )
+      PillButton(
+        "More", ::moreMenu,
+        Modifier.focusRequester(more).focusProperties { down = tab }.remembersFocus(memory, "btn:more").testTag("btn:more"),
+      )
     }
     Spacer(Modifier.height(8.dp))
     LazyRow(
@@ -290,7 +268,7 @@ private fun Content(detail: TitleDetail, seasons: List<SeasonInfo>, showSimilar:
             .testTag("season:${info.number}")
             .then(if (info.number == season) Modifier.focusRequester(tab) else Modifier)
             .onFocusChanged { if (it.isFocused) season = info.number }
-            .focusProperties { up = if (hasMore) more else vote }
+            .focusProperties { up = more }
             .remembersFocus(memory, "season:${info.number}"),
           leading = { SeasonRing(info) },
         )

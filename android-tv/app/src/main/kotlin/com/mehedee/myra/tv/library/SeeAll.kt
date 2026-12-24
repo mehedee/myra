@@ -19,7 +19,7 @@ internal val allTitlesPage = BrowseRequest("All titles", null, BrowseFilter(allK
 
 /** The last Browse tile of Home. */
 internal fun allTitlesTile(count: Int) = CategoryCard(
-  CategoryCard.ALL, allTitlesPage.title, "Every film and series on your servers, in every language.", count,
+  CategoryCard.ALL, allTitlesPage.title, "Every film and series you have.", count,
   artOf(allTitlesPage.title), artOf(allTitlesPage.title), allTitlesPage,
 )
 
