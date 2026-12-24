@@ -134,6 +134,16 @@ class HomeCatalogueIndex(source: Iterable<TitleRecord>) {
   /** How many titles each category has, of one kind or of both. Categories without one are left out. */
   fun categoryCounts(kind: Kind? = null): Map<HomeCategoryKind, Int> = counts.getValue(kind)
 
+  /** The sizes of the categories as Home shows them: World titles count only in the World categories. */
+  val homeCounts: Map<HomeCategoryKind, Int> by lazy {
+    val found = IntArray(HomeCategoryKind.entries.size)
+    for (record in records) {
+      val world = record.isWorld
+      for (kind in HomeCategoryKind.entries) if (kind in record.categories && (kind.isWorld || !world)) found[kind.ordinal]++
+    }
+    HomeCategoryKind.entries.filter { found[it.ordinal] > 0 }.associateWith { found[it.ordinal] }
+  }
+
   private val counts: Map<Kind?, Map<HomeCategoryKind, Int>> by lazy {
     fun count(kind: Kind?): Map<HomeCategoryKind, Int> {
       val found = IntArray(HomeCategoryKind.entries.size)

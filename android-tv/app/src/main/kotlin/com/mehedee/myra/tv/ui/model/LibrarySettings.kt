@@ -51,6 +51,8 @@ interface LibrarySettings {
   suspend fun removeSource(id: String)
   suspend fun hasToken(): Boolean
   suspend fun clearToken()
+  /** TMDB refused the saved token, so titles get no artwork, genres or ratings. */
+  val tokenRefused: StateFlow<Boolean>
   /** Writes an export to app storage and returns where. */
   suspend fun export(): String
   suspend fun playerChoices(): PlayerChoices

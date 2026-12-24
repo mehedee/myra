@@ -10,6 +10,7 @@ Follow, notes, a quality for each title, automatic refresh, and more player choi
 - Sources are read again by themselves, daily by default, while Myra is open and never during a film. Settings, Sources, Automatic refresh: Daily, Weekly or Manual only.
 - Settings, Player: Autoplay next episode, Skip intros and credits by itself, and Default speed. A Mac export brings and carries these. A speed picked in the player now stays for the next episodes.
 - The player has a Picture and skip button: Fit, Fill or Stretch, and where the intro and the credits are, for one episode or for the whole series.
+- Fixed: a TMDB token that TMDB refuses was shown as "Saved" and every lookup stopped without a word, so titles had no artwork, genres, languages or ratings. Settings now says so, and the setup page does not save such a token. The short API Key works as well as the long token.
 - Fixed: intro and credits times from a Mac export were never found, because the Mac files them by name and the TV looked for the address.
 - Merging a Mac export keeps the player choices of this TV.
 

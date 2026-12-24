@@ -139,6 +139,23 @@ class WorldLibraryTest {
     assertNull(worldPicks.last())
   }
 
+  @Test fun aCategoryOfHomeCountsAndListsNoWorldTitles() = runTest {
+    val french = title("Amelie", "fr")
+    val data = FakeData(english + world + french)
+    val library = library(data)
+    val feeds = record(library.home())
+    settle()
+    val tile = feeds.last().rows.first { it.id == "browse" }.categories.first { it.id == "other-languages" }
+    // Tamil, Bangla and Korean films are in the category too, but have the World page.
+    assertEquals(1, tile.count)
+    val page = categoryPage(tile.id, tile.name).filter
+    fun ids(filter: BrowseFilter) = library.matching(library.currentCatalogue!!, TitleKind.Movie, filter, Marks(data.data.value, emptyMap())).toSet()
+    assertEquals(setOf(french.id), ids(page))
+    assertEquals("clearing the filters keeps them out", setOf(french.id), ids(page.cleared().copy(shelf = page.shelf)))
+    // Movies lists the whole category.
+    assertEquals(setOf(french.id, tamil.id, bangla.id, korean.id), ids(BrowseFilter(shelf = tile.id)))
+  }
+
   @Test fun customiseHomeHasNoWorldLibraryRows() = runTest {
     val data = FakeData(english + world)
     val library = library(data)

@@ -34,6 +34,36 @@ class TmdbClientTest {
   private suspend fun TmdbClient.search(idle: () -> Boolean = { true }) =
     get("search/movie", "token", SearchResponse.serializer(), mapOf("query" to "x"), idle)
 
+  @Test
+  fun anApiKeyAndATokenAreSentTheirOwnWay() = runBlocking<Unit> {
+    val client = client(interval = 0)
+    val key = "0123456789abcdef0123456789abcdef"
+    repeat(2) { server.enqueue(MockResponse().setBody("{}")) }
+    assertEquals(true, client.accepts(key))
+    server.takeRequest().let {
+      assertEquals(key, it.requestUrl!!.queryParameter("api_key"))
+      assertEquals(null, it.getHeader("Authorization"))
+    }
+    assertEquals(true, client.accepts("long.token"))
+    server.takeRequest().let {
+      assertEquals(null, it.requestUrl!!.queryParameter("api_key"))
+      assertEquals("Bearer long.token", it.getHeader("Authorization"))
+    }
+  }
+
+  @Test
+  fun aRefusedTokenIsKnownUntilTmdbAcceptsOne() = runBlocking<Unit> {
+    val client = client(interval = 0)
+    server.enqueue(MockResponse().setResponseCode(401))
+    assertEquals(false, client.accepts("old"))
+    assertTrue(client.tokenRefused.value)
+    server.enqueue(MockResponse().setResponseCode(503))
+    assertEquals("an outage says nothing about the token", null, client.accepts("old"))
+    server.enqueue(ok())
+    client.search()
+    assertFalse(client.tokenRefused.value)
+  }
+
   private fun ok() = MockResponse().setBody("""{"results":[]}""")
 
   @Test

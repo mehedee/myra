@@ -65,6 +65,8 @@ interface LibraryData {
 
   suspend fun hasToken(): Boolean
   suspend fun clearToken()
+  /** TMDB refused the saved token. */
+  val tokenRefused: StateFlow<Boolean> get() = MutableStateFlow(false)
   suspend fun loadMetadata(titleId: String)
   suspend fun enrichPending(limit: Int, priority: List<String>): Int
   /** True while a batch of TMDB lookups runs. */
@@ -155,6 +157,7 @@ class RepositoryData(private val repository: MyraRepository) : LibraryData {
 
   override suspend fun hasToken() = repository.hasToken()
   override suspend fun clearToken() = repository.clearToken()
+  override val tokenRefused get() = repository.tokenRefused
   override suspend fun loadMetadata(titleId: String) {
     repository.loadMetadata(titleId)
   }

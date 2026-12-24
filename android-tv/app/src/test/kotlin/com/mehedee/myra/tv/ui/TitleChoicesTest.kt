@@ -113,6 +113,7 @@ class TitleChoicesTest : TvTest() {
     override suspend fun removeSource(id: String) {}
     override suspend fun hasToken() = true
     override suspend fun clearToken() {}
+    override val tokenRefused = MutableStateFlow(false)
     override suspend fun export() = ""
     override suspend fun playerChoices() = choices
     override suspend fun savePlayerChoices(choices: PlayerChoices) { this.choices = choices }
@@ -151,6 +152,14 @@ class TitleChoicesTest : TvTest() {
     press(Key.DirectionCenter)
     assertEquals(1.25f, source.choices.speed)
     assertFalse("the other choices stay", source.choices.autoplayNext)
+  }
+
+  @Test fun aRefusedTokenIsShown() {
+    val source = Configured(sample)
+    source.tokenRefused.value = true
+    openSetting(source, "Metadata")
+    rule.onNodeWithText("TMDB refused the token · Save a new one").assertExists()
+    shot("settings_token_refused")
   }
 
   @Test fun theRefreshScheduleIsSaved() {

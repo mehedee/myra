@@ -581,7 +581,22 @@ class MyraRepository internal constructor(
   // Metadata
 
   suspend fun hasToken(): Boolean = withContext(Dispatchers.IO) { tokens.read().isNotEmpty() }
-  suspend fun setToken(token: String) = withContext(Dispatchers.IO) { tokens.save(token) }
+  suspend fun setToken(token: String) = withContext(Dispatchers.IO) {
+    tokens.save(token)
+    tmdb.forgetRefusal()
+  }
+
+  /** Saves what a person typed: a token or an API key, unless TMDB refuses it. */
+  suspend fun enterToken(token: String) {
+    val cleaned = token.trim()
+    require(cleaned.isEmpty() || tmdb.accepts(cleaned) != false) {
+      "TMDB refused this token. Copy the API Read Access Token or the API Key from themoviedb.org, Settings, API."
+    }
+    setToken(cleaned)
+  }
+
+  /** TMDB refused the saved token, so no title gets its details. */
+  val tokenRefused: StateFlow<Boolean> get() = tmdb.tokenRefused
   suspend fun clearToken() = setToken("")
 
   /**
@@ -771,7 +786,7 @@ class MyraRepository internal constructor(
       )
     }
 
-    override suspend fun setToken(token: String) = this@MyraRepository.setToken(token)
+    override suspend fun setToken(token: String) = this@MyraRepository.enterToken(token)
 
     override suspend fun addSource(name: String, url: String) {
       testSource(url)

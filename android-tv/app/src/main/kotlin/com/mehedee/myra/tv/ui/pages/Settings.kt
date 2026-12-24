@@ -172,6 +172,7 @@ fun SettingsScreen() {
       library?.let { MenuItem("Weekend days", detail = weekend.label) { weekendPanel(it) } },
     )))
   }
+  val refused = library?.tokenRefused?.collectAsState()?.value == true
   val engine = if (vlc) "VLC" else "Myra"
   val savedStyle = library?.subtitleStyle?.collectAsState()?.value ?: SubtitleStyle.DEFAULT
   val savedLanguages = library?.languagePreferences?.collectAsState()?.value ?: PreferredLanguages()
@@ -185,9 +186,9 @@ fun SettingsScreen() {
       problems > 0 -> "$problems of ${sources.size} need attention"
       else -> "${sources.size} ${if (sources.size == 1) "source" else "sources"}"
     }) { if (sources.isEmpty()) shell.showSetup() else sourcesPanel(library) },
-    MenuItem("Metadata", MyraIcons.info, if (token == true) "TMDB token · Saved" else "TMDB token · Not configured") {
+    MenuItem("Metadata", MyraIcons.info, if (token == true && refused) "TMDB refused the token · Save a new one" else if (token == true) "TMDB token · Saved" else "TMDB token · Not configured") {
       if (library == null || token != true) shell.showSetup()
-      else shell.showMenu(MenuSpec("Metadata", "A TMDB token is saved.", listOf(
+      else shell.showMenu(MenuSpec("Metadata", if (refused) "TMDB refused the saved token, so titles have no artwork, genres or ratings." else "A TMDB token is saved.", listOf(
         MenuItem("Set up from phone", MyraIcons.external) {
           shell.menu = null
           shell.showSetup()

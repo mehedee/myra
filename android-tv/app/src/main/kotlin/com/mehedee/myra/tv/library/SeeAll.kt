@@ -4,11 +4,12 @@ import com.mehedee.myra.tv.core.home.HomeCategoryKind
 import com.mehedee.myra.tv.core.home.HomeGenre
 import com.mehedee.myra.tv.core.home.HomeLayout
 import com.mehedee.myra.tv.core.home.SourceLibraries
+import com.mehedee.myra.tv.core.home.isWorld
 import com.mehedee.myra.tv.ui.model.*
 
-/** The page of one category: every title of it, films and series together. */
+/** The page of a category from Home: films and series together, and like Home without World titles. */
 internal fun categoryPage(id: String, name: String) =
-  BrowseRequest(name, null, BrowseFilter(sort = BrowseSort.RECOMMENDED, allKinds = true, shelf = id))
+  BrowseRequest(name, null, BrowseFilter(sort = BrowseSort.RECOMMENDED, allKinds = true, shelf = id, withoutWorld = HomeCategoryKind.fromId(id)?.isWorld != true))
 
 /** What "See All" of a Home row opens; null for Continue Watching, the Watchlist and collections. */
 internal fun seeAll(rowId: String, title: String): BrowseRequest? {

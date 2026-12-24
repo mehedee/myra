@@ -302,9 +302,11 @@ data class BrowseFilter(
   val suggested: Boolean = false,
   /** Only titles of this Home category, by its id, or those of unknown language. */
   val shelf: String? = null,
+  /** Leaves out the titles of the World page, as Home does. */
+  val withoutWorld: Boolean = false,
 ) {
   val filtered: Boolean get() = category != "All" || values.isNotEmpty() || unwatchedOnly || runtime != null || minRating != null
 
   /** Everything off, in the same order and on the same set of titles. */
-  fun cleared() = BrowseFilter(sort = sort, reverse = reverse, world = world, allKinds = allKinds, similarTo = similarTo, suggested = suggested)
+  fun cleared() = BrowseFilter(sort = sort, reverse = reverse, world = world, allKinds = allKinds, similarTo = similarTo, suggested = suggested, withoutWorld = withoutWorld)
 }

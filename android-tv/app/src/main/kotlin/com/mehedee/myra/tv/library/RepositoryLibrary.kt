@@ -211,7 +211,8 @@ class RepositoryLibrary(
 
   /** Reads a source again once it is older than the schedule. Never while a film plays. */
   private suspend fun keepSourcesFresh() {
-    // The first minute belongs to Home.
+    // The first minute belongs to Home, and a library that is being built has the processor to itself.
+    catalogue.filterNotNull().first()
     delay(REFRESH_DELAY)
     while (true) {
       data.awaitIdle()
@@ -525,7 +526,7 @@ class RepositoryLibrary(
     val hero = resumed ?: tonightHero(shelves, context, evening)
 
     val preferences = personal.homeCategories ?: HomeCategoryPreferences()
-    val counts = index.categoryCounts()
+    val counts = index.homeCounts
     val top250 = shelves.top250()
     val rows = ArrayList<HomeSnapshot.Row>()
     fun add(id: String, title: String, ids: List<String>, style: RowStyle = RowStyle.Poster) {
@@ -780,7 +781,7 @@ class RepositoryLibrary(
     return combine(catalogue, data.personal, hasFranchises) { current, personal, franchises ->
       val preferences = personal.homeCategories ?: HomeCategoryPreferences()
       val rows = homeRows(current, preferences, franchises)
-      val counts = current?.index?.categoryCounts().orEmpty()
+      val counts = current?.index?.homeCounts.orEmpty()
       // Tonight's moods keep their place, so they can only be shown or hidden.
       val tonight = HomeChoice(
         HomeSection.TONIGHT.id, "Tonight's pick", category = false, shown = preferences.isShown(HomeSection.TONIGHT),
@@ -809,7 +810,7 @@ class RepositoryLibrary(
   private fun homeRows(current: Catalogue?, preferences: HomeCategoryPreferences, franchises: Boolean): List<HomeRowSpec> {
     val index = current?.index
     val defaults = HomeLayout.defaults(
-      index?.categoryCounts()?.keys.orEmpty(), index?.records?.any { SourceLibraries.IMDB in it.libraries } == true,
+      index?.homeCounts?.keys.orEmpty(), index?.records?.any { SourceLibraries.IMDB in it.libraries } == true,
     ).filter { franchises || it.id != HomeLayout.FRANCHISES }
     return HomeLayout.arrange(defaults, preferences).flatMap { spec ->
       if (spec.id != HomeLayout.RECOMMENDED) listOf(spec) else listOf(
@@ -1101,6 +1102,7 @@ class RepositoryLibrary(
           else -> shelf != null && shelf in it.categories
         }
       }
+      .filter { !filter.withoutWorld || !it.isWorld }
       .filter { chosenLibraries.isEmpty() || it.libraries.any(chosenLibraries::contains) }
       .filter { chosenGenres.isEmpty() || chosenGenres.any(it::has) }
       .filter { filter.category == "All" || it.has(filter.category) }.toList()
@@ -1326,6 +1328,7 @@ class RepositoryLibrary(
   override suspend fun removeSource(id: String) = data.removeSource(id)
   override suspend fun hasToken() = data.hasToken()
   override suspend fun clearToken() = data.clearToken()
+  override val tokenRefused get() = data.tokenRefused
 
   /** Written beside the target and renamed, so a half-written export never has the real name. */
   override suspend fun export(): String = withContext(io) {

@@ -6,11 +6,15 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -169,6 +173,25 @@ class TmdbClient internal constructor(
   /** Wall-clock time until which TMDB asked for no requests (HTTP 429); 0 when it did not. */
   @Volatile private var pausedUntil = 0L
 
+  /** TMDB refused the token of the last request that it answered. */
+  private val refused = MutableStateFlow(false)
+  val tokenRefused: StateFlow<Boolean> = refused.asStateFlow()
+
+  /** A new token has not been tried yet. */
+  fun forgetRefusal() {
+    refused.value = false
+  }
+
+  /** False when TMDB refuses [token]; null when TMDB could not be asked. */
+  suspend fun accepts(token: String): Boolean? = try {
+    get("configuration", token, JsonObject.serializer())
+    true
+  } catch (error: TmdbException) {
+    if (error.status == 401) false else null
+  } catch (_: IOException) {
+    null
+  }
+
   /** How long every request waits, in milliseconds: the time left of a 429 pause, else 0. */
   fun pausedForMillis(): Long = (pausedUntil - clock()).coerceAtLeast(0)
 
@@ -190,9 +213,12 @@ class TmdbClient internal constructor(
     for ((key, value) in query) url.addQueryParameter(key, value)
     // Only a header-safe token is sent; anything else is reported without echoing it.
     if (token.any { it.code !in 33..126 }) throw TmdbException("The TMDB token is not valid.", 401)
+    // TMDB's page shows two secrets. The short "API key" goes into the address, the long token into a header.
+    val isKey = API_KEY.matches(token)
+    if (isKey) url.addQueryParameter("api_key", token)
     val request =
       Request.Builder().url(url.build())
-        .header("Authorization", "Bearer $token")
+        .apply { if (!isKey) header("Authorization", "Bearer $token") }
         .header("Accept", "application/json")
         .build()
     return gate.withLock {
@@ -209,6 +235,8 @@ class TmdbClient internal constructor(
               pausedUntil = clock() + pause
               throw TmdbException("TMDB asked to slow down (HTTP 429).", 429, pause)
             }
+            refused.value = response.code == 401
+            if (response.code == 401) throw TmdbException(REFUSED, 401)
             if (!response.isSuccessful) throw unavailable(response.code)
             val source = response.body?.source() ?: throw unavailable(response.code)
             if (source.request(MAXIMUM_BYTES + 1L)) throw unavailable(response.code)
@@ -240,6 +268,8 @@ class TmdbClient internal constructor(
     TmdbException("TMDB is unavailable or returned an invalid response (HTTP $status).", status)
 
   private companion object {
+    val API_KEY = Regex("[0-9a-fA-F]{32}")
+    const val REFUSED = "TMDB refused the saved token (HTTP 401). Save a new one in Settings, Metadata."
     const val MAXIMUM_BYTES = 3_000_000
     const val DEFAULT_PAUSE = 30_000L
     const val MAXIMUM_PAUSE = 3_600_000L
