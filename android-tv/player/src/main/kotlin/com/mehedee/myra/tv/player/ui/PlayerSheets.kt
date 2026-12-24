@@ -2,6 +2,10 @@
 
 package com.mehedee.myra.tv.player.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import com.mehedee.myra.tv.player.PictureMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
@@ -325,6 +329,103 @@ internal fun sleepValue(state: SleepTimerState): String? = when (state) {
   is SleepTimerState.Running -> "${(state.remainingMs + 59_999) / 60_000} min"
   is SleepTimerState.EndOfItem -> "End"
   else -> null
+}
+
+// ---- Picture and skip ----
+
+/**
+ * How the picture fills the screen, and where the intro and the credits are. "Here" is the place the
+ * film is at, so the viewer seeks to it first. "Intro starts here" closes the menu for the seek to the
+ * end; an intro needs both ends before it is saved.
+ */
+@Composable
+internal fun MoreSheet(
+  picture: PictureMode,
+  introRange: LongRange?,
+  creditsStartMs: Long?,
+  positionMs: Long,
+  episode: Boolean,
+  onPicture: (PictureMode) -> Unit,
+  onMarkers: (introRange: LongRange?, creditsStartMs: Long?, wholeSeries: Boolean) -> Unit,
+  state: OverlayState,
+  modifier: Modifier = Modifier,
+) {
+  val pictureStart = remember { FocusRequester() }
+  val skipStart = remember { FocusRequester() }
+  val introEnd = remember { FocusRequester() }
+  val wholeSeries = state.wholeSeries
+  val start = state.introDraft ?: introRange?.first
+  // Back from seeking to the end of the intro, that is the next thing to press.
+  FocusOnOpen(if (state.introDraft != null) introEnd else pictureStart)
+  SheetSurface(modifier.width(600.dp)) {
+    Row(Modifier.fillMaxWidth().heightIn(max = 330.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+      Column(Modifier.weight(.82f).switchColumn(Key.DirectionRight, skipStart)) {
+        SectionLabel("PICTURE")
+        PictureMode.entries.forEach { mode ->
+          SheetOption(
+            mode.label, mode.detail, mode == picture, { onPicture(mode) },
+            Modifier.testTag("picture:${mode.name}").then(if (mode == picture) Modifier.focusRequester(pictureStart) else Modifier),
+          )
+        }
+      }
+      Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).switchColumn(Key.DirectionLeft, pictureStart)) {
+        SectionLabel("SKIP")
+        SheetOption(
+          "Intro starts here", start?.let { "Now at ${PlayerTime.duration(it)}" } ?: "Not set", false,
+          {
+            val end = introRange?.last
+            if (end != null && end > positionMs) {
+              state.introDraft = null
+              onMarkers(positionMs..end, creditsStartMs, wholeSeries)
+            } else {
+              state.introDraft = positionMs
+              state.closeSheet()
+            }
+          },
+          Modifier.testTag("skip:start").focusRequester(skipStart),
+        )
+        SheetOption(
+          "Intro ends here",
+          when {
+            state.introDraft != null && positionMs <= state.introDraft!! -> "Seek to the end of the intro first"
+            state.introDraft != null -> "Press OK at the end of the intro"
+            introRange != null -> "Now at ${PlayerTime.duration(introRange.last)}"
+            else -> "Not set"
+          },
+          false,
+          {
+            val from = start ?: 0
+            if (positionMs > from) {
+              state.introDraft = null
+              onMarkers(from..positionMs, creditsStartMs, wholeSeries)
+            }
+          },
+          Modifier.testTag("skip:end").focusRequester(introEnd),
+        )
+        SheetOption(
+          "Credits start here", creditsStartMs?.let { "Now at ${PlayerTime.duration(it)}" } ?: "Not set", false,
+          { onMarkers(introRange, positionMs, wholeSeries) }, Modifier.testTag("skip:credits"),
+        )
+        if (episode) SheetOption(
+          "For every episode", "Of this series", false,
+          {
+            state.wholeSeries = !wholeSeries
+            if (state.wholeSeries && (introRange != null || creditsStartMs != null)) onMarkers(introRange, creditsStartMs, true)
+          },
+          Modifier.testTag("skip:series"),
+        ) { ink -> Switch(wholeSeries, ink) }
+        if (introRange != null || creditsStartMs != null) SheetOption(
+          "Clear these times", null, false,
+          {
+            state.introDraft = null
+            runCatching { skipStart.requestFocus() }
+            onMarkers(null, null, wholeSeries)
+          },
+          Modifier.testTag("skip:clear"),
+        )
+      }
+    }
+  }
 }
 
 // ---- Sync and style ----

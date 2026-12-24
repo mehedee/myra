@@ -1,5 +1,10 @@
 package com.mehedee.myra.tv.player.viewing
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.mehedee.myra.tv.player.PictureMode
 import com.mehedee.myra.tv.player.subtitles.SubtitleStyle
 import com.mehedee.myra.tv.player.tracks.TrackChoices
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,7 +22,12 @@ class ViewingSession(
   val trackChoices: TrackChoices = TrackChoices(),
   /** Saves a style change from the player. */
   private val saveStyle: (SubtitleStyle) -> Unit = {},
+  initialSpeed: Float = 1f,
 ) {
+  /** Kept for the next episodes, until the player closes. */
+  var speed by mutableFloatStateOf(initialSpeed)
+  var picture by mutableStateOf(PictureMode.FIT)
+
   val sleepTimer = SleepTimer(clock)
   val stillWatching = StillWatching(clock)
 

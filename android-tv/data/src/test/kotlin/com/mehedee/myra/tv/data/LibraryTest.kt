@@ -39,6 +39,33 @@ class LibraryTest {
   private fun file(name: String) = server.url("/m/$name")
 
   @Test
+  fun onlyEpisodesAddedAfterFollowingAreNew() = runBlocking<Unit> {
+    val show = "series|show|"
+    suspend fun new() = com.mehedee.myra.tv.core.home.HomeRows.newEpisodeTitleIds(
+      listOf(repository.title(show)!!.title), repository.personalData.first(),
+    )
+    repository.setFollowed(show, true)
+    assertTrue(repository.title(show)!!.state.followed)
+    assertTrue("what was there before is not new", new().isEmpty())
+    server.publish("/m/", listOf("Dune.2021.mkv", "Show/Season 1/Show.S01E01.mkv", "Show/Season 1/Show.S01E02.mkv"))
+    time += 1_000
+    repository.scanNow(repository.sources.first().single().id)
+    assertEquals(setOf(show), new())
+    repository.episodesSeen(show)
+    assertTrue(new().isEmpty())
+    repository.setFollowed(show, false)
+    assertTrue(repository.personalData.first().followed.isEmpty())
+  }
+
+  @Test
+  fun playerStateKeepsWhatAnEditDoesNotTouch() = runBlocking<Unit> {
+    repository.updatePlayerState { it.copy(markers = mapOf("dune|2021|||" to com.mehedee.myra.tv.core.SkipMarkers())) }
+    repository.updatePlayerState { it.copy(autoplay = false) }
+    assertEquals(setOf("dune|2021|||"), repository.skipMarkers().keys)
+    assertEquals(false, repository.playerState().autoplay)
+  }
+
+  @Test
   fun titlesArePagedAndSorted() = runBlocking<Unit> {
     val page = library.db.titles().byName(Kind.MOVIE.id)
       .load(PagingSource.LoadParams.Refresh(null, 2, false)) as PagingSource.LoadResult.Page

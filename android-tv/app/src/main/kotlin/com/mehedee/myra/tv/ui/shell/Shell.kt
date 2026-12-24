@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.mehedee.myra.tv.ui.model.FranchiseCard
 import com.mehedee.myra.tv.ui.model.LibraryUiSource
 import com.mehedee.myra.tv.ui.model.TitleCard
+import com.mehedee.myra.tv.ui.model.TitleDetail
 import com.mehedee.myra.tv.ui.model.TitleKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -104,6 +105,10 @@ class Shell(
   var menu by mutableStateOf<MenuSpec?>(null)
   /** The title whose Fix match form is open. */
   var fix by mutableStateOf<TitleCard?>(null)
+  /** The title whose note is open for editing. */
+  var note by mutableStateOf<TitleDetail?>(null)
+  /** A form covers the page. */
+  val formOpen: Boolean get() = fix != null || note != null
 
   /** Closes the side panel and returns focus to where it was. */
   fun close(toRail: Boolean, scope: CoroutineScope) {

@@ -7,13 +7,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
 
-/** The five quick buttons under the seek bar, in order. */
+/** The quick buttons under the seek bar, in order. */
 internal enum class QuickButton(val label: String) {
-  AUDIO("Audio"), SUBTITLES("Subtitles"), SPEED("Speed"), SLEEP("Sleep timer"), INFO("Info")
+  AUDIO("Audio"), SUBTITLES("Subtitles"), SPEED("Speed"), SLEEP("Sleep timer"), MORE("Picture and skip"), INFO("Info")
 }
 
 /** What a quick button opens. Audio and Subtitles share one sheet that opens on one of its columns. */
-internal enum class Sheet { AUDIO, SUBTITLES, SPEED, SLEEP, INFO, SYNC }
+internal enum class Sheet { AUDIO, SUBTITLES, SPEED, SLEEP, MORE, INFO, SYNC }
 
 /** Where the remote's arrow keys act: on the seek bar, or on the quick buttons. */
 internal enum class Zone { SEEK, BUTTONS }
@@ -30,6 +30,11 @@ internal class OverlayState {
 
   /** The list of versions inside the Info sheet is open. Back closes it before the sheet. */
   var versionsOpen by mutableStateOf(false)
+
+  /** Where the intro starts, from the menu, until its end is marked too. It outlives the menu: the viewer seeks in between. */
+  var introDraft by mutableStateOf<Long?>(null)
+  /** Skip times go to every episode of the series. */
+  var wholeSeries by mutableStateOf(false)
 
   /** Counts presses, so the auto-hide timer starts again. */
   var interaction by mutableIntStateOf(0)
@@ -73,6 +78,7 @@ internal class OverlayState {
       Sheet.SUBTITLES, Sheet.SYNC -> QuickButton.SUBTITLES
       Sheet.SPEED -> QuickButton.SPEED
       Sheet.SLEEP -> QuickButton.SLEEP
+      Sheet.MORE -> QuickButton.MORE
       Sheet.INFO -> QuickButton.INFO
     }
     zone = Zone.BUTTONS

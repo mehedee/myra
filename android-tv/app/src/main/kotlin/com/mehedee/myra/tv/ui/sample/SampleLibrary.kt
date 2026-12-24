@@ -1,5 +1,6 @@
 package com.mehedee.myra.tv.ui.sample
 
+import com.mehedee.myra.tv.ui.model.TitleChoices
 import androidx.paging.*
 import com.mehedee.myra.tv.R
 import com.mehedee.myra.tv.core.home.HomeCategoryKind
@@ -45,7 +46,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
 /** In-memory sample data. Invented titles, bundled artwork, no network. */
-class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSource, RatingWriter {
+class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSource, TitleChoices, RatingWriter {
   private data class State(
     val watchlist: List<String>,
     val watched: Set<String>,
@@ -54,6 +55,9 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
     val mood: String? = null,
     val deferred: Set<String> = emptySet(),
     val hiddenFranchises: Set<String> = emptySet(),
+    val followed: Set<String> = emptySet(),
+    val notes: Map<String, String> = emptyMap(),
+    val qualities: Map<String, String> = emptyMap(),
   )
 
   private val movies = listOf(
@@ -302,16 +306,20 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
         .firstOrNull { !it.missing && !it.watched }
     } else null
     val orbit = base == films.first()
+    val note = (s.notes[titleId] ?: "Watch again with the family.".takeIf { i % 4 == 0 })?.ifEmpty { null }
     TitleDetail(
       card = s.decorate(base),
       genres = if (orbit) listOf("Science fiction", "Drama") else listOf(genres[i % genres.size], genres[(i + 3) % genres.size]),
       cast = if (orbit) listOf("Ana Silva", "Dev Roy", "Lee Jin") else listOf("Mira Solano", "Devon Achebe", "Rafiq Anwar", "Lena Vogel"),
       userStars = s.ratings[titleId] ?: if (i % 3 == 0) 4 else 0,
-      hasNote = i % 4 == 0,
+      hasNote = note != null,
       hasTrailer = true,
       versions = if (isSeries) emptyList() else versionList(base),
       description = if (orbit) base.synopsis + " But their distress call is coming from a planet that no longer exists." else null,
-      note = if (i % 4 == 0) "Watch again with the family." else null,
+      note = note,
+      followed = titleId in s.followed,
+      qualities = if (isSeries) listOf("2160p", "1080p") else versionList(base).map { it.label.substringBefore(" ").replace("4K", "2160p") },
+      savedQuality = s.qualities[titleId],
       seriesBackdrop = if (base == series.first()) art(R.drawable.sample_ember_series) else null,
       moreLikeThis = if (orbit) listOf(films[2], series[1], series[0], series[2], films[1]).map { s.decorate(it) }
       else catalogue.filter { it.kind == base.kind && it.id != base.id }
@@ -396,6 +404,13 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
   override suspend fun setRating(titleId: String, stars: Int) = state.update {
     it.copy(ratings = it.ratings + (titleId to stars.coerceIn(0, 5)))
   }
+
+  override suspend fun isFollowed(titleId: String) = titleId in state.value.followed
+  override suspend fun setFollowed(titleId: String, followed: Boolean) =
+    state.update { it.copy(followed = if (followed) it.followed + titleId else it.followed - titleId) }
+  override suspend fun setNote(titleId: String, text: String) = state.update { it.copy(notes = it.notes + (titleId to text.trim())) }
+  override suspend fun setQuality(titleId: String, quality: String?) =
+    state.update { it.copy(qualities = if (quality == null) it.qualities - titleId else it.qualities + (titleId to quality)) }
 
   override suspend fun selectMood(moodId: String?) = state.update { it.copy(mood = moodId) }
 

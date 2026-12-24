@@ -67,7 +67,7 @@ data class PlayerPersonalState(
   @Required val subtitleLanguage: String = "en",
   @Required val autoplay: Boolean = true,
   @Required val automaticSkipping: Boolean = false,
-  /** Keyed by file URL. */
+  /** Keyed as [MarkerKeys] says. */
   @Required val markers: Map<String, SkipMarkers> = emptyMap(),
   /** Milliseconds, keyed by title. */
   val subtitleSync: Map<String, Int>? = null,

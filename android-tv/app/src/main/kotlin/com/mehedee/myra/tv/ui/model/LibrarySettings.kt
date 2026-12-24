@@ -20,7 +20,17 @@ data class PlayerChoices(
   val vlc: Boolean = false,
   val autoSwitch: Boolean = true,
   val subtitleSize: Int = SubtitleSizeStep.MEDIUM.ordinal,
+  /** The next episode starts by itself. */
+  val autoplayNext: Boolean = true,
+  /** Marked intros and credits are skipped without a key press. */
+  val autoSkip: Boolean = false,
+  val speed: Float = 1f,
 )
+
+/** How often sources are read again by themselves, while Myra is open. As on the Mac. */
+enum class RefreshSchedule(val label: String, val days: Int?) {
+  DAILY("Daily", 1), WEEKLY("Weekly", 7), MANUAL("Manual only", null)
+}
 
 /** Which days count as the weekend for recommendations. */
 enum class WeekendChoice(val label: String) {
@@ -36,6 +46,8 @@ interface LibrarySettings {
   suspend fun saveHomeHiding(hiding: HomeHiding)
   fun refreshSource(id: String)
   suspend fun refreshAll()
+  suspend fun refreshSchedule(): RefreshSchedule
+  suspend fun saveRefreshSchedule(schedule: RefreshSchedule)
   suspend fun removeSource(id: String)
   suspend fun hasToken(): Boolean
   suspend fun clearToken()

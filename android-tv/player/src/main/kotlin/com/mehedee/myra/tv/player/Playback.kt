@@ -62,6 +62,29 @@ data class PlayerPreferences(
   val subtitleStyle: SubtitleStyle = SubtitleStyle.DEFAULT,
   /** English audio and English subtitles unless the file has none. */
   val languages: PreferredLanguages = PreferredLanguages(),
+  /** False: the Up Next card waits for OK in place of counting down. */
+  val autoplayNext: Boolean = true,
+  /** Skips a marked intro, and credits with a scene after them, without a key press. */
+  val autoSkip: Boolean = false,
+  /** The speed a title starts with. */
+  val speed: Float = 1f,
+)
+
+/** How the picture fills the screen. */
+enum class PictureMode(val label: String, val detail: String) {
+  FIT("Fit", "The whole picture"),
+  FILL("Fill", "No black bars; the edges are cut"),
+  STRETCH("Stretch", "No black bars; the shape changes"),
+}
+
+/** The intro and credits that the viewer set in the player; null clears one. */
+data class MarkerEdit(
+  val url: String,
+  val introRange: LongRange?,
+  val creditsStartMs: Long?,
+  val durationMs: Long,
+  /** For every episode of the series, not only this one. */
+  val wholeSeries: Boolean,
 )
 
 /** The external player. Its result goes to whoever launched it, not to [PlayerScreen]. */

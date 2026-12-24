@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+Follow, notes, a quality for each title, automatic refresh, and more player choices.
+
+- A series page has Follow, Watchlist and More. Follow puts new episodes of the series on Home; what is there when you follow does not count as new, and opening the series marks its episodes as seen. Hold OK on a series card to follow it too.
+- Write, change or delete a private note on the title page (under More for a series).
+- "Always play in" sets the resolution a film or a series plays in: under Versions for a film, under More for a series.
+- Sources are read again by themselves, daily by default, while Myra is open and never during a film. Settings, Sources, Automatic refresh: Daily, Weekly or Manual only.
+- Settings, Player: Autoplay next episode, Skip intros and credits by itself, and Default speed. A Mac export brings and carries these. A speed picked in the player now stays for the next episodes.
+- The player has a Picture and skip button: Fit, Fill or Stretch, and where the intro and the credits are, for one episode or for the whole series.
+- Fixed: intro and credits times from a Mac export were never found, because the Mac files them by name and the TV looked for the address.
+- Merging a Mac export keeps the player choices of this TV.
+
 Home and Movies use the same categories as Myra for Mac, in place of one row per server library.
 
 - Home has a Browse row with a tile for each category: English Movies, Anime, Other Languages, TV Series, Documentaries, and Kids and Family. A tile opens a page with every title of the category, how titles join it, and Pin to Home.

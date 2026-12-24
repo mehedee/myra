@@ -63,7 +63,8 @@ fun SidePanel(menu: MenuSpec, onDismiss: () -> Unit) = key(menu) {
     }
   }
   Box(Modifier.fillMaxSize()) {
-    if (menu.section != null || menu.parent != null) {
+    // Only a card's menu, and what opens from it, covers a row of posters.
+    if (generateSequence(menu) { it.parent }.last().section != null) {
       // Conceal the trailing posters without moving the underlying list or its focus anchor.
       Box(Modifier.padding(start = 510.dp, top = 275.dp).fillMaxSize().background(MyraColors.bg))
       Box(Modifier.fillMaxSize().background(veil))

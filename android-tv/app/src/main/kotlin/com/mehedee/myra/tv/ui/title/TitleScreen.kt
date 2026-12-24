@@ -60,9 +60,12 @@ import com.mehedee.myra.tv.ui.components.PageSkeleton
 import com.mehedee.myra.tv.ui.components.PillButton
 import com.mehedee.myra.tv.ui.components.LandscapeTile
 import com.mehedee.myra.tv.ui.model.LanguageInfo
+import com.mehedee.myra.tv.ui.model.TitleChoices
 import com.mehedee.myra.tv.ui.model.TitleDetail
 import com.mehedee.myra.tv.ui.shell.FocusMemory
 import com.mehedee.myra.tv.ui.shell.LocalShell
+import com.mehedee.myra.tv.ui.shell.Shell
+import kotlinx.coroutines.CoroutineScope
 import com.mehedee.myra.tv.ui.shell.Load
 import com.mehedee.myra.tv.ui.shell.MenuItem
 import com.mehedee.myra.tv.ui.shell.MenuSpec
@@ -333,7 +336,11 @@ internal fun LanguageLine(languages: LanguageInfo, modifier: Modifier = Modifier
 }
 
 @Composable
-internal fun Rating(detail: TitleDetail, memory: FocusMemory, modifier: Modifier = Modifier) {
+internal fun Rating(
+  detail: TitleDetail, memory: FocusMemory, modifier: Modifier = Modifier,
+  /** Only the stars, for a page with little room. */
+  compact: Boolean = false,
+) {
   val shell = LocalShell.current
   val scope = rememberCoroutineScope()
   val stars = detail.userStars
@@ -357,8 +364,10 @@ internal fun Rating(detail: TitleDetail, memory: FocusMemory, modifier: Modifier
       modifier = Modifier.remembersFocus(memory, "rating").testTag("rating"),
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Your rating", style = MyraType.label, color = MyraColors.text2)
-        Spacer(Modifier.width(14.dp))
+        if (!compact) {
+          Text("Your rating", style = MyraType.label, color = MyraColors.text2)
+          Spacer(Modifier.width(14.dp))
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(3.5.dp)) {
           repeat(5) {
             Icon(if (it < stars) MyraIcons.star else MyraIcons.emptyStar, null, Modifier.size(15.dp), tint = MyraColors.gold)
@@ -366,21 +375,44 @@ internal fun Rating(detail: TitleDetail, memory: FocusMemory, modifier: Modifier
         }
       }
     }
-    if (detail.hasNote) {
+    val editable = shell.source is TitleChoices
+    if (!compact && (detail.hasNote || editable)) {
       Spacer(Modifier.width(14.dp))
       FocusSurface(
         onClick = {
-          shell.showMenu(MenuSpec("Private note", detail.note ?: "View this note on your Mac.", listOf(MenuItem("Close") { close() })))
+          if (editable) shell.note = detail
+          else shell.showMenu(MenuSpec("Private note", detail.note ?: "View this note on your Mac.", listOf(MenuItem("Close") { close() })))
         },
-        description = "Private note", shape = MyraShapes.option,
+        description = if (detail.hasNote) "Private note" else "Add a note", shape = MyraShapes.option,
         modifier = Modifier.remembersFocus(memory, "note").testTag("note"),
       ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
           Icon(MyraIcons.note, null, Modifier.size(14.dp), tint = MyraColors.text2)
-          Text("Private note", Modifier.padding(start = 5.dp), style = MyraType.label, color = MyraColors.text2)
+          Text(if (detail.hasNote) "Private note" else "Add a note", Modifier.padding(start = 5.dp), style = MyraType.label, color = MyraColors.text2)
         }
       }
     }
+  }
+}
+
+/** "Always play in": the resolution this title plays in from now on. Null with one resolution. */
+internal fun qualityItem(shell: Shell, detail: TitleDetail, scope: CoroutineScope, parent: () -> MenuSpec): MenuItem? {
+  val choices = shell.source as? TitleChoices ?: return null
+  if (detail.qualities.size < 2) return null
+  fun name(quality: String?) = when (quality) { null -> "Best available"; "2160p" -> "4K"; else -> quality }
+  return MenuItem("Always play in", MyraIcons.check, name(detail.savedQuality)) {
+    val options = listOf(null) + detail.qualities
+    shell.showMenu(MenuSpec(
+      "Always play in", detail.card.title, parent = parent(), initialIndex = options.indexOf(detail.savedQuality).coerceAtLeast(0),
+      items = options.map { quality ->
+        MenuItem(name(quality), MyraIcons.check.takeIf { quality == detail.savedQuality }) {
+          scope.launch {
+            choices.setQuality(detail.card.id, quality)
+            shell.close(false, scope)
+          }
+        }
+      },
+    ))
   }
 }
 
@@ -408,14 +440,14 @@ private fun Buttons(detail: TitleDetail, memory: FocusMemory, play: FocusRequest
     )
     if (detail.versions.size > 1) {
       PillButton("Versions · ${detail.versions.size}", {
-        shell.showMenu(
-          MenuSpec("Versions", card.title, detail.versions.map { version ->
-            MenuItem(version.label, detail = version.detail) {
-              shell.close(false, scope)
-              shell.play.onPlay(card.id, version.id)
-            }
-          })
-        )
+        lateinit var menu: MenuSpec
+        menu = MenuSpec("Versions", card.title, detail.versions.map { version ->
+          MenuItem(version.label, detail = version.detail) {
+            shell.close(false, scope)
+            shell.play.onPlay(card.id, version.id)
+          }
+        } + listOfNotNull(qualityItem(shell, detail, scope) { menu }))
+        shell.showMenu(menu)
       }, Modifier.remembersFocus(memory, "btn:versions"), MyraIcons.versions)
     }
     if (detail.hasTrailer) {

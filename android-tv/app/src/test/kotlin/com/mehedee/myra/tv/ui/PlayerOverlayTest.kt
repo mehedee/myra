@@ -2,6 +2,7 @@
 
 package com.mehedee.myra.tv.ui
 
+import com.mehedee.myra.tv.player.PictureMode
 import android.view.KeyEvent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.focusable
@@ -88,7 +89,12 @@ class PlayerOverlayTest : TvTest() {
   private val switched = mutableListOf<String>()
   private val state = OverlayState()
 
+  private var picture by mutableStateOf(PictureMode.FIT)
+  private var place by mutableLongStateOf(1_302_000L)
+  private var marks by mutableStateOf<Triple<LongRange?, Long?, Boolean>>(Triple(null, null, false))
+
   private fun setUp(scrub: Scrub? = null, positionMs: Long = 1_302_000L) {
+    place = positionMs
     val actions = SheetActions(
       onSelect = { track ->
         selected += track.id
@@ -108,6 +114,8 @@ class PlayerOverlayTest : TvTest() {
         if (option == null) timer.cancel() else timer.start(option, "fixture")
         sleepState = timer.state.value
       },
+      onPicture = { picture = it },
+      onMarkers = { intro, credits, whole -> marks = Triple(intro, credits, whole) },
     )
     rule.setContent {
       PlayerTheme {
@@ -139,12 +147,14 @@ class PlayerOverlayTest : TvTest() {
             )
           }
           SheetHost(
-            state, request, tracks, remembered, languages, delayMs, style, speed, sleepState, null, positionMs, 2_640_000L, clock,
+            state, request.copy(introRange = marks.first, creditsStartMs = marks.second), tracks, remembered, languages, delayMs, style, speed,
+            sleepState, null, place, 2_640_000L, clock,
             actions, { DefaultInfoSheet(it) },
             InfoContext(
               request.copy(versions = versions), positionMs, { switched += it.id }, {}, state::closeSheet,
               vlcInstalled = true, versionsOpen = state.versionsOpen, setVersionsOpen = { state.versionsOpen = it },
             ),
+            picture,
           )
         }
       }
@@ -172,6 +182,38 @@ class PlayerOverlayTest : TvTest() {
     rule.onNodeWithText("1×").assertExists()
     rule.onNodeWithText("Sleep timer").assertExists()
     rule.onNodeWithText("Info").assertExists()
+  }
+
+  @Test fun pictureAndSkipTimesAreSetInOneSheet() {
+    setUp(positionMs = 62_000)
+    state.open(Sheet.MORE)
+    settle()
+    assertFocused("picture:FIT")
+    press(Key.DirectionDown)
+    press(Key.DirectionCenter)
+    assertEquals(PictureMode.FILL, picture)
+    press(Key.DirectionRight)
+    assertFocused("skip:start")
+    // The start alone is a draft. The menu closes, so that the viewer can seek to the end.
+    press(Key.DirectionCenter)
+    assertEquals(null, state.sheet)
+    assertEquals(null, marks.first)
+    place = 151_000
+    settle()
+    press(Key.DirectionCenter)
+    assertEquals(Sheet.MORE, state.sheet)
+    assertFocused("skip:end")
+    shot("player_picture_skip")
+    press(Key.DirectionCenter)
+    assertEquals(62_000L..151_000L, marks.first)
+    press(Key.DirectionDown, 2)
+    assertFocused("skip:series")
+    press(Key.DirectionCenter)
+    assertEquals(Triple(62_000L..151_000L, null, true), marks)
+    press(Key.DirectionDown)
+    press(Key.DirectionCenter)
+    assertEquals(Triple(null, null, true), marks)
+    assertFocused("skip:start")
   }
 
   @Test fun audioButtonOpensTheSheetOnTheAudioColumn() {
@@ -323,7 +365,7 @@ class PlayerOverlayTest : TvTest() {
   @Test fun infoButtonOpensTheInfoSlot() {
     setUp()
     press(Key.DirectionDown)
-    press(Key.DirectionRight, 4)
+    press(Key.DirectionRight, 5)
     press(Key.DirectionCenter)
     assertEquals(Sheet.INFO, state.sheet)
     rule.onNodeWithText("Play in VLC").assertIsFocused()

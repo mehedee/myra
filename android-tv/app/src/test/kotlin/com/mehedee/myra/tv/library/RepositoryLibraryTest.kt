@@ -2,6 +2,7 @@
 
 package com.mehedee.myra.tv.library
 
+import com.mehedee.myra.tv.ui.model.RefreshSchedule
 import android.icu.util.Calendar
 import android.icu.util.ULocale
 import com.mehedee.myra.tv.core.AppleDate
@@ -829,6 +830,54 @@ class RepositoryLibraryTest {
     assertTrue(row("browse")!!.categories.any { it.id == "hindi-movies" })
     // The other rows stay without it.
     assertTrue(row("recent")!!.items.none { it.title.startsWith("Hind") })
+  }
+
+  @Test fun sourcesAreReadAgainWhenTheScheduleSaysSo() = runTest {
+    val now = 1_700_000_000_000L
+    val day = 24 * 60 * 60_000L
+    fun source(id: String, scan: Long?, problem: Long? = null) =
+      com.mehedee.myra.tv.data.Source(id, id, "http://nas.invalid/$id/", scan, problem, null, 0, 0)
+    val data = FakeData(films(2))
+    data.sources.value = listOf(
+      source("old", now - 2 * day), source("fresh", now - day / 2), source("never", null),
+      // It failed an hour ago: asking again at once would not help.
+      source("failed", now - 9 * day, problem = now - 60 * 60_000L), source("ancient", now - 8 * day),
+    )
+    val library = timed(data) { now }
+    record(library.home())
+    settle()
+    assertTrue("Home comes first", data.refreshed.isEmpty())
+    data.playing = true
+    advanceTimeBy(2 * 60_000L)
+    runCurrent()
+    assertTrue("never beside a film", data.refreshed.isEmpty())
+    data.playing = false
+    advanceTimeBy(5_000)
+    runCurrent()
+    assertEquals(listOf("old", "never", "ancient"), data.refreshed)
+    data.refreshed.clear()
+    library.saveRefreshSchedule(RefreshSchedule.WEEKLY)
+    advanceTimeBy(61 * 60_000L)
+    runCurrent()
+    assertEquals(listOf("never", "ancient"), data.refreshed)
+    data.refreshed.clear()
+    library.saveRefreshSchedule(RefreshSchedule.MANUAL)
+    advanceTimeBy(61 * 60_000L)
+    runCurrent()
+    assertTrue(data.refreshed.isEmpty())
+  }
+
+  @Test fun playerChoicesAreTheOnesAnExportShares() = runTest {
+    val data = FakeData()
+    data.player = data.player.copy(autoplay = false, speed = 1.25f, markers = mapOf("k" to com.mehedee.myra.tv.core.SkipMarkers()))
+    val library = library(data)
+    val choices = library.playerChoices()
+    assertFalse(choices.autoplayNext)
+    assertEquals(1.25f, library.playerPreferences().speed)
+    library.savePlayerChoices(choices.copy(autoplayNext = true, autoSkip = true, speed = 1.5f))
+    assertTrue(data.player.autoplay && data.player.automaticSkipping)
+    assertEquals(1.5f, data.player.speed)
+    assertEquals("the skip times stay", setOf("k"), data.player.markers.keys)
   }
 
   @Test fun movingARowKeepsTheMacsOrder() = runTest {

@@ -40,6 +40,7 @@ object MyraIcons {
   private const val starPath = "M12 1l3.4 7.1 7.6 1.1 -5.5 5.4 1.3 7.4 -6.8 -3.5L5.2 22l1.3 -7.4L1 9.2 8.6 8.1z"
   val star = icon("star", starPath, true)
   val emptyStar = icon("emptyStar", starPath)
+  val bell = icon("bell", "M6 17V10a6 6 0 0 1 12 0v7l2 2H4zM10 22h4")
   val note = icon("note", "M4 2h16v13l-6 6H4zM14 21v-6h6M8 8h8M8 12h3")
   val audio = icon("audio", "M3 9v6h4l5 4V5L7 9zM16 8.5a5 5 0 0 1 0 7M19 5.5a9 9 0 0 1 0 13")
   val subtitles = icon("subtitles", "M3 5h18v14H3zM7 11h4M13 11h4M7 15h2M12 15h5")

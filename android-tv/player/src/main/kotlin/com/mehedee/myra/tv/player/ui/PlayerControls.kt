@@ -95,6 +95,7 @@ internal fun QuickButtons(state: OverlayState, values: QuickValues, onOpen: (She
         QuickButton.SUBTITLES -> Sheet.SUBTITLES
         QuickButton.SPEED -> Sheet.SPEED
         QuickButton.SLEEP -> Sheet.SLEEP
+        QuickButton.MORE -> Sheet.MORE
         QuickButton.INFO -> Sheet.INFO
       }
       val value = when (button) {
@@ -102,7 +103,7 @@ internal fun QuickButtons(state: OverlayState, values: QuickValues, onOpen: (She
         QuickButton.SUBTITLES -> values.subtitles
         QuickButton.SPEED -> values.speed
         QuickButton.SLEEP -> values.sleep
-        QuickButton.INFO -> null
+        QuickButton.MORE, QuickButton.INFO -> null
       }
       val isOpen = state.sheet == sheet || (sheet == Sheet.SUBTITLES && state.sheet == Sheet.SYNC)
       PlayerAction(

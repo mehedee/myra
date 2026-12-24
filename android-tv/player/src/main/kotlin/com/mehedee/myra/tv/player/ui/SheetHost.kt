@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
+import com.mehedee.myra.tv.player.PictureMode
 import com.mehedee.myra.tv.player.PlaybackFacts
 import com.mehedee.myra.tv.player.PlaybackRequest
 import com.mehedee.myra.tv.player.VersionOption
@@ -51,6 +52,8 @@ internal class SheetActions(
   val onStyle: (SubtitleStyle) -> Unit,
   val onSpeed: (Float) -> Unit,
   val onSleep: (SleepOption?) -> Unit,
+  val onPicture: (PictureMode) -> Unit = {},
+  val onMarkers: (introRange: LongRange?, creditsStartMs: Long?, wholeSeries: Boolean) -> Unit = { _, _, _ -> },
 )
 
 /** The sheet that [state] has open, above its button. */
@@ -72,6 +75,7 @@ internal fun SheetHost(
   actions: SheetActions,
   info: @Composable (InfoContext) -> Unit,
   infoContext: InfoContext,
+  picture: PictureMode = PictureMode.FIT,
 ) {
   val open = state.sheet ?: return
   val density = LocalDensity.current
@@ -100,6 +104,11 @@ internal fun SheetHost(
         sleep, lastSleep, episode, nowMs, positionMs, durationMs, speed,
         { actions.onSleep(it); state.closeSheet() },
         at.padding(start = start(QuickButton.SLEEP, 330.dp), bottom = 93.dp),
+      )
+      Sheet.MORE -> MoreSheet(
+        picture, request.introRange, request.creditsStartMs, positionMs, episode,
+        actions.onPicture, actions.onMarkers, state,
+        at.padding(start = start(QuickButton.MORE, 600.dp), bottom = 93.dp),
       )
       // The Info panel sits at the right, so the film stays in view; it places itself.
       Sheet.INFO -> Box(Modifier.fillMaxSize()) { info(infoContext) }

@@ -57,6 +57,8 @@ import com.mehedee.myra.tv.data.tmdb.TmdbException
 import com.mehedee.myra.tv.data.tmdb.waitsADay
 import com.mehedee.myra.tv.data.tmdb.TokenStore
 import com.mehedee.myra.tv.data.tmdb.toMetadata
+import com.mehedee.myra.tv.core.PlayerPersonalState
+import com.mehedee.myra.tv.core.home.HomeRows
 import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -471,7 +473,36 @@ class MyraRepository internal constructor(
   suspend fun setWatched(titleId: String, watched: Boolean) =
     change { it.copy(watched = if (watched) it.watched + titleId else it.watched - titleId) }
 
-  suspend fun toggleFollow(titleId: String) = change { it.copy(followed = it.followed.toggled(titleId)) }
+  /**
+   * Follows a series, or stops. The episodes it has now count as known, as on the Mac: only later ones
+   * are new.
+   */
+  suspend fun setFollowed(titleId: String, followed: Boolean) {
+    val known = if (followed) episodeIds(titleId) else emptySet()
+    change {
+      it.copy(
+        followed = if (followed) it.followed + titleId else it.followed - titleId,
+        knownEpisodeIDs = it.knownEpisodeIDs + known,
+      )
+    }
+  }
+
+  /** The viewer saw the episodes of a followed series, so none of them is new any more. */
+  suspend fun episodesSeen(titleId: String) {
+    val data = withContext(Dispatchers.IO) { personal.load() }
+    if (titleId !in data.followed) return
+    val unseen = episodeIds(titleId) - data.knownEpisodeIDs
+    if (unseen.isNotEmpty()) change { it.copy(knownEpisodeIDs = it.knownEpisodeIDs + unseen) }
+  }
+
+  private suspend fun episodeIds(titleId: String): Set<String> =
+    title(titleId)?.title?.versions.orEmpty().mapTo(HashSet()) { HomeRows.episodeId(it.media.entry.name) }
+
+  suspend fun playerState(): PlayerPersonalState =
+    withContext(Dispatchers.IO) { archives.playerState() ?: PlayerPersonalState() }
+
+  suspend fun updatePlayerState(edit: (PlayerPersonalState) -> PlayerPersonalState) =
+    withContext(Dispatchers.IO) { archives.updatePlayerState(edit) }
 
   /** 1 to 5 stars; null removes the rating. */
   suspend fun setRating(titleId: String, stars: Int?) = change {

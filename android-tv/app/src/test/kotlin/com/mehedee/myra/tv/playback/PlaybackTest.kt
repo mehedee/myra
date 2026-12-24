@@ -2,6 +2,8 @@
 
 package com.mehedee.myra.tv.playback
 
+import com.mehedee.myra.tv.core.MarkerKeys
+import com.mehedee.myra.tv.player.MarkerEdit
 import com.mehedee.myra.tv.player.vlc.VlcResults
 import com.mehedee.myra.tv.ui.shell.Completion
 import androidx.lifecycle.SavedStateHandle
@@ -104,6 +106,48 @@ class PlaybackTest {
     val request = PlaybackPlanner(dune(hd), EntertainmentPersonalData(), marks, TODAY).plan()!!
     assertEquals(10_000L..70_000L, request.introRange)
     assertEquals(5_400_000L, request.creditsStartMs)
+  }
+
+  @Test fun markersOfTheMacAreFoundByNameAndBySeries() {
+    // The Mac files them by what the file name says, or for a whole series.
+    val times = SkipMarkers(SkipRange(10.0, 70.0))
+    val other = SkipMarkers(SkipRange(1.0, 5.0))
+    fun intro(title: Title, marks: Map<String, SkipMarkers>) =
+      PlaybackPlanner(title, EntertainmentPersonalData(), marks, TODAY).plan()!!.introRange
+    assertEquals(10_000L..70_000L, intro(dune(hd), mapOf("dune|2021|||" to times)))
+    val named = Title("series|show|", "Show", null, Kind.SERIES, listOf(version("Show/Show.S01E02.mkv", 1, 2)))
+    assertEquals(10_000L..70_000L, intro(named, mapOf("series|show||||" to times)))
+    // Those of the episode win.
+    val both = mapOf("series|show||||" to times, MarkerKeys.file("Show.S01E02.mkv") to other)
+    assertEquals(1_000L..5_000L, intro(named, both))
+  }
+
+  @Test fun markersSetInThePlayerAreSavedUnderTheMacsKeys() = runTest {
+    val first = version("Show/Show.S01E01.mkv", 1, 1)
+    val second = version("Show/Show.S01E02.mkv", 1, 2)
+    val data = FakeData(listOf(Title("series|show|", "Show", null, Kind.SERIES, listOf(first, second))))
+    val controller = controller(data)
+    fun edit(url: String, intro: LongRange?, credits: Long?, whole: Boolean) {
+      controller.saveMarkers("series|show|", MarkerEdit(url, intro, credits, 3_000_000, whole))
+      testScheduler.runCurrent()
+    }
+    val file = MarkerKeys.file("Show.S01E01.mkv")
+    val series = MarkerKeys.series("Show.S01E01.mkv")
+    edit(first.id, 5_000L..65_000L, null, whole = false)
+    assertEquals(mapOf(file to SkipMarkers(SkipRange(5.0, 65.0))), data.player.markers)
+    // The whole series replaces the times of the one episode, and the next episode finds them.
+    edit(first.id, 5_000L..65_000L, 2_900_000, whole = true)
+    assertEquals(setOf(series), data.player.markers.keys)
+    assertEquals(SkipRange(2_900.0, 3_000.0), data.player.markers.getValue(series).outro)
+    controller.play("series|show|", second.id)
+    testScheduler.runCurrent()
+    assertEquals(5_000L..65_000L, controller.session!!.request.introRange)
+    // Cleared for one episode, the series times do not come back for it.
+    edit(first.id, null, null, whole = false)
+    assertEquals(SkipMarkers(), MarkerKeys.find(data.player.markers, "Show.S01E01.mkv", first.id))
+    assertEquals(5.0, MarkerKeys.find(data.player.markers, "Show.S01E02.mkv", second.id)!!.intro!!.start, 0.0)
+    edit(first.id, null, null, whole = true)
+    assertTrue(data.player.markers.isEmpty())
   }
 
   private fun chapterMarks(outro: SkipRange?, duration: Double = 6_000.0): List<Long> {

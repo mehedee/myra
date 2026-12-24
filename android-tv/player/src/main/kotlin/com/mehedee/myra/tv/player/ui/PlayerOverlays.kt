@@ -71,6 +71,8 @@ internal fun UpNextCard(
   onCancel: () -> Unit,
   /** The tracks the next item plays with, for example "English audio · English subtitles". */
   tracksLine: String? = null,
+  /** Autoplay is off: nothing counts down. */
+  waits: Boolean = false,
 ) {
   Box(Modifier.fillMaxSize().filmShade().padding(horizontal = 50.dp, vertical = 33.dp)) {
     Column(Modifier.align(Alignment.BottomStart).width(420.dp).padding(bottom = 12.dp),
@@ -85,9 +87,9 @@ internal fun UpNextCard(
         .border(1.dp, Tokens.line, RoundedCornerShape(16.dp)).padding(21.dp),
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
-        Heading(if (suspended) "Up next · paused" else "Up next in $secondsLeft s")
+        Heading(if (waits) "Up next" else if (suspended) "Up next · paused" else "Up next in $secondsLeft s")
         Spacer(Modifier.weight(1f))
-        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+        if (!waits) Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
           Canvas(Modifier.fillMaxSize().padding(1.5.dp)) {
             val stroke = Stroke(2.5.dp.toPx())
             drawCircle(Color(0x38FFFFFF), style = stroke)

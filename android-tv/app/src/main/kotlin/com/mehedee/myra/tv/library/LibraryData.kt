@@ -3,6 +3,7 @@ package com.mehedee.myra.tv.library
 import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.HomeCategoryPreferences
 import com.mehedee.myra.tv.core.Kind
+import com.mehedee.myra.tv.core.PlayerPersonalState
 import com.mehedee.myra.tv.core.SkipMarkers
 import com.mehedee.myra.tv.core.Title
 import com.mehedee.myra.tv.core.franchise.FranchiseCatalogue
@@ -81,6 +82,17 @@ interface LibraryData {
   suspend fun anyNeedingMetadata(ids: List<String>): Boolean = false
   suspend fun setSourceLibrary(id: String, library: String?) {}
 
+  suspend fun setFollowed(titleId: String, followed: Boolean) {}
+  /** The viewer opened a followed series: its episodes are not new any more. */
+  suspend fun episodesSeen(titleId: String) {}
+  /** Blank text removes the note. */
+  suspend fun setNote(titleId: String, text: String) {}
+  /** The resolution to play this title in, such as "1080p"; null plays the best. */
+  suspend fun setTitleQuality(titleId: String, quality: String?) {}
+  /** Autoplay, speed, automatic skipping and skip times: what an export shares with the Mac. */
+  suspend fun playerState(): PlayerPersonalState = PlayerPersonalState()
+  suspend fun updatePlayerState(edit: (PlayerPersonalState) -> PlayerPersonalState) {}
+
   fun refresh(sourceId: String)
   suspend fun refreshAll()
   suspend fun removeSource(id: String)
@@ -157,6 +169,12 @@ class RepositoryData(private val repository: MyraRepository) : LibraryData {
   override fun tmdbPausedForMillis() = repository.tmdbPausedForMillis()
   override suspend fun anyNeedingMetadata(ids: List<String>) = repository.anyNeedingMetadata(ids)
 
+  override suspend fun setFollowed(titleId: String, followed: Boolean) = repository.setFollowed(titleId, followed)
+  override suspend fun episodesSeen(titleId: String) = repository.episodesSeen(titleId)
+  override suspend fun setNote(titleId: String, text: String) = repository.setNote(titleId, text)
+  override suspend fun setTitleQuality(titleId: String, quality: String?) = repository.setTitleQuality(titleId, quality)
+  override suspend fun playerState() = repository.playerState()
+  override suspend fun updatePlayerState(edit: (PlayerPersonalState) -> PlayerPersonalState) = repository.updatePlayerState(edit)
   override fun refresh(sourceId: String) = repository.refresh(sourceId)
   override suspend fun refreshAll() = repository.refreshAll()
   override suspend fun removeSource(id: String) = repository.removeSource(id)

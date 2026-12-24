@@ -51,6 +51,8 @@ import com.mehedee.myra.tv.ui.components.TvClock
 import com.mehedee.myra.tv.ui.home.HomeScreen
 import com.mehedee.myra.tv.ui.model.LibraryUiSource
 import com.mehedee.myra.tv.ui.model.TitleCard
+import com.mehedee.myra.tv.ui.model.TitleChoices
+import com.mehedee.myra.tv.ui.pages.NotePanel
 import com.mehedee.myra.tv.ui.model.TitleKind
 import com.mehedee.myra.tv.ui.pages.*
 import com.mehedee.myra.tv.update.Updater
@@ -124,6 +126,13 @@ fun MyraApp(
             add(action(if (card.watched) "Mark unwatched" else "Mark watched", MyraIcons.check) {
               source.setWatched(card.id, !card.watched)
             })
+            val choices = source as? TitleChoices
+            if (choices != null && card.kind == TitleKind.Series) {
+              val followed = choices.isFollowed(card.id)
+              add(action(if (followed) "Stop following" else "Follow for new episodes", if (followed) MyraIcons.check else MyraIcons.bell) {
+                choices.setFollowed(card.id, !followed)
+              })
+            }
             if (versions.isNotEmpty()) {
               add(MenuItem("Versions", MyraIcons.versions, count = versions.size) {
                 showMenu(MenuSpec("Versions", card.title, versions.map { version ->
@@ -240,7 +249,7 @@ fun MyraApp(
     var prompt by remember { mutableStateOf<ThumbPrompt?>(null) }
     var promptFocused by remember { mutableStateOf(false) }
     val promptEntry = remember { FocusRequester() }
-    val promptShown = prompt?.takeIf { route != "play" && shell.menu == null && shell.fix == null }
+    val promptShown = prompt?.takeIf { route != "play" && shell.menu == null && !shell.formOpen }
     CompositionLocalProvider(LocalShell provides shell) {
       Box(
         Modifier.fillMaxSize().background(MyraColors.bg).onPreviewKeyEvent {
@@ -248,7 +257,7 @@ fun MyraApp(
           promptShown != null && !promptFocused && it.type == KeyEventType.KeyDown && it.key == Key.DirectionUp &&
             runCatching { promptEntry.requestFocus() }.isSuccess
         }.onKeyEvent {
-          if (shell.menu != null || shell.fix != null || route == "play" || it.type != KeyEventType.KeyUp ||
+          if (shell.menu != null || shell.formOpen || route == "play" || it.type != KeyEventType.KeyUp ||
             (it.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_SEARCH && it.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_VOICE_ASSIST)
           ) return@onKeyEvent false
           micRequest++
@@ -295,7 +304,7 @@ fun MyraApp(
           })
           // Detail pages leave Back to the navigation stack. Top-level pages step out in order:
           // page (Home: rows to hero), rail, then Home or the exit question.
-          BackHandler(enabled = shell.menu == null && shell.fix == null) {
+          BackHandler(enabled = shell.menu == null && !shell.formOpen) {
             val atHome = top == Destination.Home
             when {
               railFocused && atHome -> confirmExit()
@@ -329,7 +338,7 @@ fun MyraApp(
             playback.titleShown()
           }
         }
-        if (shell.menu == null && shell.fix == null && route != "setup" && route != "update" && route != "play") TvClock(Modifier.align(Alignment.TopEnd).padding(top = 32.dp, end = 51.dp))
+        if (shell.menu == null && !shell.formOpen && route != "setup" && route != "update" && route != "play") TvClock(Modifier.align(Alignment.TopEnd).padding(top = 32.dp, end = 51.dp))
         val fixer = source as? MatchFixer
         val fixing = shell.fix
         if (fixer != null && fixing != null) {
@@ -347,6 +356,18 @@ fun MyraApp(
               Toast.makeText(context, "Match updated", Toast.LENGTH_SHORT).show()
             },
           )
+        }
+        val choices = source as? TitleChoices
+        val noted = shell.note
+        if (choices != null && noted != null) {
+          fun closeNote() {
+            shell.note = null
+            shell.close(false, scope)
+          }
+          NotePanel(noted.card.title, noted.note.orEmpty(), ::closeNote) { text ->
+            choices.setNote(noted.card.id, text)
+            closeNote()
+          }
         }
         // Asked once the player reports an item finished and its result is saved, also after VLC.
         val completion = playback?.completion?.collectAsState()?.value

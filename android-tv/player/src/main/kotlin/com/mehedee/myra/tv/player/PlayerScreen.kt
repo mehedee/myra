@@ -38,6 +38,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Text
 import androidx.compose.ui.platform.testTag
@@ -110,6 +111,8 @@ fun PlayerScreen(
   viewing: ViewingSession = remember { ViewingSession(initialStyle = preferences.subtitleStyle) },
   onLanguagesChange: (PreferredLanguages) -> Unit = {},
   onTracksKnown: (url: String, audio: List<String>, subtitles: List<String>) -> Unit = { _, _, _ -> },
+  /** The viewer set or cleared where the intro or the credits are. The caller saves it. */
+  onMarkersChange: (MarkerEdit) -> Unit = {},
   info: @Composable (InfoContext) -> Unit = { DefaultInfoSheet(it) },
 ) {
   val context = LocalContext.current
@@ -120,11 +123,21 @@ fun PlayerScreen(
 
   // How many "Up Next" steps this screen has taken from the first request.
   var depth by rememberSaveable(request.url) { mutableIntStateOf(0) }
-  val current = remember(request, depth) {
+  // Times set during this run; the requests that follow were made before them.
+  var markerEdits by remember(request.url) { mutableStateOf(emptyMap<String, MarkerEdit>()) }
+  var seriesEdit by remember(request.url) { mutableStateOf<MarkerEdit?>(null) }
+  val current = remember(request, depth, markerEdits, seriesEdit) {
     var item = request
     repeat(depth) { item = item.nextUp?.request ?: item }
-    item
+    val edit = markerEdits[item.url] ?: seriesEdit?.takeIf { item.introRange == null && item.creditsStartMs == null }
+    if (edit == null) item
+    else item.copy(
+      introRange = edit.introRange, creditsStartMs = edit.creditsStartMs,
+      // The scene after the credits was marked for the old credits.
+      chapterMarks = if (edit.creditsStartMs == item.creditsStartMs) item.chapterMarks else emptyList(),
+    )
   }
+  val creditsNow by rememberUpdatedState(current.creditsStartMs)
   // "End of this episode" stops the chain: the next item never starts by itself.
   val sleepState by viewing.sleepTimer.state.collectAsState()
   val stillWatching by viewing.stillWatching.state.collectAsState()
@@ -226,12 +239,12 @@ fun PlayerScreen(
         onSeek = { target ->
           // Seeking back out of the window offers Up Next again.
           val duration = controller?.durationMs ?: 0
-          if (!UpNext.inWindow(target, duration, current.creditsStartMs)) {
+          if (!UpNext.inWindow(target, duration, creditsNow)) {
             upNextCancelled = false
             upNextElapsed = 0
           }
         },
-      )
+      ).also { if (viewing.speed != 1f) it.changeSpeed(viewing.speed) }
     }
     val observer = LifecycleEventObserver { _, event ->
       when (event) {
@@ -295,7 +308,15 @@ fun PlayerScreen(
   val skipState = rememberSkipState(offer)
   val skipBlocked = showUpNext || showStillWatching || message != null
   val showSkip = skipState.visible(offer, blocked = skipBlocked)
-  var countdownHeld by remember(showUpNext) { mutableStateOf(false) }
+  var countdownHeld by remember(showUpNext) { mutableStateOf(!preferences.autoplayNext) }
+  // Each marked part is skipped once, so that a viewer who seeks back into it can watch it.
+  val autoSkipped = remember(current.url) { HashSet<String>() }
+  LaunchedEffect(offer?.key, playing) {
+    val part = offer ?: return@LaunchedEffect
+    if (!preferences.autoSkip || !playing || skipBlocked || overlay.sheet != null || !autoSkipped.add(part.key)) return@LaunchedEffect
+    controller?.seekTo(part.targetMs)
+    Toast.makeText(context, if (part.kind == SkipKind.INTRO) "Skipped the intro" else "Skipped the credits", Toast.LENGTH_SHORT).show()
+  }
 
   // The languages that the player found in this file, so cards can show them after the first play.
   val knownTracks by rememberUpdatedState(onTracksKnown)
@@ -507,6 +528,11 @@ fun PlayerScreen(
         update = {
           it.player = controller?.player
           it.subtitleView?.applyStyle(subtitleStyle)
+          it.resizeMode = when (viewing.picture) {
+            PictureMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+            PictureMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            PictureMode.STRETCH -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+          }
         },
         onRelease = { it.player = null },
       )
@@ -563,6 +589,7 @@ fun PlayerScreen(
           onPlayNow = { playNext() },
           onCancel = { upNextCancelled = true },
           tracksLine = NextTracks.line(viewing.trackChoices.current, languages, tracks),
+          waits = !preferences.autoplayNext,
         )
       }
       if (overlay.sheet != null && active != null && message == null && !showStillWatching) {
@@ -586,12 +613,22 @@ fun PlayerScreen(
             onLanguages = { languages = it; onLanguagesChange(it) },
             onDelay = active::changeSubtitleOffset,
             onStyle = viewing::updateSubtitleStyle,
-            onSpeed = active::changeSpeed,
+            onSpeed = { viewing.speed = it; active.changeSpeed(it) },
             onSleep = { option ->
               if (option == null) viewing.sleepTimer.cancel() else viewing.sleepTimer.start(option, current.url)
               if (option != null) lastSleep = option
             },
+            onPicture = { viewing.picture = it },
+            onMarkers = { intro, credits, whole ->
+              val edit = MarkerEdit(current.url, intro, credits, duration, whole)
+              // The part the viewer just marked is not skipped under them.
+              Skip.offer(active.positionMs, duration, intro, credits, emptyList())?.let { autoSkipped.add(it.key) }
+              markerEdits = markerEdits + (current.url to edit)
+              if (whole) seriesEdit = edit
+              onMarkersChange(edit)
+            },
           ),
+          picture = viewing.picture,
           info = info,
           infoContext = InfoContext(
             request = current,

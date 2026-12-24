@@ -120,6 +120,18 @@ interface RatingWriter {
   suspend fun setRating(titleId: String, stars: Int)
 }
 
+/** Optional capability for sources that keep the viewer's choices for one title. */
+interface TitleChoices {
+  suspend fun isFollowed(titleId: String): Boolean
+  suspend fun setFollowed(titleId: String, followed: Boolean)
+  /** The viewer opened a series, so its episodes are not new any more. */
+  suspend fun episodesSeen(titleId: String) {}
+  /** Blank text removes the note. */
+  suspend fun setNote(titleId: String, text: String)
+  /** The resolution to play the title in, one of [TitleDetail.qualities]; null plays the best. */
+  suspend fun setQuality(titleId: String, quality: String?)
+}
+
 /** A TMDB title offered for a correction. */
 data class MatchOption(val providerId: Int, val title: String, val year: String?, val kind: TitleKind, val posterUrl: String?)
 

@@ -1,5 +1,7 @@
 package com.mehedee.myra.tv.ui.pages
 
+import com.mehedee.myra.tv.ui.model.RefreshSchedule
+import androidx.compose.runtime.mutableFloatStateOf
 import android.content.Intent
 import android.os.StatFs
 import android.text.format.Formatter
@@ -37,6 +39,10 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private val playbackSpeeds = listOf(.5f, .75f, 1f, 1.25f, 1.5f, 2f)
+
+private fun speedName(value: Float) = "${value.toString().removeSuffix(".0")}×"
+
 @Composable
 fun SettingsScreen() {
   val shell = LocalShell.current
@@ -48,6 +54,10 @@ fun SettingsScreen() {
   var vlc by rememberSaveable { mutableStateOf(false) }
   var auto by rememberSaveable { mutableStateOf(true) }
   var size by rememberSaveable { mutableIntStateOf(SubtitleSizeStep.MEDIUM.ordinal) }
+  var autoplay by rememberSaveable { mutableStateOf(true) }
+  var autoSkip by rememberSaveable { mutableStateOf(false) }
+  var speed by rememberSaveable { mutableFloatStateOf(1f) }
+  var schedule by rememberSaveable { mutableStateOf(RefreshSchedule.DAILY) }
   var weekend by rememberSaveable { mutableStateOf(WeekendChoice.AUTOMATIC) }
   var hiding by remember { mutableStateOf(HomeHiding()) }
   var token by remember { mutableStateOf<Boolean?>(null) }
@@ -58,7 +68,11 @@ fun SettingsScreen() {
       vlc = it.vlc
       auto = it.autoSwitch
       size = it.subtitleSize
+      autoplay = it.autoplayNext
+      autoSkip = it.autoSkip
+      speed = it.speed
     }
+    schedule = library.refreshSchedule()
     weekend = library.weekendChoice()
     hiding = library.homeHiding()
     token = library.hasToken()
@@ -72,7 +86,7 @@ fun SettingsScreen() {
   }
   fun player(change: () -> Unit) {
     change()
-    if (library != null) scope.launch { library.savePlayerChoices(PlayerChoices(vlc, auto, size)) }
+    if (library != null) scope.launch { library.savePlayerChoices(PlayerChoices(vlc, auto, size, autoplay, autoSkip, speed)) }
   }
   fun message(title: String, text: String) =
     shell.showMenu(MenuSpec(title, text, listOf(MenuItem("Close") { close() })))
@@ -121,7 +135,16 @@ fun SettingsScreen() {
     } + MenuItem("Add from phone", MyraIcons.plus) {
       shell.menu = null
       shell.showSetup()
-    } + listOfNotNull(MenuItem("Refresh all", MyraIcons.shuffle) { run("Sources") { library.refreshAll() } }.takeIf { sources.isNotEmpty() })
+    } + listOfNotNull(MenuItem("Refresh all", MyraIcons.shuffle) { run("Sources") { library.refreshAll() } }.takeIf { sources.isNotEmpty() }) +
+      MenuItem("Automatic refresh", MyraIcons.clock, schedule.label) {
+        shell.showMenu(MenuSpec("Automatic refresh", "Looks for new files while Myra is open, never during a film", parent = panel,
+          initialIndex = schedule.ordinal, items = RefreshSchedule.entries.map { choice ->
+            MenuItem(choice.label, MyraIcons.check.takeIf { choice == schedule }) {
+              schedule = choice
+              run("Sources") { library.saveRefreshSchedule(choice) }
+            }
+          }))
+      }
     panel = MenuSpec("Sources", items = items)
     shell.showMenu(panel)
   }
@@ -197,6 +220,17 @@ fun SettingsScreen() {
       shell.showMenu(MenuSpec("Player", if (library == null) "Preview settings" else null, listOf(
         option("Default player", engine) { player { vlc = !vlc } },
         option("Auto-switch to VLC", if (auto) "On" else "Off") { player { auto = !auto } },
+        option("Autoplay next episode", if (autoplay) "On" else "Off · waits for OK") { player { autoplay = !autoplay } },
+        option("Skip intros and credits", if (autoSkip) "By itself, where they are marked" else "With a button") { player { autoSkip = !autoSkip } },
+        MenuItem("Default speed", detail = speedName(speed)) {
+          shell.showMenu(MenuSpec("Default speed", "A title starts at this speed", initialIndex = playbackSpeeds.indexOf(speed).coerceAtLeast(0),
+            items = playbackSpeeds.map { value ->
+              MenuItem(speedName(value), MyraIcons.check.takeIf { value == speed }) {
+                player { speed = value }
+                close()
+              }
+            }))
+        },
         option("Subtitle size", sizes[size]) { player { size = (size + 1) % sizes.size } },
         MenuItem("Track progress in VLC", detail = if (VlcAccess.isGranted(context)) "On" else "Needs notification access") {
           vlcAccessPanel(context, shell, ::close)

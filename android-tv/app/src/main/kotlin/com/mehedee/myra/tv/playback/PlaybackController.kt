@@ -16,10 +16,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.SavedStateHandle
 import com.mehedee.myra.tv.core.BestVersionPicker
 import com.mehedee.myra.tv.core.Kind
+import com.mehedee.myra.tv.core.MarkerKeys
+import com.mehedee.myra.tv.core.SkipMarkers
+import com.mehedee.myra.tv.core.SkipRange
 import com.mehedee.myra.tv.data.SavedReleaseTracks
 import com.mehedee.myra.tv.data.index.PlaybackGate
 import com.mehedee.myra.tv.library.LibraryData
 import com.mehedee.myra.tv.player.ExternalPlayer
+import com.mehedee.myra.tv.player.MarkerEdit
 import com.mehedee.myra.tv.player.PlaybackRequest
 import com.mehedee.myra.tv.player.PlaybackResult
 import com.mehedee.myra.tv.player.PlayerEngine
@@ -190,6 +194,7 @@ internal class PlaybackController(
         scope.launch { runCatching { data.saveTrackChoice(titleId, TrackMemory.store(choice)) } }
       },
       saveStyle = { style -> scope.launch { runCatching { saveSubtitleStyle(style) } } },
+      initialSpeed = player.speed,
     )
   }
 
@@ -292,6 +297,47 @@ internal class PlaybackController(
     listOf("2160p" to 2160, "4K" to 2160, "1080p" to 1080, "720p" to 720, "480p" to 480)
       .firstOrNull { version.label.contains(it.first, ignoreCase = true) }?.second ?: 0
 
+  /** Saves the times under the Mac's keys, so that an export carries them there. */
+  internal fun saveMarkers(titleId: String, edit: MarkerEdit) {
+    val data = data ?: return
+    scope.launch {
+      runCatching {
+        val name = data.title(titleId)?.title?.versions?.firstOrNull { it.id == edit.url }?.media?.entry?.name ?: return@launch
+        data.updatePlayerState { it.copy(markers = edited(it.markers, name, edit)) }
+      }.onFailure { message("The skip times could not be saved.") }
+    }
+  }
+
+  private fun edited(markers: Map<String, SkipMarkers>, name: String, edit: MarkerEdit): Map<String, SkipMarkers> {
+    val old = MarkerKeys.find(markers, name, edit.url)
+    val credits = edit.creditsStartMs?.let { it / 1000.0 }
+    val end = edit.durationMs / 1000.0
+    val next = SkipMarkers(
+      intro = edit.introRange?.let { SkipRange(it.first / 1000.0, it.last / 1000.0) },
+      // The end of an outro that did not move may say that a scene follows the credits.
+      outro = credits?.let { start ->
+        old?.outro?.takeIf { (it.start * 1000).toLong() == edit.creditsStartMs } ?: SkipRange(start, end).takeIf { end > start }
+      },
+    )
+    // The key of an earlier import would otherwise bring the old times back.
+    val rest = markers - edit.url
+    val file = MarkerKeys.file(name)
+    val series = MarkerKeys.series(name)
+    return when {
+      next.intro == null && next.outro == null -> {
+        val cleared = rest - file
+        when {
+          edit.wholeSeries -> cleared - series
+          // Times of the series would show again, so this episode says that it has none.
+          series in cleared -> cleared + (file to next)
+          else -> cleared
+        }
+      }
+      edit.wholeSeries -> rest - file + (series to next)
+      else -> rest + (file to next)
+    }
+  }
+
   /** Back while the player is still being prepared. */
   private fun cancelRestore() {
     pending?.cancel()
@@ -339,6 +385,7 @@ internal class PlaybackController(
           onSwitchVersion = ::switchVersion,
           onHoldingMedia = gate::player,
           viewing = item.viewing,
+          onMarkersChange = { saveMarkers(item.titleId, it) },
           onLanguagesChange = { languages -> scope.launch { runCatching { saveLanguages(languages) } } },
           onTracksKnown = { url, audio, subtitles ->
             // A failed save only means the badge keeps reading the file name.

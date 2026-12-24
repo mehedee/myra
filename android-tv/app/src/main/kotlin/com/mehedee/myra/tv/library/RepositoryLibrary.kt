@@ -2,6 +2,9 @@
 
 package com.mehedee.myra.tv.library
 
+import com.mehedee.myra.tv.core.BestVersionPicker
+import com.mehedee.myra.tv.ui.model.TitleChoices
+import com.mehedee.myra.tv.ui.model.RefreshSchedule
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
@@ -89,7 +92,7 @@ class RepositoryLibrary(
   private val systemCaptions: () -> SystemCaptions? = { null },
   /** The curated franchise list; the one inside the app unless a test passes its own. */
   private val franchiseCatalogue: FranchiseCatalogue = bundledFranchises,
-) : LibraryUiSource, RatingWriter, LibrarySettings, MatchFixer, HomeCustomiser {
+) : LibraryUiSource, RatingWriter, LibrarySettings, TitleChoices, MatchFixer, HomeCustomiser {
   private val catalogue = MutableStateFlow<Catalogue?>(null)
   private val mood = MutableStateFlow<String?>(null)
   private val preferences = MutableStateFlow<PlayerChoices?>(null)
@@ -185,6 +188,7 @@ class RepositoryLibrary(
           launch { keepBuilt() }
           launch { keepResumeFresh() }
           launch { keepLanguagesFresh() }
+          launch { keepSourcesFresh() }
         }
       }
     }
@@ -204,6 +208,35 @@ class RepositoryLibrary(
     }
 
   // Index
+
+  /** Reads a source again once it is older than the schedule. Never while a film plays. */
+  private suspend fun keepSourcesFresh() {
+    // The first minute belongs to Home.
+    delay(REFRESH_DELAY)
+    while (true) {
+      data.awaitIdle()
+      refreshDue()
+      delay(REFRESH_CHECK)
+    }
+  }
+
+  private suspend fun refreshDue() {
+    val days = refreshSchedule().days ?: return
+    val now = clock()
+    val busy = data.progress.value.sources
+    for (source in data.sources.first()) {
+      if (busy[source.id]?.state?.name.let { it == "QUEUED" || it == "SCANNING" }) continue
+      // A source that failed counts too: one that is out of reach is not asked again every hour.
+      val tried = maxOf(source.lastScan ?: 0, source.lastProblem ?: 0)
+      if (now - tried >= days * DAY) data.refresh(source.id)
+    }
+  }
+
+  override suspend fun refreshSchedule(): RefreshSchedule =
+    RefreshSchedule.entries.firstOrNull { it.name == data.appSetting("refresh.schedule") } ?: RefreshSchedule.DAILY
+
+  override suspend fun saveRefreshSchedule(schedule: RefreshSchedule) =
+    data.setAppSetting("refresh.schedule", schedule.name)
 
   private suspend fun keepBuilt() {
     // A rebuild that stopped half way left the catalogue without search keys.
@@ -853,6 +886,9 @@ class RepositoryLibrary(
       otherFiles = outline?.otherFiles.orEmpty().map { it.info().copy(label = it.media.entry.name) },
       nextEpisode = next?.item(card.backdrop, start(next, title.id, marks.personal)),
       note = stored.state.note,
+      followed = stored.state.followed,
+      qualities = title.versions.map(BestVersionPicker::height).filter { it > 0 }.distinct().sortedDescending().map { "${it}p" },
+      savedQuality = stored.state.preferredQuality,
     )
   }
 
@@ -1188,6 +1224,12 @@ class RepositoryLibrary(
 
   override suspend fun setRating(titleId: String, stars: Int) = data.setRating(titleId, stars.takeIf { it > 0 })
 
+  override suspend fun isFollowed(titleId: String) = titleId in data.personal.first().followed
+  override suspend fun setFollowed(titleId: String, followed: Boolean) = data.setFollowed(titleId, followed)
+  override suspend fun episodesSeen(titleId: String) = data.episodesSeen(titleId)
+  override suspend fun setNote(titleId: String, text: String) = data.setNote(titleId, text)
+  override suspend fun setQuality(titleId: String, quality: String?) = data.setTitleQuality(titleId, quality)
+
   override suspend fun selectMood(moodId: String?) {
     mood.value = moodId
   }
@@ -1313,6 +1355,9 @@ class RepositoryLibrary(
       autoSwitchToVlc = choices.autoSwitch,
       subtitleStyle = subtitleStyleState.value,
       languages = languageState.value,
+      autoplayNext = choices.autoplayNext,
+      autoSkip = choices.autoSkip,
+      speed = choices.speed,
     )
   }
 
@@ -1368,7 +1413,11 @@ class RepositoryLibrary(
       autoSwitch = data.appSetting("player.autoSwitch") != "false",
     ).also { preferences.value = it }
     // The size lives in the subtitle style, so a change made in the player shows here too.
-    return saved.copy(subtitleSize = subtitleStyleState.value.size.ordinal)
+    val shared = data.playerState()
+    return saved.copy(
+      subtitleSize = subtitleStyleState.value.size.ordinal,
+      autoplayNext = shared.autoplay, autoSkip = shared.automaticSkipping, speed = shared.speed.coerceIn(.5f, 2f),
+    )
   }
 
   override suspend fun savePlayerChoices(choices: PlayerChoices) {
@@ -1376,6 +1425,7 @@ class RepositoryLibrary(
     preferences.value = choices
     data.setAppSetting("player.vlc", choices.vlc.toString())
     data.setAppSetting("player.autoSwitch", choices.autoSwitch.toString())
+    data.updatePlayerState { it.copy(autoplay = choices.autoplayNext, automaticSkipping = choices.autoSkip, speed = choices.speed) }
     val size = SubtitleSizeStep.entries[choices.subtitleSize.coerceIn(0, SubtitleSizeStep.entries.lastIndex)]
     if (size != subtitleStyleState.value.size) saveSubtitleStyle(subtitleStyleState.value.copy(size = size))
   }
@@ -1426,6 +1476,9 @@ class RepositoryLibrary(
 
     /** Batches read ahead of the record builder. */
     const val PIPELINE = 2
+    const val DAY = 24 * 60 * 60_000L
+    const val REFRESH_DELAY = 60_000L
+    const val REFRESH_CHECK = 60 * 60_000L
     val ALL_WORLDS = (1 shl WorldLanguage.entries.size) - 1
     const val UP_NEXT = 20
     const val UP_NEXT_ROW = "upnext"

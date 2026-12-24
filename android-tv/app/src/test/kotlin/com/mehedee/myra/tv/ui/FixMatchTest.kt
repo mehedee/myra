@@ -146,7 +146,10 @@ class FixMatchTest : TvTest() {
     press(Key.DirectionUp, 5)
     assertFocused("season:4")
     press(Key.DirectionUp)
-    assertFocused("btn:fix")
+    assertFocused("btn:more")
+    press(Key.DirectionCenter)
+    // Note, quality, then Fix match.
+    press(Key.DirectionDown, 2)
     shot("series_fix_match")
     press(Key.DirectionCenter)
     assertFocused("fix:name")

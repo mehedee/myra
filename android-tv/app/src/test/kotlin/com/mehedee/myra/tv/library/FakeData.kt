@@ -101,7 +101,12 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
     ended.add(fileUrl)
   }
   override suspend fun playbackPosition(fileUrl: String) = saved.lastOrNull { it.first == fileUrl }?.let { it.second to it.third }
-  override suspend fun skipMarkers() = markers
+  override suspend fun skipMarkers() = markers.ifEmpty { player.markers }
+  var player = com.mehedee.myra.tv.core.PlayerPersonalState()
+  override suspend fun playerState() = player
+  override suspend fun updatePlayerState(edit: (com.mehedee.myra.tv.core.PlayerPersonalState) -> com.mehedee.myra.tv.core.PlayerPersonalState) {
+    player = edit(player)
+  }
   override suspend fun correctMatch(titleId: String, name: String, year: String?, kind: Kind, providerId: Int?): String? {
     require(name.isNotBlank()) { "Enter a title." }
     if (titleId !in library.value) return null
@@ -145,7 +150,10 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
     backfills.add(limit)
     return backfillResult
   }
-  override fun refresh(sourceId: String) {}
+  val refreshed = ArrayList<String>()
+  override fun refresh(sourceId: String) {
+    refreshed.add(sourceId)
+  }
   override suspend fun refreshAll() {}
   override suspend fun removeSource(id: String) {}
   override suspend fun exportArchive() = "{}".toByteArray()

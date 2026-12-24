@@ -238,8 +238,14 @@ internal class ArchiveService(
     playerState = playerState(),
   )
 
-  private suspend fun playerState(): PlayerPersonalState? =
+  internal suspend fun playerState(): PlayerPersonalState? =
     personal.extra(PLAYER_STATE)?.let { dataJson.decodeFromString(PlayerPersonalState.serializer(), it) }
+
+  /** Changes the player choices that an export shares with the Mac. */
+  internal suspend fun updatePlayerState(edit: (PlayerPersonalState) -> PlayerPersonalState) = db.withTransaction {
+    val next = edit(playerState() ?: PlayerPersonalState())
+    personal.setExtra(PLAYER_STATE, dataJson.encodeToString(PlayerPersonalState.serializer(), next))
+  }
 
   private suspend fun storeExtras(archive: EntertainmentArchive, mode: ImportMode) {
     archive.appPreferences?.let {
@@ -249,7 +255,11 @@ internal class ArchiveService(
     }
     var state = archive.playerState ?: return
     val old = playerState()
-    if (mode == ImportMode.MERGE && old != null) state = state.copy(markers = old.markers + state.markers)
+    // A merge adds the other device's times and keeps this one's player choices.
+    if (mode == ImportMode.MERGE && old != null) state = old.copy(
+      markers = old.markers + state.markers,
+      subtitleSync = (old.subtitleSync.orEmpty() + state.subtitleSync.orEmpty()).ifEmpty { null },
+    )
     personal.setExtra(PLAYER_STATE, dataJson.encodeToString(PlayerPersonalState.serializer(), state))
   }
 

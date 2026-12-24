@@ -3,6 +3,7 @@ package com.mehedee.myra.tv.playback
 import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.SeriesOutline
+import com.mehedee.myra.tv.core.MarkerKeys
 import com.mehedee.myra.tv.core.SkipMarkers
 import com.mehedee.myra.tv.core.Title
 import com.mehedee.myra.tv.core.Version
@@ -15,7 +16,7 @@ import com.mehedee.myra.tv.player.VersionOption
 internal class PlaybackPlanner(
   private val title: Title,
   private val personal: EntertainmentPersonalData,
-  /** Intro and credits times by file URL, from an imported Mac export. */
+  /** Intro and credits times, set here or on the Mac; [MarkerKeys] finds those of a file. */
   private val markers: Map<String, SkipMarkers> = emptyMap(),
   private val today: String,
   /** A resolution picked in the player, kept for the following episodes. */
@@ -68,7 +69,7 @@ internal class PlaybackPlanner(
     positionMs: Long?,
     next: NextUp? = null,
   ): PlaybackRequest {
-    val marks = markers[version.id]
+    val marks = MarkerKeys.find(markers, version.media.entry.name, version.id)
     return PlaybackRequest(
       url = version.id,
       title = title.displayName,

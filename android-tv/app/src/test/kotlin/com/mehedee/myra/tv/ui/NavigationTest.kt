@@ -256,6 +256,7 @@ class NavigationTest : TvTest() {
     press(Key.DirectionRight)
     assertFocused("note")
     press(Key.DirectionCenter)
+    assertFocused("note:text")
     rule.onNodeWithText("Watch again with the family.").assertExists()
     back()
     assertFocused("note")

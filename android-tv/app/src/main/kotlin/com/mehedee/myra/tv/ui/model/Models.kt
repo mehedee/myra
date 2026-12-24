@@ -196,6 +196,12 @@ data class TitleDetail(
   val description: String? = null,
   val note: String? = null,
   val seriesBackdrop: Art? = null,
+  /** Series only: new episodes show on Home. */
+  val followed: Boolean = false,
+  /** The resolutions of its releases, best first, such as "2160p". */
+  val qualities: List<String> = emptyList(),
+  /** The one of [qualities] the viewer asked to play always; null for the best. */
+  val savedQuality: String? = null,
 )
 
 /** [episodeCount] includes known gaps. Available episodes exclude missing entries. */
