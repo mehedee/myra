@@ -34,7 +34,7 @@ class NavigationTest : TvTest() {
   @Test
   fun backFromTitlePageRestoresTheCardAndRowScroll() {
     launch()
-    press(Key.DirectionDown, 5)
+    press(Key.DirectionDown, 6)
     press(Key.DirectionRight, 6)
     val tag = focusedTag()
     val left = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.left
@@ -51,8 +51,9 @@ class NavigationTest : TvTest() {
     press(Key.DirectionLeft)
     press(Key.DirectionDown, down)
     press(Key.DirectionCenter)
-    var steps = 0
-    while (!focusedTag().startsWith("grid:") && steps++ < 6) press(Key.DirectionDown)
+    press(Key.DirectionDown, 2)
+    assertFocused("genres:all")
+    press(Key.DirectionCenter)
     // Far enough to scroll the grid.
     press(Key.DirectionDown, 3)
     val tag = focusedTag()
@@ -80,7 +81,7 @@ class NavigationTest : TvTest() {
       @Composable override fun Screen() = Box(Modifier.testTag("player"))
     }
     launch(playback = player)
-    press(Key.DirectionDown, 5)
+    press(Key.DirectionDown, 6)
     press(Key.DirectionRight, 2)
     val tag = focusedTag()
     rule.runOnUiThread { player.active = true }
@@ -95,7 +96,7 @@ class NavigationTest : TvTest() {
   @Test
   fun rowsRememberTheirOwnPosition() {
     launch()
-    press(Key.DirectionDown, 5)
+    press(Key.DirectionDown, 6)
     press(Key.DirectionRight, 2)
     press(Key.DirectionDown)
     press(Key.DirectionUp)
@@ -136,7 +137,7 @@ class NavigationTest : TvTest() {
   @Test
   fun longOkOpensTheMenuWithoutChoosingAndReturnsFocus() {
     launch()
-    press(Key.DirectionDown, 5)
+    press(Key.DirectionDown, 6)
     longPressOk()
     rule.onNodeWithText("Add to Watchlist").assertExists()
     assertFocused("menu:0")
@@ -148,7 +149,7 @@ class NavigationTest : TvTest() {
   @Test
   fun leftFromTheFirstCardOpensTheRailAndRightReturns() {
     launch()
-    press(Key.DirectionDown, 5)
+    press(Key.DirectionDown, 6)
     press(Key.DirectionLeft)
     assertFocused("rail:home")
     press(Key.DirectionRight)
@@ -169,7 +170,7 @@ class NavigationTest : TvTest() {
   @Test
   fun seriesStartsOnTheNextEpisodeAndPlaysIt() {
     launch()
-    press(Key.DirectionRight, 5)
+    press(Key.DirectionRight)
     press(Key.DirectionCenter)
     assertFocused("ep:series|ember tide|#s4e5")
     press(Key.DirectionDown)
@@ -189,7 +190,7 @@ class NavigationTest : TvTest() {
   fun removingTheFocusedCardKeepsFocusInItsRow() {
     launch()
     // The watchlist follows New on your servers.
-    press(Key.DirectionDown, 6)
+    press(Key.DirectionDown, 7)
     press(Key.DirectionRight, 4)
     val removed = focusedTag()
     longPressOk()
@@ -212,7 +213,7 @@ class NavigationTest : TvTest() {
   @Test
   fun versionsIsAChildMenuAndRestoresThePoster() {
     launch()
-    press(Key.DirectionDown, 5)
+    press(Key.DirectionDown, 6)
     longPressOk()
     press(Key.DirectionDown, 2)
     press(Key.DirectionRight)
@@ -231,10 +232,9 @@ class NavigationTest : TvTest() {
   @Test
   fun leftJumpsToSeasonAndDownRestoresTheEpisode() {
     launch()
-    press(Key.DirectionRight, 5)
+    press(Key.DirectionRight)
     press(Key.DirectionCenter)
-    rule.onNodeWithText("4 of 10 watched").assertExists()
-    rule.onNodeWithText("E6   ·   Missing from your library").assertExists()
+    rule.onNodeWithText("4 of 10 watched · 1 missing").assertExists()
     press(Key.DirectionLeft)
     assertFocused("season:4")
     press(Key.DirectionDown)
@@ -246,23 +246,21 @@ class NavigationTest : TvTest() {
   @Test
   fun titleRatingAndNoteReturnToTheOpeningControl() {
     launch()
-    press(Key.DirectionDown, 5)
+    press(Key.DirectionDown, 6)
     press(Key.DirectionCenter)
-    press(Key.DirectionUp)
-    assertFocused("rating")
+    press(Key.DirectionDown)
+    assertFocused("btn:rate")
     press(Key.DirectionCenter)
+    back()
+    assertFocused("btn:rate")
+    press(Key.DirectionRight, 2)
+    assertFocused("btn:more")
     press(Key.DirectionCenter)
-    assertFocused("rating")
-    press(Key.DirectionRight)
-    assertFocused("note")
-    press(Key.DirectionCenter)
+    choose("Private note")
     assertFocused("note:text")
     rule.onNodeWithText("Watch again with the family.").assertExists()
     back()
-    assertFocused("note")
-    press(Key.DirectionDown)
-    assertFocused("btn:play")
-    press(Key.DirectionDown)
+    assertFocused("btn:more")
     press(Key.DirectionUp)
     assertFocused("btn:play")
   }

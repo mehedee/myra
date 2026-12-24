@@ -52,28 +52,38 @@ object TonightPlanner {
   /** Days from 0001-01-01 to 1970-01-01, plus one: Swift's day ordinal in the era. */
   private const val ERA_OFFSET = 719_163L
 
+  /** A title that may stand on the line. [minutes] is null when its running time is not known. */
+  class Candidate(val id: String, val minutes: Int?, val isResume: Boolean, val reasons: List<String> = emptyList())
+
   fun plan(resume: TitleRecord?, ranked: List<MyraRecommendation>, now: Long, finishBy: Long?): TonightPlan {
+    val candidates = ArrayList<Candidate>()
+    if (resume != null) candidates.add(Candidate(resume.id, resume.minutesNeeded, resume.isResumable, listOf("Continue where you left off")))
+    for (item in ranked) {
+      if (item.id != resume?.id) candidates.add(Candidate(item.id, item.record.minutesNeeded, item.record.isResumable, item.reasons))
+    }
+    return fit(candidates, now, finishBy)
+  }
+
+  /** Lays [candidates] end to end in their order, and skips each one that does not fit any more. */
+  fun fit(candidates: List<Candidate>, now: Long, finishBy: Long?): TonightPlan {
     val limit =
       if (finishBy == null) LINE_MINUTES else ((finishBy - now) / 60_000).coerceIn(0L, LINE_MINUTES.toLong()).toInt()
-    val candidates = ArrayList<Pair<TitleRecord, List<String>>>()
-    if (resume != null) candidates.add(resume to listOf("Continue where you left off"))
-    for (item in ranked) if (item.id != resume?.id) candidates.add(item.record to item.reasons)
     val blocks = ArrayList<TonightPlan.Block>()
     var cursor = 0
     var unknown = 0
     var shortest: TonightPlan.Block? = null
-    for ((record, reasons) in candidates) {
+    for (candidate in candidates) {
       // A corrupt duration must neither fit the budget nor wrap the cursor round.
-      val minutes = record.minutesNeeded?.takeIf { it > 0 }?.coerceAtMost(TitleRecord.MAXIMUM_MINUTES)
+      val minutes = candidate.minutes?.takeIf { it > 0 }?.coerceAtMost(TitleRecord.MAXIMUM_MINUTES)
       if (minutes == null) {
         unknown++
         continue
       }
       if (blocks.size < MAXIMUM_BLOCKS && minutes <= limit - cursor) {
-        blocks.add(TonightPlan.Block(record.id, minutes, cursor, record.isResumable, reasons))
+        blocks.add(TonightPlan.Block(candidate.id, minutes, cursor, candidate.isResume, candidate.reasons))
         cursor += minutes
       } else if (shortest == null || minutes < shortest.minutes) {
-        shortest = TonightPlan.Block(record.id, minutes, 0, record.isResumable, emptyList())
+        shortest = TonightPlan.Block(candidate.id, minutes, 0, candidate.isResume, emptyList())
       }
     }
     return TonightPlan(now, blocks, limit, finishBy != null, if (blocks.isEmpty()) shortest else null, unknown)
@@ -95,17 +105,22 @@ object TonightPlanner {
   ): TonightRanking {
     val day = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toEpochDay() + ERA_OFFSET
     val context = MyraViewingContext.of(personal, now, zone, mood, day + shuffle, weekend)
-    val limit = if (finishBy == null) LINE_MINUTES else ((finishBy - now) / 60_000).coerceIn(1L, LINE_MINUTES.toLong()).toInt()
-    val moodLimit = mood?.maximumMinutes ?: LINE_MINUTES
-    var fitting =
-      MyraRecommender.recommend(records, personal, context.copy(availableMinutes = minOf(limit, moodLimit)), RANKED)
-    if (fitting.isEmpty()) {
-      // Nothing fits: rank for the whole line, so the line can name what would.
-      fitting = MyraRecommender.recommend(records, personal, context.copy(availableMinutes = moodLimit), RANKED)
-    }
+    val fitting = fitting(records, personal, context, finishBy)
     val unknown = records.count { it.id !in personal.watched && it.minutesNeeded == null }
     val general = MyraRecommender.recommend(records, personal, context.copy(mood = null, seed = day), RANKED)
     return TonightRanking(fitting, general, unknown)
+  }
+
+  /** What fits the line, best first. [eligible] narrows it; taste still comes from all [records]. */
+  fun fitting(
+    records: List<TitleRecord>, personal: EntertainmentPersonalData, context: MyraViewingContext, finishBy: Long?,
+    eligible: (TitleRecord) -> Boolean = { true },
+  ): List<MyraRecommendation> {
+    val limit = if (finishBy == null) LINE_MINUTES else ((finishBy - context.now) / 60_000).coerceIn(1L, LINE_MINUTES.toLong()).toInt()
+    val moodLimit = context.mood?.maximumMinutes ?: LINE_MINUTES
+    fun ranked(minutes: Int) = MyraRecommender.recommend(records, personal, context.copy(availableMinutes = minutes), RANKED, eligible)
+    // Nothing fits: rank for the whole line, so the line can name what would.
+    return ranked(minOf(limit, moodLimit)).ifEmpty { ranked(moodLimit) }
   }
 
   private fun millis(time: ZonedDateTime) = time.toInstant().toEpochMilli()

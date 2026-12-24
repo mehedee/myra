@@ -7,10 +7,26 @@ import com.mehedee.myra.tv.core.home.HomeCategoryKind
 import com.mehedee.myra.tv.core.home.HomeCategoryRules
 import com.mehedee.myra.tv.core.home.WorldLanguage
 import com.mehedee.myra.tv.core.home.isWorld
+import com.mehedee.myra.tv.core.home.FacetTally
+import com.mehedee.myra.tv.core.recommend.KindDiscovery
+import com.mehedee.myra.tv.library.MOVIES
+import com.mehedee.myra.tv.library.SERIES
+import com.mehedee.myra.tv.library.allTitlesTile
+import com.mehedee.myra.tv.library.decadeOf
+import com.mehedee.myra.tv.library.genreTiles
+import com.mehedee.myra.tv.library.newestYearFirst
+import com.mehedee.myra.tv.library.seeAll
+import com.mehedee.myra.tv.library.withTiles
+import com.mehedee.myra.tv.ui.model.KindFeed
+import com.mehedee.myra.tv.ui.model.RatingStep
+import com.mehedee.myra.tv.ui.model.RuntimeRange
 import com.mehedee.myra.tv.library.categoryPage
+import com.mehedee.myra.tv.ui.model.BrowseOptions
+import com.mehedee.myra.tv.ui.model.FacetValue
 import com.mehedee.myra.tv.ui.model.CategoryCard
 import com.mehedee.myra.tv.ui.model.CategoryChip
 import com.mehedee.myra.tv.ui.model.Art
+import com.mehedee.myra.tv.ui.model.artOf
 import com.mehedee.myra.tv.ui.model.BrowseFilter
 import com.mehedee.myra.tv.ui.model.EpisodeItem
 import com.mehedee.myra.tv.ui.franchise.nextEntry
@@ -35,24 +51,41 @@ import com.mehedee.myra.tv.ui.model.TitleDetail
 import com.mehedee.myra.tv.ui.model.TitleKind
 import com.mehedee.myra.tv.ui.model.LanguageInfo
 import com.mehedee.myra.tv.ui.model.VersionInfo
-import com.mehedee.myra.tv.ui.model.pickMoods
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import com.mehedee.myra.tv.ui.model.TitleInsight
 import com.mehedee.myra.tv.core.recommend.Thumb
 import kotlinx.coroutines.flow.flatMapLatest
+import com.mehedee.myra.tv.core.recommend.TonightPlanner
+import com.mehedee.myra.tv.ui.model.TonightChoice
+import com.mehedee.myra.tv.ui.model.TonightFeed
+import com.mehedee.myra.tv.ui.model.about
+import com.mehedee.myra.tv.ui.model.feed
+import com.mehedee.myra.tv.ui.model.finishAfter
+import java.time.ZoneId
+import java.time.ZoneOffset
+import kotlin.random.Random
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
 /** In-memory sample data. Invented titles, bundled artwork, no network. */
-class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSource, TitleChoices, RatingWriter {
+class SampleLibrary(
+  private val withFranchises: Boolean = false,
+  /** The evening of the screenshots, 20:18 UTC. */
+  private val clock: () -> Long = { 1_761_077_880_000 },
+  private val zone: ZoneId = ZoneOffset.UTC,
+) : LibraryUiSource, TitleChoices, RatingWriter {
   private data class State(
     val watchlist: List<String>,
     val watched: Set<String>,
     val watchedEpisodes: Set<String>,
     val ratings: Map<String, Int> = emptyMap(),
-    val mood: String? = null,
+    val tonight: TonightChoice = TonightChoice(),
     val deferred: Set<String> = emptySet(),
     val hiddenFranchises: Set<String> = emptySet(),
     val followed: Set<String> = emptySet(),
@@ -76,12 +109,6 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
     "The Ferryman's Ledger", "Underpass", "Glasswing", "Old Quarter", "Signal Hill",
     "The Apiary", "Monday Kitchen", "Deep Field", "Lowland", "The Archivist", "Night Shift Radio",
   )
-  private val palette = listOf(
-    0xFF1E5F74 to 0xFF0B1F2A, 0xFF8A3B2E to 0xFF231012, 0xFF4B3F8F to 0xFF15122B,
-    0xFF2F6B4F to 0xFF0D2118, 0xFF9A6A1F to 0xFF2A1B08, 0xFF7A2F5C to 0xFF230E1C,
-    0xFF35557F to 0xFF101A2B, 0xFF6B6B2A to 0xFF1D1D0C, 0xFF1F7A7A to 0xFF0A2222,
-    0xFF8C4A62 to 0xFF261019, 0xFF44606B to 0xFF121B1F,
-  )
   private val genres = listOf("Drama", "Action", "Comedy", "Thriller", "Mystery", "Adventure", "Sci-Fi")
   private val synopses = listOf(
     "A harbour pilot finds a ledger that names every boat lost in forty years, including one that has not sailed yet.",
@@ -92,8 +119,6 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
     "A small kitchen fights to keep its licence while the city rebuilds the market around it.",
   )
 
-  private fun art(drawable: Int? = null) = Art(startColor = 0xFF154C56, endColor = 0xFF092332, drawable = drawable)
-
   private val catalogue: List<TitleCard> = movies.mapIndexed { i, name -> card(name, TitleKind.Movie, i) } +
     shows.mapIndexed { i, name -> card(name, TitleKind.Series, i + 3) }
   private val byId = catalogue.associateBy { it.id }
@@ -101,7 +126,7 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
   private val films = catalogue.filter { it.kind == TitleKind.Movie }
 
   private fun card(name: String, kind: TitleKind, i: Int): TitleCard {
-    val (a, b) = palette[i % palette.size]
+    fun art(drawable: Int? = null) = artOf(name, drawable = drawable)
     val series = kind == TitleKind.Series
     val year = when (name) {
       "Ember Tide" -> 2018
@@ -118,10 +143,11 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
       id = id,
       kind = kind,
       title = name,
-      poster = Art(startColor = a, endColor = b),
-      backdrop = Art(startColor = a, endColor = b),
+      poster = art(),
+      backdrop = art(),
       year = year,
       lengthLabel = if (series) "${1 + i % 3} seasons" else listOfNotNull("${minutes / 60} h", "${minutes % 60} min".takeIf { minutes % 60 > 0 }).joinToString(" "),
+      minutes = if (series) 44 else minutes,
       rating = listOf("PG", "PG-13", "TV-14", "R")[i % 4],
       quality = listOf("4K", "1080p", "1080p", "720p")[i % 4],
       synopsis = synopses[i % synopses.size],
@@ -135,7 +161,7 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
         backdrop = art(R.drawable.sample_ember), tile = art(R.drawable.sample_ember_tile),
       )
       "The Last Orbit" -> featured.copy(
-        lengthLabel = "2h 04m", genre = "Sci-Fi", score = "8.4",
+        lengthLabel = "2h 04m", minutes = 124, genre = "Sci-Fi", score = "8.4",
         synopsis = "One astronaut has a final chance to bring the lost crew of the Kepler home.",
         backdrop = art(R.drawable.sample_orbit), tile = art(R.drawable.sample_orbit_tile),
         poster = art(R.drawable.sample_orbit_poster),
@@ -146,7 +172,7 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
       )
       "Paper Lanterns" -> base.copy(languages = LanguageInfo(badge = "Dual audio", tag = "Dual audio"))
       "Monsoon Letters" -> featured.copy(
-        genre = "Romance", lengthLabel = "1h 38m", score = "8.1",
+        genre = "Romance", lengthLabel = "1h 38m", minutes = 98, score = "8.1",
         synopsis = "When a letter arrives twenty years late, two old friends retrace a rainy summer through Dhaka.",
         language = "Bangla", backdrop = art(R.drawable.sample_letters),
         tile = art(R.drawable.sample_letters_tile), poster = art(R.drawable.sample_letters_poster),
@@ -160,7 +186,7 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
         language = "Bangla", backdrop = art(R.drawable.sample_letters),
         poster = art(R.drawable.sample_letters_tile).copy(overlayTitle = true),
       )
-      "Winter Song", "Paper Boats" -> featured.copy(language = "Malayalam", poster = art(), backdrop = art())
+      "Winter Song", "Paper Boats" -> featured.copy(language = "Malayalam")
       "Seoul After Dark" -> featured.copy(
         language = "Korean", backdrop = art(R.drawable.sample_seoul),
         tile = art(R.drawable.sample_seoul_tile), poster = art(R.drawable.sample_seoul_poster),
@@ -169,6 +195,8 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
         language = "Japanese", backdrop = art(R.drawable.sample_temple),
         tile = art(R.drawable.sample_temple_tile), poster = art(R.drawable.sample_temple_poster),
       )
+      // One film that nothing gives a language.
+      "Thin Ice Society" -> base.copy(language = null)
       else -> base
     }
   }
@@ -206,16 +234,13 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
         card.language == "Japanese" -> HomeCategoryKind.ANIME
         card.kind == TitleKind.Series -> if (library == "Korean") HomeCategoryKind.KOREAN_SERIES else HomeCategoryKind.TV_SERIES
         library == "Hindi" -> HomeCategoryKind.HINDI_MOVIES
-        card.language != "English" -> HomeCategoryKind.OTHER_LANGUAGES
+        card.language != null && card.language != "English" -> HomeCategoryKind.OTHER_LANGUAGES
         else -> HomeCategoryKind.ENGLISH_MOVIES
       }
     )
     if (card.genre == "Documentary") add(HomeCategoryKind.DOCUMENTARIES)
     if (library == "Animation") add(HomeCategoryKind.KIDS_AND_FAMILY)
   }
-
-  private fun BrowseFilter.holds(card: TitleCard) =
-    (shelf == null || shelvesOf(card).any { it.id == shelf }) && (category == "All" || card.genre == category)
 
   override fun categories(kind: TitleKind) = flowOf(HomeCategoryKind.entries.mapNotNull { category ->
     catalogue.count { it.kind == kind && category in shelvesOf(it) }.takeIf { it > 0 }?.let { CategoryChip(category.id, category.displayName, it) }
@@ -276,12 +301,12 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
     // The order of the real Home: Tonight, the category tiles, suggestions and lists, then each category.
     val rows = listOf(
       HomeRow("upnext", "Continue Watching", RowStyle.Landscape, upNext.drop(1)),
-      HomeRow("moods", "Tonight's pick", RowStyle.Moods, moods = pickMoods.map { it.copy(selected = it.id == s.mood) }),
+      HomeRow("tonight", "Tonight", RowStyle.Tonight),
       HomeRow("browse", "Browse", RowStyle.Browse, categories = kinds.mapIndexed { i, kind ->
         val members = catalogue.filter { kind in shelvesOf(it) }
         val lead = members[i % members.size]
-        CategoryCard(kind.id, kind.displayName, kind.rule, members.size, lead.poster, lead.backdrop)
-      }),
+        CategoryCard(kind.id, kind.displayName, kind.about, members.size, lead.poster, lead.backdrop)
+      } + allTitlesTile(catalogue.size)),
       posters("recommended", "Recommended for You", recommended.drop(1)),
       posters("recent", "New on your servers", recommended),
       HomeRow("watchlist", "Watchlist", RowStyle.Poster, s.watchlist.map { s.decorate(byId.getValue(it)) }),
@@ -294,7 +319,7 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
     val hero = (upNext.firstOrNull() ?: s.decorate(recommended.first())).let {
       HeroItem(it, if (it.resume != null) "Continue watching" else "Tonight's pick")
     }
-    HomeFeed(hero, rows.filter { it.style == RowStyle.Moods || it.items.isNotEmpty() || it.categories.isNotEmpty() })
+    HomeFeed(hero, rows.filter { it.style == RowStyle.Tonight || it.items.isNotEmpty() || it.categories.isNotEmpty() })
   }
 
   override fun title(titleId: String): Flow<TitleDetail?> = state.map { s ->
@@ -320,7 +345,7 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
       followed = titleId in s.followed,
       qualities = if (isSeries) listOf("2160p", "1080p") else versionList(base).map { it.label.substringBefore(" ").replace("4K", "2160p") },
       savedQuality = s.qualities[titleId],
-      seriesBackdrop = if (base == series.first()) art(R.drawable.sample_ember_series) else null,
+      seriesBackdrop = if (base == series.first()) artOf(base.title, drawable = R.drawable.sample_ember_series) else null,
       moreLikeThis = if (orbit) listOf(films[2], series[1], series[0], series[2], films[1]).map { s.decorate(it) }
       else catalogue.filter { it.kind == base.kind && it.id != base.id }
         .let { list -> List(minOf(12, list.size)) { list[(i + 1 + it * 3) % list.size] } }
@@ -357,8 +382,8 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
         synopsis = if (missing) "" else if (n == 4) "Mira traces the signal to an old ferry route." else synopses[(n + season) % synopses.size],
         still = when {
           show != series.first() -> show.tile
-          n % 2 == 0 -> art(R.drawable.sample_crossing)
-          else -> art(R.drawable.sample_lightkeeper)
+          n % 2 == 0 -> artOf("Crossing", drawable = R.drawable.sample_crossing)
+          else -> artOf("Lightkeeper", drawable = R.drawable.sample_lightkeeper)
         },
         progress = if (resume?.versionId == id && id !in s.watchedEpisodes) resume.progress else 0f,
         watched = id in s.watchedEpisodes,
@@ -412,7 +437,30 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
   override suspend fun setQuality(titleId: String, quality: String?) =
     state.update { it.copy(qualities = if (quality == null) it.qualities - titleId else it.qualities + (titleId to quality)) }
 
-  override suspend fun selectMood(moodId: String?) = state.update { it.copy(mood = moodId) }
+  override suspend fun changeTonight(change: (TonightChoice) -> TonightChoice) =
+    state.update { it.copy(tonight = change(it.tonight)) }
+
+  override fun tonight(): Flow<TonightFeed?> {
+    val minutes = flow {
+      while (true) {
+        emit(clock())
+        delay(60_000 - clock() % 60_000)
+      }
+    }
+    return combine(state, minutes) { s, now ->
+      val wanted = s.tonight
+      fun free(card: TitleCard) = worldOf(card) == null && card.id !in s.watched && card.id !in s.deferred
+      val unfinished = inProgress.keys.map { s.decorate(byId.getValue(it)) }.firstOrNull { it.resume != null && free(it) }
+      val others = films.filter { free(it) && it.id != unfinished?.id && it.suits(wanted.mood) }
+        .let { list -> if (wanted.shuffle == 0L) list else list.shuffled(Random(wanted.shuffle)) }
+      val candidates = listOfNotNull(unfinished?.let { TonightPlanner.Candidate(it.id, it.resume!!.remainingMinutes, true) }) +
+        others.map { card ->
+          val resume = s.decorate(card).resume
+          TonightPlanner.Candidate(card.id, resume?.remainingMinutes ?: minutes(card), resume != null)
+        }
+      TonightPlanner.fit(candidates, now, wanted.finishAfter(now)).feed(wanted, zone, byId.mapValues { s.decorate(it.value) })
+    }.distinctUntilChanged()
+  }
 
   // Franchises: invented universes and series over the sample titles, for screenshots and demo mode.
 
@@ -427,10 +475,9 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
   private fun slice(from: Int, count: Int) = (from until from + count).map { Part(it) }
 
   private val franchiseSpecs: List<Spec> by lazy {
-    fun placeholder(i: Int) = palette[i % palette.size].let { (a, b) -> Art(startColor = a, endColor = b) }
     listOf(
       Spec(
-        "orbital", "Orbital Universe", FranchiseKind.UNIVERSE, "English", art(R.drawable.sample_orbit),
+        "orbital", "Orbital Universe", FranchiseKind.UNIVERSE, "English", artOf("Orbital Universe", drawable = R.drawable.sample_orbit),
         "One story told across eleven films. Start anywhere, or follow the order below.",
         story = listOf(4, 1, 2, 5, 3, 6, 8, 7, 9, 10, 11), watchedFirst = 3,
         parts = listOf(
@@ -438,13 +485,13 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
           Part(6), Part(name = "Star Wardens", year = 2014), Part(7), Part(8), Part(name = "Orbit Rising", year = 2027, upcoming = true),
         ),
       ),
-      Spec("harbour", "Harbour Cop Universe", FranchiseKind.UNIVERSE, "Hindi", placeholder(1), null, watchedFirst = 3, parts = slice(10, 7)),
-      Spec("night", "Night Market Universe", FranchiseKind.UNIVERSE, "Tamil", placeholder(2), null, watchedFirst = 1, parts = slice(17, 4)),
-      Spec("spy", "Spy Wing Universe", FranchiseKind.UNIVERSE, "Hindi", placeholder(3), null, parts = slice(21, 5)),
-      Spec("rudra", "Detective Rudra", FranchiseKind.SERIES, "Bangla", placeholder(4), null, watchedFirst = 2, parts = slice(26, 6)),
-      Spec("ghost", "Ghost Train", FranchiseKind.SERIES, "Korean", placeholder(5), null, watchedFirst = 2, parts = slice(32, 2)),
-      Spec("kingdom", "Kingdom of Ash", FranchiseKind.SERIES, "Telugu", placeholder(6), null, parts = slice(34, 3)),
-      Spec("madroad", "Mad Road", FranchiseKind.SERIES, "English", placeholder(7), null, watchedFirst = 1, parts = slice(37, 4)),
+      Spec("harbour", "Harbour Cop Universe", FranchiseKind.UNIVERSE, "Hindi", artOf("Harbour Cop Universe"), null, watchedFirst = 3, parts = slice(10, 7)),
+      Spec("night", "Night Market Universe", FranchiseKind.UNIVERSE, "Tamil", artOf("Night Market Universe"), null, watchedFirst = 1, parts = slice(17, 4)),
+      Spec("spy", "Spy Wing Universe", FranchiseKind.UNIVERSE, "Hindi", artOf("Spy Wing Universe"), null, parts = slice(21, 5)),
+      Spec("rudra", "Detective Rudra", FranchiseKind.SERIES, "Bangla", artOf("Detective Rudra"), null, watchedFirst = 2, parts = slice(26, 6)),
+      Spec("ghost", "Ghost Train", FranchiseKind.SERIES, "Korean", artOf("Ghost Train"), null, watchedFirst = 2, parts = slice(32, 2)),
+      Spec("kingdom", "Kingdom of Ash", FranchiseKind.SERIES, "Telugu", artOf("Kingdom of Ash"), null, parts = slice(34, 3)),
+      Spec("madroad", "Mad Road", FranchiseKind.SERIES, "English", artOf("Mad Road"), null, watchedFirst = 1, parts = slice(37, 4)),
     )
   }
 
@@ -522,18 +569,20 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
     else -> 92 + films.indexOf(card) * 13 % 58
   }
 
+  private fun TitleCard.suits(mood: String?) = when (mood) {
+    "cosy", "feelGood" -> genre in listOf("Romance", "Comedy", "Adventure")
+    "thrilling" -> genre in listOf("Thriller", "Adventure", "Action")
+    "funny" -> genre == "Comedy"
+    "mindBending" -> genre in listOf("Sci-Fi", "Mystery", "Thriller")
+    "short" -> minutes(this) <= 95
+    "background" -> genre in listOf("Comedy", "Documentary")
+    "learn" -> genre == "Documentary"
+    else -> true
+  }
+
   override fun pick(moodId: String?, excluded: Set<String>) = state.map { s ->
     val card = films.firstOrNull {
-      it.id !in excluded && it.id !in s.deferred && it.id !in s.watched && worldOf(it) == null && when (moodId) {
-        "cosy", "feelGood" -> it.genre in listOf("Romance", "Comedy", "Adventure")
-        "thrilling" -> it.genre in listOf("Thriller", "Adventure", "Action")
-        "funny" -> it.genre == "Comedy"
-        "mindBending" -> it.genre in listOf("Sci-Fi", "Mystery", "Thriller")
-        "short" -> minutes(it) <= 95
-        "background" -> it.genre in listOf("Comedy", "Documentary")
-        "learn" -> it.genre == "Documentary"
-        else -> true
-      }
+      it.id !in excluded && it.id !in s.deferred && it.id !in s.watched && worldOf(it) == null && it.suits(moodId)
     } ?: return@map null
     val reason = when {
       moodId == "cosy" && card.genre == "Romance" && card.id in s.watchlist -> "A cosy romance from your watchlist"
@@ -545,19 +594,23 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
 
   override suspend fun deferPick(titleId: String) = state.update { it.copy(deferred = it.deferred + titleId) }
 
-  private fun TitleCard.value(facet: Facet): String? = when (facet) {
-    Facet.Library -> library(this)
-    Facet.Genre -> genre
-    Facet.Language -> language
-    Facet.Year -> year?.toString()
-    Facet.Quality -> quality
-    Facet.Source -> if (quality == "720p") "Archive" else "Living room server"
+  private fun TitleCard.values(facet: Facet): List<String> = when (facet) {
+    Facet.Kind -> listOf(if (kind == TitleKind.Movie) MOVIES else SERIES)
+    Facet.Category -> shelvesOf(this).map { it.displayName }
+    Facet.Library -> listOf(library(this))
+    Facet.Genre -> listOfNotNull(genre)
+    Facet.Language -> listOf(language ?: "Language unknown")
+    Facet.Year -> year?.toString()?.let { listOf(decadeOf(it), it) }.orEmpty()
+    Facet.Quality -> listOfNotNull(quality)
+    Facet.Source -> listOf(if (quality == "720p") "Archive" else "Living room server")
+    Facet.Runtime -> listOfNotNull(minutes?.let { RuntimeRange.of(it).label })
+    Facet.Rating -> RatingStep.entries.filter { (score?.toDoubleOrNull() ?: 0.0) >= it.least }.map { it.label }
   }
 
   override fun worlds() = flowOf(WorldLanguage.entries.filter { language -> catalogue.any { worldOf(it) == language } })
 
   override fun facets(kind: TitleKind, world: WorldLanguage?) = flowOf(Facet.entries.associateWith { facet ->
-    catalogue.filter { if (world == null) it.kind == kind else worldOf(it) == world }.mapNotNull { it.value(facet) }.distinct().sorted().let { values ->
+    catalogue.filter { if (world == null) it.kind == kind else worldOf(it) == world }.flatMap { it.values(facet) }.distinct().sorted().let { values ->
       if (facet == Facet.Library) libraryNames.filter { it in values } else values
     }
   })
@@ -577,30 +630,79 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
   override suspend fun setThumb(titleId: String, thumb: Thumb?) =
     thumbs.update { if (thumb == null) it - titleId else it + (titleId to thumb) }
 
-  override fun browseCount(kind: TitleKind, filter: BrowseFilter): Flow<Int?> = state.map { s ->
-    catalogue.count { (if (filter.world == null) filter.allKinds || it.kind == kind else worldOf(it) == filter.world) &&
-      (!filter.unwatchedOnly || it.id !in s.watched) && filter.values.all { (facet, value) -> it.value(facet) in value } &&
-      filter.holds(it) }
+  /** The titles of a grid page, before the viewer narrows it. */
+  private fun State.page(kind: TitleKind, filter: BrowseFilter): List<TitleCard> = catalogue.filter { card ->
+    (if (filter.world == null) filter.allKinds || card.kind == kind else worldOf(card) == filter.world) &&
+      (!filter.withoutWorld || worldOf(card) == null) &&
+      (filter.shelf == null || shelvesOf(card).any { it.id == filter.shelf }) &&
+      (!filter.suggested || card.id !in watched && card.id !in deferred) && filter.rule.let { rule ->
+        (rule.genre == null || card.genre == rule.genre) && (rule.library == null || library(card) == rule.library) &&
+          (rule.maxMinutes == null || (card.minutes ?: Int.MAX_VALUE) <= rule.maxMinutes) &&
+          (rule.minRating == null || (card.score?.toDoubleOrNull() ?: 0.0) >= rule.minRating)
+      }
+  }
+
+  private fun State.tally(kind: TitleKind, filter: BrowseFilter) = FacetTally<TitleCard, Facet>(
+    Facet.entries, { card, facet -> filter.values[facet]?.let { chosen -> card.values(facet).any(chosen::contains) } != false },
+    { card, facet -> card.values(facet) },
+  ).also { tally -> page(kind, filter).filter { !filter.unwatchedOnly || it.id !in watched }.forEach(tally::add) }
+
+  override fun browseCount(kind: TitleKind, filter: BrowseFilter): Flow<Int?> = state.map { it.tally(kind, filter).passed.size }
+
+  override fun browseOptions(kind: TitleKind, filter: BrowseFilter): Flow<BrowseOptions?> = state.map { s ->
+    val tally = s.tally(kind, filter)
+    BrowseOptions(tally.passed.size, s.page(kind, filter).size, Facet.entries.associateWith { facet ->
+      val found = tally.byCount(facet).map { FacetValue(it.value, it.count) }
+      val order = when (facet) {
+        Facet.Year -> found.sortedWith(compareBy(newestYearFirst) { it.label })
+        Facet.Quality -> found.sortedBy { listOf("4K", "1080p", "720p").indexOf(it.label) }
+        Facet.Kind, Facet.Rating -> found.sortedBy { it.label }
+        Facet.Runtime -> found.sortedBy { value -> RuntimeRange.entries.indexOfFirst { it.label == value.label } }
+        else -> found
+      }
+      order + filter.values[facet].orEmpty().filter { value -> found.none { it.label == value } }.map { FacetValue(it, 0) }
+    })
+  }
+
+  /** The page as the real library ranks it: a hero that can change, and rows with each title once. */
+  override fun discover(kind: TitleKind): Flow<KindFeed> = state.map { s ->
+    val reasons = listOf(
+      "Because you watched Orbit of Small Things", "You often watch science fiction", "Rated 8.1 on TMDB", "New in your library",
+    )
+    val own = catalogue.filter { it.kind == kind }
+    val pool = own.filter { worldOf(it) == null && it.id !in s.watched && it.id !in s.deferred }
+      .sortedByDescending { it.backdrop.drawable != null }
+      .mapIndexed { i, card -> s.decorate(card).copy(match = 95 - i % 40, reason = reasons[i % reasons.size]) }
+    val picks = pool.filter { it.resume == null }
+    val left = pool.filter { it.id != picks.firstOrNull()?.id }.toMutableList()
+    fun row(id: String, title: String, length: Int = 9, holds: (TitleCard) -> Boolean = { true }): HomeRow? {
+      val found = left.filter(holds).take(length).takeIf { it.size >= KindDiscovery.MINIMUM } ?: return null
+      left.removeAll(found)
+      return HomeRow(id, title, RowStyle.Poster, found, seeAll = seeAll(kind, id, title))
+    }
+    val rows = listOfNotNull(
+      row(KindDiscovery.TOP_PICKS, "Top picks for you"),
+      row("${KindDiscovery.BECAUSE}${films[9].id}", "Because you watched ${films[9].title}", 7),
+      row(KindDiscovery.NEW, "New on your servers", 7),
+      if (kind == TitleKind.Movie) row(KindDiscovery.SHORT, "Short, under 100 min", 6) { (it.minutes ?: 0) < 100 } else null,
+    )
+    val genres = own.groupBy { it.genre }.entries.filter { it.key != null }.sortedByDescending { it.value.size }
+      .map { (genre, cards) -> Triple(genre!!, cards.size, cards.firstOrNull { it.poster.drawable != null } ?: cards.first()) }
+    KindFeed(picks, withTiles(rows, genreTiles(kind, own.size, genres)))
   }
 
   @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
   override fun browse(kind: TitleKind, filter: BrowseFilter) = state.flatMapLatest { s ->
+    val results = s.tally(kind, filter).passed
     Pager(PagingConfig(pageSize = 12, initialLoadSize = 18, enablePlaceholders = false, maxSize = 48)) {
       object : PagingSource<Int, TitleCard>() {
         override fun getRefreshKey(state: PagingState<Int, TitleCard>) = state.anchorPosition
         override suspend fun load(params: LoadParams<Int>): LoadResult<Int, TitleCard> {
           val offset = params.key ?: 0
           val start = if (params is LoadParams.Prepend) (offset - params.loadSize).coerceAtLeast(0) else offset
-          val count = if (params is LoadParams.Prepend) offset - start else params.loadSize
-          val results = catalogue.asSequence().filter { card ->
-            (if (filter.world == null) filter.allKinds || card.kind == kind else worldOf(card) == filter.world) && (!filter.unwatchedOnly || card.id !in s.watched) &&
-              filter.values.all { (facet, value) -> card.value(facet) in value } &&
-              filter.holds(card)
-          }.drop(start).take(count + 1).map { s.decorate(it) }.toList()
+          val end = if (params is LoadParams.Prepend) offset else (start + params.loadSize).coerceAtMost(results.size)
           return LoadResult.Page(
-            results.take(count),
-            start.takeIf { it > 0 },
-            (start + count).takeIf { results.size > count },
+            results.subList(start, end).map { s.decorate(it) }, start.takeIf { it > 0 }, end.takeIf { it < results.size },
           )
         }
       }

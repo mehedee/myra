@@ -33,7 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
-import com.mehedee.myra.tv.ui.model.Art
+import com.mehedee.myra.tv.ui.model.artOf
 import com.mehedee.myra.tv.ui.model.FranchiseStatus
 import com.mehedee.myra.tv.ui.model.FranchiseCard
 import com.mehedee.myra.tv.ui.model.FranchiseEntry
@@ -46,19 +46,16 @@ val FranchiseTileSize = DpSize(188.dp, 106.dp)
 val EntryTileSize = DpSize(150.dp, 84.dp)
 val EntryTileSmall = DpSize(160.dp, 82.dp)
 
-private val shade = Brush.verticalGradient(.56f to Color.Transparent, 1f to Color(0xD0020711))
-private val kindFill = Color(0xE6193857)
-private val missingText = Color(0xFF6F7886)
-private val missingFill = Color(0xFF171D26)
-private val overlay = Color(0xE00B0E14)
+private val shade = Brush.verticalGradient(.56f to Color.Transparent, 1f to Color(0xD0000000))
+private val missingText = MyraColors.text3
 
 /** All of the franchise's titles on the servers were watched. */
 val FranchiseCard.complete: Boolean get() = onServer > 0 && watched >= onServer
 val FranchiseCard.notStarted: Boolean get() = watched == 0
 val FranchiseCard.fraction: Float get() = if (onServer <= 0) 0f else (watched.toFloat() / onServer).coerceIn(0f, 1f)
 
-/** "UNIVERSE" or "SERIES". */
-val FranchiseKind.tag: String get() = if (this == FranchiseKind.UNIVERSE) "UNIVERSE" else "SERIES"
+/** "Universe" or "Series". */
+val FranchiseKind.tag: String get() = if (this == FranchiseKind.UNIVERSE) "Universe" else "Series"
 
 fun films(count: Int) = if (count == 1) "1 film" else "$count films"
 
@@ -89,23 +86,11 @@ fun FranchiseTile(
     ) {
       CardArt(card.art, size, Modifier.fillMaxSize())
       Box(Modifier.fillMaxSize().background(shade))
-      card.languageLabel?.let { Tag(it, Modifier.align(Alignment.TopStart).padding(6.dp), fill = overlay, weight = FontWeight.SemiBold, size = 12) }
-      Row(
-        Modifier.align(Alignment.TopEnd).padding(6.dp).clip(MyraShapes.badge).background(overlay).padding(horizontal = 6.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
-      ) {
-        Icon(MyraIcons.movie, null, Modifier.size(11.dp))
-        Text(films(card.total), style = MyraType.caption.copy(fontWeight = FontWeight.SemiBold, lineHeight = 14.sp), maxLines = 1)
-      }
-      Tag(
-        card.kind.tag, Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = 16.dp),
-        fill = kindFill, color = Color(0xFFBAE0FF), size = 10, spacing = 1,
-      )
-      if (card.complete) WatchedBadge(Modifier.align(Alignment.TopEnd).padding(top = 30.dp, end = 6.dp))
+      if (card.complete) WatchedBadge(Modifier.align(Alignment.TopEnd).padding(6.dp))
       if (!card.notStarted && !card.complete) {
         ProgressBar(
           card.fraction, Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp, vertical = 7.dp).fillMaxWidth(),
-          track = Color(0x61FFFFFF),
+          track = Color.White.copy(alpha = .38f),
         )
       }
     }
@@ -115,7 +100,7 @@ fun FranchiseTile(
     )
     Text(
       card.caption(), Modifier.padding(top = 2.dp), style = MyraType.caption,
-      color = if (focused) Color(0xFFEBEFF5) else MyraColors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis,
+      color = if (focused) MyraColors.text else MyraColors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
   }
 }
@@ -144,14 +129,11 @@ private fun Tag(
   modifier: Modifier = Modifier,
   fill: Color,
   color: Color = Color.Unspecified,
-  weight: FontWeight = FontWeight.Bold,
-  size: Int = 11,
-  spacing: Int = 0,
 ) {
   Text(
     text, modifier.clip(MyraShapes.badge).background(fill).padding(horizontal = 6.dp, vertical = 2.dp),
     color = color,
-    style = MyraType.caption.copy(fontSize = size.sp, fontWeight = weight, lineHeight = (size + 3).sp, letterSpacing = spacing.sp),
+    style = MyraType.caption.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, lineHeight = 15.sp),
     maxLines = 1, overflow = TextOverflow.Clip,
   )
 }
@@ -172,7 +154,7 @@ fun FranchiseEntry.caption(next: Boolean): String = listOfNotNull(
 val FranchiseEntry.greyed: Boolean get() = status == FranchiseStatus.NOT_ON_SERVERS || status == FranchiseStatus.UPCOMING
 
 /**
- * One film or series of a franchise: its number, a tick when watched, a bar when part-way, and a NEXT
+ * One film or series of a franchise: its number, a tick when watched, a bar when part-way, and a "Next"
  * tag. A film that is not on the servers, or not out yet, is grey with a lock.
  */
 @Composable
@@ -198,7 +180,7 @@ fun EntryTile(
     ) {
       if (greyed) {
         Box(
-          Modifier.fillMaxSize().background(missingFill).drawBehind {
+          Modifier.fillMaxSize().background(MyraColors.menu).drawBehind {
             val width = 1.5.dp.toPx()
             drawRoundRect(
               Color(0x30FFFFFF), topLeft = androidx.compose.ui.geometry.Offset(width / 2, width / 2),
@@ -210,27 +192,27 @@ fun EntryTile(
           contentAlignment = Alignment.Center,
         ) { Icon(MyraIcons.lock, null, Modifier.size(22.dp), tint = missingText) }
       } else {
-        val art = entry.card?.tile ?: entry.card?.backdrop ?: Art(startColor = 0xFF1E5F74, endColor = 0xFF0B1F2A)
+        val art = entry.card?.tile ?: entry.card?.backdrop ?: artOf(entry.title)
         CardArt(art, size, Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(shade))
       }
       Text(
         number.toString(),
-        Modifier.align(Alignment.TopStart).padding(6.dp).clip(MyraShapes.pill).background(overlay)
+        Modifier.align(Alignment.TopStart).padding(6.dp).clip(MyraShapes.pill).background(MyraColors.overlay)
           .size(width = if (number > 9) 26.dp else 20.dp, height = 20.dp),
         style = MyraType.caption.copy(fontWeight = FontWeight.Bold, lineHeight = 20.sp), textAlign = TextAlign.Center, maxLines = 1,
       )
       if (entry.status == FranchiseStatus.WATCHED) WatchedBadge(Modifier.align(Alignment.TopEnd).padding(6.dp))
       if (entry.isSeries) {
-        Tag("SERIES", Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 16.dp), fill = kindFill, color = Color(0xFFBAE0FF), size = 10, spacing = 1)
+        Tag("Series", Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 16.dp), fill = MyraColors.overlay)
       }
       if (next) {
-        Tag("NEXT", Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = 8.dp), fill = MyraColors.accent, color = Color.White, spacing = 1)
+        Tag("Next", Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = 8.dp), fill = MyraColors.accent, color = MyraColors.ink)
       }
       entry.progress?.takeIf { entry.status == FranchiseStatus.IN_PROGRESS || (entry.isSeries && it > 0f && it < 1f) }?.let {
         ProgressBar(
           it, Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp, vertical = 7.dp).fillMaxWidth(),
-          track = Color(0x61FFFFFF),
+          track = Color.White.copy(alpha = .38f),
         )
       }
     }
@@ -245,7 +227,7 @@ fun EntryTile(
     )
     Text(
       caption, Modifier.padding(top = 2.dp), style = MyraType.caption,
-      color = if (greyed) missingText else if (focused) Color(0xFFEBEFF5) else MyraColors.text3,
+      color = if (greyed) missingText else if (focused) MyraColors.text else MyraColors.text3,
       maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
   }

@@ -3,7 +3,6 @@ package com.mehedee.myra.tv.core.home
 import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.HomeCategoryPreferences
 import com.mehedee.myra.tv.core.Kind
-import com.mehedee.myra.tv.core.NaturalOrder
 import com.mehedee.myra.tv.core.Title
 import com.mehedee.myra.tv.core.trimSpaces
 
@@ -161,7 +160,7 @@ class HomeCatalogueIndex(source: Iterable<TitleRecord>) {
   val categories: List<HomeCategory> get() = browseCategories.filter { it.count >= HomeCategoryRules.MINIMUM_TITLE_COUNT }
 
   /** Filter option lists over the whole catalogue. */
-  val options: LibraryFilterOptions by lazy { options(null) }
+  val options: LibraryFilterOptions by lazy { options(tally(EntertainmentPersonalData(), HomeFilter())) }
 
   private val movieOrder: List<Int> by lazy {
     byScore { it.kind == Kind.MOVIE && it.voteCount >= 20 }
@@ -182,92 +181,67 @@ class HomeCatalogueIndex(source: Iterable<TitleRecord>) {
     return records.indices.filter { include(records[it]) }.sortedByDescending { scores[it] }
   }
 
-  /** Counts over the records [include] accepts: most titles first; years newest first. */
-  private fun options(include: BooleanArray?): LibraryFilterOptions {
-    val genres = HashMap<String, Int>()
-    val languages = HashMap<String, Int>()
-    val years = HashMap<String, Int>()
-    val qualities = HashMap<String, Int>()
-    val sources = HashMap<String, Int>()
-    fun MutableMap<String, Int>.add(value: String) { merge(value, 1, Int::plus) }
-    records.forEachIndexed { offset, record ->
-      if (include != null && !include[offset]) return@forEachIndexed
-      val traits = record.traits
-      for (value in traits.genres) genres.add(value)
-      // The empty value stands for "Language unknown", so those titles stay reachable.
-      languages.add(traits.language.orEmpty())
-      traits.years.firstOrNull()?.let { years.add(it) }
-      for (value in traits.qualities) qualities.add(value)
-      for (value in traits.sources) sources.add(value)
-    }
-    fun list(counts: Map<String, Int>) =
-      counts.map { FilterOption(it.key, it.value) }
-        .sortedWith(compareByDescending<FilterOption> { it.count }.thenBy(NaturalOrder) { it.value })
-    return LibraryFilterOptions(
-      genres = list(genres),
-      languages = list(languages),
-      years = years.map { FilterOption(it.key, it.value) }.sortedByDescending { it.value },
-      qualities = resolutionOrder.mapNotNull { name -> qualities[name]?.let { FilterOption(name, it) } },
-      sources = list(sources),
-    )
-  }
-
-  /** Which records pass; [ignoring] leaves one facet out, for that facet's own counts. */
-  private fun passes(
-    personal: EntertainmentPersonalData,
-    filter: HomeFilter,
-    ignoring: LibraryFacet? = null,
-  ): BooleanArray {
+  /** Filters the catalogue and counts every facet in one walk. */
+  private fun tally(personal: EntertainmentPersonalData, filter: HomeFilter): FacetTally<TitleRecord, LibraryFacet> {
     val query = TitleFacetDerivation.fold(filter.query.trimSpaces())
     val selection = filter.selection
-    val result = BooleanArray(records.size) { true }
-    if (query.isEmpty() && !selection.isActive) return result
-    records.forEachIndexed { offset, record ->
-      val traits = record.traits
-      fun allows(facet: LibraryFacet, selected: Set<String>, values: List<String>) =
-        ignoring == facet || selected.isEmpty() || values.any { it in selected }
-      result[offset] =
-        (query.isEmpty() || traits.searchText.contains(query)) &&
-          when (selection.kind) {
-            LibraryKind.ALL -> true
-            LibraryKind.MOVIES -> record.kind == Kind.MOVIE
-            LibraryKind.SERIES -> record.kind == Kind.SERIES
-          } &&
-          !(selection.hideWatched && record.id in personal.watched) &&
-          allows(LibraryFacet.GENRE, selection.genres, traits.genres) &&
-          (ignoring == LibraryFacet.LANGUAGE || selection.languages.isEmpty() ||
-            traits.language.orEmpty() in selection.languages) &&
-          allows(LibraryFacet.YEAR, selection.years, traits.years) &&
-          allows(LibraryFacet.QUALITY, selection.qualities, traits.qualities) &&
-          allows(LibraryFacet.SOURCE, selection.sources, traits.sources)
+    val tally = FacetTally<TitleRecord, LibraryFacet>(
+      LibraryFacet.entries,
+      passes = { record, facet ->
+        val chosen = selection.values(facet)
+        chosen.isEmpty() || when (facet) {
+          LibraryFacet.GENRE -> record.traits.genres.any { it in chosen }
+          LibraryFacet.LANGUAGE -> record.traits.language.orEmpty() in chosen
+          LibraryFacet.YEAR -> record.traits.years.any { it in chosen }
+          LibraryFacet.QUALITY -> record.traits.qualities.any { it in chosen }
+          LibraryFacet.SOURCE -> record.traits.sources.any { it in chosen }
+        }
+      },
+      values = { record, facet ->
+        when (facet) {
+          LibraryFacet.GENRE -> record.traits.genres
+          // The empty value stands for "Language unknown", so those titles stay reachable.
+          LibraryFacet.LANGUAGE -> listOf(record.traits.language.orEmpty())
+          LibraryFacet.YEAR -> record.traits.years.take(1)
+          LibraryFacet.QUALITY -> record.traits.qualities
+          LibraryFacet.SOURCE -> record.traits.sources
+        }
+      },
+    )
+    for (record in records) {
+      if (query.isNotEmpty() && !record.traits.searchText.contains(query)) continue
+      if (selection.kind == LibraryKind.MOVIES && record.kind != Kind.MOVIE) continue
+      if (selection.kind == LibraryKind.SERIES && record.kind != Kind.SERIES) continue
+      if (selection.hideWatched && record.id in personal.watched) continue
+      tally.add(record)
     }
-    return result
+    return tally
   }
+
+  /** Most titles first; years newest first and qualities best first. */
+  private fun options(tally: FacetTally<TitleRecord, LibraryFacet>) = LibraryFilterOptions(
+    genres = tally.byCount(LibraryFacet.GENRE),
+    languages = tally.byCount(LibraryFacet.LANGUAGE),
+    years = tally.options(LibraryFacet.YEAR).sortedByDescending { it.value },
+    qualities = tally.counts(LibraryFacet.QUALITY).let { found ->
+      resolutionOrder.mapNotNull { name -> found[name]?.let { FilterOption(name, it) } }
+    },
+    sources = tally.byCount(LibraryFacet.SOURCE),
+  )
 
   /** The records that pass [filter], in catalogue order. */
-  fun filtered(personal: EntertainmentPersonalData, filter: HomeFilter): List<TitleRecord> {
-    if (filter.isEmpty) return records
-    val pass = passes(personal, filter)
-    return records.filterIndexed { i, _ -> pass[i] }
-  }
+  fun filtered(personal: EntertainmentPersonalData, filter: HomeFilter): List<TitleRecord> =
+    if (filter.isEmpty) records else tally(personal, filter).passed
 
   /** With a selection, each list counts what the other active facets leave visible. */
-  fun facetOptions(personal: EntertainmentPersonalData, filter: HomeFilter): LibraryFilterOptions {
-    if (filter.isEmpty) return options
-    fun counted(facet: LibraryFacet) = options(passes(personal, filter, ignoring = facet))
-    return LibraryFilterOptions(
-      genres = counted(LibraryFacet.GENRE).genres,
-      languages = counted(LibraryFacet.LANGUAGE).languages,
-      years = counted(LibraryFacet.YEAR).years,
-      qualities = counted(LibraryFacet.QUALITY).qualities,
-      sources = counted(LibraryFacet.SOURCE).sources,
-    )
-  }
+  fun facetOptions(personal: EntertainmentPersonalData, filter: HomeFilter): LibraryFilterOptions =
+    if (filter.isEmpty) options else options(tally(personal, filter))
 
   fun project(personal: EntertainmentPersonalData, filter: HomeFilter = HomeFilter()): HomeProjection {
-    val pass = passes(personal, filter)
+    val filtered = filtered(personal, filter)
+    val pass = BooleanArray(records.size)
+    for (record in filtered) pass[indexById.getValue(record.id)] = true
     fun ids(order: List<Int>) = order.mapNotNull { if (pass[it]) records[it].id else null }
-    val filtered = records.indices.filter { pass[it] }.map { records[it] }
     val preferences = personal.homeCategories ?: HomeCategoryPreferences()
     val shelves = ArrayList<HomeShelf>()
     val browse = ArrayList<HomeBrowseTile>()

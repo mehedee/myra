@@ -44,54 +44,62 @@ class DiscoveryUiTest : TvTest() {
     settle()
   }
 
-  @Test fun heroShowsItsDetailsAndTakesAThumb() {
-    launch()
-    rule.onNodeWithText("95% match").assertExists()
-    rule.onNodeWithText("Some journeys only go one way.").assertExists()
-    shot("discovery_hero")
-    press(Key.DirectionRight, 3)
-    assertFocused("thumb:up")
+  /** Thumbs, trailer, Watchlist and "Not tonight" are one press away, under More. */
+  @Test fun theHeroHasThreeButtonsAndMoreHoldsTheRest() {
+    val source = Finished()
+    launch(source)
+    press(Key.DirectionRight)
+    assertFocused("hero:details")
+    press(Key.DirectionRight)
+    assertFocused("hero:more")
+    press(Key.DirectionRight)
+    assertFocused("hero:more")
     press(Key.DirectionCenter)
-    rule.onNodeWithContentDescription("Thumbs up, selected").assertExists()
+    listOf("Add to Watchlist", "Not tonight", "Trailer").forEach { rule.onNodeWithText(it).assertExists() }
+    choose("Thumbs up")
+    assertEquals(Thumb.UP, source.thumbs.single().second)
+    assertFocused("hero:more")
   }
 
   @Test fun aCardThatKeepsFocusShowsItsDetails() {
     launch()
-    press(Key.DirectionDown, 7)
+    press(Key.DirectionDown, 8)
     advance(1_000)
-    rule.onAllNodesWithTag("facts").assertCountEquals(2)
+    rule.onAllNodesWithTag("facts").assertCountEquals(1)
+    rule.onNodeWithText("95% match").assertExists()
     shot("discovery_focused_info")
   }
 
-  @Test fun titlePageHasThumbs() {
+  @Test fun titlePageRatesInOneButton() {
     launch()
-    press(Key.DirectionDown, 7)
+    press(Key.DirectionDown, 8)
     press(Key.DirectionCenter)
     rule.onNodeWithText("Directed by Ana Rahman").assertExists()
-    rule.onNodeWithTag("thumb:love").assertExists()
+    rule.onNodeWithTag("btn:rate").assertExists()
+    rule.onNodeWithTag("thumb:love").assertDoesNotExist()
     shot("discovery_title")
   }
 
-  @Test fun seriesPageHasTrailerThumbsAndMoreLikeThis() {
+  @Test fun seriesPageKeepsItsControlsBelowTheText() {
     launch()
-    press(Key.DirectionRight, 5)
+    press(Key.DirectionRight)
     press(Key.DirectionCenter)
-    rule.onNodeWithTag("btn:trailer").assertExists()
-    rule.onNodeWithTag("thumb:up").assertExists()
     rule.onNodeWithTag("series:about").assertExists()
     rule.onNodeWithTag("series:match").assertExists()
-    rule.onNodeWithText("44 min episodes  \u00b7  Created by Ana Rahman").assertExists()
-    rule.onNodeWithTag("rating").assertExists()
+    rule.onNodeWithText("44 min episodes · Created by Ana Rahman").assertExists()
     val about = rule.onNodeWithTag("series:about").getUnclippedBoundsInRoot()
-    val thumbs = rule.onNodeWithTag("thumb:up").getUnclippedBoundsInRoot()
-    assertTrue("about ends at ${about.bottom}, thumbs start at ${thumbs.top}", about.bottom <= thumbs.top)
+    val buttons = rule.onNodeWithTag("btn:follow").getUnclippedBoundsInRoot()
+    assertTrue("about ends at ${about.bottom}, the buttons start at ${buttons.top}", about.bottom <= buttons.top)
+    // The trailer and the thumbs are under More.
+    rule.onNodeWithTag("thumb:up").assertDoesNotExist()
+    rule.onNodeWithTag("btn:more").assertExists()
     shot("discovery_series")
   }
 
   @Test fun seeAllOpensTheRowsTitlesWithItsFilters() {
     val request = BrowseRequest(
       "Drama for You", null,
-      BrowseFilter(values = mapOf(Facet.Genre to setOf("Drama")), sort = BrowseSort.RECOMMENDED, allKinds = true),
+      BrowseFilter(rule = PageRule(genre = "Drama"), sort = BrowseSort.RECOMMENDED, allKinds = true),
     )
     val source = object : LibraryUiSource by sample {
       override fun home() = sample.home().map { feed ->
@@ -102,14 +110,12 @@ class DiscoveryUiTest : TvTest() {
     press(Key.DirectionRight)
     assertFocused("r:all")
     press(Key.DirectionCenter)
-    rule.onNodeWithText("Sort: Recommended").assertExists()
-    rule.onNodeWithTag("clear").assertExists()
+    // The genre is what the page is about: nothing is on, and nothing can take it off.
+    rule.onNodeWithText("Filter and sort").assertExists()
     shot("discovery_browse_see_all")
-    press(Key.DirectionUp, 8)
-    press(Key.DirectionRight, 8)
-    assertFocused("filters")
+    press(Key.DirectionUp)
     press(Key.DirectionCenter)
-    shot("discovery_browse_filters")
+    rule.onNodeWithContentDescription("Sort, Recommended").assertExists()
   }
 
   private val onCard = hasTestTag("thumb:up") and hasAnyAncestor(hasTestTag("postplay"))
@@ -133,10 +139,10 @@ class DiscoveryUiTest : TvTest() {
   @Test fun postPlayLeavesByItselfAndLeavesFocusAlone() {
     launch(Finished(), Player())
     press(Key.DirectionRight)
-    assertFocused("hero:trailer")
+    assertFocused("hero:details")
     advance(POST_PLAY_MILLIS)
     rule.onNodeWithTag("postplay").assertDoesNotExist()
-    assertFocused("hero:trailer")
+    assertFocused("hero:details")
   }
 
   @Test fun postPlayStaysWhileTheViewerIsOnIt() {

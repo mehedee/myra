@@ -13,6 +13,7 @@ import com.mehedee.myra.tv.ui.model.FranchiseKind
 import com.mehedee.myra.tv.ui.model.FranchiseLink
 import com.mehedee.myra.tv.ui.model.FranchiseStatus
 import com.mehedee.myra.tv.ui.model.TitleCard
+import com.mehedee.myra.tv.ui.model.artOf
 
 /** The personal setting that holds the hidden franchise ids, joined by commas. */
 internal const val HIDDEN_FRANCHISES = "franchises.hidden"
@@ -22,11 +23,9 @@ internal fun parseHidden(text: String?): Set<String> =
 
 internal fun hiddenText(ids: Set<String>): String? = ids.sorted().joinToString(",").ifEmpty { null }
 
-/** The wide art of a franchise: the backdrop, else the poster, blurred. A franchise without both gets a palette. */
+/** The wide art of a franchise: the backdrop, else the poster. A franchise without both gets a generated cover. */
 internal fun franchiseArt(franchise: Franchise): Art {
-  val backdrop = TmdbArt.url("w1280", franchise.backdropPath)
-  if (backdrop != null) return art(franchise.id, backdrop)
-  return art(franchise.id, TmdbArt.url("w342", franchise.posterPath)).let { if (it.url != null) it.copy(blurred = true) else it }
+  return artOf(franchise.name, TmdbArt.url("w1280", franchise.backdropPath) ?: TmdbArt.url("w342", franchise.posterPath))
 }
 
 private fun Franchise.kind() = if (universe) FranchiseKind.UNIVERSE else FranchiseKind.SERIES

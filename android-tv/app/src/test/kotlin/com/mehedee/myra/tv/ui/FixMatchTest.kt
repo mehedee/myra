@@ -56,11 +56,13 @@ class FixMatchTest : TvTest() {
 
   private fun openForm(fixer: Fixer) {
     launch(fixer)
-    press(Key.DirectionDown, 7)
+    press(Key.DirectionDown, 8)
     press(Key.DirectionCenter)
     assertFocused("btn:play")
-    rule.onNodeWithTag("btn:fix").requestFocusAndSettle()
+    press(Key.DirectionDown)
+    press(Key.DirectionRight, 2)
     press(Key.DirectionCenter)
+    choose("Fix match")
     assertFocused("fix:name")
   }
 
@@ -89,7 +91,7 @@ class FixMatchTest : TvTest() {
     rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
     settle()
     rule.onNodeWithTag("fix").assertDoesNotExist()
-    assertFocused("btn:fix")
+    assertFocused("btn:more")
   }
 
   @Test
@@ -140,7 +142,7 @@ class FixMatchTest : TvTest() {
   @Test
   fun theSeriesPageReachesTheFormWithTheRemote() {
     launch(Fixer())
-    press(Key.DirectionRight, 5)
+    press(Key.DirectionRight)
     press(Key.DirectionCenter)
     // Up from the episodes reaches the season tabs, and Up again the button.
     press(Key.DirectionUp, 5)
@@ -148,10 +150,7 @@ class FixMatchTest : TvTest() {
     press(Key.DirectionUp)
     assertFocused("btn:more")
     press(Key.DirectionCenter)
-    // Note, quality, then Fix match.
-    press(Key.DirectionDown, 2)
-    shot("series_fix_match")
-    press(Key.DirectionCenter)
+    choose("Fix match")
     assertFocused("fix:name")
   }
 

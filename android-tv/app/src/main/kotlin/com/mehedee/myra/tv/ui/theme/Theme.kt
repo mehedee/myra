@@ -4,6 +4,7 @@ import android.provider.Settings
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -17,70 +18,77 @@ import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Typography
 import androidx.tv.material3.darkColorScheme
+import com.mehedee.myra.tv.player.ui.MyraFonts
 
+/** The Mac app's palette. Accent marks what is selected and how far along; focus is always a white ring. */
 object MyraColors {
-  val bg = Color(0xFF0B0E14)
-  val surface = Color(0xFF171D26)
-  val menu = Color(0xFF161D27)
-  val surfaceRaised = Color(0xFF252D39)
-  val mood = Color(0xFF202836)
-  val season = Color(0xFF202733)
-  val episodeFocus = Color(0xFF222F40)
-  val text = Color(0xFFF6F8FB)
-  val body = Color(0xFFEBEFF5)
-  val metadata = Color(0xFFEDF1F6)
-  val action = Color(0xFFF4F6FC)
-  val text2 = Color(0xFFCDD6E2)
-  val text3 = Color(0xFFBEC8D6)
-  val missing = Color(0xFFB3BDCC)
-  val line = Color(0x14FFFFFF)
-  val track = Color(0x38FFFFFF)
-  val accent = Color(0xFF309AFF)
-  val seasonProgress = Color(0xFF53ABFF)
-  val section = Color(0xFF92CBFF)
-  val selected = Color(0xFF193857)
-  val selectedText = Color(0xFFBAE0FF)
-  val currentSeason = Color(0xFFA5D5FF)
-  val currentIcon = Color(0xFF7CC4FF)
-  val tick = Color(0xFF409CFF)
+  val bg = Color(0xFF121314)
+  val menu = Color(0xFF191A1C)
+  val text = Color(0xFFF4F4F3)
+  val text2 = Color(0xFFACADB0)
+  val text3 = Color(0xFF8B8C91)
+  /** Fills over the background or a plane. */
+  val surface = Color.White.copy(alpha = .06f)
+  val surfaceRaised = Color.White.copy(alpha = .11f)
+  val line = Color.White.copy(alpha = .08f)
+  val track = Color.White.copy(alpha = .28f)
+  val accent = Color(0xFF8B7CFF)
+  val selected = accent.copy(alpha = .30f)
   val focusRing = Color.White
-  val focusFill = Color(0xFFF8FBFF)
-  val ink = Color(0xFF0A1421)
+  val focusFill = Color.White
+  val ink = bg
+  /** Under a label on a picture. */
+  val overlay = Color(0xE0121314)
+  /** Behind a panel. */
+  val veil = Color(0x99000000)
   val gold = Color(0xFFFFCE72)
   val success = Color(0xFF30D158)
   val warning = Color(0xFFFFD60A)
   val danger = Color(0xFFFF453A)
 }
 
-object MyraType {
-  private fun style(size: Number, weight: FontWeight, line: Number, tracking: Number = 0) =
-    TextStyle(
-      fontFamily = FontFamily.SansSerif, fontSize = size.toFloat().sp, fontWeight = weight,
-      lineHeight = line.toFloat().sp, letterSpacing = tracking.toFloat().sp,
-    )
+/** The colour of the plane this content sits on, or null on the plain background. */
+val LocalPlane = staticCompositionLocalOf<State<Color>?> { null }
 
-  val display = style(46, FontWeight.Bold, 50, -1.8)
-  val compact = style(40, FontWeight.Bold, 44, -1.8)
-  val headline = style(28, FontWeight.Bold, 32, -.9)
-  val wordmark = style(21, FontWeight.Bold, 28, -1)
-  val title = style(19, FontWeight.SemiBold, 23, -.4)
-  val body = style(16, FontWeight.Normal, 22, -.22)
-  val episode = style(16, FontWeight.SemiBold, 20, -.4)
-  val menu = style(15, FontWeight.Normal, 20)
-  val clock = menu.copy(fontWeight = FontWeight.Medium, letterSpacing = .5.sp, fontFeatureSettings = "tnum")
-  val label = style(14, FontWeight.Normal, 19)
-  val action = style(14, FontWeight.Bold, 19, -.15)
-  val similar = style(13.5, FontWeight.SemiBold, 18)
-  val poster = style(13, FontWeight.SemiBold, 17, -.18)
-  val detail = style(13, FontWeight.Normal, 17)
-  val caption = style(12, FontWeight.Normal, 16)
-  val section = style(12, FontWeight.Bold, 16, 2)
+/** Second and third text colour. On a plane both are white, a little back, because the greys would not be legible. */
+object Quiet {
+  private val onPlane = Color.White.copy(alpha = PlaneColour.QUIET)
+  val text2: Color @Composable get() = if (LocalPlane.current != null) onPlane else MyraColors.text2
+  val text3: Color @Composable get() = if (LocalPlane.current != null) onPlane else MyraColors.text3
 }
 
+object MyraType {
+  private fun style(size: Number, weight: FontWeight, line: Number, family: FontFamily = MyraFonts.text) =
+    TextStyle(fontFamily = family, fontSize = size.toFloat().sp, fontWeight = weight, lineHeight = line.toFloat().sp)
+
+  // The display face, for page titles, hero titles, generated covers and tiles only.
+  val display = style(38, FontWeight.Bold, 41, MyraFonts.display).copy(letterSpacing = (-.5).sp)
+  val headline = style(28, FontWeight.Bold, 32, MyraFonts.display).copy(letterSpacing = (-.4).sp)
+  /** A name of three lines or more, and a panel's title. */
+  val compact = style(21, FontWeight.Bold, 25, MyraFonts.display).copy(letterSpacing = (-.2).sp)
+  val cover = style(15, FontWeight.Bold, 18, MyraFonts.display)
+
+  val wordmark = style(20, FontWeight.Bold, 26)
+  val title = style(17, FontWeight.Bold, 22)
+  val body = style(14, FontWeight.Normal, 20)
+  val episode = style(15, FontWeight.SemiBold, 20)
+  val menu = style(15, FontWeight.Normal, 20)
+  val clock = menu.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
+  val label = style(14, FontWeight.Normal, 19)
+  val action = style(14, FontWeight.SemiBold, 19)
+  val similar = style(13, FontWeight.SemiBold, 18)
+  val poster = style(13, FontWeight.SemiBold, 17)
+  val detail = style(13, FontWeight.Normal, 17)
+  val caption = style(13, FontWeight.Normal, 17)
+  /** Names a group. Sentence case, no tracking. */
+  val section = style(13, FontWeight.SemiBold, 17)
+}
+
+/** Nothing moves for longer than 250 ms. */
 object Motion {
   const val focus = 120
-  const val settle = 350L
-  const val backdrop = 400
+  /** How long focus rests on a card before the plane follows it. */
+  const val settle = 250L
   const val page = 200
 }
 
@@ -113,7 +121,11 @@ object Layout {
   val railItem = 32.dp
   val railExpanded = 240.dp
   /** Left edge of content on pages with the rail. */
-  val contentStart = 112.dp
+  val contentStart = 104.dp
+  /** The same on the pages of one title, which have no rail. */
+  val titleStart = 56.dp
+  /** Nothing is drawn left of this while a row scrolls, so posters never pass under the rail. */
+  val railEdge = 94.dp
 }
 
 /** True when the system "Remove animations" setting is on. */
@@ -131,9 +143,9 @@ fun MyraTheme(content: @Composable () -> Unit) {
       onPrimary = MyraColors.text,
       background = MyraColors.bg,
       onBackground = MyraColors.text,
-      surface = MyraColors.surface,
+      surface = MyraColors.menu,
       onSurface = MyraColors.text,
-      surfaceVariant = MyraColors.surfaceRaised,
+      surfaceVariant = Color(0xFF2C2D2E),
       onSurfaceVariant = MyraColors.text2,
       border = MyraColors.line,
       error = MyraColors.danger,

@@ -85,6 +85,7 @@ private fun Grid(cards: List<TitleCard>) {
             modifier = Modifier.remembersFocus(memory, card.id),
             onLongClick = { shell.showCardMenu(card) },
             onPlayKey = { shell.playCard(card) },
+            grid = true,
           )
         }
       }

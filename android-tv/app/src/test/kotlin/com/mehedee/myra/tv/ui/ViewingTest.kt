@@ -4,6 +4,8 @@ package com.mehedee.myra.tv.ui
 
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import com.mehedee.myra.tv.player.ExternalPlayer
 import com.mehedee.myra.tv.player.NextUp
@@ -88,9 +90,10 @@ class ViewingTest : TvTest() {
     press(Key.DirectionDown)
     rule.onNodeWithText("Audio").assertIsFocused()
     press(Key.DirectionCenter)
-    rule.onNodeWithText("SUBTITLES").assertExists()
+    // The heading of the sheet, beside the button of the same name.
+    rule.onAllNodesWithText("Subtitles").assertCountEquals(2)
     press(Key.Back)
-    rule.onNodeWithText("SUBTITLES").assertDoesNotExist()
+    rule.onAllNodesWithText("Subtitles").assertCountEquals(1)
     rule.onNodeWithText("Audio").assertIsFocused()
     press(Key.Back)
     rule.onNodeWithText("Audio").assertDoesNotExist()
@@ -105,12 +108,12 @@ class ViewingTest : TvTest() {
     press(Key.DirectionDown)
     press(Key.DirectionRight, 3)
     press(Key.DirectionCenter)
-    rule.onNodeWithText("SLEEP TIMER").assertExists()
+    rule.onAllNodesWithText("Sleep timer").assertCountEquals(2)
     press(Key.DirectionUp)
     press(Key.DirectionCenter)
     val running = viewing.sleepTimer.state.value as SleepTimerState.Running
     assertEquals(SleepOption.MINUTES_15, running.option)
-    rule.onNodeWithText("SLEEP TIMER").assertDoesNotExist()
+    rule.onAllNodesWithText("Sleep timer").assertCountEquals(1)
   }
 
   private fun duePrompt() {

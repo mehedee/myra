@@ -13,11 +13,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.mehedee.myra.tv.ui.model.TitleCard
@@ -28,8 +26,8 @@ import com.mehedee.myra.tv.ui.theme.MyraType
 val PosterSize = DpSize(120.dp, 180.dp)
 val TileSize = DpSize(188.dp, 106.dp)
 private val similarSize = DpSize(160.dp, 82.dp)
-private val tileShade = Brush.verticalGradient(.64f to Color.Transparent, 1f to Color(0xC9020711))
-private val similarShade = Brush.verticalGradient(.3f to Color.Transparent, .82f to Color(0xEA02070C))
+private val tileShade = Brush.verticalGradient(.64f to Color.Transparent, 1f to Color(0xC9000000))
+private val similarShade = Brush.verticalGradient(.3f to Color.Transparent, .82f to Color(0xE6000000))
 
 private fun TitleCard.description() = listOfNotNull(
   title, year, language, languages?.badge?.let { "audio $it" }, resume?.episodeLabel, resume?.let { "${it.remainingMinutes} minutes left" },
@@ -48,6 +46,8 @@ fun PosterCard(
   onPlayKey: (() -> Unit)? = null,
   /** False in a tight grid that has no room above the poster for the growth. */
   grow: Boolean = true,
+  /** In a grid every poster has its name and year below; in a row only the focused one has its name. */
+  grid: Boolean = false,
 ) {
   var focused by remember { mutableStateOf(false) }
   Column(Modifier.width(PosterSize.width)) {
@@ -57,42 +57,22 @@ fun PosterCard(
       onLongClick, onPlayKey,
       focusScale = if (grow) PosterFocusScale else 1f,
     ) {
-      CardArt(card.poster, PosterSize, Modifier.fillMaxSize())
-      if (card.poster.overlayTitle || (card.poster.url == null && card.poster.drawable == null)) {
-        if (card.poster.overlayTitle) Box(Modifier.fillMaxSize().background(similarShade))
-        Text(
-          card.title, Modifier.align(Alignment.BottomStart).padding(12.dp),
-          style = MyraType.title.copy(fontSize = if (card.title.split(" ").any { it.length >= 9 }) 17.sp else 22.5.sp, letterSpacing = (-1).sp, fontWeight = FontWeight.Bold),
-          maxLines = 5, overflow = TextOverflow.Ellipsis,
-        )
-      }
-      card.languages?.badge?.let { LanguageBadge(it, Modifier.align(Alignment.TopStart).padding(6.dp)) }
+      CardArt(card.poster, PosterSize, Modifier.fillMaxSize(), name = card.title)
       if (card.watched) WatchedBadge(Modifier.align(Alignment.TopEnd).padding(6.dp))
     }
-    // The focused title turns bright; the others stay soft.
+    // The room stays when the name is not shown, so nothing moves with the focus.
     Text(
-      card.title, Modifier.padding(top = 9.dp), style = MyraType.poster,
+      if (grid || focused) card.title else "", Modifier.padding(top = 9.dp), style = MyraType.poster,
       color = if (focused) Color.White else MyraColors.text2, maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
-    Caption(listOfNotNull(card.year, card.language), if (focused) Color(0xFFEBEFF5) else MyraColors.text3)
+    if (grid) Caption(listOfNotNull(card.year), if (focused) MyraColors.text else MyraColors.text3)
   }
-}
-
-/** "English · Hindi" over the top corner of a poster. Shown only for titles with two or more audio languages. */
-@Composable
-fun LanguageBadge(text: String, modifier: Modifier = Modifier) {
-  Text(
-    text,
-    modifier.clip(MyraShapes.badge).background(Color(0xE00B0E14)).padding(horizontal = 6.dp, vertical = 2.dp),
-    style = MyraType.caption.copy(fontWeight = FontWeight.SemiBold, lineHeight = 15.sp),
-    maxLines = 1, overflow = TextOverflow.Clip,
-  )
 }
 
 @Composable
 private fun Caption(parts: List<Any>, color: Color = MyraColors.text3) {
   Text(
-    parts.joinToString("  ·  "), Modifier.padding(top = 2.dp), style = MyraType.caption,
+    parts.joinToString(" · "), Modifier.padding(top = 2.dp), style = MyraType.caption,
     color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
   )
 }
@@ -122,7 +102,7 @@ fun LandscapeTile(
       } else card.resume?.let {
         ProgressBar(
           it.progress, Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp, vertical = 7.dp).fillMaxWidth(),
-          track = Color(0x61FFFFFF),
+          track = Color.White.copy(alpha = .38f),
         )
       }
     }

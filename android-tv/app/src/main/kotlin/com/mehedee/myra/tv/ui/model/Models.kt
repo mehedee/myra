@@ -1,5 +1,6 @@
 package com.mehedee.myra.tv.ui.model
 
+import com.mehedee.myra.tv.ui.theme.PlaneColour
 import androidx.compose.runtime.Immutable
 import com.mehedee.myra.tv.core.home.WorldLanguage
 import com.mehedee.myra.tv.core.recommend.DiscoverySort
@@ -9,12 +10,14 @@ import com.mehedee.myra.tv.core.recommend.Thumb
 
 /**
  * Artwork reference. [url] is loaded by Coil. When it is null (no metadata match, or sample mode)
- * the UI uses an optional pre-sized [drawable] or a fallback palette (ARGB).
+ * the UI uses an optional pre-sized [drawable] or a generated cover in the two colours (ARGB) of the title.
  */
 @Immutable
-data class Art(val url: String? = null, val startColor: Long, val endColor: Long, val drawable: Int? = null, val overlayTitle: Boolean = false,
-  /** A poster standing in for a missing backdrop: the Backdrop draws it blurred. */
-  val blurred: Boolean = false)
+data class Art(val url: String? = null, val startColor: Long, val endColor: Long, val drawable: Int? = null, val overlayTitle: Boolean = false)
+
+/** The artwork of the title [name]. The generated cover and the plane take their colour from the name. */
+fun artOf(name: String, url: String? = null, drawable: Int? = null) =
+  Art(url, PlaneColour.fallback(name), PlaneColour.diagonal(name), drawable)
 
 enum class TitleKind { Movie, Series }
 
@@ -30,6 +33,8 @@ data class TitleCard(
   val year: Int? = null,
   /** Already formatted: "2 h 14 min" for a film, "S2 · E5" for a series. */
   val lengthLabel: String? = null,
+  /** The running time of a film, or of one episode. */
+  val minutes: Int? = null,
   /** Age or audience rating, for example "PG-13". */
   val rating: String? = null,
   /** Best quality token, for example "4K" or "1080p". */
@@ -114,36 +119,44 @@ data class ResumeInfo(
   val episodeTitle: String? = null,
 )
 
-enum class RowStyle { Poster, Landscape, Moods, Franchises, Browse }
+enum class RowStyle { Poster, Landscape, Tonight, Franchises, Browse }
 
 /** One category of the library, such as "English Movies", as a Home tile. */
 @Immutable
 data class CategoryCard(
   val id: String,
   val name: String,
-  /** How titles join it, in one or two plain sentences. */
-  val rule: String,
+  /** What it holds, in one plain sentence. */
+  val about: String,
   val count: Int,
   /** The poster and backdrop of its leading title. */
   val art: Art,
   val backdrop: Art,
-)
+  /** What it opens; null for the page of the Home category [id]. */
+  val page: BrowseRequest? = null,
+) {
+  companion object {
+    /** The [id] of the tile that lists every title. */
+    const val ALL = "all"
+  }
+}
 
 /** A category chip of the Movies or Series page. */
 @Immutable
 data class CategoryChip(val id: String, val name: String, val count: Int)
 
 @Immutable
-data class Mood(val id: String, val label: String, val selected: Boolean = false)
+data class Mood(val id: String, val label: String)
 
-/** One Home row. [items] is used by Poster and Landscape rows, [moods] by the Moods row, [franchises] by the Franchises row, [categories] by the Browse row. */
+/** One Home row. [items] is used by Poster and Landscape rows, [tonight] by the Tonight row, [franchises] by the Franchises row, [categories] by the Browse row. */
 @Immutable
 data class HomeRow(
   val id: String,
   val title: String,
   val style: RowStyle,
   val items: List<TitleCard> = emptyList(),
-  val moods: List<Mood> = emptyList(),
+  /** Null until the evening is planned. */
+  val tonight: TonightFeed? = null,
   val franchises: List<FranchiseCard> = emptyList(),
   val categories: List<CategoryCard> = emptyList(),
   /** What the "See All" tile at the end of the row opens; null for a row without one. */
@@ -152,7 +165,11 @@ data class HomeRow(
 
 /** A browse page opened on one row's titles. A null [kind] lists films and series together. */
 @Immutable
-data class BrowseRequest(val title: String, val kind: TitleKind?, val filter: BrowseFilter)
+data class BrowseRequest(
+  val title: String, val kind: TitleKind?, val filter: BrowseFilter,
+  /** The order the viewer chose last on the page of [kind] replaces that of [filter], and a new one is saved. */
+  val keepsSort: Boolean = false,
+)
 
 /** Home content: hero (null when the library is empty) and rows in Customise Home order. */
 @Immutable
@@ -247,7 +264,23 @@ val pickMoods = listOf(
 
 data class Pick(val card: TitleCard, val reason: String, val minutes: Int?)
 
-enum class Facet { Library, Genre, Language, Year, Quality, Source }
+/** What a grid page can be narrowed by, in the order its panel lists them. */
+enum class Facet(
+  val label: String,
+  /** Only one value at a time. */
+  val single: Boolean = false,
+) {
+  Kind("Movies or series", single = true),
+  Category("Category"),
+  Genre("Genre"),
+  Language("Language"),
+  Year("Year"),
+  Quality("Quality"),
+  Library("Library"),
+  Source("Source"),
+  Runtime("Runtime"),
+  Rating("Minimum rating", single = true),
+}
 
 /** The order of a browse page, as Discovery v2 names them. The names are what is saved. */
 enum class BrowseSort(val label: String, val key: DiscoverySort) {
@@ -274,39 +307,63 @@ enum class BrowseSort(val label: String, val key: DiscoverySort) {
   }
 }
 
-enum class RuntimeRange(val label: String, val min: Int?, val max: Int?) {
-  SHORT("Under 90 min", null, 89),
-  FEATURE("90–120 min", 90, 120),
-  LONG("Over 2 hours", 121, null),
-  UP_TO_100("100 min or less", null, 100),
+/** The running times to filter by, as the panel names them. */
+enum class RuntimeRange(val label: String, val minutes: IntRange) {
+  SHORT("Under 90 min", 0..89),
+  FEATURE("90–120 min", 90..120),
+  LONG("Over 2 hours", 121..Int.MAX_VALUE);
+
+  companion object {
+    fun of(minutes: Int): RuntimeRange = entries.firstOrNull { minutes in it.minutes } ?: SHORT
+  }
 }
 
+/** The ratings to filter by. A title of 8.2 has all three. */
+enum class RatingStep(val label: String, val least: Double) {
+  SIX("Rated 6+", 6.0), SEVEN("Rated 7+", 7.0), EIGHT("Rated 8+", 8.0)
+}
+
+/** What a page is about, beyond its films or series: the rule of a row or a genre. The viewer cannot take it off. */
+@Immutable
+data class PageRule(
+  val genre: String? = null,
+  val library: String? = null,
+  /** Only titles known to be no longer than this. */
+  val maxMinutes: Int? = null,
+  val minRating: Double? = null,
+  val votes: IntRange? = null,
+)
+
+/** The set of titles of a grid page, its order, and what the viewer narrowed it by. */
 data class BrowseFilter(
-  /** A genre chip, or "All". */
-  val category: String = "All",
-  /** Facets combine with AND, the values within one with OR. */
+  /** The viewer's choice. Facets combine with AND, the values within one with OR. */
   val values: Map<Facet, Set<String>> = emptyMap(),
+  /** The viewer's choice too. */
   val unwatchedOnly: Boolean = false,
   val sort: BrowseSort = BrowseSort.RECENT,
+  val reverse: Boolean = false,
+  // The page.
   /** Only titles of this World language, films and series together. */
   val world: WorldLanguage? = null,
-  val reverse: Boolean = false,
-  val runtime: RuntimeRange? = null,
-  /** The lowest TMDB vote average. */
-  val minRating: Int? = null,
-  /** Films and series together, for a "See All" page. */
+  /** Films and series together. */
   val allKinds: Boolean = false,
   /** Only titles like this one, the closest first while the sort stays Recommended. */
   val similarTo: String? = null,
   /** A suggestion row's list: what Home would never suggest (watched, turned down) stays out. */
   val suggested: Boolean = false,
-  /** Only titles of this Home category, by its id, or those of unknown language. */
+  /** Only titles of this Home category, by its id. */
   val shelf: String? = null,
   /** Leaves out the titles of the World page, as Home does. */
   val withoutWorld: Boolean = false,
+  val rule: PageRule = PageRule(),
 ) {
-  val filtered: Boolean get() = category != "All" || values.isNotEmpty() || unwatchedOnly || runtime != null || minRating != null
+  /** The number on the button: every chosen value and "Hide watched". */
+  val activeCount: Int get() = values.values.sumOf { it.size } + if (unwatchedOnly) 1 else 0
 
-  /** Everything off, in the same order and on the same set of titles. */
-  fun cleared() = BrowseFilter(sort = sort, reverse = reverse, world = world, allKinds = allKinds, similarTo = similarTo, suggested = suggested, withoutWorld = withoutWorld)
+  /** Everything the viewer chose off, in the same order and on the same set of titles. */
+  fun cleared() = copy(values = emptyMap(), unwatchedOnly = false)
+
+  /** What is on, in plain words: "Hindi, 2024". Empty when nothing is. */
+  val summary: String
+    get() = (Facet.entries.flatMap { values[it].orEmpty() } + listOfNotNull("not watched".takeIf { unwatchedOnly })).joinToString(", ")
 }

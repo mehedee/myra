@@ -1,5 +1,6 @@
 package com.mehedee.myra.tv.player.ui
 
+import android.text.format.DateFormat
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -15,30 +16,42 @@ import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import androidx.tv.material3.Typography
 import androidx.tv.material3.darkColorScheme
 
+/** The app's palette, for the player. */
 internal object Tokens {
-  val bg = Color(0xFF0B0E14)
-  val surfaceRaised = Color(0xFF252D39)
-  val text = Color(0xFFF6F8FB)
-  val text2 = Color(0xFFCDD6E2)
-  val accent = Color(0xFF309AFF)
-  val line = Color(0x14FFFFFF)
-  val selected = Color(0xFF193857)
-  val selectedText = Color(0xFFBAE0FF)
-  val sheet = Color(0xF7121822)
-  val section = Color(0xFF92CBFF)
+  val bg = Color(0xFF121314)
+  val surfaceRaised = Color(0xFF2C2D2E)
+  val text = Color(0xFFF4F4F3)
+  val text2 = Color(0xFFC6C7C9)
+  val accent = Color(0xFF8B7CFF)
+  val line = Color.White.copy(alpha = .08f)
+  val selected = accent.copy(alpha = .30f)
+  val selectedText = text
+  val sheet = Color(0xF7191A1C)
+  val section = Color(0xFFACADB0)
+  val card = Color(0xFF353638)
+}
+
+/** Whether the TV shows 24 hours. */
+@Composable
+internal fun hours24(): Boolean {
+  val context = LocalContext.current
+  return remember(context) { DateFormat.is24HourFormat(context) }
 }
 
 @Composable
@@ -48,6 +61,8 @@ internal fun PlayerTheme(content: @Composable () -> Unit) {
       primary = Tokens.accent, background = Tokens.bg,
       surface = Tokens.surfaceRaised, onSurface = Tokens.text,
     ),
+    // Every text of the player takes its size at the call and its face from here.
+    typography = Typography(bodyLarge = TextStyle(fontFamily = MyraFonts.text)),
     content = content,
   )
 }
@@ -66,7 +81,7 @@ internal fun PlayerAction(
   var pressed by remember { mutableStateOf(false) }
   val fill by animateColorAsState(
     when {
-      focused -> Color(0xFFF8FBFF)
+      focused -> Color.White
       open -> Tokens.selected
       pill -> Tokens.surfaceRaised
       else -> Color.Transparent
@@ -109,7 +124,7 @@ internal fun PlayerAction(
       .padding(horizontal = if (pill) 16.dp else 10.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
-  ) { content(if (focused) Color(0xFF0A1421) else Tokens.text) }
+  ) { content(if (focused) Tokens.bg else Tokens.text) }
 }
 
 @Composable

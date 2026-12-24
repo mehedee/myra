@@ -88,10 +88,7 @@ internal fun SearchScreen(
       }
     }
   }
-  Box(Modifier.fillMaxSize().drawBehind {
-    drawRect(Brush.radialGradient(listOf(Color(0xFF17314D), MyraColors.bg),
-      center = Offset(size.width * .1f, size.height * .04f), radius = size.width * .7f))
-  }) {
+  Box(Modifier.fillMaxSize()) {
     ReturnLabel("Search", Modifier.padding(start = 52.dp, top = 34.dp))
     Row(Modifier.padding(start = 58.dp, top = 95.dp), verticalAlignment = Alignment.CenterVertically) {
       PillButton(if (listening) "Listening…" else "Voice search", {
@@ -106,7 +103,7 @@ internal fun SearchScreen(
       if (listening) {
         Spacer(Modifier.width(14.dp))
         listOf(6, 13, 23, 12, 31, 22, 7, 14, 25, 16, 7).forEach {
-          Spacer(Modifier.padding(end = 4.dp).size(3.dp, it.dp).background(MyraColors.currentIcon, MyraShapes.pill))
+          Spacer(Modifier.padding(end = 4.dp).size(3.dp, it.dp).background(MyraColors.text, MyraShapes.pill))
         }
       } else {
         PillButton("System input", { editing = true }, Modifier.padding(start = 12.dp).remembersFocus(memory, "system"))
@@ -114,7 +111,7 @@ internal fun SearchScreen(
     }
     val style = MyraType.body.copy(fontSize = 27.sp, lineHeight = 34.sp, color = MyraColors.text)
     Box(Modifier.padding(start = 53.dp, top = 158.dp).size(299.dp, 50.dp).drawBehind {
-      drawLine(MyraColors.currentIcon, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
+      drawLine(MyraColors.text, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
     }) {
       if (editing) {
         BasicTextField(query, { query = it }, Modifier.fillMaxWidth().focusRequester(input),
@@ -151,7 +148,7 @@ internal fun SearchScreen(
                   if (row == 0) up = mic
                   if (col == labels.lastIndex && matches.isNotEmpty()) right = results.entry
                 },
-              containerColor = Color(0xFF1B232E), focusedContainerColor = MyraColors.focusFill,
+              containerColor = MyraColors.surface, focusedContainerColor = MyraColors.focusFill,
               focusedContentColor = MyraColors.ink,
             ) {
               if (label == "Delete") Icon(MyraIcons.delete, null, Modifier.align(Alignment.Center).size(16.dp))
@@ -194,7 +191,7 @@ internal fun SearchScreen(
               shell.open(card, "Search")
             }, Modifier.remembersFocus(memory, "result:${card.id}").testTag("result:${card.id}")
               .remembersFocus(results, card.id),
-              { shell.showCardMenu(card) }, { shell.playCard(card) }, grow = false)
+              { shell.showCardMenu(card) }, { shell.playCard(card) }, grow = false, grid = true)
           }
         }
       }

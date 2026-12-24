@@ -1,6 +1,7 @@
 package com.mehedee.myra.tv.ui.shell
 
 import com.mehedee.myra.tv.ui.model.BrowseRequest
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -49,10 +50,15 @@ class PlayActions(
 class MenuItem(
   val label: String,
   val icon: ImageVector? = null,
-  val detail: String? = null,
+  detail: String? = null,
   val count: Int? = null,
+  /** The detail of an item whose own panel can change it: read again when the viewer comes back. */
+  private val liveDetail: (() -> String?)? = null,
   val onSelect: () -> Unit,
-)
+) {
+  private val fixedDetail = detail
+  val detail: String? get() = if (liveDetail != null) liveDetail.invoke() else fixedDetail
+}
 
 /** A side panel: context menu, version picker or confirmation. */
 @Stable
@@ -63,6 +69,10 @@ class MenuSpec(
   val section: String? = null,
   val parent: MenuSpec? = null,
   var initialIndex: Int = 0,
+  /** Draws the panel in place of [items], for one that changes while it is open. The element that takes focus first gets the requester. */
+  val body: (@Composable ColumnScope.(first: FocusRequester) -> Unit)? = null,
+  /** Left returns to [parent]. Not in a panel whose rows go sideways. */
+  val leftCloses: Boolean = parent != null,
 )
 
 /** What a page can ask of the shell. */
@@ -84,7 +94,7 @@ class Shell(
   val showSubtitleSettings: () -> Unit = {},
   /** Opens a franchise page. With [focusTitleId] its tile has focus on entry. */
   val openFranchise: (id: String, focusTitleId: String?) -> Unit = { _, _ -> },
-  /** Opens Movies on its Franchises tab. */
+  /** Opens the page of all franchises. */
   val showFranchises: () -> Unit = {},
   /** The long-press menu of a franchise card: Mark all watched, Hide this franchise. */
   val showFranchiseMenu: (FranchiseCard) -> Unit = {},
@@ -93,8 +103,6 @@ class Shell(
 ) {
   /** Set by [showBrowse] and read by the page. */
   var browse: BrowseRequest? = null
-  /** The Movies tab to open on, set by [showFranchises] and read once by the page. */
-  var moviesTab by mutableStateOf<String?>(null)
   var recent by mutableStateOf(listOf<String>())
   var page: FocusMemory? = null
   /** Set by a page that uses Back itself. Returns true when it did. */

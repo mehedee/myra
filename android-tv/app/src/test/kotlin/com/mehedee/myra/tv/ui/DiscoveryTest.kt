@@ -17,6 +17,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowSpeechRecognizer
 
 class DiscoveryTest : TvTest() {
+  private fun focusedTag(): String = rule.onNode(isFocused()).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.TestTag]
+
   private fun back() {
     rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
     settle()
@@ -29,41 +31,10 @@ class DiscoveryTest : TvTest() {
     press(Key.DirectionCenter)
   }
 
-  @Test fun movies() {
-    destination(1)
-    assertFocused("category:All")
-    press(Key.DirectionDown)
-    assertFocused("grid:movie|the last orbit|2025")
-    shot("movies")
-    press(Key.DirectionDown, 4)
-    press(Key.DirectionCenter)
-    back()
-    press(Key.DirectionUp, 7)
-    press(Key.DirectionRight, 2)
-    assertFocused("filters")
-    press(Key.DirectionCenter)
-    assertFocused("menu:0")
-    shot("movies_filters")
-    press(Key.DirectionCenter)
-    press(Key.DirectionDown)
-    press(Key.DirectionCenter)
-    // The panel stays open for more values; Back steps out.
-    back()
-    back()
-    assertFocused("filters")
-  }
-
-  @Test fun seriesGrid() {
-    destination(2)
-    press(Key.DirectionDown)
-    assertFocused("grid:series|ember tide|")
-    shot("series_grid")
-  }
-
   @Test fun pick() {
     launch()
-    press(Key.DirectionDown, 2)
-    press(Key.DirectionRight)
+    press(Key.DirectionDown, 3)
+    press(Key.DirectionRight, 3)
     press(Key.DirectionCenter)
     assertFocused("pick:play")
     press(Key.DirectionRight)
@@ -75,11 +46,12 @@ class DiscoveryTest : TvTest() {
     press(Key.DirectionUp)
     press(Key.DirectionDown)
     assertFocused("pick:another")
-    press(Key.DirectionRight, 2)
-    press(Key.DirectionCenter)
-    assertFocused("pick:defer")
+    // Everything else, also "Not tonight", is in the title's menu.
+    longPressOk()
+    choose("Not tonight")
+    assertFocused("pick:another")
     back()
-    assertFocused("moods:cosy")
+    assertFocused("tonight:pick")
     assertTrue(played.isEmpty())
   }
 

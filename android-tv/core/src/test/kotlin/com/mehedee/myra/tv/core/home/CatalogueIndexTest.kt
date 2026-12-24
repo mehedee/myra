@@ -75,6 +75,29 @@ class CatalogueIndexTest {
     assertEquals(listOf("hi"), options.languages.map { it.value })
   }
 
+  @Test fun oneWalkCountsEachFacetAgainstTheOthers() {
+    // Each item is a pair of a colour and a size.
+    val items = listOf("red" to "S", "red" to "L", "blue" to "S", "green" to "L")
+    val chosen = mapOf("colour" to setOf("red"), "size" to setOf("S"))
+    fun value(item: Pair<String, String>, facet: String) = if (facet == "colour") item.first else item.second
+    val tally = FacetTally<Pair<String, String>, String>(
+      listOf("colour", "size"), passes = { item, facet -> value(item, facet) in chosen.getValue(facet) },
+      values = { item, facet -> listOf(value(item, facet)) },
+    )
+    items.forEach(tally::add)
+    assertEquals(listOf("red" to "S"), tally.passed)
+    // Colours among the small ones, and sizes among the red ones. Green and large fails both.
+    assertEquals(mapOf("red" to 1, "blue" to 1), tally.counts("colour"))
+    assertEquals(mapOf("S" to 1, "L" to 1), tally.counts("size"))
+  }
+
+  @Test fun facetCountsFollowKindAndWatched() {
+    val series = index.facetOptions(EntertainmentPersonalData(), HomeFilter(selection = LibraryFilterSelection(kind = LibraryKind.SERIES)))
+    assertEquals(1, series.languages.sumOf { it.count })
+    val watched = EntertainmentPersonalData(watched = index.records.map { it.id }.toSet())
+    assertTrue(index.facetOptions(watched, HomeFilter(selection = LibraryFilterSelection(hideWatched = true))).languages.isEmpty())
+  }
+
   @Test fun queryKindAndWatched() {
     val personal = EntertainmentPersonalData(watched = setOf("movie|Beta"))
     fun filtered(filter: HomeFilter) = index.filtered(personal, filter).map { it.id }

@@ -14,13 +14,13 @@ class ScreenshotTest : TvTest() {
   fun homeHero() {
     launch()
     assertFocused("hero:play")
-    shot("home_hero")
+    shot("home")
   }
 
   @Test
   fun homeRows() {
     launch()
-    press(Key.DirectionDown, 7)
+    press(Key.DirectionDown, 8)
     shot("home_row_focus")
   }
 
@@ -43,7 +43,7 @@ class ScreenshotTest : TvTest() {
   @Test
   fun contextMenu() {
     launch()
-    press(Key.DirectionDown, 7)
+    press(Key.DirectionDown, 8)
     longPressOk()
     shot("context_menu")
   }
@@ -51,7 +51,7 @@ class ScreenshotTest : TvTest() {
   @Test
   fun titlePage() {
     launch()
-    press(Key.DirectionDown, 7)
+    press(Key.DirectionDown, 8)
     press(Key.DirectionCenter)
     assertFocused("btn:play")
     shot("title_page")
@@ -60,7 +60,7 @@ class ScreenshotTest : TvTest() {
   @Test
   fun seriesPage() {
     launch()
-    press(Key.DirectionRight, 5)
+    press(Key.DirectionRight)
     press(Key.DirectionCenter)
     shot("series_page")
   }
@@ -69,31 +69,22 @@ class ScreenshotTest : TvTest() {
   @Test
   fun homeCategories() {
     launch()
-    press(Key.DirectionDown, 3)
+    press(Key.DirectionDown, 4)
     assertFocused("browse:english-movies")
     press(Key.DirectionRight)
     shot("home_browse_tiles")
     press(Key.DirectionCenter)
     shot("category_page")
+    press(Key.DirectionUp)
+    press(Key.DirectionCenter)
+    // Its rule stands in the panel.
+    shot("category_panel")
     rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
     settle()
-    press(Key.DirectionDown, 7)
+    rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+    settle()
+    press(Key.DirectionDown, 8)
     shot("home_category_rows")
-  }
-
-  @Test
-  fun moviesChipsAndSort() {
-    launch()
-    press(Key.DirectionLeft)
-    press(Key.DirectionDown)
-    press(Key.DirectionCenter)
-    shot("movies_chips")
-    press(Key.DirectionUp, 3)
-    press(Key.DirectionRight, 6)
-    press(Key.DirectionLeft)
-    assertFocused("sort")
-    press(Key.DirectionCenter)
-    shot("movies_sort")
   }
 
   @Test

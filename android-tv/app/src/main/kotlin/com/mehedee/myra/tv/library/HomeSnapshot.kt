@@ -39,6 +39,8 @@ internal data class HomeSnapshot(
   }
 
   companion object {
+    const val TONIGHT_ROW = "tonight"
+
     /** Changes when any Home choice does, also after an import. */
     fun stamp(preferences: HomeCategoryPreferences?, filters: HomeFilters = HomeFilters()): String {
       val value = preferences ?: HomeCategoryPreferences()
@@ -61,7 +63,9 @@ internal data class HomeSnapshot(
         (0 until rows.length()).map { i ->
           val row = rows.getJSONObject(i)
           val ids = row.getJSONArray("ids")
-          Row(row.getString("id"), row.getString("title"), RowStyle.valueOf(row.getString("style")),
+          // Up to 0.5.0 mood chips stood where the Tonight line is now.
+          if (row.getString("style") == "Moods") Row(TONIGHT_ROW, "Tonight", RowStyle.Tonight, emptyList())
+          else Row(row.getString("id"), row.getString("title"), RowStyle.valueOf(row.getString("style")),
             (0 until ids.length()).map(ids::getString),
             row.optJSONObject("notes")?.let { notes ->
               notes.keys().asSequence().associateWith { notes.getJSONArray(it).let { note -> note.getInt(0) to note.getString(1) } }

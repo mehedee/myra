@@ -38,7 +38,14 @@ import androidx.tv.material3.Text
 import com.mehedee.myra.tv.ui.components.EntryTile
 import com.mehedee.myra.tv.ui.components.ErrorState
 import com.mehedee.myra.tv.ui.components.FocusSurface
-import com.mehedee.myra.tv.ui.components.HeroBackdrop
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import com.mehedee.myra.tv.ui.components.HeroHeight
+import com.mehedee.myra.tv.ui.components.HeroPlane
+import com.mehedee.myra.tv.ui.components.OnPlane
+import com.mehedee.myra.tv.ui.components.PlaneTitle
+import com.mehedee.myra.tv.ui.components.rememberPlane
+import com.mehedee.myra.tv.ui.theme.Quiet
 import com.mehedee.myra.tv.ui.components.MetadataLine
 import com.mehedee.myra.tv.ui.components.MyraIcons
 import com.mehedee.myra.tv.ui.components.PageSkeleton
@@ -128,103 +135,105 @@ private fun Content(detail: FranchiseDetail, focusTitleId: String?) {
   val upcoming = order.count { it.status == FranchiseStatus.UPCOMING }
   val inWatchlist = detail.entries.mapNotNull { it.card }.let { cards -> cards.isNotEmpty() && cards.all { it.watchlisted } }
 
-  Box(Modifier.fillMaxSize()) {
-    HeroBackdrop(card.art)
-    Column(Modifier.fillMaxSize().padding(top = 26.dp)) {
-      Column(Modifier.padding(horizontal = 52.dp)) {
-        ReturnLabel("Franchises")
-        Spacer(Modifier.height(26.dp))
-        Text(
-          "${card.kind.tag} · ${if (detail.entries.any { it.isSeries }) "${detail.total} TITLES" else films(detail.total).uppercase()} · ${card.onServer} ON YOUR SERVERS",
-          style = MyraType.section, color = MyraColors.currentIcon, maxLines = 1,
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(card.name, Modifier.widthIn(max = 660.dp), style = MyraType.display, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(8.dp))
-        MetadataLine(listOfNotNull(detail.years, card.languageLabel))
-        Spacer(Modifier.height(14.dp))
-        Column(Modifier.widthIn(max = 420.dp).fillMaxWidth()) {
-          Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+  val plane = rememberPlane(card.art)
+  Column(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxWidth().heightIn(min = HeroHeight)) {
+      HeroPlane(plane, Modifier.matchParentSize())
+      OnPlane(plane) {
+        Column(Modifier.padding(start = Layout.titleStart, top = 34.dp, bottom = 20.dp)) {
+          ReturnLabel("Franchises")
+          Spacer(Modifier.height(14.dp))
+          PlaneTitle(card.name, 372.dp)
+          Spacer(Modifier.height(6.dp))
+          Text(
+            listOfNotNull(
+              card.kind.tag, if (detail.entries.any { it.isSeries }) "${detail.total} titles" else films(detail.total), detail.years, card.languageLabel,
+            ).joinToString(" · "),
+            style = MyraType.menu, maxLines = 1,
+          )
+          detail.overview?.let {
             Text(
-              if (card.onServer > 0 && card.watched >= card.onServer) "All ${card.onServer} watched" else "${card.watched} of ${card.onServer} watched",
-              Modifier.weight(1f), style = MyraType.label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+              it, Modifier.padding(top = 8.dp).widthIn(max = 372.dp), style = MyraType.body, color = Quiet.text2,
+              maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
-            if (next != null) Text("Up next: #${next.number(story)} ${next.title}", style = MyraType.caption, color = MyraColors.text3, maxLines = 1)
           }
-          Spacer(Modifier.height(7.dp))
-          ProgressBar(if (card.onServer > 0) card.watched.toFloat() / card.onServer else 0f, Modifier.fillMaxWidth().testTag("franchise:progress"), height = 5)
-        }
-        detail.overview?.let {
-          Spacer(Modifier.height(11.dp))
-          Text(it, Modifier.widthIn(max = 470.dp), style = MyraType.body, color = MyraColors.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
+          Spacer(Modifier.height(12.dp))
+          ProgressBar(if (card.onServer > 0) card.watched.toFloat() / card.onServer else 0f, Modifier.width(250.dp).testTag("franchise:progress"))
+          Text(
+            listOfNotNull(
+              if (card.onServer > 0 && card.watched >= card.onServer) "All ${card.onServer} watched" else "${card.watched} of ${card.onServer} watched",
+              next?.let { "next is #${it.number(story)} ${it.title}" },
+            ).joinToString(", "),
+            Modifier.padding(top = 7.dp).widthIn(max = 372.dp), style = MyraType.detail, color = Quiet.text2, maxLines = 1, overflow = TextOverflow.Ellipsis,
+          )
+          Spacer(Modifier.height(14.dp))
+          Row(
+            Modifier
+              .focusProperties { enter = { if (it == FocusDirection.Enter) FocusRequester.Default else play } }
+              .focusGroup(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+          ) {
+            PillButton(
+              if (next == null && target != null) "Watch again from #${target.number(story)}" else "Play next",
+              { target?.let { shell.playEntry(it) } },
+              Modifier.focusRequester(play).remembersFocus(memory, PLAY).testTag(PLAY),
+              MyraIcons.play, prominent = true,
+            )
+            if (detail.hasStoryOrder) {
+              PillButton(if (story) "Story order" else "Release order", { storySaved = !storySaved }, Modifier.remembersFocus(memory, ORDER).testTag(ORDER))
+            }
+            PillButton(
+              if (inWatchlist) "In Watchlist" else "Watchlist",
+              {
+                val cards = detail.entries.mapNotNull { it.card }
+                scope.launch { cards.filter { it.watchlisted == inWatchlist }.forEach { shell.source.toggleWatchlist(it.id) } }
+              },
+              Modifier.remembersFocus(memory, WATCHLIST).testTag(WATCHLIST),
+              if (inWatchlist) MyraIcons.bookmarkFilled else MyraIcons.plus,
+            )
+          }
         }
       }
-      Spacer(Modifier.height(14.dp))
-      Row(
-        Modifier.padding(horizontal = Layout.safeX).padding(6.dp)
-          .focusProperties { enter = { if (it == FocusDirection.Enter) FocusRequester.Default else play } }
-          .focusGroup(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
-      ) {
-        PillButton(
-          if (next == null && target != null) "Watch again from #${target.number(story)}" else "Play next unwatched",
-          { target?.let { shell.playEntry(it) } },
-          Modifier.focusRequester(play).remembersFocus(memory, PLAY).testTag(PLAY),
-          MyraIcons.play,
-        )
-        if (detail.hasStoryOrder) {
-          OrderToggle(story, { storySaved = !storySaved }, Modifier.remembersFocus(memory, ORDER).testTag(ORDER))
-        }
-        PillButton(
-          if (inWatchlist) "In Watchlist" else "Watchlist",
-          {
-            val cards = detail.entries.mapNotNull { it.card }
-            scope.launch { cards.filter { it.watchlisted == inWatchlist }.forEach { shell.source.toggleWatchlist(it.id) } }
-          },
-          Modifier.remembersFocus(memory, WATCHLIST).testTag(WATCHLIST),
-          if (inWatchlist) MyraIcons.bookmarkFilled else MyraIcons.plus,
-        )
-      }
-      Spacer(Modifier.height(14.dp))
-      Row(Modifier.padding(horizontal = 52.dp), verticalAlignment = Alignment.Bottom) {
-        Text("Entries", style = MyraType.title)
-        Text(
-          listOfNotNull(
-            if (story) "story order" else "release order",
-            "$missing not on your servers".takeIf { missing > 0 },
-            "$upcoming upcoming".takeIf { upcoming > 0 },
-          ).joinToString(" · "),
-          Modifier.padding(start = 8.dp), style = MyraType.caption, color = MyraColors.text3, maxLines = 1,
-        )
-      }
-      Pivot(52.dp) {
-        LazyRow(
-          Modifier.fillMaxWidth().testTag("franchise:entries")
-            .focusProperties {
-              enter = { if (it == FocusDirection.Down) row.entry else FocusRequester.Default }
-              exit = {
-                when (it) {
-                  FocusDirection.Up -> play
-                  FocusDirection.Left, FocusDirection.Right -> FocusRequester.Cancel
-                  else -> FocusRequester.Default
-                }
+    }
+    Spacer(Modifier.height(14.dp))
+    Row(Modifier.padding(horizontal = Layout.titleStart), verticalAlignment = Alignment.Bottom) {
+      Text("Entries", style = MyraType.title)
+      Text(
+        listOfNotNull(
+          if (story) "story order" else "release order",
+          "$missing not on your servers".takeIf { missing > 0 },
+          "$upcoming upcoming".takeIf { upcoming > 0 },
+        ).joinToString(" · "),
+        Modifier.padding(start = 8.dp), style = MyraType.caption, color = MyraColors.text3, maxLines = 1,
+      )
+    }
+    Pivot(Layout.titleStart) {
+      LazyRow(
+        Modifier.fillMaxWidth().testTag("franchise:entries")
+          .focusProperties {
+            enter = { if (it == FocusDirection.Down) row.entry else FocusRequester.Default }
+            exit = {
+              when (it) {
+                FocusDirection.Up -> play
+                FocusDirection.Left, FocusDirection.Right -> FocusRequester.Cancel
+                else -> FocusRequester.Default
               }
             }
-            .focusGroup(),
-          state = list,
-          contentPadding = PaddingValues(start = 52.dp, end = 52.dp, top = 12.dp, bottom = Layout.safeY),
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-          itemsIndexed(order, key = { _, entry -> entry.tmdbId }) { _, entry ->
-            val key = entryKey(entry)
-            EntryTile(
-              entry, entry.number(story), next = entry == next,
-              onClick = { shell.openEntry(entry, card.name, scope) },
-              modifier = Modifier.remembersFocus(memory, key).remembersFocus(row, key).testTag(key),
-              onLongClick = entry.card?.let { c -> { shell.showCardMenu(c) } },
-              onPlayKey = { if (!entry.greyed) shell.playEntry(entry) },
-            )
           }
+          .focusGroup(),
+        state = list,
+        contentPadding = PaddingValues(start = Layout.titleStart, end = Layout.titleStart, top = 12.dp, bottom = Layout.safeY),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        itemsIndexed(order, key = { _, entry -> entry.tmdbId }) { _, entry ->
+          val key = entryKey(entry)
+          EntryTile(
+            entry, entry.number(story), next = entry == next,
+            onClick = { shell.openEntry(entry, card.name, scope) },
+            modifier = Modifier.remembersFocus(memory, key).remembersFocus(row, key).testTag(key),
+            onLongClick = entry.card?.let { c -> { shell.showCardMenu(c) } },
+            onPlayKey = { if (!entry.greyed) shell.playEntry(entry) },
+          )
         }
       }
     }
@@ -249,33 +258,4 @@ internal fun Shell.showUnavailable(entry: FranchiseEntry, scope: kotlinx.corouti
   showMenu(MenuSpec(entry.title, listOfNotNull(entry.year?.toString(), state).joinToString(" · "), listOf(
     MenuItem("Close") { close(false, scope) },
   )))
-}
-
-/** One control with two choices; OK flips it. */
-@Composable
-private fun OrderToggle(story: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
-  FocusSurface(
-    onToggle, if (story) "Story order, press OK for release order" else "Release order, press OK for story order",
-    MyraShapes.pill, modifier.height(38.dp),
-    containerColor = MyraColors.surfaceRaised, focusedContainerColor = MyraColors.focusFill,
-    contentColor = MyraColors.text2, focusedContentColor = MyraColors.ink,
-  ) {
-    Row(Modifier.align(Alignment.Center).padding(horizontal = 5.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-      Segment("Release order", !story)
-      Segment("Story order", story)
-    }
-  }
-}
-
-@Composable
-private fun Segment(label: String, on: Boolean) {
-  Box(
-    Modifier.height(28.dp).then(if (on) Modifier.background(MyraColors.selected, MyraShapes.pill) else Modifier).padding(horizontal = 11.dp),
-    contentAlignment = Alignment.Center,
-  ) {
-    Text(
-      label, style = MyraType.action.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-      color = if (on) MyraColors.selectedText else androidx.compose.ui.graphics.Color.Unspecified, maxLines = 1,
-    )
-  }
 }

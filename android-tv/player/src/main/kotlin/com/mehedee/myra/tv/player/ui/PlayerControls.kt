@@ -63,7 +63,7 @@ internal fun ControlsOverlay(
       request.subtitle?.let { Text(it, Modifier.padding(top = 5.dp), color = Tokens.text2, fontSize = 14.sp, maxLines = 1) }
     }
     Text(
-      PlayerTime.clock(nowMs), Modifier.align(Alignment.TopEnd).padding(top = 31.dp, end = 51.dp),
+      PlayerTime.clock(nowMs, hours24 = hours24()), Modifier.align(Alignment.TopEnd).padding(top = 31.dp, end = 51.dp),
       color = Tokens.text, fontSize = 15.sp,
     )
     Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 50.dp).padding(bottom = 40.dp)) {
@@ -77,7 +77,7 @@ internal fun ControlsOverlay(
         Text(elapsed + total, Modifier.padding(start = 13.dp).weight(1f), color = Tokens.text, fontSize = 16.sp)
         val tail = listOf(
           PlayerTime.remaining(positionMs, durationMs),
-          PlayerTime.endsAt(nowMs, positionMs, durationMs, speed),
+          PlayerTime.endsAt(nowMs, positionMs, durationMs, speed, hours24 = hours24()),
         ).filter { it.isNotEmpty() }.joinToString("   ·   ")
         Text(tail, color = Tokens.text, fontSize = 16.sp)
       }

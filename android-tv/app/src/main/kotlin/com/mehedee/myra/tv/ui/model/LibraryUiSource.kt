@@ -21,6 +21,9 @@ interface LibraryUiSource {
   /** Hero and rows. Empty rows should be left out. */
   fun home(): Flow<HomeFeed>
 
+  /** What the Movies or Series page suggests: its picks, one at a time, and its rows. */
+  fun discover(kind: TitleKind): Flow<KindFeed> = flowOf(KindFeed(emptyList(), emptyList()))
+
   /** Title or series summary. Emits null when the title no longer exists. */
   fun title(titleId: String): Flow<TitleDetail?>
 
@@ -39,6 +42,9 @@ interface LibraryUiSource {
   /** How many titles [browse] lists, or null when the source cannot count. */
   fun browseCount(kind: TitleKind, filter: BrowseFilter): Flow<Int?> = flowOf(null)
 
+  /** The size and the filter values, with counts, of what [browse] lists; null when the source cannot count. */
+  fun browseOptions(kind: TitleKind, filter: BrowseFilter): Flow<BrowseOptions?> = flowOf(null)
+
   /** Seasons of a series in order. Empty for a film. */
   fun seasons(titleId: String): Flow<List<SeasonInfo>>
 
@@ -51,7 +57,7 @@ interface LibraryUiSource {
   /** Bounded, ranked matches. Search keeps the literal input separate from the matched words. */
   fun search(query: String): Flow<List<TitleCard>>
 
-  /** Emit null when the current mood has no unseen suggestions left. */
+  /** Emit null when the mood has no unseen suggestions left. */
   fun pick(moodId: String?, excluded: Set<String>): Flow<Pick?>
   suspend fun deferPick(titleId: String)
 
@@ -85,8 +91,9 @@ interface LibraryUiSource {
   /** Marks a title watched or unwatched. With [episodeId], marks only that episode. */
   suspend fun setWatched(titleId: String, watched: Boolean, episodeId: String? = null)
 
-  /** Selects a Tonight's pick mood, or clears it with null. */
-  suspend fun selectMood(moodId: String?)
+  /** The titles that fit into this evening. It moves on with the clock. Null: nothing to plan with. */
+  fun tonight(): Flow<TonightFeed?> = flowOf(null)
+  suspend fun changeTonight(change: (TonightChoice) -> TonightChoice) {}
 
   /**
    * The franchises with two or more titles on the servers that the user has not hidden: the one watched

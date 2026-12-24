@@ -19,12 +19,11 @@ import com.mehedee.myra.tv.core.home.*
 import com.mehedee.myra.tv.core.franchise.FranchiseCatalogue
 import com.mehedee.myra.tv.core.franchise.FranchiseSet
 import com.mehedee.myra.tv.core.recommend.Discovery
-import com.mehedee.myra.tv.core.recommend.DiscoveryFilter
 import com.mehedee.myra.tv.core.recommend.Thumb
-import com.mehedee.myra.tv.core.recommend.comparator
 import com.mehedee.myra.tv.core.recommend.effectiveThumb
-import com.mehedee.myra.tv.core.recommend.filtered
 import com.mehedee.myra.tv.core.recommend.DiscoveryRow
+import com.mehedee.myra.tv.core.recommend.KindDiscovery
+import com.mehedee.myra.tv.core.recommend.KindSuggestions
 import com.mehedee.myra.tv.core.recommend.MyraMood
 import com.mehedee.myra.tv.core.recommend.MyraRecommender
 import com.mehedee.myra.tv.core.recommend.MyraViewingContext
@@ -94,7 +93,7 @@ class RepositoryLibrary(
   private val franchiseCatalogue: FranchiseCatalogue = bundledFranchises,
 ) : LibraryUiSource, RatingWriter, LibrarySettings, TitleChoices, MatchFixer, HomeCustomiser {
   private val catalogue = MutableStateFlow<Catalogue?>(null)
-  private val mood = MutableStateFlow<String?>(null)
+  private val tonightChoice = MutableStateFlow(TonightChoice())
   private val preferences = MutableStateFlow<PlayerChoices?>(null)
   private val subtitleStyleState = MutableStateFlow(SubtitleStyle.DEFAULT)
   private val languageState = MutableStateFlow(PreferredLanguages())
@@ -462,11 +461,10 @@ class RepositoryLibrary(
         else arrange(current, marks, weekend, filters, evening)
         snapshot?.let { Arranged(it, feed(it, current, marks), built = current != null) }
       }.filterNotNull()
-    // The mood only marks its chip: rows are neither arranged nor read again.
-    combine(arranged, mood, ::Pair).collectLatest { (home, mood) ->
+    arranged.collectLatest { home ->
       // A saved Home whose titles are all gone says nothing about the library.
       if (!home.built && home.feed.hero == null && home.feed.rows.isEmpty()) return@collectLatest
-      send(home.feed.selecting(mood))
+      send(home.feed)
       if (home.built && home.snapshot != written) withContext(io) {
         runCatching { home.snapshot.write(snapshotFile) }
         written = home.snapshot
@@ -594,7 +592,7 @@ class RepositoryLibrary(
     headWanted.value = head
     if (preferences.isShown(HomeSection.TONIGHT)) {
       // As on the Mac, near the top: right after what is half watched.
-      rows.add(rows.indexOfFirst { it.id == UP_NEXT_ROW } + 1, HomeSnapshot.Row(MOODS_ROW, "Tonight's pick", RowStyle.Moods, emptyList()))
+      rows.add(rows.indexOfFirst { it.id == UP_NEXT_ROW } + 1, HomeSnapshot.Row(HomeSnapshot.TONIGHT_ROW, "Tonight", RowStyle.Tonight, emptyList()))
     }
     return HomeSnapshot(hero, if (resumed != null) CONTINUE_EYEBROW else "Tonight's pick", rows, choices, evening)
   }
@@ -639,26 +637,111 @@ class RepositoryLibrary(
   private suspend fun feed(snapshot: HomeSnapshot, current: Catalogue?, marks: Marks): HomeFeed {
     val cards = cards(snapshot.titleIds, current, marks).associateBy { it.id }
     val rows = snapshot.rows.map { row ->
-      if (row.style == RowStyle.Moods) UiRow(row.id, row.title, row.style, moods = pickMoods)
+      if (row.style == RowStyle.Tonight) UiRow(row.id, row.title, row.style)
       else if (row.style == RowStyle.Browse) UiRow(row.id, row.title, row.style, categories = row.ids.zip(row.tiles).mapNotNull { (lead, tile) ->
         val card = cards[lead] ?: return@mapNotNull null
         val kind = HomeCategoryKind.fromId(tile.first) ?: return@mapNotNull null
-        CategoryCard(kind.id, kind.displayName, kind.rule, tile.second, card.poster, card.backdrop)
-      })
+        CategoryCard(kind.id, kind.displayName, kind.about, tile.second, card.poster, card.backdrop)
+      } + listOfNotNull(current?.index?.count?.let(::allTitlesTile)))
       else UiRow(
         row.id, row.title, row.style,
         row.ids.mapNotNull { id -> cards[id]?.let { card -> row.notes[id]?.let { card.copy(match = it.first, reason = it.second) } ?: card } },
         seeAll = seeAll(row.id, row.title),
       )
-    }.filter { it.style == RowStyle.Moods || it.items.isNotEmpty() || it.categories.isNotEmpty() }
+    }.filter { it.style == RowStyle.Tonight || it.items.isNotEmpty() || it.categories.isNotEmpty() }
     val hero = snapshot.hero?.let(cards::get)?.let { HeroItem(it, snapshot.eyebrow) }
     return HomeFeed(hero, if (cards.isEmpty()) emptyList() else rows)
   }
 
-  private fun HomeFeed.selecting(mood: String?) =
-    if (mood == null) this else copy(rows = rows.map { row ->
-      if (row.style != RowStyle.Moods) row else row.copy(moods = row.moods.map { it.copy(selected = it.id == mood) })
-    })
+  // Movies and Series
+
+  private val rankedKinds = java.util.concurrent.ConcurrentHashMap<TitleKind, RankedKind>()
+  /** How often a Movies or Series page was ranked; for tests. */
+  @Volatile internal var kindRankings = 0
+
+  private data class KindInput(val catalogue: Catalogue, val marks: Marks, val key: KindKey)
+
+  /** Ranked once per evening and library. What the viewer watches or turns down later only leaves the page. */
+  override fun discover(kind: TitleKind): Flow<KindFeed> =
+    combine(ready, marks, weekendDays, filterSettings, evenings()) { current, marks, weekend, filters, evening ->
+      KindInput(current, marks, KindKey(evening, weekend, filters))
+    }.mapLatest { (current, marks, key) ->
+      val index = current.index
+      val known = rankedKinds[kind]?.takeIf { it.index === index && it.key == key }
+        ?: RankedKind(index, key, rankKind(kind, current, marks, key)).also { rankedKinds[kind] = it }
+      val now = known.suggestions.without(Discovery(index.records, marks.personal, clock(), zone = zone()), index::record)
+      val cards = cards(now.titleIds, current, marks).associateBy { it.id }
+      now.feed(kind, index.records.count { it.kind == kind.core }, cards)
+    }.distinctUntilChanged().flowOn(compute)
+
+  private suspend fun rankKind(kind: TitleKind, current: Catalogue, marks: Marks, key: KindKey): KindSuggestions {
+    kindRankings++
+    val evening = LocalDate.parse(key.evening)
+    val context = MyraViewingContext.of(marks.personal, clock(), zone(), seed = evening.toEpochDay(), weekend = key.weekend)
+    val shelves = HomeShelves(current.index.records, marks.personal, key.filters, evening.year)
+    return ranked(current, marks.personal) {
+      KindDiscovery.build(kind.core, it, shelves, marks.personal, context, started = marks.resume.keys)
+    }
+  }
+
+  // Tonight
+
+  /** How often the Tonight line was ranked; for tests. */
+  @Volatile internal var tonightRankings = 0
+
+  /**
+   * Separate from [home], so that a passing minute or another choice touches no other row. The titles are ranked
+   * when the library, the viewer's data or a choice changes; each minute only lays them out again.
+   */
+  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+  override fun tonight(): Flow<TonightFeed?> {
+    val inputs = combine(catalogue.filterNotNull(), marks, weekendDays, filterSettings, evenings(), ::HomeInput)
+    // Line or list is only a way to draw it.
+    val asked = tonightChoice.map { it.copy(list = false) }.distinctUntilChanged()
+    val planned = combine(inputs, asked, ::Pair).flatMapLatest { (input, choice) ->
+      flow {
+        var ranked: RankedTonight? = null
+        minutes().collect { now ->
+          val finishBy = choice.finishAfter(now)
+          var plan = ranked?.plan(now, finishBy)
+          if (plan == null || ranked!!.isOver(plan, finishBy)) {
+            tonightRankings++
+            plan = rankTonight(input, choice, now, finishBy).also { ranked = it }.plan(now, finishBy)
+          }
+          val ids = plan.blocks.map { it.titleId } + listOfNotNull(plan.blocked?.titleId)
+          emit(plan.feed(choice, zone(), cards(ids, input.catalogue, input.marks).associateBy { it.id }))
+        }
+      }
+    }
+    return combine(planned, tonightChoice) { feed, choice -> feed.copy(choice = feed.choice.copy(list = choice.list)) }
+      .distinctUntilChanged().flowOn(compute)
+  }
+
+  private fun rankTonight(input: HomeInput, choice: TonightChoice, now: Long, finishBy: Long?): RankedTonight {
+    val index = input.catalogue!!.index
+    val personal = input.marks.personal
+    val evening = LocalDate.parse(input.evening)
+    val context = MyraViewingContext.of(
+      personal, now, zone(), choice.mood?.let(MyraMood::fromId), evening.toEpochDay() + choice.shuffle, input.weekend,
+    )
+    return rankTonight(
+      index.records, HomeShelves(index.records, personal, input.filters, evening.year), personal, context,
+      input.marks.resume.mapValues { it.value.remainingMinutes }, index::record, finishBy,
+    )
+  }
+
+  /** The time now and at every full minute, while the app is in front. */
+  private fun minutes(): Flow<Long> = foreground.flatMapLatest { visible ->
+    if (!visible) emptyFlow() else flow {
+      while (true) {
+        val now = clock()
+        emit(now)
+        delay(MINUTE - now % MINUTE)
+      }
+    }
+  }
+
+  override suspend fun changeTonight(change: (TonightChoice) -> TonightChoice) = tonightChoice.update(change)
 
   /**
    * Looks the hero and Continue Watching titles up as soon as Home shows them, without the pause
@@ -782,7 +865,7 @@ class RepositoryLibrary(
       val preferences = personal.homeCategories ?: HomeCategoryPreferences()
       val rows = homeRows(current, preferences, franchises)
       val counts = current?.index?.homeCounts.orEmpty()
-      // Tonight's moods keep their place, so they can only be shown or hidden.
+      // The Tonight line keeps its place, so they can only be shown or hidden.
       val tonight = HomeChoice(
         HomeSection.TONIGHT.id, "Tonight's pick", category = false, shown = preferences.isShown(HomeSection.TONIGHT),
       )
@@ -958,7 +1041,7 @@ class RepositoryLibrary(
   private fun outline(titleId: String): Flow<Pair<SeriesOutline, Art>?> =
     data.observeTitle(titleId).map { stored ->
       stored?.title?.takeIf { it.kind == Kind.SERIES }?.let {
-        SeriesOutline(it, today()) to art(it.id, it.metadata?.backdropUrl ?: it.posterUrl)
+        SeriesOutline(it, today()) to artOf(it.name, it.metadata?.backdropUrl ?: it.posterUrl)
       }
     }
 
@@ -1072,61 +1155,7 @@ class RepositoryLibrary(
   internal fun matching(
     current: Catalogue, kind: TitleKind, filter: BrowseFilter, marks: Marks,
     discovery: Discovery = newDiscovery(current, marks.personal),
-  ): List<String> {
-    val languages = current.index.records.asSequence().mapNotNull { it.traits.language }.toSet()
-    val chosenLanguages = filter.values[Facet.Language].orEmpty()
-    val chosenLibraries = filter.values[Facet.Library].orEmpty()
-    val chosenGenres = filter.values[Facet.Genre].orEmpty()
-    fun chosen(facet: Facet) = filter.values[facet].orEmpty()
-    // A World page lists films and series together.
-    val world = filter.world
-    val both = world != null || filter.allKinds
-    val selection = LibraryFilterSelection(
-      kind = if (both) LibraryKind.ALL else if (kind == TitleKind.Movie) LibraryKind.MOVIES else LibraryKind.SERIES,
-      languages = if (chosenLanguages.isEmpty()) emptySet()
-        else languages.filterTo(HashSet()) { TitleFacetDerivation.languageLabel(it) in chosenLanguages },
-      years = chosen(Facet.Year),
-      qualities = chosen(Facet.Quality).map(::qualityValue).toSet(),
-      sources = chosen(Facet.Source),
-    )
-    fun TitleRecord.has(name: String) = traits.genres.any { HomeGenre.canonical(it) == name }
-    val shelf = filter.shelf?.let(HomeCategoryKind::fromId)
-    var found = current.index.filtered(marks.personal, HomeFilter(selection = selection)).asSequence()
-      // An unselected kind filter returns everything, so the kind is checked here too.
-      .filter { both || it.kind == kindOf(kind) }
-      .filter { world == null || WorldLanguage.has(it.worldMask, world) }
-      .filter {
-        when (filter.shelf) {
-          null -> true
-          HomeCategoryKind.LANGUAGE_UNKNOWN -> it.categories.primary == null
-          else -> shelf != null && shelf in it.categories
-        }
-      }
-      .filter { !filter.withoutWorld || !it.isWorld }
-      .filter { chosenLibraries.isEmpty() || it.libraries.any(chosenLibraries::contains) }
-      .filter { chosenGenres.isEmpty() || chosenGenres.any(it::has) }
-      .filter { filter.category == "All" || it.has(filter.category) }.toList()
-    found = discovery.filtered(
-      DiscoveryFilter(
-        runtimeMin = filter.runtime?.min, runtimeMax = filter.runtime?.max,
-        minRating = filter.minRating?.toDouble(), unwatchedOnly = filter.unwatchedOnly,
-      ),
-      found,
-    )
-    if (filter.suggested) {
-      // As the row: by film too, so that another release of one does not come back.
-      val out = discovery.excludedFilms()
-      found = found.filterNot { discovery.isExcluded(it) || Discovery.filmKey(it) in out }
-    }
-    val seed = filter.similarTo?.let(current.index::record)
-    if (seed != null) {
-      val byId = found.associateBy { it.id }
-      found = discovery.moreLikeThis(seed, Int.MAX_VALUE).mapNotNull(byId::get)
-      if (filter.sort == BrowseSort.RECOMMENDED && !filter.reverse) return found.map { it.id }
-    }
-    val order = discovery.comparator(filter.sort.key, filter.reverse, marks.personal.ratings.orEmpty())
-    return found.sortedWith(order).map { it.id }
-  }
+  ): List<String> = browsePass(current.index, kind, filter, marks, discovery).ids
 
   private suspend fun savedSort(kind: TitleKind) = BrowseSort.saved(data.appSetting("browse.sort.${kind.name}"))
 
@@ -1137,21 +1166,25 @@ class RepositoryLibrary(
   override suspend fun saveBrowseSort(kind: TitleKind, sort: BrowseSort, reverse: Boolean) =
     data.setAppSetting("browse.sort.${kind.name}", sort.name + if (reverse) ":reverse" else "")
 
-  private var lastMatches: Pair<Pair<TitleKind, BrowseFilter>, Flow<Result<Matches>>>? = null
+  private class SharedMatches(val key: Pair<TitleKind, BrowseFilter>, val sharing: UntilReplaced, val flow: Flow<Result<Matches>>)
+
+  private var lastMatches: SharedMatches? = null
   /** How often a browse page was ranked; for tests. */
   internal var rankings = 0
 
-  private data class Matches(val ids: List<String>, val catalogue: Catalogue, val marks: Marks)
+  private data class Matches(val ids: List<String>, val catalogue: Catalogue, val marks: Marks, val options: BrowseOptions)
 
-  /** The ordered ids of a page. Its count and its grid share one pass. */
+  /** The ordered ids of a page. Its counts and its grid share one pass, which ends when the filter changes. */
   @Synchronized
   private fun matches(kind: TitleKind, filter: BrowseFilter): Flow<Matches> {
     val key = kind to filter
-    val shared = lastMatches?.takeIf { it.first == key }?.second ?: combine(ready, marks, ::Pair)
+    val shared = lastMatches?.takeIf { it.key == key }?.flow ?: combine(ready, marks, ::Pair)
       .mapLatest { (current, marks) ->
         try {
           rankings++
-          Result.success(Matches(ranked(current, marks.personal) { matching(current, kind, filter, marks, it) }, current, marks))
+          val job = currentCoroutineContext().job
+          val found = ranked(current, marks.personal) { browsePass(current.index, kind, filter, marks, it) { job.ensureActive() } }
+          Result.success(Matches(found.ids, current, marks, found.options))
         } catch (error: CancellationException) {
           throw error
         } catch (error: Exception) {
@@ -1160,13 +1193,19 @@ class RepositoryLibrary(
         }
       }
       .flowOn(compute)
-      .shareIn(scope, SharingStarted.WhileSubscribed(5_000, 0), 1)
-      .also { lastMatches = key to it }
+      .let { pass ->
+        lastMatches?.sharing?.replace()
+        val sharing = UntilReplaced()
+        pass.shareIn(scope, sharing, 1).also { lastMatches = SharedMatches(key, sharing, it) }
+      }
     return shared.map { it.getOrThrow() }
   }
 
   override fun browseCount(kind: TitleKind, filter: BrowseFilter): Flow<Int?> =
     matches(kind, filter).map<Matches, Int?> { it.ids.size }.distinctUntilChanged().flowOn(compute)
+
+  override fun browseOptions(kind: TitleKind, filter: BrowseFilter): Flow<BrowseOptions?> =
+    matches(kind, filter).map<Matches, BrowseOptions?> { it.options }.distinctUntilChanged().flowOn(compute)
 
   override fun browse(kind: TitleKind, filter: BrowseFilter): Flow<PagingData<TitleCard>> =
     matches(kind, filter)
@@ -1231,10 +1270,6 @@ class RepositoryLibrary(
   override suspend fun episodesSeen(titleId: String) = data.episodesSeen(titleId)
   override suspend fun setNote(titleId: String, text: String) = data.setNote(titleId, text)
   override suspend fun setQuality(titleId: String, quality: String?) = data.setTitleQuality(titleId, quality)
-
-  override suspend fun selectMood(moodId: String?) {
-    mood.value = moodId
-  }
 
   override suspend fun canSearchMatches(): Boolean = data.hasToken()
 
@@ -1480,12 +1515,12 @@ class RepositoryLibrary(
     /** Batches read ahead of the record builder. */
     const val PIPELINE = 2
     const val DAY = 24 * 60 * 60_000L
+    const val MINUTE = 60_000L
     const val REFRESH_DELAY = 60_000L
     const val REFRESH_CHECK = 60 * 60_000L
     val ALL_WORLDS = (1 shl WorldLanguage.entries.size) - 1
     const val UP_NEXT = 20
     const val UP_NEXT_ROW = "upnext"
-    const val MOODS_ROW = "moods"
     const val FOLLOWED = 100
     const val SIMILAR = Discovery.ROW_LENGTH
     const val TOP_PICKS = "topPicks"

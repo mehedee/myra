@@ -15,6 +15,7 @@ import com.mehedee.myra.tv.data.index.IndexProgress
 import com.mehedee.myra.tv.data.index.ScanState
 import com.mehedee.myra.tv.ui.model.*
 import java.time.DayOfWeek
+import com.mehedee.myra.tv.ui.model.artOf
 import java.util.Locale
 import kotlin.math.ceil
 
@@ -24,18 +25,6 @@ data class Marks(
   /** Most recently played first. */
   val resume: Map<String, ResumeInfo>,
 )
-
-private val placeholderColors = listOf(
-  0xFF1E5F74 to 0xFF0B1F2A, 0xFF8A3B2E to 0xFF231012, 0xFF4B3F8F to 0xFF15122B,
-  0xFF2F6B4F to 0xFF0D2118, 0xFF9A6A1F to 0xFF2A1B08, 0xFF7A2F5C to 0xFF230E1C,
-  0xFF35557F to 0xFF101A2B, 0xFF1F7A7A to 0xFF0A2222,
-)
-
-/** Artwork with a stable fallback palette; without a URL the card shows the typographic poster. */
-internal fun art(id: String, url: String?): Art {
-  val (start, end) = placeholderColors[Math.floorMod(id.hashCode(), placeholderColors.size)]
-  return Art(url = url, startColor = start, endColor = end)
-}
 
 internal fun durationLabel(minutes: Int): String =
   listOfNotNull("${minutes / 60}h".takeIf { minutes >= 60 }, "${minutes % 60}m".takeIf { minutes % 60 > 0 })
@@ -85,18 +74,19 @@ internal fun card(summary: TitleSummary, record: TitleRecord?, marks: Marks, sea
   val length = if (series) seasons?.takeIf { it > 0 }?.let(::seasonsLabel)
   else (record?.runtimeMinutes ?: summary.runtimeMinutes)?.takeIf { it > 0 }?.let(::durationLabel)
   val language = summary.language.ifEmpty { record?.traits?.language.orEmpty() }
-  // Without a backdrop the poster, blurred, is better than an empty gradient.
-  val backdrop = art(summary.id, summary.backdropUrl ?: summary.posterUrl)
-    .let { if (summary.backdropUrl == null && summary.posterUrl != null) it.copy(blurred = true) else it }
+  // Without a backdrop the poster stands in, cropped to the picture's place.
+  val poster = artOf(summary.name, summary.posterUrl)
+  val backdrop = summary.backdropUrl?.let { poster.copy(url = it) } ?: poster
   return TitleCard(
     id = summary.id,
     kind = if (series) TitleKind.Series else TitleKind.Movie,
     title = summary.name,
-    poster = art(summary.id, summary.posterUrl),
+    poster = poster,
     backdrop = backdrop,
     // The record's year already skips a number that belongs to the title ("Blade Runner 2049").
     year = record?.year ?: TitleYears.valid(summary.year)?.toIntOrNull(),
     lengthLabel = resume?.episodeLabel ?: length,
+    minutes = (record?.runtimeMinutes ?: summary.runtimeMinutes)?.takeIf { it > 0 },
     // The best release, which is also the one that plays.
     quality = record?.height?.takeIf { it > 0 }?.let { qualityLabel("${it}p") }
       ?: record?.traits?.qualities?.firstOrNull()?.let(::qualityLabel),
@@ -107,8 +97,7 @@ internal fun card(summary: TitleSummary, record: TitleRecord?, marks: Marks, sea
     language = language.takeIf { it.isNotEmpty() }?.let(TitleFacetDerivation::languageLabel),
     genre = summary.genres.firstOrNull() ?: record?.traits?.genres?.firstOrNull(),
     score = summary.rating?.takeIf { it > 0 }?.let { String.format(Locale.US, "%.1f", it) },
-    // Folder art is the only picture of an unmatched title, so shelves use it too.
-    tile = if (summary.backdropUrl == null) art(summary.id, summary.posterUrl) else backdrop,
+    tile = backdrop,
     languages = record?.languages?.let(::languageInfo),
   )
 }
@@ -142,7 +131,7 @@ internal fun SeriesOutline.Entry.item(fallbackStill: Art?, best: Version? = vers
     number = number,
     title = name,
     runtimeMinutes = if (isMissing) null else info?.minutes ?: seconds?.let { ceil(it / 60).toInt() },
-    still = info?.stillUrl?.let { art("$season|$number", it) } ?: fallbackStill?.takeIf { it.url != null },
+    still = info?.stillUrl?.let { artOf(name, it) } ?: fallbackStill?.takeIf { it.url != null },
     progress = progress?.toFloat() ?: 0f,
     watched = isFinished,
     missing = isMissing,

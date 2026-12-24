@@ -64,7 +64,7 @@ fun UpdatesScreen(updater: Updater, onBack: () -> Unit) {
     verticalArrangement = Arrangement.spacedBy(20.dp),
   ) {
     Text(title, style = MyraType.headline)
-    Text(message, Modifier.width(560.dp), style = MyraType.body, color = MyraColors.body)
+    Text(message, Modifier.width(560.dp), style = MyraType.body, color = MyraColors.text)
     (state as? UpdateState.Downloading)?.let { ProgressBar(it.progress, Modifier.width(560.dp)) }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       actions.forEachIndexed { index, (label, run) ->

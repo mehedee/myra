@@ -25,10 +25,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.tv.material3.LocalContentColor
 import com.mehedee.myra.tv.ui.theme.Motion
 import androidx.compose.ui.focus.FocusDirection
@@ -36,7 +32,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -57,23 +52,21 @@ import com.mehedee.myra.tv.ui.theme.MyraShapes
 import com.mehedee.myra.tv.ui.theme.MyraType
 import kotlinx.coroutines.launch
 
-enum class Destination(val route: String, val label: String, val icon: ImageVector) {
+enum class Destination(
+  val route: String, val label: String, val icon: ImageVector,
+  /** The rail opens it as new: its first element has the focus, and no filter is left from the last time. */
+  val startsClean: Boolean = false,
+) {
   Search("search", "Search", MyraIcons.search),
   Home("home", "Home", MyraIcons.home),
-  Movies("movies", "Movies", MyraIcons.movie),
-  Series("series", "Series", MyraIcons.series),
-  World("world", "World", MyraIcons.globe),
+  Movies("movies", "Movies", MyraIcons.movie, startsClean = true),
+  Series("series", "Series", MyraIcons.series, startsClean = true),
+  World("world", "World", MyraIcons.globe, startsClean = true),
   Watchlist("watchlist", "Watchlist", MyraIcons.bookmark),
   Settings("settings", "Settings", MyraIcons.settings),
 }
 
-// Opaque enough under the icons and labels that cards and text never collide with them.
-private val collapsedScrim = Brush.horizontalGradient(
-  0f to MyraColors.bg, 0.84f to MyraColors.bg.copy(alpha = 0.94f), 1f to Color.Transparent,
-)
-private val expandedScrim = Brush.horizontalGradient(
-  0f to MyraColors.bg, 0.8f to MyraColors.bg.copy(alpha = 0.98f), 1f to Color.Transparent,
-)
+// The collapsed rail has no ground of its own: it sits on the hero's plane, and rows end at [Layout.railEdge].
 
 /**
  * For the leftmost element of a row: Left opens the rail on the first press. Geometric focus
@@ -114,11 +107,11 @@ fun Rail(
       .fillMaxHeight()
       .width(if (expanded) Layout.railExpanded + 72.dp else 150.dp),
   ) {
-    Box(Modifier.fillMaxHeight().width(if (expanded) Layout.railExpanded + 72.dp else 110.dp)
-      .background(if (expanded) expandedScrim else collapsedScrim))
+    if (expanded) Box(Modifier.fillMaxHeight().width(Layout.railExpanded).background(MyraColors.menu))
     Row(Modifier.padding(start = 50.dp, top = 29.dp), verticalAlignment = Alignment.CenterVertically) {
       Icon(MyraIcons.mark, "Myra", tint = Color.Unspecified)
-      if (expanded || current == Destination.Home) Text("Myra", Modifier.padding(start = 7.dp), style = MyraType.wordmark)
+      // Without its name the mark stays clear of the hero's text.
+      if (expanded) Text("Myra", Modifier.padding(start = 7.dp), style = MyraType.wordmark)
     }
     if (status != null) {
       if (expanded) {
@@ -165,18 +158,12 @@ fun Rail(
           onClick = { if (selected) scope.launch { shell.page?.restore() } else onSelect(destination) },
           description = destination.label,
           shape = MyraShapes.pill,
-          contentColor = if (selected) MyraColors.currentIcon else Color(0xFFBCC7D4),
+          contentColor = if (selected) Color.White else Color.White.copy(alpha = .62f),
           focusedContainerColor = MyraColors.focusFill,
           focusedContentColor = MyraColors.ink,
           modifier = Modifier
             .width(itemWidth)
             .height(Layout.railItem)
-            .drawBehind {
-              if (selected && !expanded) drawRoundRect(
-                MyraColors.tick, Offset((-2).dp.toPx(), 8.dp.toPx()),
-                Size(2.5.dp.toPx(), 16.dp.toPx()), CornerRadius(1.25.dp.toPx()),
-              )
-            }
             .testTag("rail:${destination.route}")
             .then(if (selected) Modifier.focusRequester(shell.rail) else Modifier),
         ) {
