@@ -293,7 +293,9 @@ actor GlobalSearchService {
       let root = scope.root
       var boundary = try URLBoundary(root: root.url)
       boundary.sourceID = root.id
-      guard boundary.contains(scope.folder) else { throw DirectoryError.outsideCategoryRoot }
+      guard !root.excludes(scope.folder), boundary.contains(scope.folder) else {
+        throw DirectoryError.outsideCategoryRoot
+      }
       let relative = scope.folder.path.dropFirst(boundary.root.path.count).split(separator: "/")
         .map(String.init)
       let folder = GlobalSearchFolder(
@@ -352,7 +354,7 @@ actor GlobalSearchService {
           folder = scannedFolder
           progress.foldersVisited += 1
 
-          for entry in listing.entries {
+          for entry in listing.entries where !folder.root.excludes(entry.url) {
             if entry.kind == .folder {
               let id = GlobalSearchFolderID(categoryID: folder.root.id, url: entry.url)
               if visited.insert(id).inserted {

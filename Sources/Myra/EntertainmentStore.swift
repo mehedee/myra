@@ -7,6 +7,7 @@ struct EntertainmentSource: Codable, Identifiable, Sendable {
   var id: UUID
   var name: String
   var url: String
+  var excludedDirectories: String? = nil
 }
 
 struct EntertainmentArchive: Codable, Sendable {

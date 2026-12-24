@@ -22,7 +22,8 @@ extension AppCoordinator {
       components?.query = nil
       components?.fragment = nil
       return EntertainmentSource(
-        id: category.id, name: category.name, url: components?.url?.absoluteString ?? "")
+        id: category.id, name: category.name, url: components?.url?.absoluteString ?? "",
+        excludedDirectories: category.excludedDirectories)
     }
   }
 

@@ -1,6 +1,6 @@
 # Myra
 
-**Myra 5.1.2 · build 20** — a personal native macOS entertainment library, player, and downloader. Browse h5ai, Apache, and nginx HTTP directory listings, organise movies and series, and play directly from your sources or completed downloads.
+**Myra 5.2.0 · build 21** — a personal native macOS entertainment library, player, and downloader. Browse h5ai, Apache, and nginx HTTP directory listings, organise movies and series, and play directly from your sources or completed downloads.
 
 Version 5.0 is a new design: Home opens on your next action, the Tonight line fits titles into your evening, **Pick for Me** has **Suggest Another**, trailers play inside Myra, languages and Anime have their own categories, and series with many seasons stay easy to move through. See the [5.0 release notes](docs/release-notes-5.0.0.md). Version 5.0.1 brings back the missing window buttons.
 
@@ -199,3 +199,12 @@ Before downgrading, quit Myra and retain backups of the stores. An older app can
 VLCKit 3.7.3 is pinned and checksum-checked. Its LGPL 2.1 notice is included in the app, with source at [VideoLAN](https://code.videolan.org/videolan/VLCKit). SwiftSoup remains the directory parser. Optional OMDb information uses its applicable personal/noncommercial terms.
 
 See [release changelog](CHANGELOG.md), [Myra 3.0 implementation contract](docs/Myra-3.0-implementation.md), and [V2 implementation contract](docs/V2-implementation.md).
+
+
+## Adding a directory provider
+
+In Settings → Library, choose **Add a Provider**. Enter an HTTP or HTTPS directory or portal URL without credentials or query parameters. Choose **Discover**. The first page supplies directory links grouped by server. Expand a folder to load its children. Search filters the folders already loaded. A server checkbox applies to its listed links, including their descendants.
+
+Review the selected folders and exclusions, then choose **Verify and save**. Myra validates every chosen root before saving the new sources in one batch. If another scan is active, turn off immediate indexing or wait for it to finish. Use Sources to manage the saved directories. Exclusions apply to library indexing. They do not restrict direct browsing.
+
+Discovery requires HTML folder links. JavaScript-only directories and login forms are unsupported. Discovery reads up to 12 MiB per page. Additional hosts are contacted on explicit folder expansion or verification. The crawler skips excluded paths before adding child folders to the work queue, including when reusing cached listings.

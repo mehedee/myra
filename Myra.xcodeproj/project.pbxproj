@@ -182,6 +182,8 @@
 		20E6444BDFB39D339DF2F4E8 /* TrailerOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = B754864DF22A3A6C88858584 /* TrailerOverlay.swift */; };
 		4939FA4428AB0767C3830B02 /* PageCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA83F37454A12C441B5E3F04 /* PageCommands.swift */; };
 		1A1FB1DB67BF6BD988E791FF /* SettingsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1BC9D0E68C35A0D0E11EFCD /* SettingsPage.swift */; };
+		C0A100000000000000000001 /* ProviderPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0B100000000000000000001 /* ProviderPicker.swift */; };
+		C0A100000000000000000000 /* ProviderDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0B100000000000000000000 /* ProviderDiscovery.swift */; };
 		2F3715E897F658CEA3EF410A /* SourcesPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 104E5E60979C88BE2AAA1E6C /* SourcesPage.swift */; };
 		F3BB6CA427F836C0B6A334EA /* MyraCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDCE6F9B1D3B11440C2EBF4E /* MyraCommands.swift */; };
 		653192EF4F58F98E939617A9 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FDC256E3C373839A82D19FB /* RootView.swift */; };
@@ -399,6 +401,8 @@
 		B754864DF22A3A6C88858584 /* TrailerOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Trailers/TrailerOverlay.swift; sourceTree = "<group>"; };
 		BA83F37454A12C441B5E3F04 /* PageCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pages/PageCommands.swift; sourceTree = "<group>"; };
 		A1BC9D0E68C35A0D0E11EFCD /* SettingsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pages/SettingsPage.swift; sourceTree = "<group>"; };
+		C0B100000000000000000001 /* ProviderPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderPicker.swift; sourceTree = "<group>"; };
+		C0B100000000000000000000 /* ProviderDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderDiscovery.swift; sourceTree = "<group>"; };
 		104E5E60979C88BE2AAA1E6C /* SourcesPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pages/SourcesPage.swift; sourceTree = "<group>"; };
 		DDCE6F9B1D3B11440C2EBF4E /* MyraCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shell/MyraCommands.swift; sourceTree = "<group>"; };
 		1FDC256E3C373839A82D19FB /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shell/RootView.swift; sourceTree = "<group>"; };
@@ -569,6 +573,8 @@
 				B754864DF22A3A6C88858584 /* TrailerOverlay.swift */,
 				BA83F37454A12C441B5E3F04 /* PageCommands.swift */,
 				A1BC9D0E68C35A0D0E11EFCD /* SettingsPage.swift */,
+				C0B100000000000000000001 /* ProviderPicker.swift */,
+				C0B100000000000000000000 /* ProviderDiscovery.swift */,
 				104E5E60979C88BE2AAA1E6C /* SourcesPage.swift */,
 				DDCE6F9B1D3B11440C2EBF4E /* MyraCommands.swift */,
 				1FDC256E3C373839A82D19FB /* RootView.swift */,
@@ -881,6 +887,8 @@ F44000000000000000000001, F44000000000000000000002,
 				20E6444BDFB39D339DF2F4E8 /* TrailerOverlay.swift in Sources */,
 				4939FA4428AB0767C3830B02 /* PageCommands.swift in Sources */,
 				1A1FB1DB67BF6BD988E791FF /* SettingsPage.swift in Sources */,
+				C0A100000000000000000001 /* ProviderPicker.swift in Sources */,
+				C0A100000000000000000000 /* ProviderDiscovery.swift in Sources */,
 				2F3715E897F658CEA3EF410A /* SourcesPage.swift in Sources */,
 				F3BB6CA427F836C0B6A334EA /* MyraCommands.swift in Sources */,
 				653192EF4F58F98E939617A9 /* RootView.swift in Sources */,
@@ -1025,12 +1033,12 @@ F44000000000000000000001, F44000000000000000000002,
 			SWIFT_VERSION = 6.0;
 		}; name = Release; };
 		F00000000000000000000001 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {
-			CURRENT_PROJECT_VERSION = 20;
-			MARKETING_VERSION = 5.1.2;
+			CURRENT_PROJECT_VERSION = 21;
+			MARKETING_VERSION = 5.2.0;
 			ARCHS = arm64; CLANG_ENABLE_MODULES = YES; MACOSX_DEPLOYMENT_TARGET = 14.0; ONLY_ACTIVE_ARCH = YES; SDKROOT = macosx; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)"; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
 		F00000000000000000000002 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {
-			CURRENT_PROJECT_VERSION = 20;
-			MARKETING_VERSION = 5.1.2;
+			CURRENT_PROJECT_VERSION = 21;
+			MARKETING_VERSION = 5.2.0;
 			ARCHS = arm64; CLANG_ENABLE_MODULES = YES; MACOSX_DEPLOYMENT_TARGET = 14.0; ONLY_ACTIVE_ARCH = YES; SDKROOT = macosx; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; }; name = Release; };
 		F00100000000000000000001 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {
 			ASSETCATALOG_COMPILER_APPICON_NAME = aperture;

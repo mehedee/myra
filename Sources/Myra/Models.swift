@@ -60,6 +60,9 @@ struct GlobalSearchRoot: Identifiable, Hashable, Sendable, Codable {
   let id: UUID
   let name: String
   let url: URL
+  var exclusions: [URL]? = nil
+
+  func excludes(_ url: URL) -> Bool { exclusions?.contains { $0.covers(url) } == true }
 }
 
 struct GlobalSearchResultID: Hashable, Sendable {
@@ -238,6 +241,7 @@ final class Category {
   @Attribute(.unique) var id: UUID
   var name: String
   var rootURLString: String
+  var excludedDirectories: String?
   var createdAt: Date
 
   init(id: UUID = UUID(), name: String, rootURLString: String, createdAt: Date = .now) {

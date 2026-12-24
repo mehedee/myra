@@ -44,7 +44,8 @@ enum MyraSettingsValidation {
   }
 
   static func speedLimitMessage(_ text: String) -> String? {
-    isValidSpeedLimit(text) ? nil : "Use 0 for no limit, or a number with K or M, such as 500K or 10M."
+    isValidSpeedLimit(text)
+      ? nil : "Use 0 for no limit, or a number with K or M, such as 500K or 10M."
   }
 
   /// A TMDB read access token is one unbroken string. Empty input is handled by the caller.
@@ -68,6 +69,7 @@ struct SettingsView: View {
   @AppStorage(MyraTranslucency.defaultsKey) private var translucencyRaw = MyraTranslucency
     .default.rawValue
   @State private var selectedTab: MyraSettingsTab = .defaultTab
+  @State private var addingProvider = false
   @State private var token = ""
   @State private var tokenMessage: String?
 
@@ -182,6 +184,17 @@ struct SettingsView: View {
   }
 
   @ViewBuilder private var librarySections: some View {
+    Section("Providers") {
+      HStack {
+        Label("Web directories", systemImage: "server.rack")
+        Spacer()
+        Button("Add a Provider") { addingProvider = true }
+          .buttonStyle(.borderedProminent)
+      }
+      Text("Choose folders from one or more servers. Manage saved directories in Sources.")
+        .font(.caption).foregroundStyle(.secondary)
+    }
+    .sheet(isPresented: $addingProvider) { ProviderPicker(coordinator: coordinator) }
     MediaSettingsSection(library: coordinator.library, refresh: coordinator.refreshLibraryIndex)
     SettingsGroup(
       title: "Home Discovery",
@@ -289,7 +302,9 @@ struct SettingsView: View {
   }
 
   private var aria2Detail: String {
-    guard let aria2Executable else { return "Not found. Install it with Homebrew: brew install aria2" }
+    guard let aria2Executable else {
+      return "Not found. Install it with Homebrew: brew install aria2"
+    }
     let detected = settings.aria2PathOverride.trimmingCharacters(in: .whitespaces).isEmpty
     return aria2Executable.path + (detected ? " · detected automatically" : "")
   }
@@ -344,7 +359,8 @@ private struct SettingsTabBar: View {
           .padding(.vertical, 6)
           .background(
             isSelected ? MyraColor.fill2 : Color.clear,
-            in: RoundedRectangle(cornerRadius: SettingsMetrics.tabRadius))
+            in: RoundedRectangle(cornerRadius: SettingsMetrics.tabRadius)
+          )
           .foregroundStyle(isSelected ? accent : MyraColor.text2)
           .contentShape(RoundedRectangle(cornerRadius: SettingsMetrics.tabRadius))
         }

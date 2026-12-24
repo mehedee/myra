@@ -214,6 +214,31 @@ final class AppCoordinator: ObservableObject {
     }
   }
 
+  /// Commit every verified root together, then schedule one scoped refresh.
+  func addProvider(_ selection: ProviderSelection, indexNow: Bool) throws {
+    guard let context = modelContext, !selection.roots.isEmpty else {
+      throw ProviderIssue("No library or selection available.")
+    }
+    if indexNow && library.isRefreshing {
+      throw ProviderIssue(
+        "A scan is running. Wait for it to finish or turn off immediate indexing.")
+    }
+    let additions = try selection.persist(in: context, existingRoots: searchRoots)
+    categories = (categories + additions).sorted {
+      $0.name.localizedStandardCompare($1.name) == .orderedAscending
+    }
+    let roots = searchRoots
+    if indexNow {
+      let ids = Set(additions.map(\.id))
+      library.refresh(
+        roots: roots, manual: true,
+        scopes: roots.filter { ids.contains($0.id) }.map { IndexScope(root: $0, folder: $0.url) })
+    } else {
+      library.setRoots(roots)
+    }
+    showToast("Added \(additions.count) source(s).")
+  }
+
   func addCategory(name: String, urlText: String) async -> Bool {
     guard let url = normalizedHTTPURL(urlText) else {
       errorMessage = DirectoryError.invalidURL.localizedDescription
@@ -253,6 +278,7 @@ final class AppCoordinator: ObservableObject {
       _ = try await directoryService.validate(rootURL: url)
       clearGlobalSearch()
       category.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+      if category.rootURL != url { category.excludedDirectories = nil }
       category.rootURLString = url.absoluteString
       try modelContext?.save()
       categories.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -332,7 +358,11 @@ final class AppCoordinator: ObservableObject {
   var searchRoots: [GlobalSearchRoot] {
     categories.compactMap { category in
       guard let url = category.rootURL else { return nil }
-      return GlobalSearchRoot(id: category.id, name: category.name, url: url)
+      return GlobalSearchRoot(
+        id: category.id, name: category.name, url: url,
+        exclusions: category.excludedDirectories?.split(separator: "\n").compactMap {
+          URL(string: String($0))
+        })
     }
   }
 
@@ -383,8 +413,13 @@ final class AppCoordinator: ObservableObject {
           category.name = source.name
           let portableURL = existingPortableSources.first(where: { $0.id == category.id })?.url
           if replace || portableURL != source.url { category.rootURLString = source.url }
+          if replace || portableURL != source.url || source.excludedDirectories != nil {
+            category.excludedDirectories = source.excludedDirectories
+          }
         } else {
-          context.insert(Category(id: source.id, name: source.name, rootURLString: source.url))
+          let category = Category(id: source.id, name: source.name, rootURLString: source.url)
+          category.excludedDirectories = source.excludedDirectories
+          context.insert(category)
         }
       }
       if let prefs = archive.appPreferences {
