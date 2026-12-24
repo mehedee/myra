@@ -7,7 +7,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -90,7 +90,8 @@ fun FocusSurface(
 ) {
   var focused by remember { mutableStateOf(false) }
   val press = remember { Press() }
-  val fill by animateColorAsState(
+  // Read only while drawing: the fade composes nothing.
+  val fill = animateColorAsState(
     targetValue = if (focused) focusedContainerColor else containerColor,
     animationSpec = if (LocalReducedMotion.current) snap() else tween(Motion.focus, easing = FastOutSlowInEasing),
     label = "focusFill",
@@ -165,7 +166,7 @@ fun FocusSurface(
       Modifier
         .focusRing(shape) { focused }
         .clip(shape)
-        .background(fill),
+        .drawBehind { if (fill.value.alpha > 0f) drawRect(fill.value) },
     ) {
       CompositionLocalProvider(LocalContentColor provides if (focused) focusedContentColor else contentColor) {
         content()

@@ -34,6 +34,8 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    // MyraApp paints the whole window itself, so the theme's own background would be a second coat in every frame.
+    window.setBackgroundDrawable(null)
     val application = application as MyraApplication
     val source = application.library
     val playback = model.controller

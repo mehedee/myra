@@ -3,10 +3,9 @@ package com.mehedee.myra.tv.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,23 +48,31 @@ fun PosterCard(
   /** In a grid every poster has its name and year below; in a row only the focused one has its name. */
   grid: Boolean = false,
 ) {
-  var focused by remember { mutableStateOf(false) }
+  // Read by the lines under the poster only, so that a move does not compose the card itself.
+  val focused = remember { mutableStateOf(false) }
   Column(Modifier.width(PosterSize.width)) {
     FocusSurface(
       onClick, card.description(), MyraShapes.card,
-      modifier.size(PosterSize).onFocusChanged { focused = it.hasFocus },
+      modifier.size(PosterSize).onFocusChanged { focused.value = it.hasFocus },
       onLongClick, onPlayKey,
       focusScale = if (grow) PosterFocusScale else 1f,
     ) {
       CardArt(card.poster, PosterSize, Modifier.fillMaxSize(), name = card.title)
       if (card.watched) WatchedBadge(Modifier.align(Alignment.TopEnd).padding(6.dp))
     }
+    PosterName(card, grid, focused)
+  }
+}
+
+@Composable
+private fun PosterName(card: TitleCard, grid: Boolean, focused: State<Boolean>) {
+  Column {
     // The room stays when the name is not shown, so nothing moves with the focus.
     Text(
-      if (grid || focused) card.title else "", Modifier.padding(top = 9.dp), style = MyraType.poster,
-      color = if (focused) Color.White else MyraColors.text2, maxLines = 1, overflow = TextOverflow.Ellipsis,
+      if (grid || focused.value) card.title else "", Modifier.padding(top = 9.dp), style = MyraType.poster,
+      color = if (focused.value) Color.White else MyraColors.text2, maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
-    if (grid) Caption(listOfNotNull(card.year), if (focused) MyraColors.text else MyraColors.text3)
+    if (grid) Caption(listOfNotNull(card.year), if (focused.value) MyraColors.text else MyraColors.text3)
   }
 }
 

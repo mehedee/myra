@@ -1,3 +1,19 @@
-# Compile the app's own screens ahead of time. Replace with a measured profile later.
+# Compiled ahead of time once Android applies the profile: the app's own code, which includes every page and row.
 HSPLcom/mehedee/myra/tv/**->**(**)**
 Lcom/mehedee/myra/tv/**;
+
+# Libraries that run at every focus move or while a row appears, and that bring no rules, or few, of their own:
+# state and coroutines, pictures, the grids, and the lifecycle of a page.
+HSPLandroidx/compose/runtime/**->**(**)**
+HSPLandroidx/compose/animation/core/**->**(**)**
+HSPLandroidx/tv/material3/**->**(**)**
+HSPLandroidx/activity/compose/**->**(**)**
+HSPLandroidx/lifecycle/**->**(**)**
+HSPLandroidx/navigation/**->**(**)**
+HSPLandroidx/paging/**->**(**)**
+HSPLcoil3/**->**(**)**
+HSPLokio/**->**(**)**
+HSPLkotlinx/coroutines/**->**(**)**
+HSPLkotlin/collections/**->**(**)**
+HSPLkotlin/coroutines/**->**(**)**
+HSPLkotlin/jvm/internal/**->**(**)**

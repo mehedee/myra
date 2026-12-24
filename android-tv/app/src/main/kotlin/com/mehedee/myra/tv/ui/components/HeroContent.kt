@@ -34,9 +34,12 @@ import com.mehedee.myra.tv.ui.model.TitleInsight
 import com.mehedee.myra.tv.ui.theme.LocalPlane
 import com.mehedee.myra.tv.ui.theme.MyraType
 import com.mehedee.myra.tv.ui.theme.Quiet
+import kotlin.math.ceil
 
 /** Text on a hero ends before the diagonal, which starts at 422 dp. */
 val HeroText = 330.dp
+
+private const val PLAIN = " .,:;'!&"
 
 /** A title on a plane: as large as fits [width] in [lines] lines, never with a word cut in two. */
 @Composable
@@ -46,8 +49,11 @@ fun PlaneTitle(title: String, width: Dp = HeroText, large: TextStyle = MyraType.
   val style = remember(title, width, large, lines) {
     val available = with(density) { width.roundToPx() }
     fun fits(style: TextStyle): Boolean {
-      val widest = title.split(' ').maxOf { measurer.measure(it, style, softWrap = false).size.width }
-      return widest <= available && !measurer.measure(title, style, maxLines = lines, constraints = Constraints(maxWidth = available)).hasVisualOverflow
+      val whole = measurer.measure(title, style, maxLines = lines, constraints = Constraints(maxWidth = available))
+      // In plain words, the text itself knows its longest one. Other titles also break inside of a word.
+      val widest = if (title.all { it.isLetterOrDigit() && it < '\u0250' || it in PLAIN }) ceil(whole.multiParagraph.minIntrinsicWidth).toInt()
+      else title.split(' ').maxOf { measurer.measure(it, style, softWrap = false).size.width }
+      return widest <= available && !whole.hasVisualOverflow
     }
     listOf(large, MyraType.headline).firstOrNull(::fits) ?: MyraType.compact
   }

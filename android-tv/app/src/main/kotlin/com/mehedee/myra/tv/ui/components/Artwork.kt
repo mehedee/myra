@@ -50,8 +50,8 @@ fun myraImageLoader(context: Context): ImageLoader = ImageLoader.Builder(context
   }
   .build()
 
-/** The Mac's generated cover: the title's own colour, cut by one lighter diagonal. */
-internal fun Modifier.coverArt(art: Art) = drawWithCache {
+/** The Mac's generated cover: the title's own colour, cut by one lighter diagonal. Not drawn while [hidden]. */
+internal fun Modifier.coverArt(art: Art, hidden: () -> Boolean = { false }) = drawWithCache {
   val start = size.width * if (size.width > size.height) .62f else .5f
   val cut = Path().apply {
     moveTo(start + size.width * .28f, 0f)
@@ -61,6 +61,7 @@ internal fun Modifier.coverArt(art: Art) = drawWithCache {
     close()
   }
   onDrawBehind {
+    if (hidden()) return@onDrawBehind
     drawRect(Color(art.startColor))
     clipRect { drawPath(cut, Color(art.endColor)) }
   }
@@ -94,7 +95,9 @@ fun CardArt(art: Art, size: DpSize, modifier: Modifier = Modifier, name: String?
     }
     return
   }
-  Box(modifier.coverArt(art)) {
+  // The picture fills the card, so the cover under it is drawn only until it is there.
+  val loaded = remember(art.url) { mutableStateOf(false) }
+  Box(modifier.coverArt(art) { loaded.value }) {
     var missing by remember(art.url) { mutableStateOf(art.url == null) }
     if (missing && name != null) CoverName(name, size)
     if (art.url != null) {
@@ -113,7 +116,7 @@ fun CardArt(art: Art, size: DpSize, modifier: Modifier = Modifier, name: String?
       }
       AsyncImage(
         request, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
-        onError = { missing = true },
+        onSuccess = { loaded.value = true }, onError = { missing = true },
       )
     }
   }
