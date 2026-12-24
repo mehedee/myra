@@ -81,6 +81,8 @@ interface LibraryData {
   suspend fun anyNeedingMetadata(ids: List<String>): Boolean = false
   suspend fun setSourceLibrary(id: String, library: String?) {}
 
+  /** Fills a library without sources with the default ones, if their servers answer. True when it did. */
+  suspend fun addDefaultSources(): Boolean = false
   fun refresh(sourceId: String)
   suspend fun refreshAll()
   suspend fun removeSource(id: String)
@@ -161,6 +163,7 @@ class RepositoryData(private val repository: MyraRepository) : LibraryData {
   override suspend fun refreshAll() = repository.refreshAll()
   override suspend fun removeSource(id: String) = repository.removeSource(id)
   override suspend fun exportArchive() = repository.exportArchive()
+  override suspend fun addDefaultSources() = repository.addDefaultSources()
   override suspend fun appSetting(name: String) = repository.appSetting(name)
   override suspend fun setAppSetting(name: String, value: String?) = repository.setAppSetting(name, value)
   override suspend fun trackChoices(titleId: String) = repository.trackChoices(titleId)

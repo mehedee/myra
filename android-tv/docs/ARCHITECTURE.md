@@ -67,6 +67,9 @@ FuzzySearch, MyraRecommender, DirectoryService) as JUnit tests.
   fetch time are in `myra-discovery.db` (`DiscoveryDatabase`), joined in memory by title ID and TMDB id.
 - A source's Home library is `sources.library`; null derives it from the name and address
   (`core` `SourceLibraries`).
+- Default sources: `SamOnline` (`PresetSources.kt`) lists the DhakaFlix folders. A launch without
+  sources asks one folder per server for up to 4 seconds and adds the whole list if one answers;
+  otherwise Setup opens. After any source is removed, the list is never added again.
 - While the Myra player or VLC plays (`PlaybackGate`), indexing, TMDB lookups and catalogue
   rebuilds wait. A refresh never waits inside its worker: it saves at a folder boundary and
   returns `Result.retry()` with a linear backoff. A rescan keeps only the files of a folder's

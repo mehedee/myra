@@ -195,6 +195,17 @@ class RepositoryLibraryTest {
     )
   }
 
+  @Test fun setupOpensOnlyWithoutSourcesAndDefaultServers() = runTest {
+    val data = FakeData()
+    assertTrue(library(data).needsSetup())
+    data.defaultsAnswer = true
+    assertFalse(library(data).needsSetup())
+    assertEquals(2, data.defaultTries)
+    data.sources.value = listOf(com.mehedee.myra.tv.data.Source("1", "Mine", "http://x/", null, null, null, 0, 0, "Mine"))
+    assertFalse(library(data).needsSetup())
+    assertEquals(2, data.defaultTries)
+  }
+
   @Test fun setupServerRunsOnlyWhileCollected() = runTest {
     val data = FakeData()
     val library = library(data)
