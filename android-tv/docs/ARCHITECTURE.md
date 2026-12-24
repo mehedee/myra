@@ -83,6 +83,16 @@ FuzzySearch, MyraRecommender, DirectoryService) as JUnit tests.
   insert or delete in titles, files or metadata, and after an update that changes a column the
   catalogue reads. Playback history does not count. New databases get the triggers from
   `MyraDatabase.generationTriggers`; migrated ones from `MIGRATION_3_4`.
+- Bulk pass (`BulkPass`): after the library is built, TMDB's lists `/discover/movie` and `/discover/tv` are
+  read by votes, 20 titles per request, then again for hi, ta, te, ml, bn, ko and ja. They are matched on the
+  device by normalised title or original title, exact year and kind (`BulkIndex`). Requests name only a list
+  and a page. A match is a normal `metadata` row whose `cacheKey` starts with `list|`: genres, rating, votes,
+  language and artwork are known, and the next single lookup fetches the rest by the known id. A match
+  is written only when it is settled: every list left has passed below a tenth of its votes, so no rival can
+  come. A series without a year settles when all lists of series have ended. A row or a correction that came
+  meanwhile stays. The entries that fit a library title and the places reached go to a journal in
+  `noBackupFilesDir` every 10 pages, for a restart. The pass runs again after 30 days or 300 new titles.
+- Single lookups go in this order: titles on Home, then the newest and the most voted by turns.
 - TMDB: bearer read token stored with `EncryptedSharedPreferences` (or Keystore-wrapped
   DataStore). Lookups are cached in Room; a failed lookup is cached with a retry time.
   Image URLs: `https://image.tmdb.org/t/p/w342` posters, `w1280` backdrops.

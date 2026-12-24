@@ -68,6 +68,7 @@ object ArchiveReader {
         data.ratings.orEmpty().size <= 100_000 && data.ratings.orEmpty().values.all { it in 1..5 } &&
         data.notes.orEmpty().size <= 100_000 && data.notes.orEmpty().values.all { fits(it, MAXIMUM_NOTE) } &&
         data.thumbs.orEmpty().size <= 100_000 &&
+        data.smartCollections.orEmpty().let { list -> list.map { it.id.lowercase() }.toSet().size == list.size } &&
         data.smartCollections.orEmpty().all { it.isValid } && data.smartCollections.orEmpty().size <= 200,
       "Invalid personal library data.",
     )
@@ -113,9 +114,11 @@ object CollectionIds {
 
   private fun <T> repair(items: List<T>, id: (T) -> String, withId: (T, String) -> T): List<T> {
     val taken = items.map(id).filter(uuid::matches).mapTo(HashSet()) { it.lowercase() }
+    val seen = HashSet<String>()
     return items.map { item ->
       val old = id(item)
-      if (uuid.matches(old)) return@map item
+      // The same UUID in other letters is the same id: the later one gets its own.
+      if (uuid.matches(old) && seen.add(old.lowercase())) return@map item
       val seed = PortableIds.portableText(old)
       var attempt = 0
       var next: String

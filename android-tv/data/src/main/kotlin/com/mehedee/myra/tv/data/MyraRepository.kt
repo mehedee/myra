@@ -31,6 +31,7 @@ import com.mehedee.myra.tv.core.franchise.FranchiseSet
 import com.mehedee.myra.tv.data.franchise.FranchiseStore
 import com.mehedee.myra.tv.data.db.DiscoveryDatabase
 import com.mehedee.myra.tv.data.db.HistoryEntity
+import com.mehedee.myra.tv.data.db.HistoryFileRow
 import com.mehedee.myra.tv.data.db.MyraDatabase
 import com.mehedee.myra.tv.data.db.ReleaseTracksEntity
 import com.mehedee.myra.tv.data.db.SQL_CHUNK
@@ -49,6 +50,8 @@ import com.mehedee.myra.tv.data.setup.SetupOverview
 import com.mehedee.myra.tv.data.setup.SetupServer
 import com.mehedee.myra.tv.data.setup.SetupSource
 import com.mehedee.myra.tv.data.tmdb.AmbiguousMatchException
+import com.mehedee.myra.tv.data.tmdb.BulkPass
+import com.mehedee.myra.tv.data.tmdb.BulkStep
 import com.mehedee.myra.tv.data.tmdb.EncryptedTokenStore
 import com.mehedee.myra.tv.data.tmdb.MetadataService
 import com.mehedee.myra.tv.data.tmdb.NotIdleException
@@ -104,11 +107,18 @@ class MyraRepository internal constructor(
   val playback: PlaybackGate = PlaybackGate(),
 ) {
   private val personal = PersonalStore(db)
+  private val clears = ContinueClears(personal)
   private val writer = LibraryWriter(db, personal)
   private val indexer = LibraryIndexer(db, writer, fetcher, clock, gate = playback)
-  private val archives = ArchiveService(db, personal, writer, backups, clock)
+  private val archives = ArchiveService(db, personal, writer, clears, backups, clock)
   private val metadata =
-    MetadataService(tmdb, db.metadata(), discovery.discovery(), { db.catalogueState().advance() }, clock)
+    MetadataService(tmdb, db.metadata(), discovery.discovery(), { db.catalogueState().advance() }, ::whileCurrent, clock)
+  private val bulk = BulkPass(
+    tmdb, db, personal, File(context.noBackupFilesDir, "bulk-pass.jsonl"), clock,
+    { block -> CatalogueReader(db, discovery.discovery()).forEach(400, block) },
+  )
+  /** No bulk step before this: the last one could not reach TMDB. */
+  @Volatile private var bulkAfter = 0L
   private val enriching = Mutex()
   /** No background lookups before this: TMDB failed too often in a row. */
   @Volatile private var outageUntil = 0L
@@ -394,7 +404,7 @@ class MyraRepository internal constructor(
   suspend fun backfillFranchises(catalogue: FranchiseCatalogue, limit: Int = 20): Int = withContext(Dispatchers.IO) {
     backfilling.withLock {
       val token = tokens.read()
-      if (token.isEmpty() || !isIdle() || tmdb.pausedForMillis() > 0) return@withLock 0
+      if (token.isEmpty() || tmdb.tokenRefused.value || !isIdle() || tmdb.pausedForMillis() > 0) return@withLock 0
       franchiseStore.backfill(catalogue, token, limit, ::isIdle)
     }
   }
@@ -462,6 +472,9 @@ class MyraRepository internal constructor(
   private suspend fun change(edit: (EntertainmentPersonalData) -> EntertainmentPersonalData) {
     withContext(Dispatchers.IO) { personal.update(edit) }
   }
+
+  /** One edit of collections and other personal data, in one transaction. Playback history is not part of it. */
+  suspend fun editPersonal(edit: (EntertainmentPersonalData) -> EntertainmentPersonalData) = change(edit)
 
   private fun Set<String>.toggled(value: String) = if (value in this) this - value else this + value
 
@@ -570,6 +583,41 @@ class MyraRepository internal constructor(
     }
   }
 
+  /**
+   * Forgets where unfinished files stopped: those of [titleId], or all of them. Files, finished
+   * records, watched marks and the other personal data stay. Returns the titles it changed.
+   */
+  suspend fun clearContinueWatching(titleId: String? = null): Set<String> = withContext(Dispatchers.IO) {
+    db.withTransaction {
+      val watched = personal.load().watched
+      val rows = db.history().unfinished().filter { it.titleId !in watched && (titleId == null || it.titleId == titleId) }
+      rows.map { it.fileUrl }.chunked(SQL_CHUNK).forEach { db.history().delete(it) }
+      clears.record(titleId, clock())
+      rows.mapNotNullTo(HashSet()) { it.titleId }
+    }
+  }
+
+  /** When Continue Watching was last cleared for [titleId]; 0 for never. */
+  suspend fun continueClearedAt(titleId: String): Long = withContext(Dispatchers.IO) { clears.at(titleId) }
+
+  /**
+   * Saves the result of a playback that began at [session] (0: unknown), and marks the file finished when
+   * it [ended]. [next] gets the saved position and length in seconds and returns the new ones, or null to
+   * save nothing. The check against a clear of Continue Watching and the write are one transaction.
+   * Returns whether the result was saved.
+   */
+  suspend fun recordPlayback(
+    titleId: String, fileUrl: String, session: Long, ended: Boolean, next: (Pair<Double, Double>?) -> Pair<Double, Double>?,
+  ): Boolean = withContext(Dispatchers.IO) {
+    db.withTransaction {
+      if (session > 0 && session <= clears.at(titleId)) return@withTransaction false
+      val (seconds, duration) = next(playbackPosition(fileUrl)) ?: return@withTransaction false
+      saveProgress(fileUrl, seconds, duration)
+      if (ended) playbackEnded(fileUrl)
+      true
+    }
+  }
+
   /** The saved position and length in seconds. */
   suspend fun playbackPosition(fileUrl: String): Pair<Double, Double>? = withContext(Dispatchers.IO) {
     db.history().get(fileUrl)?.let { it.seconds to it.duration }
@@ -600,13 +648,13 @@ class MyraRepository internal constructor(
   suspend fun clearToken() = setToken("")
 
   /**
-   * Looks one title up when needed, for example as its page opens. Null without a token.
-   * Throws [AmbiguousMatchException], [TmdbException] or [IOException] when the lookup fails.
+   * Looks one title up when needed, for example as its page opens. Without a token, or with one
+   * that TMDB refused, it returns what is stored. Throws [AmbiguousMatchException], [TmdbException] or [IOException] when the lookup fails.
    */
   suspend fun loadMetadata(titleId: String, refresh: Boolean = false): Metadata? = withContext(Dispatchers.IO) {
     val detail = title(titleId) ?: return@withContext null
     val token = tokens.read()
-    if (token.isEmpty()) return@withContext detail.title.metadata
+    if (token.isEmpty() || tmdb.tokenRefused.value) return@withContext detail.title.metadata
     metadata.lookup(detail.title, correction(detail.title), token, refresh)
   }
 
@@ -618,7 +666,7 @@ class MyraRepository internal constructor(
   suspend fun enrichPending(limit: Int = 50, priority: List<String> = emptyList()): Int = withContext(Dispatchers.IO) {
     enriching.withLock {
       val token = tokens.read()
-      if (token.isEmpty() || playback.isPlaying || tmdb.pausedForMillis() > 0 || clock() < outageUntil) return@withLock 0
+      if (token.isEmpty() || tmdb.tokenRefused.value || playback.isPlaying || tmdb.pausedForMillis() > 0 || clock() < outageUntil) return@withLock 0
       lookingUp.value = true
       try {
         var found = 0
@@ -659,6 +707,37 @@ class MyraRepository internal constructor(
     }
   }
 
+  /**
+   * One step of the bulk pass, at most [pages] of TMDB's lists, matched on this device ([BulkPass]). It
+   * keeps the rules of every lookup: a token, no request while something plays or a source is read, one
+   * request at a time, and no request during a pause that TMDB asked for.
+   */
+  suspend fun bulkMatch(pages: Int = 50): BulkStep = withContext(Dispatchers.IO) {
+    enriching.withLock {
+      val token = tokens.read()
+      if (token.isEmpty() || tmdb.tokenRefused.value || !isIdle() || tmdb.pausedForMillis() > 0 || clock() < bulkAfter) return@withLock BulkStep.NONE
+      if (!bulk.isDue()) return@withLock BulkStep.NONE
+      lookingUp.value = true
+      try {
+        bulk.step(token, pages, ::isIdle)
+      } catch (_: NotIdleException) {
+        BulkStep.NONE
+      } catch (error: IOException) {
+        // A pause has its own clock, and a refused token stops everything until a new one is saved.
+        if ((error as? TmdbException)?.status !in listOf(401, 429)) bulkAfter = clock() + OUTAGE_PAUSE
+        BulkStep.NONE
+      } finally {
+        lookingUp.value = false
+      }
+    }
+  }
+
+  /** Titles that TMDB was asked about and did not match. */
+  suspend fun unmatchedTitles(): Set<String> = withContext(Dispatchers.IO) { db.metadata().unmatched().toHashSet() }
+
+  /** The last recorded play of every file that is still on a server, newest first. */
+  suspend fun playbackHistory(): List<HistoryFileRow> = withContext(Dispatchers.IO) { db.history().recent(Int.MAX_VALUE) }
+
   /** True when at least one of [ids] still waits for its TMDB details (not looked up, or its retry time passed). */
   suspend fun anyNeedingMetadata(ids: List<String>): Boolean = withContext(Dispatchers.IO) {
     val now = clock()
@@ -670,13 +749,19 @@ class MyraRepository internal constructor(
 
   private suspend fun pendingLookups(limit: Int, priority: List<String>): List<String> {
     val now = clock()
-    val first = ArrayList<String>()
+    val first = LinkedHashSet<String>()
     for (chunk in priority.chunked(SQL_CHUNK)) {
       if (first.size >= limit) break
       val due = db.titles().stillNeedingMetadata(chunk, now).toHashSet()
       chunk.filterTo(first) { it in due }
     }
-    return (first + db.titles().needingMetadata(now, limit)).distinct().take(limit)
+    // Then the newest and the most voted by turns.
+    val voted = db.titles().votedSummaries(now, limit)
+    db.titles().needingMetadata(now, limit).forEachIndexed { at, id ->
+      first.add(id)
+      voted.getOrNull(at)?.let(first::add)
+    }
+    return first.take(limit)
   }
 
   /**
@@ -716,6 +801,16 @@ class MyraRepository internal constructor(
       metadata.candidates(cleaned, year?.takeIf(yearPattern::matches), kind, limit.coerceIn(1, 20), token)
     }
 
+  /** See [MetadataService]: [write] runs only if the title still has files and this correction. */
+  private suspend fun whileCurrent(titleId: String, correction: MatchCorrection?, write: suspend () -> Unit): Boolean =
+    db.withTransaction {
+      val urls = db.files().forTitle(titleId).map { it.url }
+      val corrections = personal.load().matchCorrections
+      if (urls.isEmpty() || urls.firstNotNullOfOrNull(corrections::get) != correction) return@withTransaction false
+      write()
+      true
+    }
+
   private suspend fun correction(title: Title): MatchCorrection? {
     val corrections = personal.load().matchCorrections
     return title.versions.firstNotNullOfOrNull { corrections[it.id] }
@@ -748,6 +843,7 @@ class MyraRepository internal constructor(
           "These files would split into ${next.size} titles. Enter a year, or correct them one title at a time."
         }
         personal.update { it.moveTitle(titleId, next.single()) }
+        clears.move(titleId, next.single())
         next.single()
       }
     }

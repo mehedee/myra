@@ -139,12 +139,8 @@ data class Title(
   val latestReleaseDate: String?
     get() = if (kind == Kind.SERIES) metadata?.episodeReleaseDates?.values?.maxOrNull() else metadata?.releaseDate
 
-  fun metadataCacheKey(providerId: Int? = null): String {
-    val episodes = versions.mapNotNull { v ->
-      if (v.season == null || v.episode == null) null else "${v.season}:${v.episode}"
-    }.toSortedSet().joinToString(",")
-    return "tmdb|$id|${providerId ?: 0}|$episodes"
-  }
+  fun metadataCacheKey(providerId: Int? = null): String =
+    metadataCacheKey(id, versions.map { it.season to it.episode }, providerId)
 
   /** Never jumps back to an older episode when the latest one has finished. */
   val resumeVersion: Version?
@@ -154,4 +150,12 @@ data class Title(
         it.progressSeconds >= 5 && (it.duration == 0.0 || it.duration > it.progressSeconds + 10)
       }
     }
+
+  companion object {
+    /** The key of a stored lookup: it changes when the title gets other episodes or another match. */
+    fun metadataCacheKey(id: String, episodes: List<Pair<Int?, Int?>>, providerId: Int? = null): String {
+      val list = episodes.mapNotNull { (season, episode) -> if (season == null || episode == null) null else "$season:$episode" }
+      return "tmdb|$id|${providerId ?: 0}|${list.toSortedSet().joinToString(",")}"
+    }
+  }
 }

@@ -151,4 +151,14 @@ class ArchiveTest {
     assertEquals("http://[bad/path", PortableIds.portableText("http://[bad/path"))
     assertEquals("[link removed]", PortableIds.portableText("http://u:p@[bad/path"))
   }
+
+  @Test
+  fun smartCollectionsWithOneIdInTwoSpellingsAreRefused() {
+    val rule = """"pinnedToHome":true,"rules":[{"field":"quality","op":"is","value":"2160p"}]"""
+    fun archive(second: String) = """{"schemaVersion":1,"sources":[],"personal":{"schemaVersion":1,"watchlist":[],"watched":[],"collections":[],
+      "followed":[],"knownEpisodeIDs":[],"matchCorrections":{},"history":{},"preferences":{"notifications":false},"smartCollections":[
+      {"id":"5A1B0000-0000-4000-8000-00000000000A","name":"A",$rule},{"id":"$second","name":"B",$rule}]}}"""
+    assertEquals(2, ArchiveReader.read(archive("5a1b0000-0000-4000-8000-00000000000b").toByteArray()).personal.smartCollections!!.size)
+    org.junit.Assert.assertThrows(ArchiveException::class.java) { ArchiveReader.read(archive("5a1b0000-0000-4000-8000-00000000000a").toByteArray()) }
+  }
 }

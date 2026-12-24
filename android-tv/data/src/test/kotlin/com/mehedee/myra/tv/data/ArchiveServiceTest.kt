@@ -8,6 +8,16 @@ import com.mehedee.myra.tv.core.recommend.effectiveThumb
 import com.mehedee.myra.tv.core.recommend.Thumb
 import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.AppleDate
+import com.mehedee.myra.tv.core.EntertainmentCollection
+import com.mehedee.myra.tv.core.SmartCollection
+import com.mehedee.myra.tv.core.SmartField
+import com.mehedee.myra.tv.core.SmartOperator
+import com.mehedee.myra.tv.core.SmartRule
+import com.mehedee.myra.tv.core.creatingCollection
+import com.mehedee.myra.tv.core.deletingCollection
+import com.mehedee.myra.tv.core.deletingSmartCollection
+import com.mehedee.myra.tv.core.newCollectionId
+import com.mehedee.myra.tv.core.savingSmartCollection
 import com.mehedee.myra.tv.core.ArchiveException
 import com.mehedee.myra.tv.core.ArchiveReader
 import com.mehedee.myra.tv.core.HomeCategoryPreferences
@@ -121,6 +131,25 @@ class ArchiveServiceTest {
     assertEquals(1_000_000, exported.personal.history.values.single().updated.epochMillis)
     assertEquals(sourceId, exported.sources.single().id)
     assertEquals("en", exported.playerState!!.audioLanguage)
+  }
+
+  /** The Mac reads collection ids as UUIDs, so those made here must pass unchanged. */
+  @Test
+  fun collectionsMadeOnTheTvAreExportedAndReadBack() = runBlocking<Unit> {
+    val own = newCollectionId()
+    val rules = listOf(SmartRule(SmartField.LANGUAGE, SmartOperator.IS_NOT, "ko"), SmartRule(SmartField.RATING, SmartOperator.AT_LEAST, "7.5"))
+    val smart = SmartCollection(newCollectionId(), "Good and not Korean", rules, pinnedToHome = true)
+    repository.editPersonal { it.creatingCollection(own, "Rainy evenings", "movie|heat|1995").savingSmartCollection(smart) }
+    val exported = repository.exportArchive()
+
+    repository.editPersonal { it.deletingCollection(own).deletingSmartCollection(smart.id) }
+    assertTrue(local().collections.isEmpty())
+    repository.importArchive(ArchiveReader.read(exported), ImportMode.MERGE)
+
+    val back = local()
+    assertEquals(EntertainmentCollection(own, "Rainy evenings", setOf("movie|heat|1995")), back.collections.single())
+    assertEquals(own, java.util.UUID.fromString(own).toString().uppercase())
+    assertEquals(smart, back.smartCollections!!.first { it.id == smart.id })
   }
 
   @Test
@@ -422,5 +451,46 @@ class ArchiveServiceTest {
     repository.toggleWatchlist("movie|dune|2021")
     repository.toggleWatchlist("movie|heat|1995")
     assertTrue(preDiscoveryCopies().isEmpty())
+  }
+
+  @Test
+  fun aMergeKeepsClearedProgressAwayAndAReplaceBringsItBack() = runBlocking<Unit> {
+    server.publish("/m/", listOf("Dune.2021.mkv", "Heat.1995.mkv", "Alien.1979.mkv"))
+    repository.scanNow(repository.addSource("M", server.url("/m/")).id)
+    val (dune, heat, alien) = listOf("Dune.2021", "Heat.1995", "Alien.1979").map { server.url("/m/$it.mkv") }
+    val elsewhere = "http://library.test/Old.2001.mkv"
+    val before = System.currentTimeMillis() - 1_000
+    val export = archive(history = listOf(record(dune, 100, before), record(heat, 995, before), record(alien, 300, before), record(elsewhere, 100, before)).joinToString(","))
+    repository.saveProgress(dune, 100.0, 1000.0)
+    repository.clearContinueWatching("movie|dune|2021")
+
+    repository.importArchive(export, ImportMode.MERGE)
+    assertEquals("only the cleared title", setOf(heat, alien, elsewhere), local().history.keys)
+    repository.clearContinueWatching()
+    repository.importArchive(export, ImportMode.MERGE)
+    assertEquals("the finished one stays", setOf(heat), local().history.keys)
+    // Progress made on the Mac after the clear counts.
+    repository.importArchive(archive(history = record(alien, 400, System.currentTimeMillis() + 1_000)), ImportMode.MERGE)
+    assertEquals(setOf(heat, alien), local().history.keys)
+
+    repository.importArchive(export, ImportMode.REPLACE)
+    assertEquals(setOf(dune, heat, alien, elsewhere), local().history.keys)
+    assertEquals(0, repository.continueClearedAt("movie|dune|2021"))
+    repository.importArchive(export, ImportMode.MERGE)
+    assertEquals(4, local().history.size)
+  }
+
+  @Test
+  fun smartCollectionsMergeWithoutRegardToTheCaseOfTheirIds() = runBlocking<Unit> {
+    val id = "5a1b0000-0000-4000-8000-00000000000a"
+    val rules = listOf(SmartRule(SmartField.GENRE, SmartOperator.IS, "Drama"))
+    val mine = EntertainmentPersonalData(smartCollections = listOf(SmartCollection(id.uppercase(), "Mine", rules, false)))
+    val other = EntertainmentPersonalData(smartCollections = listOf(SmartCollection(id, "Other", rules, false)))
+    assertEquals(mine.smartCollections, ArchiveService.merge(mine, other).smartCollections)
+    // Two that an earlier build kept side by side get ids of their own, so that the export stays readable.
+    PersonalStore(library.db).save(mine.copy(smartCollections = mine.smartCollections!! + other.smartCollections!!))
+    val read = ArchiveReader.read(repository.exportArchive()).personal.smartCollections!!
+    assertEquals(listOf("Mine", "Other"), read.map { it.name })
+    assertEquals(2, read.map { it.id.lowercase() }.toSet().size)
   }
 }

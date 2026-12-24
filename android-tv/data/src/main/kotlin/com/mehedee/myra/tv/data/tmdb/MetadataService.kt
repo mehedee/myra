@@ -18,6 +18,7 @@ import com.mehedee.myra.tv.data.MatchCandidate
 import com.mehedee.myra.tv.data.dataJson
 import com.mehedee.myra.tv.data.db.DiscoveryDao
 import com.mehedee.myra.tv.data.db.DiscoveryEntity
+import com.mehedee.myra.tv.data.db.LIST_KEY
 import com.mehedee.myra.tv.data.db.MetadataDao
 import com.mehedee.myra.tv.data.db.MetadataEntity
 import java.io.InterruptedIOException
@@ -61,6 +62,11 @@ internal class MetadataService(
   private val details: DiscoveryDao,
   /** Marks the saved catalogue out of date. */
   private val advanceCatalogue: suspend () -> Unit,
+  /**
+   * Runs a write in one transaction, if the title still has files and its correction is still the one
+   * given; false when not.
+   */
+  private val whileCurrent: suspend (String, MatchCorrection?, suspend () -> Unit) -> Boolean = { _, _, write -> write(); true },
   private val clock: () -> Long = System::currentTimeMillis,
 ) {
   /** The stored metadata of a row, with its Discovery details. */
@@ -87,25 +93,42 @@ internal class MetadataService(
         if (row.retryAt != null && row.retryAt > now) return read(row)
         if (row.retryAt == null) return read(row)
       }
+      // The details of a match from a list could not be read: they wait like any failed lookup.
+      if (row.isSummary && row.cacheKey == LIST_KEY + key && row.retryAt != null && row.retryAt > now) return read(row)
     }
     if (token.isEmpty()) return read(row)
     return try {
       val metadata = fetch(title, correction, token, row?.providerId, idle)
-      // The details go first, so that whoever sees the new row finds them.
-      store(discovery(title.id, metadata, now))
-      dao.put(entity(title.id, key, metadata, now))
-      metadata
+      val stored = put(title.id, correction, row) {
+        // The details go first, so that whoever sees the new row finds them.
+        store(discovery(title.id, metadata, now))
+        dao.put(entity(title.id, key, metadata, now))
+      }
+      if (stored) metadata else read(dao.get(title.id))
     } catch (error: AmbiguousMatchException) {
-      dao.put(failure(row, title.id, key, now, now + AMBIGUOUS_RETRY))
+      put(title.id, correction, row) { dao.put(failure(row, title.id, key, now, now + AMBIGUOUS_RETRY)) }
       throw error
     } catch (error: TmdbException) {
-      if (error.waitsADay) dao.put(failure(row, title.id, key, now, now + FAILURE_RETRY))
+      if (error.waitsADay) put(title.id, correction, row) { dao.put(failure(row, title.id, key, now, now + FAILURE_RETRY)) }
       throw error
     } catch (error: InterruptedIOException) {
       // A timeout. Being offline is another IOException, and marks nothing.
-      dao.put(failure(row, title.id, key, now, now + FAILURE_RETRY))
+      put(title.id, correction, row) { dao.put(failure(row, title.id, key, now, now + FAILURE_RETRY)) }
       throw error
     }
+  }
+
+  /**
+   * Stores an answer unless something newer came while TMDB was asked: another answer in the row, or a
+   * correction of the match. That stays, and the title is looked up again when it still needs it.
+   */
+  private suspend fun put(titleId: String, correction: MatchCorrection?, from: MetadataEntity?, write: suspend () -> Unit): Boolean {
+    var same = false
+    val current = whileCurrent(titleId, correction) {
+      same = dao.get(titleId) == from
+      if (same) write()
+    }
+    return current && same
   }
 
   /** Stores the details, and advances the catalogue when what it reads of them changed. */
@@ -117,7 +140,8 @@ internal class MetadataService(
   }
 
   private fun failure(row: MetadataEntity?, id: String, key: String, now: Long, retryAt: Long) =
-    row?.copy(cacheKey = key, fetchedAt = now, retryAt = retryAt)
+    // A match from a list stays marked, so that its details are asked for again.
+    row?.copy(cacheKey = if (row.isSummary) LIST_KEY + key else key, fetchedAt = now, retryAt = retryAt)
       ?: MetadataEntity(id, cacheKey = key, fetchedAt = now, retryAt = retryAt)
 
   private suspend fun fetch(
@@ -131,7 +155,7 @@ internal class MetadataService(
     val id = correction?.providerID ?: known ?: search(title, category, token, idle)
     if (!idle()) throw NotIdleException()
     val append = if (title.kind == Kind.MOVIE) APPEND_MOVIE else APPEND_SERIES
-    val item = client.get("$category/$id", token, Item.serializer(), mapOf("append_to_response" to append), idle)
+    val item = client.get("$category/$id", token, Item.serializer(), mapOf("append_to_response" to append), idle, automatic = true)
     val trailerKey = trailerKey(item.videos?.results.orEmpty())
     var result = Metadata(
       providerId = item.id,
@@ -171,7 +195,7 @@ internal class MetadataService(
     for (season in title.versions.mapNotNull { it.season }.toSortedSet().take(50)) {
       if (!idle()) throw NotIdleException()
       val payload = try {
-        client.get("tv/$id/season/$season", token, SeasonResponse.serializer(), idle = idle)
+        client.get("tv/$id/season/$season", token, SeasonResponse.serializer(), idle = idle, automatic = true)
       } catch (error: TmdbException) {
         // A season in the library that TMDB does not list keeps its file names.
         if (error.status == 404) continue else throw error
@@ -194,13 +218,13 @@ internal class MetadataService(
   suspend fun franchiseFacts(providerId: Int, series: Boolean, token: String, idle: () -> Boolean): FranchiseFacts {
     if (!idle()) throw NotIdleException()
     val category = if (series) "tv" else "movie"
-    return facts(client.get("$category/$providerId", token, Item.serializer(), mapOf("append_to_response" to "keywords"), idle))
+    return facts(client.get("$category/$providerId", token, Item.serializer(), mapOf("append_to_response" to "keywords"), idle, automatic = true))
   }
 
   /** A collection with its parts: one request. Throws [NotIdleException] before it when not idle. */
   suspend fun collection(id: Int, token: String, idle: () -> Boolean): CollectionResponse {
     if (!idle()) throw NotIdleException()
-    return client.get("collection/$id", token, CollectionResponse.serializer(), idle = idle)
+    return client.get("collection/$id", token, CollectionResponse.serializer(), idle = idle, automatic = true)
   }
 
   /** What TMDB lists for a name, for the user to choose from. Nothing is cached. */
@@ -230,7 +254,7 @@ internal class MetadataService(
     val query = searchQuery(name, year, title.kind)
     val wanted = comparable(name)
     if (!idle()) throw NotIdleException()
-    val exact = client.get("search/$category", token, SearchResponse.serializer(), query, idle).results.filter {
+    val exact = client.get("search/$category", token, SearchResponse.serializer(), query, idle, automatic = true).results.filter {
       comparable(it.title ?: it.name ?: "") == wanted &&
         (year == null || (it.releaseDate ?: it.firstAirDate ?: "").startsWith(year))
     }
@@ -238,7 +262,7 @@ internal class MetadataService(
   }
 
   companion object {
-    private const val AMBIGUOUS_RETRY = 7 * 86_400_000L
+    const val AMBIGUOUS_RETRY = 7 * 86_400_000L
     private const val FAILURE_RETRY = 86_400_000L
     /** Details older than this are stale: still used, and asked for again by the background queue. */
     const val FRESHNESS = 7 * 86_400_000L

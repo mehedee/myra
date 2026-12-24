@@ -56,7 +56,7 @@ class DiscoveryTest : TvTest() {
   }
 
   @Test fun settingsAndSetup() {
-    destination(5)
+    destination(6)
     assertFocused("settings:Sources")
     shot("settings")
     press(Key.DirectionCenter)

@@ -37,6 +37,21 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
   val settings = HashMap<String, String>()
   /** Remembered audio and subtitle picks: title id, then false for audio and true for subtitles. */
   val trackChoices = HashMap<String, MutableMap<Boolean, com.mehedee.myra.tv.data.SavedTrackChoice>>()
+  /** Titles that TMDB answered without a match. */
+  var unmatched = emptySet<String>()
+  var plays = emptyList<PlaybackFact>()
+  var unmatchedReads = 0
+  override suspend fun unmatchedTitles() = unmatched.also { unmatchedReads++ }
+  override suspend fun playbackHistory() = plays
+  /** What a clear returns, and the clears that were asked for. */
+  var cleared = emptySet<String>()
+  val clears = ArrayList<String?>()
+  var clearedAt = 0L
+  override suspend fun clearContinueWatching(titleId: String?): Set<String> {
+    clears.add(titleId)
+    return cleared
+  }
+  override suspend fun continueClearedAt(titleId: String) = clearedAt
   var builds = 0
   var stopped = 0
   /** The database generation the data reports; -1 is unknown, which always rebuilds. */
@@ -79,6 +94,9 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
 
   private fun summary(title: Title) = TitleSummary(title.id, title.displayName, title.year, title.kind, null, null, 0)
 
+  override suspend fun editPersonal(edit: (EntertainmentPersonalData) -> EntertainmentPersonalData) {
+    data.value = edit(data.value)
+  }
   override suspend fun toggleWatchlist(titleId: String) {
     val list = data.value.watchlist
     data.value = data.value.copy(watchlist = if (titleId in list) list - titleId else list + titleId)
@@ -96,6 +114,18 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
     saved.add(Triple(fileUrl, seconds, duration))
   }
   val ended = ArrayList<String>()
+  /** Runs between the answer of [recordPlayback] and what the caller does with it. */
+  var afterRecord: () -> Unit = {}
+  override suspend fun recordPlayback(
+    titleId: String, fileUrl: String, session: Long, ended: Boolean, next: (Pair<Double, Double>?) -> Pair<Double, Double>?,
+  ): Boolean {
+    if (session in 1..clearedAt) return false
+    val (seconds, duration) = next(playbackPosition(fileUrl)) ?: return false
+    saveProgress(fileUrl, seconds, duration)
+    if (ended) playbackEnded(fileUrl)
+    afterRecord()
+    return true
+  }
   var markers = emptyMap<String, SkipMarkers>()
   override suspend fun playbackEnded(fileUrl: String) {
     ended.add(fileUrl)
@@ -135,8 +165,17 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
   var pausedFor = 0L
   override suspend fun enrichPending(limit: Int, priority: List<String>): Int {
     enrichCalls.add(limit to priority)
+    tmdbWork.add("lookup")
     onEnrich()
     return enrichFound
+  }
+  /** What each step of the bulk pass reports, in turn; nothing is left after the last. */
+  val bulkSteps = ArrayDeque<com.mehedee.myra.tv.data.tmdb.BulkStep>()
+  /** "bulk" and "lookup" in the order they ran. */
+  val tmdbWork = ArrayList<String>()
+  override suspend fun bulkMatch(): com.mehedee.myra.tv.data.tmdb.BulkStep {
+    tmdbWork.add("bulk")
+    return bulkSteps.removeFirstOrNull() ?: com.mehedee.myra.tv.data.tmdb.BulkStep.NONE
   }
   override suspend fun anyNeedingMetadata(ids: List<String>) = wantedPending
   override fun tmdbPausedForMillis() = pausedFor

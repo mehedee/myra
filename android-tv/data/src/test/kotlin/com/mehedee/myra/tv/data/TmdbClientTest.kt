@@ -10,6 +10,8 @@ import java.util.Locale
 import java.util.TimeZone
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -55,7 +57,10 @@ class TmdbClientTest {
   fun aRefusedTokenIsKnownUntilTmdbAcceptsOne() = runBlocking<Unit> {
     val client = client(interval = 0)
     server.enqueue(MockResponse().setResponseCode(401))
-    assertEquals(false, client.accepts("old"))
+    assertEquals(false, client.accepts("typed"))
+    assertFalse("a typed token says nothing about the saved one", client.tokenRefused.value)
+    server.enqueue(MockResponse().setResponseCode(401))
+    runCatching { client.search() }
     assertTrue(client.tokenRefused.value)
     server.enqueue(MockResponse().setResponseCode(503))
     assertEquals("an outage says nothing about the token", null, client.accepts("old"))
@@ -176,5 +181,16 @@ class TmdbClientTest {
     } catch (_: TmdbException) {
     }
     assertEquals(3_600_000L, client.pausedForMillis())
+  }
+
+  @Test
+  fun anAutomaticRequestThatWaitsBehindARefusalIsNotSent() = runBlocking<Unit> {
+    val client = client(interval = 300)
+    repeat(2) { server.enqueue(MockResponse().setResponseCode(401)) }
+    val errors = (1..2).map {
+      async { runCatching { client.get("search/movie", "token", SearchResponse.serializer(), automatic = true) }.exceptionOrNull() }
+    }.awaitAll()
+    assertEquals(listOf(401, 401), errors.map { (it as TmdbException).status })
+    assertEquals(1, server.requestCount)
   }
 }

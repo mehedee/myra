@@ -19,6 +19,7 @@ import com.mehedee.myra.tv.data.TitleDetail
 import com.mehedee.myra.tv.data.TitleSummary
 import com.mehedee.myra.tv.data.index.IndexProgress
 import com.mehedee.myra.tv.data.setup.SetupState
+import com.mehedee.myra.tv.data.tmdb.BulkStep
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -50,6 +51,8 @@ interface LibraryData {
    */
   suspend fun lastPlayedByTitle(): Map<String, Long> = emptyMap()
 
+  /** One edit of collections and other personal data, in one transaction. */
+  suspend fun editPersonal(edit: (EntertainmentPersonalData) -> EntertainmentPersonalData) {}
   suspend fun toggleWatchlist(titleId: String)
   suspend fun setWatched(titleId: String, watched: Boolean)
   suspend fun setRating(titleId: String, stars: Int?)
@@ -59,6 +62,13 @@ interface LibraryData {
   suspend fun saveProgress(fileUrl: String, seconds: Double, duration: Double)
   suspend fun playbackEnded(fileUrl: String)
   suspend fun playbackPosition(fileUrl: String): Pair<Double, Double>?
+  /**
+   * Saves the result of a playback that began at [session], as `MyraRepository.recordPlayback`. False when
+   * nothing was saved.
+   */
+  suspend fun recordPlayback(
+    titleId: String, fileUrl: String, session: Long, ended: Boolean, next: (Pair<Double, Double>?) -> Pair<Double, Double>?,
+  ): Boolean
   suspend fun skipMarkers(): Map<String, SkipMarkers>
   suspend fun correctMatch(titleId: String, name: String, year: String?, kind: Kind, providerId: Int?): String?
   suspend fun searchMatches(name: String, year: String?, kind: Kind): List<MatchCandidate>
@@ -69,6 +79,16 @@ interface LibraryData {
   val tokenRefused: StateFlow<Boolean> get() = MutableStateFlow(false)
   suspend fun loadMetadata(titleId: String)
   suspend fun enrichPending(limit: Int, priority: List<String>): Int
+  /** Titles that TMDB was asked about and did not match. */
+  suspend fun unmatchedTitles(): Set<String> = emptySet()
+  /** The last recorded play of every file. */
+  suspend fun playbackHistory(): List<PlaybackFact> = emptyList()
+  /** Forgets where files of [titleId], or of every title, stopped. Returns the titles it changed. */
+  suspend fun clearContinueWatching(titleId: String?): Set<String> = emptySet()
+  /** When that was last done for [titleId]; 0 for never. */
+  suspend fun continueClearedAt(titleId: String): Long = 0
+  /** One step of the pass that matches the library with TMDB's lists. */
+  suspend fun bulkMatch(): BulkStep = BulkStep.NONE
   /** True while a batch of TMDB lookups runs. */
   val enriching: StateFlow<Boolean> get() = MutableStateFlow(false)
   /** True while something plays; background work then waits. */
@@ -135,6 +155,7 @@ class RepositoryData(private val repository: MyraRepository) : LibraryData {
   override suspend fun catalogueGeneration() = repository.catalogueGeneration()
   override suspend fun lastPlayedByTitle() = repository.lastPlayedByTitle()
 
+  override suspend fun editPersonal(edit: (EntertainmentPersonalData) -> EntertainmentPersonalData) = repository.editPersonal(edit)
   override suspend fun toggleWatchlist(titleId: String) = repository.toggleWatchlist(titleId)
   override suspend fun setWatched(titleId: String, watched: Boolean) = repository.setWatched(titleId, watched)
   override suspend fun setRating(titleId: String, stars: Int?) = repository.setRating(titleId, stars)
@@ -145,6 +166,9 @@ class RepositoryData(private val repository: MyraRepository) : LibraryData {
   }
   override suspend fun saveProgress(fileUrl: String, seconds: Double, duration: Double) =
     repository.saveProgress(fileUrl, seconds, duration)
+  override suspend fun recordPlayback(
+    titleId: String, fileUrl: String, session: Long, ended: Boolean, next: (Pair<Double, Double>?) -> Pair<Double, Double>?,
+  ) = repository.recordPlayback(titleId, fileUrl, session, ended, next)
   override suspend fun playbackEnded(fileUrl: String) {
     repository.playbackEnded(fileUrl)
   }
@@ -162,6 +186,12 @@ class RepositoryData(private val repository: MyraRepository) : LibraryData {
     repository.loadMetadata(titleId)
   }
   override suspend fun enrichPending(limit: Int, priority: List<String>) = repository.enrichPending(limit, priority)
+  override suspend fun unmatchedTitles() = repository.unmatchedTitles()
+  override suspend fun playbackHistory() =
+    repository.playbackHistory().map { PlaybackFact(it.titleId, it.seconds, it.duration, it.updated) }
+  override suspend fun clearContinueWatching(titleId: String?) = repository.clearContinueWatching(titleId)
+  override suspend fun continueClearedAt(titleId: String) = repository.continueClearedAt(titleId)
+  override suspend fun bulkMatch() = repository.bulkMatch()
   override val enriching get() = repository.enrichingBatch
   override val isPlaying get() = repository.playback.isPlaying
   override suspend fun awaitIdle() = repository.playback.awaitIdle()

@@ -424,6 +424,32 @@ class PlaybackTest {
     assertEquals(listOf(300.0, 310.0), data.saved.map { it.second })
   }
 
+  @Test fun aRunFromBeforeAClearIsNotSavedAndALaterOneIs() = runTest {
+    val data = FakeData(listOf(dune(hd))).apply { clearedAt = 500 }
+    val rows = Rows()
+    val recorder = PlaybackRecorder(data, rows, backgroundScope, { 1 }, { TODAY })
+    // Handled, so that the pending VLC run is dropped.
+    assertTrue(recorder.recordDurably("movie|dune|2021", PlaybackResult(hd.id, 300_000, 6_000_000, false), session = 499))
+    assertTrue(data.saved.isEmpty())
+    recorder.recordDurably("movie|dune|2021", PlaybackResult(hd.id, 60_000, 6_000_000, false), session = 501)
+    assertEquals(listOf(60.0), data.saved.map { it.second })
+  }
+
+  @Test fun theLauncherShowsOnlyResultsThatWereSaved() = runTest {
+    val data = FakeData(listOf(dune(hd))).apply { clearedAt = 500 }
+    val rows = Rows()
+    val recorder = PlaybackRecorder(data, rows, backgroundScope, { 1 }, { TODAY })
+    recorder.recordDurably("movie|dune|2021", PlaybackResult(hd.id, 300_000, 6_000_000, true), session = 499)
+    assertTrue(data.ended.isEmpty())
+    assertNull(recorder.completion.value)
+    assertTrue(rows.published.isEmpty())
+    // A clear right after the save has emptied the row before this result reaches it.
+    data.afterRecord = { data.clearedAt = 900 }
+    recorder.recordDurably("movie|dune|2021", PlaybackResult(hd.id, 300_000, 6_000_000, false), session = 600)
+    assertEquals(1, rows.published.size)
+    assertEquals(listOf("movie|dune|2021"), rows.removed)
+  }
+
   @Test fun replayingTheRunningFileResumesFromThePlayersPosition() = runTest {
     val data = StoredData(listOf(dune(hd)))
     val controller = controller(data.fake, data2 = data)
@@ -609,9 +635,11 @@ class PlaybackTest {
 
   /** The fake, but a save can be made to fail. */
   private class FlakyData(val fake: FakeData, var failing: Boolean = true) : LibraryData by fake {
-    override suspend fun saveProgress(fileUrl: String, seconds: Double, duration: Double) {
+    override suspend fun recordPlayback(
+      titleId: String, fileUrl: String, session: Long, ended: Boolean, next: (Pair<Double, Double>?) -> Pair<Double, Double>?,
+    ): Boolean {
       if (failing) throw java.io.IOException("disk full")
-      fake.saveProgress(fileUrl, seconds, duration)
+      return fake.recordPlayback(titleId, fileUrl, session, ended, next)
     }
   }
 
@@ -684,9 +712,11 @@ class PlaybackTest {
   private class StoredData(titles: List<Title>, val fake: FakeData = FakeData(titles)) : LibraryData by fake {
     var gate: CompletableDeferred<Unit>? = null
     var saveGate: CompletableDeferred<Unit>? = null
-    override suspend fun saveProgress(fileUrl: String, seconds: Double, duration: Double) {
+    override suspend fun recordPlayback(
+      titleId: String, fileUrl: String, session: Long, ended: Boolean, next: (Pair<Double, Double>?) -> Pair<Double, Double>?,
+    ): Boolean {
       saveGate?.await()
-      fake.saveProgress(fileUrl, seconds, duration)
+      return fake.recordPlayback(titleId, fileUrl, session, ended, next)
     }
     override suspend fun title(titleId: String): TitleDetail? {
       gate?.await()

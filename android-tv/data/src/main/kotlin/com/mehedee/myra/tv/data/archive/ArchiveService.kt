@@ -18,6 +18,7 @@ import com.mehedee.myra.tv.core.PortableIds
 import com.mehedee.myra.tv.core.RecommendationFeedback
 import com.mehedee.myra.tv.core.SkipMarkers
 import com.mehedee.myra.tv.core.Title
+import com.mehedee.myra.tv.data.ContinueClears
 import com.mehedee.myra.tv.data.LibraryWriter
 import com.mehedee.myra.tv.data.PersonalStore
 import com.mehedee.myra.tv.data.SourceAddress
@@ -53,6 +54,7 @@ internal class ArchiveService(
   private val db: MyraDatabase,
   private val personal: PersonalStore,
   private val writer: LibraryWriter,
+  private val clears: ContinueClears,
   private val backups: File,
   private val clock: () -> Long = System::currentTimeMillis,
 ) {
@@ -88,7 +90,9 @@ internal class ArchiveService(
         if (PersonalIdentityMigration.referencedIds(local).isEmpty()) {
           local.copy(identityVersion = incoming.identityVersion)
         } else local
-      val result = if (mode == ImportMode.REPLACE) incoming else merge(mine, incoming)
+      val result = if (mode == ImportMode.REPLACE) incoming else merge(mine, withoutCleared(incoming))
+      // A replace restores the archive on purpose, with the progress it holds.
+      if (mode == ImportMode.REPLACE) clears.reset()
       ArchiveReader.read(ArchiveReader.write(archive.copy(personal = result, sources = emptyList())))
       personal.save(result)
       personal.replaceHistory(result.history)
@@ -99,6 +103,15 @@ internal class ArchiveService(
     }
     migrateIdentities()
     return added
+  }
+
+  /** [data] without progress from before Continue Watching was cleared here. Finished records stay. */
+  private suspend fun withoutCleared(data: EntertainmentPersonalData): EntertainmentPersonalData {
+    val clearedAt = clears.lookup()
+    val unfinished = data.history.filterValues(ContinueClears::isUnfinished)
+    val titles = unfinished.keys.chunked(SQL_CHUNK).flatMap { db.files().get(it) }.associate { it.url to it.titleId }
+    val gone = unfinished.filter { (url, record) -> record.updated.epochMillis <= clearedAt(titles[url]) }.keys
+    return if (gone.isEmpty()) data else data.copy(history = data.history - gone)
   }
 
   suspend fun skipMarkers(): Map<String, SkipMarkers> = playerState()?.markers.orEmpty()
@@ -372,7 +385,7 @@ internal class ArchiveService(
         RecommendationFeedback(liked, mine.disliked + (other.disliked - liked), dismissed)
       } ?: local.recommendationFeedback
       val smart = local.smartCollections?.let { mine ->
-        mine + imported.smartCollections.orEmpty().filter { other -> mine.none { it.id == other.id } }
+        mine + imported.smartCollections.orEmpty().filter { other -> mine.none { it.id.equals(other.id, ignoreCase = true) } }
       } ?: imported.smartCollections
       return local.copy(
         watchlist = local.watchlist + imported.watchlist,

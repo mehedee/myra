@@ -86,7 +86,7 @@ Motion (nothing longer than 250 ms):
 ## Navigation shell
 
 - Left rail, collapsed (icons, white at 62 %, the current one white), expanded 240 dp (icons + labels) when it has focus.
-  Items: Search, Home, Movies, Series, Watchlist, Settings. Myra logo at top.
+  Items: Search, Home, Movies, Series, World, Watchlist, Collections, Settings. Myra logo at top.
 - The collapsed rail has no ground of its own, so a hero's plane runs under it; rows end at its edge. The
   open rail is a solid panel. Content does not reflow when it expands.
 
@@ -158,6 +158,28 @@ with a small progress ring). Episode list: 16:9 still or numbered tile, "E5 · T
 watched tick. Missing episodes appear as dim placeholders ("E6 missing"). Other Files appear at the end.
 Focus enters on the next unwatched episode.
 
+### Collections
+The rail item after Watchlist. Two groups of cards, 3 per row: the viewer's own collections by name,
+then smart collections. A card shows up to 3 posters, the name and the count, and "On Home" when pinned.
+OK opens the titles in a grid, 6 per row; hold OK for Rename or Edit rules, Pin to Home and Delete.
+"Add to collection" is in the menu of every title card, on the title page and under More on a series:
+a check marks the collections that hold the title, and the panel stays open. Smart collections use the
+Mac's fields and operators (`SmartCollections`), edited in side panels with a live count. Delete asks
+first, starts on Keep, and says that no file is deleted. World titles show here, but not in pinned Home rows.
+
+### Needs Attention
+Opened from Settings, without the rail. Four groups with their counts on the left: Unmatched, Wrong
+match, Missing poster, Duplicates. The focused group shows its titles on the right by name: the title,
+what is wrong and the first file name. OK opens Fix match, or the title page for a duplicate; after a
+fix the list stays open. A title that TMDB was not asked about yet is not called unmatched: one line
+says how many still wait, or that a token is needed. An empty group says "All clear".
+
+### Insights
+Opened from Settings, without the rail. One button chooses This year, Last year or All time. Four
+facts (hours watched, titles finished, current streak, top genre), hours per month as bars with their
+values, and the five most watched titles. The page only reads the history of this TV. Without history
+it says what will appear.
+
 ### Search
 Voice first: the screen opens listening when entered with the mic key. On-screen keyboard
 on the left, results grid on the right, updating as you type (fuzzy, typo-tolerant).
@@ -180,9 +202,13 @@ Recent searches when empty.
 ### Setup and Settings
 - First run: welcome → "Open this address on your phone" with QR code, URL and 6-digit
   code → sources and token arrive → indexing progress → Home.
-- Settings: Sources (health, refresh), Metadata (token status), Import from Mac, Player
-  (default Myra or VLC, auto-switch to VLC on unsupported formats, subtitle size), Home
-  (customise rows), About (version, storage use).
+- Settings has five groups with short headers. Library: Sources (health, refresh), Metadata (token
+  status), Needs Attention. Playback: Player (default Myra or VLC, auto-switch to VLC on unsupported
+  formats, subtitle size), Subtitles. Home: customise rows. Data: Import from Mac, Back up to phone,
+  Export, Insights, Clear Continue Watching. About: version, storage use, updates.
+- Clear Continue Watching asks first. It forgets where unfinished titles stopped and says that files,
+  watched marks, watchlist and collections stay. "Remove from Continue Watching" in a card's menu does
+  the same for one title. A cleared title returns when it is played again.
 
 ## States
 

@@ -56,7 +56,7 @@ class RecordCodecTest {
       keywords = IdSet.of(listOf(9, 3, 100_000)), cast = IdSet.of(listOf(5)), directors = IdSet.of(listOf(7, 8)),
       related = IdSet.of(listOf(1234567)),
     ),
-    playedAt = 1_700_000_300_000, completed = true,
+    playedAt = 1_700_000_300_000, completed = true, resolutions = listOf("2160p", "1080p"), attention = 10,
   )
 
   @Test

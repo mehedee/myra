@@ -12,6 +12,11 @@ import kotlinx.coroutines.flow.Flow
 /* Callers keep every `IN (:list)` argument at or below [SQL_CHUNK] items. */
 const val SQL_CHUNK = 500
 
+/** The start of the cache key of a match from a TMDB list, whose details are not fetched yet. No lookup writes it. */
+internal const val LIST_KEY = "list|"
+
+private const val SUMMARY = "substr(m.cacheKey, 1, 5) = '$LIST_KEY'"
+
 @Dao
 interface SourceDao {
   @Query("SELECT * FROM sources ORDER BY position, name") suspend fun all(): List<SourceEntity>
@@ -58,10 +63,10 @@ interface TitleDao {
   @Query("SELECT * FROM titles WHERE kind = 'series' AND id > :after ORDER BY id LIMIT :limit")
   suspend fun seriesAfter(after: String, limit: Int): List<TitleEntity>
 
-  /** Titles with no metadata yet, or whose failed lookup may be tried again. */
+  /** Titles with no metadata yet, with only a summary, or whose failed lookup may be tried again. */
   @Query(
     """SELECT t.id FROM titles t LEFT JOIN metadata m ON m.titleId = t.id
-    WHERE m.titleId IS NULL OR (m.retryAt IS NOT NULL AND m.retryAt <= :now)
+    WHERE m.titleId IS NULL OR (m.retryAt IS NOT NULL AND m.retryAt <= :now) OR ($SUMMARY AND m.retryAt IS NULL)
     ORDER BY t.latestAdded DESC, t.sortKey LIMIT :limit"""
   )
   suspend fun needingMetadata(now: Long, limit: Int): List<String>
@@ -69,14 +74,22 @@ interface TitleDao {
   /** Those of [ids] that a lookup is due for. */
   @Query(
     """SELECT t.id FROM titles t LEFT JOIN metadata m ON m.titleId = t.id
-    WHERE t.id IN (:ids) AND (m.titleId IS NULL OR (m.retryAt IS NOT NULL AND m.retryAt <= :now))"""
+    WHERE t.id IN (:ids) AND (m.titleId IS NULL OR (m.retryAt IS NOT NULL AND m.retryAt <= :now)
+      OR ($SUMMARY AND m.retryAt IS NULL))"""
   )
   suspend fun stillNeedingMetadata(ids: List<String>, now: Long): List<String>
+
+  /** Matches from a TMDB list that wait for their details, the most voted first. */
+  @Query(
+    """SELECT t.id FROM titles t JOIN metadata m ON m.titleId = t.id
+    WHERE $SUMMARY AND (m.retryAt IS NULL OR m.retryAt <= :now) ORDER BY m.voteCount DESC, t.sortKey LIMIT :limit"""
+  )
+  suspend fun votedSummaries(now: Long, limit: Int): List<String>
 
   /** Matched titles with no failed lookup pending, newest first: those whose details can go stale. */
   @Query(
     """SELECT t.id AS titleId, m.providerId AS providerId FROM titles t JOIN metadata m ON m.titleId = t.id
-    WHERE m.providerId IS NOT NULL AND m.retryAt IS NULL ORDER BY t.latestAdded DESC, t.sortKey"""
+    WHERE m.providerId IS NOT NULL AND m.retryAt IS NULL AND NOT $SUMMARY ORDER BY t.latestAdded DESC, t.sortKey"""
   )
   suspend fun matched(): List<MatchedTitle>
 
@@ -189,7 +202,13 @@ interface FolderDao {
 interface MetadataDao {
   @Query("SELECT * FROM metadata WHERE titleId = :titleId") suspend fun get(titleId: String): MetadataEntity?
   @Upsert suspend fun put(metadata: MetadataEntity)
+
+  @Query("SELECT titleId FROM metadata WHERE providerId IS NULL") suspend fun unmatched(): List<String>
+
+  @Query("SELECT titleId FROM metadata") suspend fun titleIds(): List<String>
 }
+
+data class UnfinishedRow(val fileUrl: String, val titleId: String?)
 
 @Dao
 interface HistoryDao {
@@ -209,6 +228,13 @@ interface HistoryDao {
     FROM history h JOIN files f ON f.url = h.fileUrl ORDER BY h.updated DESC LIMIT :limit"""
   )
   suspend fun recent(limit: Int): List<HistoryFileRow>
+
+  /** Every file stopped part way, with its title; no title when the file is on no server now. */
+  @Query(
+    """SELECT h.fileUrl AS fileUrl, f.titleId AS titleId FROM history h LEFT JOIN files f ON f.url = h.fileUrl
+    WHERE h.seconds >= 5 AND (h.duration = 0 OR h.duration > h.seconds + 10)"""
+  )
+  suspend fun unfinished(): List<UnfinishedRow>
 
   /** The latest playback time of each title that has history, for catching edits made while the app was closed. */
   @Query(
@@ -290,7 +316,7 @@ interface FranchiseDao {
   @Query(
     """SELECT t.id AS titleId, m.providerId AS providerId, m.franchiseFailures AS failures
     FROM titles t JOIN metadata m ON m.titleId = t.id
-    WHERE t.kind = 'movie' AND m.providerId IS NOT NULL AND m.franchiseAt IS NULL
+    WHERE t.kind = 'movie' AND m.providerId IS NOT NULL AND m.franchiseAt IS NULL AND NOT $SUMMARY
       AND (m.franchiseRetryAt IS NULL OR m.franchiseRetryAt <= :now)
     ORDER BY t.latestAdded DESC, t.id LIMIT :limit"""
   )
@@ -298,7 +324,7 @@ interface FranchiseDao {
 
   @Query(
     "SELECT COUNT(*) FROM titles t JOIN metadata m ON m.titleId = t.id " +
-      "WHERE t.kind = 'movie' AND m.providerId IS NOT NULL AND m.franchiseAt IS NULL"
+      "WHERE t.kind = 'movie' AND m.providerId IS NOT NULL AND m.franchiseAt IS NULL AND NOT $SUMMARY"
   )
   suspend fun dueCount(): Int
 

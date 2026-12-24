@@ -1,5 +1,21 @@
 # Myra TV changelog
 
+## 0.6.0
+
+Myra TV gets the look of Myra for Mac, and Movies and Series now suggest what to watch.
+
+- A new look: planes of colour from the artwork, wide titles, neutral dark colours and clean posters, as on the Mac.
+- Movies and Series open on one suggestion with a reason: Play, Suggest another or Details. Rows of picks and genre tiles follow. There are no filter rows any more; All movies and All series are one step further.
+- One Filter and sort button on every grid: category, genre, language (also unknown), year, quality, library, source and more, with counts that follow the other filters. Filters no longer stay on by themselves.
+- Tonight: Home lays the evening out on a time line and shows when each title ends. Set a finish time or a mood, shuffle, or show it as a list.
+- Calmer title and series pages: three controls each, the rest under More. Thumbs and stars share one Rate panel.
+- Genres, ratings and posters for well-known titles arrive in minutes, from TMDB's public lists. Nothing about your library is sent.
+- Collections: make, rename and delete your own, and add a title from its menu or page. Smart collections fill themselves by rules and can show on Home.
+- Needs Attention lists titles without a match, with a wrong match, without a poster, or saved twice.
+- Insights shows your hours, streak, top genre and most watched titles.
+- Settings are in groups. Clear Continue Watching there, or remove one title from its menu; files, watched marks, watchlist and collections stay.
+- Merging a backup keeps cleared titles cleared. Replacing with a backup brings everything back.
+
 ## 0.5.0
 
 Follow, notes, a quality for each title, automatic refresh, and more player choices.

@@ -5,6 +5,7 @@ import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.data.db.MetadataEntity
 import com.mehedee.myra.tv.data.db.TitleEntity
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -85,6 +86,48 @@ class LibraryTest {
     assertEquals(listOf("Dune"), repository.continueWatching().first().map { it.title.name })
     assertTrue(repository.title("movie|heat|1995")!!.state.watched)
     assertEquals(100.0 to 1000.0, repository.playbackPosition(file("Dune.2021.mkv")))
+  }
+
+  @Test
+  fun clearingContinueWatchingLeavesOtherHistoryAndMarks() = runBlocking<Unit> {
+    val episode = file("Show/Season 1/Show.S01E01.mkv")
+    val gone = server.url("/elsewhere/Old.2001.mkv")
+    repository.saveProgress(file("Dune.2021.mkv"), 100.0, 1000.0)
+    repository.saveProgress(gone, 100.0, 1000.0)
+    repository.saveProgress(episode, 995.0, 1000.0)
+    // Watched, and started again since: the Mac keeps that position too.
+    repository.setWatched("movie|heat|1995", true)
+    repository.saveProgress(file("Heat.1995.mkv"), 200.0, 1000.0)
+    repository.saveProgress(file("Alien.1979.mkv"), 300.0, 1000.0)
+    repository.toggleWatchlist("movie|dune|2021")
+    val before = repository.personalData.first()
+    val kept = library.db.history().get(listOf(episode, file("Heat.1995.mkv"))).toSet()
+
+    time += 10
+    assertEquals(setOf("movie|alien|1979"), repository.clearContinueWatching("movie|alien|1979"))
+    assertEquals(listOf("Dune"), repository.continueWatching().first().map { it.title.name })
+    assertEquals(time, repository.continueClearedAt("movie|alien|1979"))
+    assertEquals(0, repository.continueClearedAt("movie|dune|2021"))
+
+    time += 10
+    assertEquals(setOf("movie|dune|2021"), repository.clearContinueWatching())
+    assertTrue(repository.continueWatching().first().isEmpty())
+    assertEquals(kept, library.db.history().all().toSet())
+    assertEquals(before, repository.personalData.first())
+    assertEquals(time, repository.continueClearedAt("movie|alien|1979"))
+    assertEquals(4, repository.titleCount())
+
+    // It returns when it is played again.
+    time += 10
+    repository.saveProgress(file("Dune.2021.mkv"), 50.0, 1000.0)
+    assertEquals(listOf("Dune"), repository.continueWatching().first().map { it.title.name })
+  }
+
+  @Test
+  fun onlyTitlesThatTmdbAnsweredCountAsUnmatched() = runBlocking<Unit> {
+    assertTrue(repository.unmatchedTitles().isEmpty())
+    library.db.metadata().put(MetadataEntity("movie|dune|2021", cacheKey = "k", fetchedAt = time))
+    assertEquals(setOf("movie|dune|2021"), repository.unmatchedTitles())
   }
 
   @Test
@@ -256,5 +299,43 @@ class LibraryTest {
     assertTrue(result.exceptionOrNull() is IllegalArgumentException)
     assertEquals(before, PersonalStore(library.db).load())
     assertEquals(2, repository.title("movie|alien|1979")!!.title.versions.size)
+  }
+
+  @Test
+  fun aResultFromBeforeAClearIsNeitherSavedNorFinished() = runBlocking<Unit> {
+    val dune = "movie|dune|2021"
+    val url = file("Dune.2021.mkv")
+    val began = time
+    time += 10
+    repository.clearContinueWatching()
+    assertEquals(false, repository.recordPlayback(dune, url, began, ended = true) { 100.0 to 1000.0 })
+    assertEquals(null, repository.playbackPosition(url))
+    assertEquals(false, repository.title(dune)!!.state.watched)
+    // Nothing to save, and a run that began after.
+    assertEquals(false, repository.recordPlayback(dune, url, time + 1, ended = false) { null })
+    assertTrue(repository.recordPlayback(dune, url, time + 1, ended = false) { before -> assertEquals(null, before); 100.0 to 1000.0 })
+    assertEquals(100.0 to 1000.0, repository.playbackPosition(url))
+  }
+
+  @Test
+  fun aClearDuringASaveStillClears() = runBlocking<Unit> {
+    val url = file("Dune.2021.mkv")
+    var clear: kotlinx.coroutines.Job? = null
+    repository.recordPlayback("movie|dune|2021", url, time, ended = false) {
+      // The check has passed; the clear now has to wait for the write.
+      clear = launch(kotlinx.coroutines.Dispatchers.IO) { repository.clearContinueWatching() }
+      Thread.sleep(100)
+      100.0 to 1000.0
+    }
+    clear!!.join()
+    assertEquals(null, repository.playbackPosition(url))
+  }
+
+  @Test
+  fun aCorrectedTitleStaysCleared() = runBlocking<Unit> {
+    repository.saveProgress(file("Dune.2021.mkv"), 100.0, 1000.0)
+    repository.clearContinueWatching("movie|dune|2021")
+    val next = repository.correctMatch("movie|dune|2021", "Dune Part One", "2021", Kind.MOVIE)!!
+    assertEquals(time, repository.continueClearedAt(next))
   }
 }

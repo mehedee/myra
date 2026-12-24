@@ -63,9 +63,10 @@ class CatalogueCacheTest {
   @Test fun aFileInTheLayoutOfTheBuildsBeforeWorldTitlesIsIgnored() {
     CatalogueCache(file, 7).write(catalogue(), stamp)
     val bytes = file.readBytes()
-    // The layout number follows the magic number. Fast-start-only builds wrote 1.
-    assertEquals(2, bytes[7].toInt())
-    bytes[7] = 1
+    // The layout number follows the magic number. Fast-start-only builds wrote 1,
+    // and the builds before smart collections wrote 2.
+    assertEquals(3, bytes[7].toInt())
+    bytes[7] = 2
     file.writeBytes(bytes)
     assertNull(CatalogueCache(file, 7).read())
   }

@@ -63,6 +63,7 @@ enum class Destination(
   Series("series", "Series", MyraIcons.series, startsClean = true),
   World("world", "World", MyraIcons.globe, startsClean = true),
   Watchlist("watchlist", "Watchlist", MyraIcons.bookmark),
+  Collections("collections", "Collections", PageIcons.collection),
   Settings("settings", "Settings", MyraIcons.settings),
 }
 

@@ -213,7 +213,7 @@ private fun Candidate(option: MatchOption, tag: String, onClick: () -> Unit) {
 
 /** OK opens the TV keyboard; its Done key, or Back, returns to the row. */
 @Composable
-private fun Field(
+internal fun Field(
   label: String,
   value: String,
   tag: String,

@@ -123,8 +123,18 @@ class TmdbTest {
     assertEquals(0, repository.enrichPending())
     assertEquals(1, requests.size)
     assertEquals(2, library.db.titles().needingMetadata(time, 10).size)
-    val error = runCatching { repository.loadMetadata("movie|dune|2021") }.exceptionOrNull()
+    // Nothing asks by itself again with that token: not the queue, not an opened page, not the backfill.
+    assertEquals(0, repository.enrichPending())
+    assertNull(repository.loadMetadata("movie|dune|2021"))
+    assertEquals(0, repository.backfillFranchises(com.mehedee.myra.tv.core.franchise.FranchiseCatalogue(1, emptyList())))
+    assertEquals(1, requests.size)
+    // What the viewer starts may try, and an answer opens the way again.
+    val error = runCatching { repository.searchMatches("Dune", "2021", Kind.MOVIE) }.exceptionOrNull()
     assertTrue(error is TmdbException)
+    assertEquals(2, requests.size)
+    status = 200
+    repository.setToken("read-token")
+    assertEquals(1, repository.enrichPending())
   }
 
   @Test
@@ -345,5 +355,41 @@ class TmdbTest {
     )
     assertEquals("fast and furious", MetadataService.comparable("Fast & Furious"))
     assertEquals("amelie", MetadataService.comparable("Amélie"))
+  }
+
+  @Test
+  fun anAnswerNeverReplacesOneThatCameMeanwhile() = runBlocking<Unit> {
+    scan("Dune.2021.mkv")
+    repository.setToken("read-token")
+    val newer = com.mehedee.myra.tv.data.db.MetadataEntity("movie|dune|2021", providerId = 42, title = "Newer", cacheKey = "list|k", fetchedAt = time)
+    onRequest = { if (it.startsWith("/3/movie/1")) runBlocking { library.db.metadata().put(newer) } }
+    assertEquals(42, repository.loadMetadata("movie|dune|2021")!!.providerId)
+    assertEquals(newer, library.db.metadata().get("movie|dune|2021"))
+  }
+
+  @Test
+  fun aFailureNeverReplacesAnAnswerThatCameMeanwhile() = runBlocking<Unit> {
+    scan("Heat.1995.mkv")
+    repository.setToken("read-token")
+    val newer = com.mehedee.myra.tv.data.db.MetadataEntity("movie|heat|1995", providerId = 42, title = "Newer", cacheKey = "list|k", fetchedAt = time)
+    onRequest = { runBlocking { library.db.metadata().put(newer) } }
+    runCatching { repository.loadMetadata("movie|heat|1995") }
+    assertEquals(newer, library.db.metadata().get("movie|heat|1995"))
+  }
+
+  @Test
+  fun anAnswerNeverUndoesACorrectionMadeMeanwhile() = runBlocking<Unit> {
+    scan("Dune.2021.mkv")
+    repository.setToken("read-token")
+    var corrected: String? = null
+    onRequest = {
+      if (it.startsWith("/3/movie/1") && corrected == null) {
+        corrected = runBlocking { repository.correctMatch("movie|dune|2021", "Dune", "2021", Kind.MOVIE, 5) }
+      }
+    }
+    repository.loadMetadata("movie|dune|2021")
+    assertEquals("movie|dune|2021", corrected)
+    assertNull(library.db.metadata().get("movie|dune|2021"))
+    assertNull(library.discovery.discovery().get("movie|dune|2021"))
   }
 }

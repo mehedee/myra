@@ -40,6 +40,7 @@ import com.mehedee.myra.tv.ui.model.FranchiseStatus
 import com.mehedee.myra.tv.ui.model.HeroItem
 import com.mehedee.myra.tv.ui.model.HomeFeed
 import com.mehedee.myra.tv.ui.model.HomeRow
+import com.mehedee.myra.tv.ui.model.LibraryPages
 import com.mehedee.myra.tv.ui.model.LibraryUiSource
 import com.mehedee.myra.tv.ui.model.Pick
 import com.mehedee.myra.tv.ui.model.RatingWriter
@@ -79,7 +80,11 @@ class SampleLibrary(
   /** The evening of the screenshots, 20:18 UTC. */
   private val clock: () -> Long = { 1_761_077_880_000 },
   private val zone: ZoneId = ZoneOffset.UTC,
-) : LibraryUiSource, TitleChoices, RatingWriter {
+  /** False: nothing was ever played, for Insights. */
+  private val history: Boolean = true,
+  /** Titles that TMDB was not asked about yet, for Needs Attention. */
+  private val waiting: Int = 0,
+) : LibraryUiSource, TitleChoices, RatingWriter, LibraryPages {
   private data class State(
     val watchlist: List<String>,
     val watched: Set<String>,
@@ -91,6 +96,8 @@ class SampleLibrary(
     val followed: Set<String> = emptySet(),
     val notes: Map<String, String> = emptyMap(),
     val qualities: Map<String, String> = emptyMap(),
+    /** Titles taken off Continue Watching. */
+    val cleared: Set<String> = emptySet(),
   )
 
   private val movies = listOf(
@@ -280,7 +287,7 @@ class SampleLibrary(
   )
 
   private fun State.decorate(card: TitleCard): TitleCard {
-    val resume = inProgress[card.id]?.takeIf { card.id !in watched && it.versionId !in watchedEpisodes }
+    val resume = inProgress[card.id]?.takeIf { card.id !in watched && card.id !in cleared && it.versionId !in watchedEpisodes }
     return card.copy(
       watchlisted = card.id in watchlist,
       watched = card.id in watched,
@@ -321,6 +328,15 @@ class SampleLibrary(
     }
     HomeFeed(hero, rows.filter { it.style == RowStyle.Tonight || it.items.isNotEmpty() || it.categories.isNotEmpty() })
   }
+
+  private val pages by lazy {
+    SamplePages(catalogue, state.map { it.watched }, { id -> state.map { it.decorate(byId.getValue(id)) } }, history, waiting)
+  }
+  override val collections get() = pages.collections
+  override val attention get() = pages.attention
+  override val insights get() = pages.insights
+  override suspend fun clearContinueWatching(titleId: String?) =
+    state.update { it.copy(cleared = if (titleId == null) inProgress.keys.toSet() else it.cleared + titleId) }
 
   override fun title(titleId: String): Flow<TitleDetail?> = state.map { s ->
     val base = byId[titleId] ?: return@map null

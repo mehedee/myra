@@ -75,6 +75,8 @@ import androidx.compose.ui.input.key.*
 import com.mehedee.myra.tv.ui.components.ProgressBar
 import com.mehedee.myra.tv.ui.components.SkeletonBlock
 import com.mehedee.myra.tv.ui.model.EpisodeItem
+import com.mehedee.myra.tv.ui.model.LibraryPages
+import com.mehedee.myra.tv.ui.pages.addToCollection
 import com.mehedee.myra.tv.ui.components.PillButton
 import com.mehedee.myra.tv.ui.model.SeasonInfo
 import com.mehedee.myra.tv.ui.model.TitleChoices
@@ -101,6 +103,7 @@ import com.mehedee.myra.tv.ui.theme.MyraType
 import com.mehedee.myra.tv.ui.theme.Spacing
 import kotlinx.coroutines.launch
 import com.mehedee.myra.tv.ui.components.LandscapeTile
+import com.mehedee.myra.tv.ui.shell.PageIcons
 
 private val stillSize = DpSize(112.dp, 63.dp)
 private val episodeHeight = 78.dp
@@ -146,6 +149,7 @@ private fun Content(detail: TitleDetail, seasons: List<SeasonInfo>, showSimilar:
   val tab = remember { FocusRequester() }
   val more = remember { FocusRequester() }
   val choices = shell.source as? TitleChoices
+  val pages = shell.source as? LibraryPages
   // What Home called new is seen now.
   LaunchedEffect(card.id, detail.followed) { if (detail.followed) runCatching { choices?.episodesSeen(card.id) } }
   val rating by rememberUpdatedState(ratingText(insight?.thumb, detail.userStars) ?: "Not rated")
@@ -162,6 +166,7 @@ private fun Content(detail: TitleDetail, seasons: List<SeasonInfo>, showSimilar:
       noteItem(shell, detail) { shell.close(false, scope) },
       qualityItem(shell, detail, scope) { menu },
       fixItem(shell, detail),
+      pages?.let { MenuItem("Add to collection", PageIcons.collection) { addToCollection(shell, it.collections, card.id, card.title, scope, menu) } },
     ))
     shell.showMenu(menu)
   }

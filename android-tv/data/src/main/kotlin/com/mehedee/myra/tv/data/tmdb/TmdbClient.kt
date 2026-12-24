@@ -28,6 +28,33 @@ class TmdbException(message: String, val status: Int, val retryAfterMillis: Long
 
 @Serializable internal data class SearchResponse(val results: List<Item> = emptyList())
 
+/** One entry of a TMDB list of films or series. */
+@Serializable
+internal data class ListItem(
+  val id: Int,
+  val title: String? = null,
+  val name: String? = null,
+  @SerialName("original_title") val originalTitle: String? = null,
+  @SerialName("original_name") val originalName: String? = null,
+  val overview: String? = null,
+  @SerialName("poster_path") val posterPath: String? = null,
+  @SerialName("backdrop_path") val backdropPath: String? = null,
+  @SerialName("vote_average") val voteAverage: Double? = null,
+  @SerialName("vote_count") val voteCount: Int? = null,
+  @SerialName("release_date") val releaseDate: String? = null,
+  @SerialName("first_air_date") val firstAirDate: String? = null,
+  @SerialName("original_language") val originalLanguage: String? = null,
+  @SerialName("genre_ids") val genreIds: List<Int>? = null,
+)
+
+@Serializable
+internal data class ListResponse(
+  val results: List<ListItem> = emptyList(),
+  @SerialName("total_pages") val totalPages: Int = 0,
+)
+
+@Serializable internal data class GenreList(val genres: List<Named> = emptyList())
+
 @Serializable internal data class Genre(val name: String)
 
 @Serializable
@@ -184,7 +211,8 @@ class TmdbClient internal constructor(
 
   /** False when TMDB refuses [token]; null when TMDB could not be asked. */
   suspend fun accepts(token: String): Boolean? = try {
-    get("configuration", token, JsonObject.serializer())
+    // This token is not saved yet, so the answer says nothing about the saved one.
+    get("configuration", token, JsonObject.serializer(), trial = true)
     true
   } catch (error: TmdbException) {
     if (error.status == 401) false else null
@@ -199,7 +227,8 @@ class TmdbClient internal constructor(
    * One request. [idle] is asked again inside the pacing gate, after the wait and just before the
    * request is sent, so playback that starts during the wait stops it: this throws [NotIdleException]
    * and nothing is sent. While TMDB asked for a pause (HTTP 429) every request fails at once with
-   * status 429, and nothing is sent.
+   * status 429, and nothing is sent. So does an [automatic] request with a token that TMDB refused, with
+   * status 401; what the viewer starts may still try.
    */
   internal suspend fun <T> get(
     path: String,
@@ -207,6 +236,8 @@ class TmdbClient internal constructor(
     type: DeserializationStrategy<T>,
     query: Map<String, String> = emptyMap(),
     idle: () -> Boolean = { true },
+    automatic: Boolean = false,
+    trial: Boolean = false,
   ): T {
     if (token.isEmpty()) throw TmdbException("Add a TMDB API Read Access Token first.", 401)
     val url = baseUrl.newBuilder().addPathSegments(path)
@@ -227,6 +258,7 @@ class TmdbClient internal constructor(
       if (wait in 1..intervalMillis) delay(wait)
       pausedError()?.let { throw it }
       if (!idle()) throw NotIdleException()
+      if (automatic && refused.value) throw TmdbException(REFUSED, 401)
       try {
         runInterruptible(Dispatchers.IO) {
           client.newCall(request).execute().use { response ->
@@ -235,7 +267,7 @@ class TmdbClient internal constructor(
               pausedUntil = clock() + pause
               throw TmdbException("TMDB asked to slow down (HTTP 429).", 429, pause)
             }
-            refused.value = response.code == 401
+            if (!trial) refused.value = response.code == 401
             if (response.code == 401) throw TmdbException(REFUSED, 401)
             if (!response.isSuccessful) throw unavailable(response.code)
             val source = response.body?.source() ?: throw unavailable(response.code)

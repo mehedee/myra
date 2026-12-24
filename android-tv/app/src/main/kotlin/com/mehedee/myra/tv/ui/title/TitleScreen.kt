@@ -19,6 +19,8 @@ import androidx.compose.ui.text.font.FontWeight
 import com.mehedee.myra.tv.ui.components.ReturnLabel
 import com.mehedee.myra.tv.ui.components.FocusSurface
 import com.mehedee.myra.tv.ui.theme.MyraShapes
+import com.mehedee.myra.tv.ui.model.LibraryPages
+import com.mehedee.myra.tv.ui.pages.addToCollection
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -89,6 +91,7 @@ import com.mehedee.myra.tv.ui.theme.MyraType
 import com.mehedee.myra.tv.ui.theme.Spacing
 import kotlinx.coroutines.launch
 import com.mehedee.myra.tv.ui.components.icon
+import com.mehedee.myra.tv.ui.shell.PageIcons
 
 @Composable
 fun TitleScreen(titleId: String, showSimilar: Boolean, from: String = "Home") {
@@ -427,7 +430,8 @@ private fun MoreButtons(detail: TitleDetail, insight: TitleInsight?, memory: Foc
       }, Modifier.remembersFocus(memory, "btn:versions").testTag("btn:versions"), MyraIcons.versions)
     }
     PillButton("More", {
-      shell.showMenu(MenuSpec(card.title, "Film", listOfNotNull(
+      lateinit var menu: MenuSpec
+      menu = MenuSpec(card.title, "Film", listOfNotNull(
         MenuItem(if (card.watched) "Mark unwatched" else "Mark watched", MyraIcons.check, if (card.watched) "Watched" else "Not watched") {
           scope.launch {
             shell.source.setWatched(card.id, !card.watched)
@@ -440,7 +444,11 @@ private fun MoreButtons(detail: TitleDetail, insight: TitleInsight?, memory: Foc
           shell.play.onPlayInVlc(card.id, card.resume?.versionId ?: detail.versions.firstOrNull()?.id)
         },
         fixItem(shell, detail),
-      )))
+        (shell.source as? LibraryPages)?.let {
+          MenuItem("Add to collection", PageIcons.collection) { addToCollection(shell, it.collections, card.id, card.title, scope, menu) }
+        },
+      ))
+      shell.showMenu(menu)
     }, Modifier.remembersFocus(memory, "btn:more").testTag("btn:more"))
   }
 }
