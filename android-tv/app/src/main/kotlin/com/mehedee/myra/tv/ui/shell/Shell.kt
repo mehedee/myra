@@ -87,7 +87,7 @@ class Shell(
   val showSubtitleSettings: () -> Unit = {},
   /** Opens a franchise page. With [focusTitleId] its tile has focus on entry. */
   val openFranchise: (id: String, focusTitleId: String?) -> Unit = { _, _ -> },
-  /** Opens Movies on its Franchises tab. */
+  /** Opens the page of all franchises. */
   val showFranchises: () -> Unit = {},
   /** The long-press menu of a franchise card: Mark all watched, Hide this franchise. */
   val showFranchiseMenu: (FranchiseCard) -> Unit = {},
@@ -96,8 +96,6 @@ class Shell(
 ) {
   /** Set by [showBrowse] and read by the page. */
   var browse: BrowseRequest? = null
-  /** The Movies tab to open on, set by [showFranchises] and read once by the page. */
-  var moviesTab by mutableStateOf<String?>(null)
   var recent by mutableStateOf(listOf<String>())
   var page: FocusMemory? = null
   /** Set by a page that uses Back itself. Returns true when it did. */

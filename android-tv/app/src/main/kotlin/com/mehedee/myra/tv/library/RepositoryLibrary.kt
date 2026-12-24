@@ -22,6 +22,8 @@ import com.mehedee.myra.tv.core.recommend.Discovery
 import com.mehedee.myra.tv.core.recommend.Thumb
 import com.mehedee.myra.tv.core.recommend.effectiveThumb
 import com.mehedee.myra.tv.core.recommend.DiscoveryRow
+import com.mehedee.myra.tv.core.recommend.KindDiscovery
+import com.mehedee.myra.tv.core.recommend.KindSuggestions
 import com.mehedee.myra.tv.core.recommend.MyraMood
 import com.mehedee.myra.tv.core.recommend.MyraRecommender
 import com.mehedee.myra.tv.core.recommend.MyraViewingContext
@@ -641,7 +643,7 @@ class RepositoryLibrary(
         val card = cards[lead] ?: return@mapNotNull null
         val kind = HomeCategoryKind.fromId(tile.first) ?: return@mapNotNull null
         CategoryCard(kind.id, kind.displayName, kind.rule, tile.second, card.poster, card.backdrop)
-      }, seeAll = allTitlesPage, total = current?.index?.count)
+      } + listOfNotNull(current?.index?.count?.let(::allTitlesTile)))
       else UiRow(
         row.id, row.title, row.style,
         row.ids.mapNotNull { id -> cards[id]?.let { card -> row.notes[id]?.let { card.copy(match = it.first, reason = it.second) } ?: card } },
@@ -650,6 +652,37 @@ class RepositoryLibrary(
     }.filter { it.style == RowStyle.Moods || it.items.isNotEmpty() || it.categories.isNotEmpty() }
     val hero = snapshot.hero?.let(cards::get)?.let { HeroItem(it, snapshot.eyebrow) }
     return HomeFeed(hero, if (cards.isEmpty()) emptyList() else rows)
+  }
+
+  // Movies and Series
+
+  private val rankedKinds = java.util.concurrent.ConcurrentHashMap<TitleKind, RankedKind>()
+  /** How often a Movies or Series page was ranked; for tests. */
+  @Volatile internal var kindRankings = 0
+
+  private data class KindInput(val catalogue: Catalogue, val marks: Marks, val key: KindKey)
+
+  /** Ranked once per evening and library. What the viewer watches or turns down later only leaves the page. */
+  override fun discover(kind: TitleKind): Flow<KindFeed> =
+    combine(ready, marks, weekendDays, filterSettings, evenings()) { current, marks, weekend, filters, evening ->
+      KindInput(current, marks, KindKey(evening, weekend, filters))
+    }.mapLatest { (current, marks, key) ->
+      val index = current.index
+      val known = rankedKinds[kind]?.takeIf { it.index === index && it.key == key }
+        ?: RankedKind(index, key, rankKind(kind, current, marks, key)).also { rankedKinds[kind] = it }
+      val now = known.suggestions.without(Discovery(index.records, marks.personal, clock(), zone = zone()), index::record)
+      val cards = cards(now.titleIds, current, marks).associateBy { it.id }
+      now.feed(kind, index.records.count { it.kind == kind.core }, cards)
+    }.distinctUntilChanged().flowOn(compute)
+
+  private suspend fun rankKind(kind: TitleKind, current: Catalogue, marks: Marks, key: KindKey): KindSuggestions {
+    kindRankings++
+    val evening = LocalDate.parse(key.evening)
+    val context = MyraViewingContext.of(marks.personal, clock(), zone(), seed = evening.toEpochDay(), weekend = key.weekend)
+    val shelves = HomeShelves(current.index.records, marks.personal, key.filters, evening.year)
+    return ranked(current, marks.personal) {
+      KindDiscovery.build(kind.core, it, shelves, marks.personal, context, started = marks.resume.keys)
+    }
   }
 
   private fun HomeFeed.selecting(mood: String?) =

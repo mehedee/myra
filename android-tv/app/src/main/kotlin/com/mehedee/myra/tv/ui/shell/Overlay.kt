@@ -94,7 +94,7 @@ fun SidePanel(menu: MenuSpec, onDismiss: () -> Unit) = key(menu) {
       }
       Text(menu.title, style = MyraType.compact, maxLines = 2, overflow = TextOverflow.Ellipsis)
       menu.subtitle?.let {
-        Text(it, Modifier.padding(top = 8.dp), style = MyraType.detail, color = MyraColors.text2, maxLines = 3)
+        Text(it, Modifier.padding(top = 8.dp), style = MyraType.detail, color = MyraColors.text2, maxLines = 5)
       }
       Spacer(Modifier.height(18.dp))
       if (menu.body != null) menu.body.invoke(this, first)

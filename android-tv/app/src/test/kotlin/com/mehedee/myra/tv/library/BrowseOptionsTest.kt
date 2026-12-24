@@ -60,14 +60,14 @@ class BrowseOptionsTest {
     val all = pass(BrowseFilter())
     assertEquals(4 to 4, all.options.shown to all.options.total)
     assertEquals(listOf("Drama" to 3, "Comedy" to 1), all.counts(Facet.Genre))
-    assertEquals(listOf("2021" to 1, "2020" to 3), all.counts(Facet.Year))
+    assertEquals(listOf("2020s" to 4, "2021" to 1, "2020" to 3), all.counts(Facet.Year))
     assertEquals(listOf("4K" to 1, "1080p" to 3), all.counts(Facet.Quality))
 
     val drama = pass(BrowseFilter(values = mapOf(Facet.Genre to setOf("Drama"))))
     assertEquals(3 to 4, drama.options.shown to drama.options.total)
     // Genre keeps its own counts; the others count dramas only.
     assertEquals(listOf("Drama" to 3, "Comedy" to 1), drama.counts(Facet.Genre))
-    assertEquals(listOf("2020" to 3), drama.counts(Facet.Year))
+    assertEquals(listOf("2020s" to 3, "2020" to 3), drama.counts(Facet.Year))
     assertEquals(listOf("English" to 1, "Hindi" to 1, "Language unknown" to 1), drama.counts(Facet.Language))
   }
 
@@ -97,23 +97,49 @@ class BrowseOptionsTest {
     assertEquals(setOf("alpha", "bravo", "charlie", "delta", "echo", "foxtrot"), all.names())
     // "Action & Adventure" of a series and "Action" are one genre.
     assertTrue("Action" to 2 in all.counts(Facet.Genre))
-    val films = pass(page.copy(only = TitleKind.Movie))
+    val films = pass(page.toggling(Facet.Kind, "Movies"))
     assertEquals(setOf("alpha", "bravo", "charlie", "delta"), films.names())
     assertEquals(6, films.options.total)
-    val series = pass(page.copy(only = TitleKind.Series))
+    val series = pass(page.toggling(Facet.Kind, "Series"))
     assertEquals(setOf("echo", "foxtrot"), series.names())
-    assertFalse(page.cleared().filtered)
-    assertEquals(page, page.copy(only = TitleKind.Series, unwatchedOnly = true).cleared())
+    assertEquals(0, page.activeCount)
+    assertEquals(page, page.toggling(Facet.Kind, "Series").copy(unwatchedOnly = true).cleared())
   }
 
-  @Test fun hideWatchedAndTheCategoryChipLeaveTheTotal() {
+  @Test fun hideWatchedAndACategoryLeaveTheTotal() {
     val unwatched = pass(BrowseFilter(unwatchedOnly = true))
     assertEquals(3 to 4, unwatched.options.shown to unwatched.options.total)
-    val hindi = pass(BrowseFilter(shelf = "hindi-movies"))
+    val hindi = pass(BrowseFilter(values = mapOf(Facet.Category to setOf("Hindi Movies"))))
     assertEquals(1 to 4, hindi.options.shown to hindi.options.total)
     // The page of a Home tile is that category.
     val tile = pass(categoryPage("hindi-movies", "Hindi Movies").filter)
     assertEquals(1 to 1, tile.options.shown to tile.options.total)
+  }
+
+  @Test fun runtimeAndRatingAreCountedLikeTheRest() {
+    val all = pass(BrowseFilter())
+    assertEquals(listOf("90–120 min" to 4), all.counts(Facet.Runtime))
+    assertEquals(listOf("Rated 6+" to 4, "Rated 7+" to 4), all.counts(Facet.Rating))
+    // One step at a time: another one replaces it.
+    val seven = BrowseFilter().toggling(Facet.Rating, "Rated 6+").toggling(Facet.Rating, "Rated 7+")
+    assertEquals(setOf("Rated 7+"), seven.values[Facet.Rating])
+    assertEquals(4, pass(seven).options.shown)
+  }
+
+  @Test fun aPageRuleSetsTheTotalAndIsNoFilter() {
+    val drama = genrePage(TitleKind.Movie, "Drama").filter
+    val found = pass(drama)
+    assertEquals(3 to 3, found.options.shown to found.options.total)
+    assertEquals(0, drama.activeCount)
+    assertEquals(drama, drama.copy(unwatchedOnly = true).cleared())
+    // A series genre counts under its film name.
+    assertEquals(2, pass(genrePage(TitleKind.Series, "Action").filter, TitleKind.Series).options.total)
+  }
+
+  @Test fun whatIsOnIsSaidInPlainWords() {
+    val filter = BrowseFilter(values = mapOf(Facet.Year to setOf("2024"), Facet.Language to setOf("Hindi")), unwatchedOnly = true)
+    assertEquals("Hindi, 2024, not watched", filter.summary)
+    assertEquals(3, filter.activeCount)
   }
 
   @Test fun aPassStopsWhenItIsCancelled() {

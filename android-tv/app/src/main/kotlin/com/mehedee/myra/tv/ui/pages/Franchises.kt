@@ -16,13 +16,11 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -37,13 +35,13 @@ import com.mehedee.myra.tv.ui.components.Chip
 import com.mehedee.myra.tv.ui.components.EmptyState
 import com.mehedee.myra.tv.ui.components.FranchiseTile
 import com.mehedee.myra.tv.ui.components.MyraIcons
+import com.mehedee.myra.tv.ui.components.PageSkeleton
 import com.mehedee.myra.tv.ui.components.PillButton
 import com.mehedee.myra.tv.ui.components.complete
 import com.mehedee.myra.tv.ui.franchise.playFranchise
 import com.mehedee.myra.tv.ui.franchise.showHiddenFranchises
 import com.mehedee.myra.tv.ui.model.FranchiseCard
 import com.mehedee.myra.tv.ui.model.FranchiseKind
-import com.mehedee.myra.tv.ui.model.TitleKind
 import com.mehedee.myra.tv.ui.shell.FocusMemory
 import com.mehedee.myra.tv.ui.shell.Load
 import com.mehedee.myra.tv.ui.shell.LocalShell
@@ -60,8 +58,6 @@ import com.mehedee.myra.tv.ui.theme.MyraColors
 import com.mehedee.myra.tv.ui.theme.MyraType
 import kotlinx.coroutines.launch
 
-private const val FILMS = "films"
-private const val FRANCHISES = "franchises"
 private const val ALL_REGIONS = "All regions"
 private const val COLUMNS = 4
 
@@ -90,58 +86,17 @@ internal fun regionOf(label: String?): String? = when (label?.trim()?.lowercase(
 
 private val regionOrder = listOf("English", "Hindi", "Bangla", "South Indian", "Korean", "Anime")
 
-/**
- * Movies. With franchises on the servers, hidden ones included, it has two tabs, All films and Franchises;
- * without any it is the plain Movies page. Hiding every franchise keeps the tabs: the Franchises tab is the way
- * back to the hidden ones. A tab changes on OK, and focus stays on its chip.
- */
+/** Every franchise on the servers: universes first, then film series, under region chips. */
 @Composable
-fun MoviesScreen() {
+fun FranchisesScreen() {
   val shell = LocalShell.current
-  val (load) = rememberLoad("franchises") { shell.source.franchises() }
-  val cards = (load as? Load.Ready)?.value.orEmpty()
+  val listed = rememberLoad("franchises") { shell.source.franchises() }.first
   val hidden = (rememberLoad("hiddenFranchises") { shell.source.hiddenFranchises() }.first as? Load.Ready)?.value.orEmpty()
-  var tab by rememberSaveable { mutableStateOf(shell.moviesTab ?: FILMS) }
-  // Set when focus must land on the tab chip, after OK or Back, and not on the page's first element.
-  var onTab by rememberSaveable { mutableStateOf(false) }
-  // "See all Franchises" asks for the tab, also when this page comes back from the back stack.
-  val requested = shell.moviesTab
-  LaunchedEffect(requested) {
-    if (requested != null) {
-      tab = requested
-      shell.moviesTab = null
-    }
-  }
-  if (cards.isEmpty() && hidden.isEmpty()) {
-    BrowseScreen(TitleKind.Movie)
-    return
-  }
-  val tabs: @Composable (FocusMemory) -> Unit = { memory ->
-    Chip(
-      "All films", tab == FILMS, { tab = FILMS; onTab = true },
-      Modifier.leftOpensRail().remembersFocus(memory, "tab:$FILMS").testTag("tab:$FILMS"),
-    )
-    Chip(
-      "Franchises", tab == FRANCHISES, { tab = FRANCHISES; onTab = true },
-      Modifier.remembersFocus(memory, "tab:$FRANCHISES").testTag("tab:$FRANCHISES"),
-    )
-  }
-  if (tab == FRANCHISES) {
-    FranchisesPage(cards, hidden, tabs, firstTab = onTab, backToFilms = { tab = FILMS; onTab = true })
-  } else {
-    BrowseContent(TitleKind.Movie, null, "Movies", tabs, initialFocus = if (onTab) "tab:$FILMS" else FIRST_FILTER)
-  }
+  if (listed is Load.Loading) PageSkeleton() else FranchisesPage((listed as? Load.Ready)?.value.orEmpty(), hidden)
 }
 
-/** The Franchises tab: universes first, then film series, under region chips. */
 @Composable
-private fun FranchisesPage(
-  all: List<FranchiseCard>,
-  hidden: List<FranchiseCard>,
-  tabs: @Composable (FocusMemory) -> Unit,
-  firstTab: Boolean,
-  backToFilms: () -> Unit,
-) {
+private fun FranchisesPage(all: List<FranchiseCard>, hidden: List<FranchiseCard>) {
   val shell = LocalShell.current
   val scope = rememberCoroutineScope()
   var region by rememberSaveable { mutableStateOf(ALL_REGIONS) }
@@ -164,28 +119,20 @@ private fun FranchisesPage(
   val universes = shown.filter { it.kind == FranchiseKind.UNIVERSE }
   val series = shown.filter { it.kind == FranchiseKind.SERIES }
 
-  val memory = rememberFocusMemory(if (firstTab) "tab:$FRANCHISES" else shown.firstOrNull()?.let { "f:${it.id}" } ?: "tab:$FRANCHISES")
+  val memory = rememberFocusMemory(shown.firstOrNull()?.let { "f:${it.id}" } ?: "reset")
+  // Down from the chips returns to the last card, or to the first one of another region.
+  val inGrid = rememberFocusMemory(shown.firstOrNull()?.let { "f:${it.id}" }.orEmpty())
   val grid = rememberLazyGridState()
   val keys = remember(shown) { shown.map { "f:${it.id}" }.toSet() }
   // Focus is never lost: a card that leaves the page (hidden, filtered) hands focus to the first one.
   LaunchedEffect(keys) {
     val key = memory.key
-    if (key.startsWith("f:") && key !in keys) {
-      memory.key = keys.firstOrNull() ?: "tab:$FRANCHISES"
+    if (inGrid.key !in keys) inGrid.key = keys.firstOrNull().orEmpty()
+    if (key.startsWith("f:") && key !in keys || key == "reset" && keys.isNotEmpty()) {
+      memory.key = keys.firstOrNull() ?: "reset"
       if (shell.menu == null) memory.restore()
     }
   }
-  // Back goes to All films first, then out of Movies as usual.
-  val back by rememberUpdatedState(backToFilms)
-  DisposableEffect(memory) {
-    val handler: () -> Boolean = {
-      back()
-      true
-    }
-    shell.pageBack = handler
-    onDispose { if (shell.pageBack === handler) shell.pageBack = null }
-  }
-
   fun sorts() {
     shell.showMenu(MenuSpec("Sort", items = FranchiseSort.entries.map { option ->
       MenuItem(option.label, if (option == sort) MyraIcons.check else null) {
@@ -208,18 +155,21 @@ private fun FranchisesPage(
 
   Column(Modifier.fillMaxSize().padding(top = 32.dp, bottom = Layout.safeY)) {
     Row(Modifier.fillMaxWidth().padding(start = Layout.contentStart, end = 140.dp), verticalAlignment = Alignment.CenterVertically) {
-      Text("Movies", Modifier.weight(1f), style = MyraType.headline)
+      Text("Franchises", Modifier.weight(1f), style = MyraType.headline)
       PillButton("Sort: ${sort.label}", ::sorts, Modifier.remembersFocus(memory, "sort").testTag("sort"))
       Spacer(Modifier.width(9.dp))
       PillButton("Filters", ::filters, Modifier.remembersFocus(memory, "filters").testTag("filters"), MyraIcons.settings)
     }
-    ChipRow(Modifier.padding(top = 9.dp)) { tabs(memory) }
-    ChipRow {
+    ChipRow(Modifier.padding(top = 9.dp)) {
       regions.forEach { name ->
         val key = "region:$name"
         Chip(
-          name, chosen == name, { region = name; scope.launch { grid.scrollToItem(0) } },
-          Modifier.leftOpensRail(name == ALL_REGIONS).focusProperties { if (shown.isEmpty()) down = emptyButton }
+          name, chosen == name, {
+            if (chosen != name) inGrid.key = ""
+            region = name
+            scope.launch { grid.scrollToItem(0) }
+          },
+          Modifier.leftOpensRail(name == ALL_REGIONS).focusProperties { down = if (shown.isEmpty()) emptyButton else inGrid.entry }
             .remembersFocus(memory, key).testTag(key),
         )
       }
@@ -227,8 +177,10 @@ private fun FranchisesPage(
     if (all.isEmpty()) {
       // Every franchise is hidden: the button brings the list of hidden ones up.
       EmptyState(
-        MyraIcons.franchise, "All franchises are hidden", "OK on a hidden franchise shows it again.", "Hidden franchises",
-        { shell.showHiddenFranchises(hidden, scope) },
+        MyraIcons.franchise, if (hidden.isEmpty()) "No franchises" else "All franchises are hidden",
+        if (hidden.isEmpty()) "No film series on your servers has two films." else "OK on a hidden franchise shows it again.",
+        if (hidden.isEmpty()) "Go to Home" else "Hidden franchises",
+        { if (hidden.isEmpty()) shell.openHome() else shell.showHiddenFranchises(hidden, scope) },
         buttonModifier = Modifier.focusRequester(emptyButton).remembersFocus(memory, "reset").testTag("reset"),
       )
     } else if (shown.isEmpty()) {
@@ -244,8 +196,8 @@ private fun FranchisesPage(
           contentPadding = PaddingValues(start = Layout.contentStart, end = Layout.safeX, top = 12.dp, bottom = 12.dp),
           horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-          group("Universes", universes, shell, memory)
-          group("Film series", series, shell, memory)
+          group("Universes", universes, shell, memory, inGrid)
+          group("Film series", series, shell, memory, inGrid)
         }
       }
     }
@@ -258,6 +210,7 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.group(
   cards: List<FranchiseCard>,
   shell: com.mehedee.myra.tv.ui.shell.Shell,
   memory: FocusMemory,
+  inGrid: FocusMemory,
 ) {
   if (cards.isEmpty()) return
   item(key = "group:$title", span = { GridItemSpan(maxLineSpan) }) {
@@ -270,7 +223,7 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.group(
       card,
       onClick = { shell.openFranchise(card.id, null) },
       modifier = Modifier.leftOpensRail(index % COLUMNS == 0).testTag("grid:${card.id}")
-        .remembersFocus(memory, "f:${card.id}"),
+        .remembersFocus(memory, "f:${card.id}").remembersFocus(inGrid, "f:${card.id}"),
       onLongClick = { shell.showFranchiseMenu(card) },
       onPlayKey = { scope.launch { shell.playFranchise(card) } },
     )

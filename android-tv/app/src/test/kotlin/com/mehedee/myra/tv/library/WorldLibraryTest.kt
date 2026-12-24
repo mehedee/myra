@@ -151,9 +151,9 @@ class WorldLibraryTest {
     val page = categoryPage(tile.id, tile.name).filter
     fun ids(filter: BrowseFilter) = library.matching(library.currentCatalogue!!, TitleKind.Movie, filter, Marks(data.data.value, emptyMap())).toSet()
     assertEquals(setOf(french.id), ids(page))
-    assertEquals("clearing the filters keeps them out", setOf(french.id), ids(page.cleared().copy(shelf = page.shelf)))
+    assertEquals("clearing the filters keeps them out", setOf(french.id), ids(page.cleared()))
     // Movies lists the whole category.
-    assertEquals(setOf(french.id, tamil.id, bangla.id, korean.id), ids(BrowseFilter(shelf = tile.id)))
+    assertEquals(setOf(french.id, tamil.id, bangla.id, korean.id), ids(BrowseFilter(values = mapOf(Facet.Category to setOf(tile.name)))))
   }
 
   @Test fun customiseHomeHasNoWorldLibraryRows() = runTest {
@@ -234,7 +234,7 @@ class WorldLibraryTest {
     assertEquals(setOf(korean.id, koreanSeries.id), ids(WorldLanguage.KOREAN))
     assertEquals(setOf(korean.id, koreanSeries.id), ids(WorldLanguage.KOREAN, TitleKind.Series))
     // The other filters still apply inside a tab.
-    assertEquals(setOf(korean.id), ids(WorldLanguage.KOREAN, filter = BrowseFilter(world = WorldLanguage.KOREAN, category = "Action", values = mapOf(Facet.Library to setOf("Living room")))))
+    assertEquals(setOf(korean.id), ids(WorldLanguage.KOREAN, filter = BrowseFilter(world = WorldLanguage.KOREAN, values = mapOf(Facet.Genre to setOf("Action"), Facet.Library to setOf("Living room")))))
     assertEquals(
       listOf("Dangal", "Lagaan"),
       library.matching(library.currentCatalogue!!, TitleKind.Movie, BrowseFilter(world = WorldLanguage.HINDI, sort = BrowseSort.NAME), Marks(data.data.value, emptyMap()))

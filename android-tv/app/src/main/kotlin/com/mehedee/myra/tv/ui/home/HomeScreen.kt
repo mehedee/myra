@@ -80,7 +80,6 @@ import com.mehedee.myra.tv.ui.model.HomeRow
 import com.mehedee.myra.tv.ui.model.RowStyle
 import com.mehedee.myra.tv.library.categoryPage
 import com.mehedee.myra.tv.ui.components.CategoryTile
-import com.mehedee.myra.tv.ui.components.FiltersTile
 import com.mehedee.myra.tv.ui.components.titles
 import com.mehedee.myra.tv.ui.model.CategoryCard
 import com.mehedee.myra.tv.ui.model.TitleCard
@@ -129,7 +128,7 @@ private const val DETAIL_DELAY = 600L
 private fun HomeRow.keys(): List<String> = when (style) {
   RowStyle.Moods -> moods.map { cardKey(id, it.id) }
   RowStyle.Franchises -> franchises.map { cardKey(id, it.id) } + cardKey(id, SEE_ALL)
-  RowStyle.Browse -> categories.map { cardKey(id, it.id) } + listOfNotNull(seeAll?.let { cardKey(id, SEE_ALL) })
+  RowStyle.Browse -> categories.map { cardKey(id, it.id) }
   else -> items.map { cardKey(id, it.id) } + listOfNotNull(seeAll?.let { cardKey(id, SEE_ALL) })
 }
 
@@ -483,18 +482,9 @@ private fun RowSection(row: HomeRow, page: FocusMemory) {
           itemsIndexed(row.categories, key = { _, card -> card.id }) { index, card ->
             val key = cardKey(row.id, card.id)
             CategoryTile(
-              card, { shell.showBrowse(categoryPage(card.id, card.name)) },
+              card, { shell.showBrowse(card.page ?: categoryPage(card.id, card.name)) },
               Modifier.leftOpensRail(index == 0).remembersFocus(page, key).remembersFocus(inRow, key).testTag(cardTag(row.id, card.id)),
             )
-          }
-          row.seeAll?.let { request ->
-            item(key = SEE_ALL) {
-              val key = cardKey(row.id, SEE_ALL)
-              FiltersTile(
-                row.total, { shell.showBrowse(request) },
-                Modifier.remembersFocus(page, key).remembersFocus(inRow, key).testTag(cardTag(row.id, SEE_ALL)),
-              )
-            }
           }
         } else if (row.style == RowStyle.Franchises) {
           itemsIndexed(row.franchises, key = { _, card -> card.id }) { index, card ->

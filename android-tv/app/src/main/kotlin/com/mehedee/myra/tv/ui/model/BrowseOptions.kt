@@ -21,10 +21,10 @@ data class BrowseOptions(
 
 fun FacetValue.isChosen(facet: Facet, filter: BrowseFilter) = label in filter.values[facet].orEmpty()
 
-/** The filter with [value] of [facet] switched on or off. */
+/** The filter with [value] of [facet] switched on or off. In a facet with one value it replaces the other. */
 fun BrowseFilter.toggling(facet: Facet, value: String): BrowseFilter {
   val chosen = values[facet].orEmpty()
-  return choosing(facet, if (value in chosen) chosen - value else chosen + value)
+  return choosing(facet, if (value in chosen) chosen - value else if (facet.single) setOf(value) else chosen + value)
 }
 
 /** The filter with exactly [chosen] of [facet]; empty lifts it. */

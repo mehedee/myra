@@ -75,23 +75,16 @@ class ScreenshotTest : TvTest() {
     shot("home_browse_tiles")
     press(Key.DirectionCenter)
     shot("category_page")
+    press(Key.DirectionUp)
+    press(Key.DirectionCenter)
+    // Its rule stands in the panel.
+    shot("category_panel")
+    rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+    settle()
     rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
     settle()
     press(Key.DirectionDown, 7)
     shot("home_category_rows")
-  }
-
-  @Test
-  fun moviesChipsAndSort() {
-    launch()
-    press(Key.DirectionLeft)
-    press(Key.DirectionDown)
-    press(Key.DirectionCenter)
-    shot("movies_chips")
-    press(Key.DirectionUp, 2)
-    assertFocused("sort")
-    press(Key.DirectionCenter)
-    shot("movies_sort")
   }
 
   @Test

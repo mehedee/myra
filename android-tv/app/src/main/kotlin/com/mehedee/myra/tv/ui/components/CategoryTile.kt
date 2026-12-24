@@ -41,19 +41,20 @@ private val slanted = GenericShape { size, _ ->
 
 fun titles(count: Int) = if (count == 1) "1 title" else "%,d titles".format(count)
 
-/** A category keeps one colour whatever picture leads it, so that tiles stay recognisable. The Mac's hues. */
+/** The Mac's hues, and one for each genre, so that a tile stays recognisable whatever picture leads it. */
+private val hues = mapOf(
+  HomeCategoryKind.ENGLISH_MOVIES.id to .54, HomeCategoryKind.HINDI_MOVIES.id to .95, HomeCategoryKind.ANIME.id to .99,
+  HomeCategoryKind.OTHER_LANGUAGES.id to .49, HomeCategoryKind.TV_SERIES.id to .58, HomeCategoryKind.KOREAN_SERIES.id to .75,
+  HomeCategoryKind.DOCUMENTARIES.id to .36, HomeCategoryKind.KIDS_AND_FAMILY.id to .10,
+  "genre:Action" to .03, "genre:Adventure" to .08, "genre:Animation" to .13, "genre:Comedy" to .10, "genre:Crime" to .97,
+  "genre:Documentary" to .36, "genre:Drama" to .60, "genre:Family" to .47, "genre:Fantasy" to .77, "genre:History" to .07,
+  "genre:Horror" to .99, "genre:Music" to .87, "genre:Mystery" to .72, "genre:Romance" to .93, "genre:Science Fiction" to .54,
+  "genre:Thriller" to .66, "genre:War" to .25, "genre:Western" to .06,
+)
+
 private fun plane(card: CategoryCard): Color {
-  val hue = when (HomeCategoryKind.fromId(card.id)) {
-    HomeCategoryKind.ENGLISH_MOVIES -> .54
-    HomeCategoryKind.HINDI_MOVIES -> .95
-    HomeCategoryKind.ANIME -> .99
-    HomeCategoryKind.OTHER_LANGUAGES -> .49
-    HomeCategoryKind.TV_SERIES, null -> .58
-    HomeCategoryKind.KOREAN_SERIES -> .75
-    HomeCategoryKind.DOCUMENTARIES -> .36
-    HomeCategoryKind.KIDS_AND_FAMILY -> .10
-  }
-  return Color(PlaneColour.of(hue, .58))
+  if (card.id == CategoryCard.ALL) return MyraColors.surfaceRaised
+  return Color(PlaneColour.of(hues[card.id] ?: Math.floorMod(card.id.hashCode(), 100) / 100.0, .58))
 }
 
 /** A Browse tile: the category's name and size on its colour, beside its leading poster. */
@@ -61,7 +62,8 @@ private fun plane(card: CategoryCard): Color {
 fun CategoryTile(card: CategoryCard, onClick: () -> Unit, modifier: Modifier = Modifier) {
   FocusSurface(onClick, "${card.name}, ${titles(card.count)}", MyraShapes.card, modifier.size(TileSize)) {
     Box(Modifier.fillMaxSize().background(plane(card)))
-    CardArt(card.art, artSize, Modifier.align(Alignment.CenterEnd).size(artSize).clip(slanted))
+    if (card.id == CategoryCard.ALL) Icon(MyraIcons.grid, null, Modifier.align(Alignment.CenterEnd).padding(end = 18.dp).size(30.dp), tint = MyraColors.text2)
+    else CardArt(card.art, artSize, Modifier.align(Alignment.CenterEnd).size(artSize).clip(slanted))
     Column(Modifier.padding(12.dp).width(106.dp).fillMaxHeight()) {
       Text(
         // A long word must fit on one line: "Documentaries".
@@ -70,20 +72,6 @@ fun CategoryTile(card: CategoryCard, onClick: () -> Unit, modifier: Modifier = M
       )
       Spacer(Modifier.weight(1f))
       Text(titles(card.count), style = MyraType.caption, color = Color.White.copy(alpha = PlaneColour.QUIET), maxLines = 1)
-    }
-  }
-}
-
-/** The last Browse tile: every title of the library with the filters. [total] is null until it is known. */
-@Composable
-fun FiltersTile(total: Int?, onClick: () -> Unit, modifier: Modifier = Modifier) {
-  val all = total?.let { "All ${titles(it)}" } ?: "All titles"
-  FocusSurface(onClick, "Filters, $all", MyraShapes.card, modifier.size(TileSize), containerColor = MyraColors.surfaceRaised) {
-    Column(Modifier.padding(12.dp).fillMaxSize()) {
-      Icon(MyraIcons.filters, null, Modifier.size(22.dp))
-      Spacer(Modifier.weight(1f))
-      Text("Filters", style = MyraType.cover, color = Color.White)
-      Text(all, Modifier.padding(top = 2.dp), style = MyraType.caption, color = MyraColors.text2, maxLines = 1)
     }
   }
 }

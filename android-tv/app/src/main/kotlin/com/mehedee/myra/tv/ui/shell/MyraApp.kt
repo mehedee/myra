@@ -200,14 +200,7 @@ fun MyraApp(
         openFranchise = { id, focus ->
           nav.navigate("franchise/${Uri.encode(id)}" + (focus?.let { "?focus=${Uri.encode(it)}" }.orEmpty()))
         },
-        showFranchises = {
-          shell.moviesTab = "franchises"
-          nav.navigate(Destination.Movies.route) {
-            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
-          }
-        },
+        showFranchises = { nav.navigate("franchises") },
         showFranchiseMenu = ::franchiseMenu,
         showBrowse = {
           shell.browse = it
@@ -230,9 +223,9 @@ fun MyraApp(
         return
       }
       nav.navigate(destination.route) {
-        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+        popUpTo(nav.graph.findStartDestination().id) { saveState = top?.startsClean != true }
         launchSingleTop = true
-        restoreState = true
+        restoreState = !destination.startsClean
       }
     }
 
@@ -276,8 +269,8 @@ fun MyraApp(
           composable("play") { playback?.Screen() }
           composable("home") { HomeScreen() }
           composable("search") { SearchScreen(micRequest) }
-          composable("movies") { MoviesScreen() }
-          composable("series") { BrowseScreen(TitleKind.Series) }
+          composable("movies") { DiscoverScreen(TitleKind.Movie) }
+          composable("series") { DiscoverScreen(TitleKind.Series) }
           composable("world") { WorldScreen() }
           composable("pick/{mood}") { PickScreen(it.arguments?.getString("mood") ?: "any") }
           composable("setup") { SetupScreen(setup) { nav.popBackStack() } }
@@ -293,6 +286,7 @@ fun MyraApp(
             SeriesScreen(it.arguments?.getString("id").orEmpty(), it.arguments?.getString("similar") == "true")
           }
           composable("browse") { shell.browse?.let { SeeAllScreen(it) } }
+          composable("franchises") { FranchisesScreen() }
           composable("franchise/{id}?focus={focus}") {
             FranchiseScreen(it.arguments?.getString("id").orEmpty(), it.arguments?.getString("focus"))
           }

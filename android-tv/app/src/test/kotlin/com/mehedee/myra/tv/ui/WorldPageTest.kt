@@ -9,7 +9,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import com.mehedee.myra.tv.core.home.WorldLanguage
 import com.mehedee.myra.tv.ui.model.LibraryUiSource
-import com.mehedee.myra.tv.ui.pages.offersLibrary
+import com.mehedee.myra.tv.ui.model.BrowseFilter
+import com.mehedee.myra.tv.ui.model.BrowseOptions
+import com.mehedee.myra.tv.ui.model.Facet
+import com.mehedee.myra.tv.ui.model.FacetValue
+import com.mehedee.myra.tv.ui.pages.offered
 import com.mehedee.myra.tv.ui.sample.SampleLibrary
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertFalse
@@ -40,23 +44,27 @@ class WorldPageTest : TvTest() {
     shot("world_hindi")
   }
 
-  @Test fun theLibraryFilterNeedsTwoLibraries() {
-    assertFalse(offersLibrary(emptyList()))
-    assertFalse(offersLibrary(listOf("Hindi")))
-    assertTrue(offersLibrary(listOf("Hindi", "IMDb Top 250")))
+  @Test fun aFacetNeedsTwoValues() {
+    fun options(vararg libraries: String) =
+      BrowseOptions(1, 1, mapOf(Facet.Library to libraries.map { FacetValue(it, 1) }))
+    assertFalse(offered(Facet.Library, null, BrowseFilter()))
+    assertFalse(offered(Facet.Library, options("Hindi"), BrowseFilter()))
+    assertTrue(offered(Facet.Library, options("Hindi", "IMDb Top 250"), BrowseFilter()))
+    // One that is on can always be taken off.
+    assertTrue(offered(Facet.Library, options("Hindi"), BrowseFilter(values = mapOf(Facet.Library to setOf("Hindi")))))
   }
 
-  @Test fun aWorldTabListsOnlyTheLibrariesOfItsTitles() {
+  @Test fun aWorldTabOffersOnlyWhatItsTitlesDifferIn() {
     openWorld()
     press(Key.DirectionRight)
     assertFocused("tab:SOUTH_INDIAN")
-    // Each sample tab holds one library, so "More" does not offer it.
-    press(Key.DirectionDown)
     var steps = 0
-    while (focusedTag() != "more" && steps++ < 8) press(Key.DirectionRight)
+    while (focusedTag() != "filter" && steps++ < 8) press(Key.DirectionRight)
     press(Key.DirectionCenter)
-    assertFocused("more:runtime")
-    rule.onNodeWithTag("more:library").assertDoesNotExist()
+    assertFocused("panel:sort")
+    // Each sample tab holds one library.
+    rule.onNodeWithTag("panel:Library").assertDoesNotExist()
+    rule.onNodeWithTag("panel:watched").assertExists()
   }
 
   @Test fun leftAndRightPageThroughTheLanguages() {
@@ -82,24 +90,13 @@ class WorldPageTest : TvTest() {
     openWorld()
     press(Key.DirectionRight, 2)
     assertFocused("tab:BANGLA")
-    var steps = 0
-    while (!focusedTag().startsWith("grid:") && steps++ < 6) press(Key.DirectionDown)
+    press(Key.DirectionDown)
     val card = focusedTag()
     assertTrue(card, card.startsWith("grid:"))
     press(Key.DirectionCenter)
     assertFocused("btn:play")
     back()
     assertFocused(card)
-  }
-
-  @Test fun moviesAndSeriesStillListWorldTitles() {
-    launch()
-    press(Key.DirectionLeft)
-    press(Key.DirectionDown)
-    press(Key.DirectionCenter)
-    // Monsoon Letters is Bangla; the Movies page keeps it.
-    rule.onNodeWithText("Movies").assertExists()
-    rule.onNodeWithTag("grid:movie|monsoon letters|2024").assertExists()
   }
 
   @Test fun noWorldTitlesShowsAnEmptyState() {

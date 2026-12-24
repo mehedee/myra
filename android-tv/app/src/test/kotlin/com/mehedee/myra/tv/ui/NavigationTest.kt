@@ -51,8 +51,9 @@ class NavigationTest : TvTest() {
     press(Key.DirectionLeft)
     press(Key.DirectionDown, down)
     press(Key.DirectionCenter)
-    var steps = 0
-    while (!focusedTag().startsWith("grid:") && steps++ < 6) press(Key.DirectionDown)
+    press(Key.DirectionDown, 2)
+    assertFocused("genres:all")
+    press(Key.DirectionCenter)
     // Far enough to scroll the grid.
     press(Key.DirectionDown, 3)
     val tag = focusedTag()

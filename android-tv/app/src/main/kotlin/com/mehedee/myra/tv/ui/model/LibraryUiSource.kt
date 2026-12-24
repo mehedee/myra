@@ -21,6 +21,9 @@ interface LibraryUiSource {
   /** Hero and rows. Empty rows should be left out. */
   fun home(): Flow<HomeFeed>
 
+  /** What the Movies or Series page suggests: its picks, one at a time, and its rows. */
+  fun discover(kind: TitleKind): Flow<KindFeed> = flowOf(KindFeed(emptyList(), emptyList()))
+
   /** Title or series summary. Emits null when the title no longer exists. */
   fun title(titleId: String): Flow<TitleDetail?>
 

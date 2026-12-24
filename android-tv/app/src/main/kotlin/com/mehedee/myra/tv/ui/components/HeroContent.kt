@@ -4,6 +4,7 @@ package com.mehedee.myra.tv.ui.components
 
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -20,6 +21,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,7 +74,7 @@ fun HeroContent(
   Column(modifier) {
     Text(line, style = MyraType.menu, maxLines = 1)
     Spacer(Modifier.height(6.dp))
-    PlaneTitle(card.title)
+    Box(Modifier.testTag("hero:title").semantics(mergeDescendants = true) {}) { PlaneTitle(card.title) }
     Spacer(Modifier.height(6.dp))
     val episode = resume?.episodeLabel
     if (episode != null) {

@@ -1,22 +1,25 @@
 package com.mehedee.myra.tv.ui.pages
 
-import androidx.compose.foundation.*
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.paging.LoadState
 import androidx.paging.cachedIn
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
-import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.mehedee.myra.tv.core.home.HomeCategoryKind
 import com.mehedee.myra.tv.core.home.WorldLanguage
@@ -25,17 +28,17 @@ import com.mehedee.myra.tv.ui.model.*
 import com.mehedee.myra.tv.ui.shell.*
 import com.mehedee.myra.tv.ui.theme.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.launch
-import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 
-private class BrowseModel(source: LibraryUiSource, kind: TitleKind, world: WorldLanguage?, preset: BrowseFilter?) : ViewModel() {
+private class BrowseModel(source: LibraryUiSource, request: BrowseRequest) : ViewModel() {
+  private val kind = request.kind ?: TitleKind.Movie
+
   /** Null until the saved order is read, so the grid is not drawn twice. */
   val filter = MutableStateFlow<BrowseFilter?>(null)
   @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -49,51 +52,36 @@ private class BrowseModel(source: LibraryUiSource, kind: TitleKind, world: World
 
   init {
     viewModelScope.launch {
-      // A World page lists films and series together and keeps no saved order.
-      filter.value = preset ?: if (world != null) BrowseFilter(world = world)
-      else BrowseFilter(sort = source.browseSort(kind), reverse = source.browseReverse(kind))
+      filter.value = if (!request.keepsSort) request.filter
+      else request.filter.copy(sort = source.browseSort(kind), reverse = source.browseReverse(kind))
     }
   }
 }
 
+/** Every title, a genre, a category or the titles of one row. A new page starts without filters. */
 @Composable
-fun BrowseScreen(kind: TitleKind) {
-  BrowseContent(kind, null, if (kind == TitleKind.Movie) "Movies" else "Series")
-}
+fun SeeAllScreen(request: BrowseRequest) = GridPage(request)
 
-/** The titles of one Home row, with the sort and filters it starts with. */
+/** World's titles of one language, films and series together. [tabs] stand in the place of the title. */
 @Composable
-fun SeeAllScreen(request: BrowseRequest) {
-  BrowseContent(request.kind ?: TitleKind.Movie, null, request.title, preset = request.filter, choosesKind = request.choosesKind)
-}
+internal fun WorldGrid(language: WorldLanguage, initialFocus: String, tabs: @Composable (FocusMemory) -> Unit) =
+  GridPage(BrowseRequest("World", null, BrowseFilter(world = language)), initialFocus, tabs)
 
-/**
- * The grid, filters and focus of a Movies, Series or World page. With a [world] it lists that
- * language's films and series together. [tabs] draw under the header, in the page's focus, and on Movies
- * share their row with the categories. [choosesKind] offers All, Movies and Series there.
- */
+/** One line, and the posters right under it: a title, how many titles, and one button for sort and filters. */
 @Composable
-internal fun BrowseContent(
-  kind: TitleKind,
-  world: WorldLanguage?,
-  title: String,
-  tabs: (@Composable (FocusMemory) -> Unit)? = null,
-  initialFocus: String = FIRST_FILTER,
-  preset: BrowseFilter? = null,
-  choosesKind: Boolean = false,
-) {
+private fun GridPage(request: BrowseRequest, initialFocus: String? = null, tabs: (@Composable (FocusMemory) -> Unit)? = null) {
   val shell = LocalShell.current
   val scope = rememberCoroutineScope()
-  val model = viewModel(key = preset?.let { "seeAll:$title" } ?: world?.name ?: kind.name) {
-    BrowseModel(shell.source, kind, world, preset)
-  }
+  val world = request.filter.world
+  val model = viewModel(key = "grid:${request.title}:${world?.name}") { BrowseModel(shell.source, request) }
   val saved by model.filter.collectAsState()
-  val filter = saved ?: BrowseFilter(world = world)
+  val filter = saved ?: request.filter
   val options by model.options.collectAsStateWithLifecycle()
   val cards = model.pages.collectAsLazyPagingItems()
   // Nothing is loading yet while the saved order is read.
   val refresh = if (saved == null) LoadState.Loading else cards.loadState.refresh
-  val memory = rememberFocusMemory(initialFocus)
+  // The button holds the focus until there is a poster to give it to.
+  val memory = rememberFocusMemory(initialFocus ?: FILTER)
   val grid = rememberLazyGridState()
   // Another tab starts at the top of its own grid. Coming back to the same tab, after a title page, keeps
   // the place: the key survives leaving the composition, so only a real change scrolls.
@@ -103,158 +91,110 @@ internal fun BrowseContent(
     if (shownTab != null && shownTab != tab) grid.scrollToItem(0)
     shownTab = tab
   }
-  fun apply(next: BrowseFilter) {
-    model.filter.value = next
-    scope.launch { grid.scrollToItem(0) }
-    if (shell.menu != null) shell.close(false, scope)
-  }
-  /** Everything off, in the same order. */
-  fun cleared() = filter.cleared().copy(shelf = preset?.shelf)
-  fun order(next: BrowseFilter) {
-    apply(next)
-    if (world == null && preset == null) scope.launch { shell.source.saveBrowseSort(kind, next.sort, next.reverse) }
-  }
-  fun sorts() {
-    shell.showMenu(MenuSpec("Sort", items = BrowseSort.entries.map { sort ->
-      MenuItem(sort.label, if (sort == filter.sort) MyraIcons.check else null) { order(filter.copy(sort = sort, reverse = false)) }
-    } + MenuItem("Reverse order", detail = if (filter.reverse) "On" else "Off") { order(filter.copy(reverse = !filter.reverse)) }))
-  }
-  /** From an open panel, which stays. */
+  val category = request.filter.shelf?.let(HomeCategoryKind::fromId)
+  /** The panel stays open, so the page changes behind it. */
   val controls = remember(model) {
-    FilterControls(model.filter, model.options) { next ->
+    FilterControls(model.filter, model.options, category) { next ->
+      val before = model.filter.value
       model.filter.value = next
-      scope.launch { grid.scrollToItem(0) }
-    }
-  }
-  // A page whose titles share one library has nothing to choose there.
-  val offersLibrary = offersLibrary(options?.values?.get(Facet.Library).orEmpty().map { it.label })
-  // Movies and Series start with the library's categories. A page of one Home row has its own set of titles.
-  val shelves = if (world != null || preset != null) emptyList()
-    else (rememberLoad("shelves:${kind.name}") { shell.source.categories(kind) }.first as? Load.Ready)?.value.orEmpty()
-  val category = preset?.shelf?.let(HomeCategoryKind::fromId)
-  val active = filter.activeCount + if (filter.shelf != preset?.shelf) 1 else 0
-  Column(Modifier.fillMaxSize().padding(top = 32.dp, bottom = Layout.safeY)) {
-    Row(Modifier.fillMaxWidth().padding(start = Layout.contentStart, end = 140.dp), verticalAlignment = Alignment.CenterVertically) {
-      Text(title, style = MyraType.headline, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = if (category != null) 230.dp else 300.dp))
-      Text(
-        options?.let { "%,d of %s".format(it.shown, titles(it.total)) }.orEmpty(),
-        Modifier.padding(start = 12.dp, end = 9.dp).weight(1f).testTag("count"), style = MyraType.label, color = MyraColors.text2,
-        maxLines = 1, overflow = TextOverflow.Ellipsis,
-      )
-      if (category != null) PinButton(category, memory)
-      PillButton("Sort: ${filter.sort.label}", ::sorts, Modifier.remembersFocus(memory, "sort").testTag("sort"))
-    }
-    if (category != null) Text(
-      category.rule, Modifier.padding(start = Layout.contentStart, top = 6.dp, bottom = 9.dp).widthIn(max = 640.dp),
-      style = MyraType.detail, color = MyraColors.text3, maxLines = 2, overflow = TextOverflow.Ellipsis,
-    )
-    if (choosesKind) ChipRow(Modifier.padding(top = 9.dp)) {
-      listOf(null, TitleKind.Movie, TitleKind.Series).forEach { only ->
-        val key = "kind:${only?.name ?: "All"}"
-        val label = when (only) { null -> "All"; TitleKind.Movie -> "Movies"; TitleKind.Series -> "Series" }
-        Chip(label, filter.only == only, { apply(filter.copy(only = only)) },
-          Modifier.leftOpensRail(only == null).remembersFocus(memory, key).testTag(key))
-      }
-    }
-    if (tabs != null || shelves.size > 1) ChipRow(Modifier.padding(top = 9.dp)) {
-      tabs?.invoke(memory)
-      if (shelves.size > 1) {
-        if (tabs != null) Box(Modifier.padding(horizontal = 3.dp).align(Alignment.CenterVertically).size(1.dp, 20.dp).background(MyraColors.track))
-        (listOf<CategoryChip?>(null) + shelves).forEach { chip ->
-          val key = "shelf:${chip?.id ?: "all"}"
-          Chip(chip?.let { "${it.name}  ${"%,d".format(it.count)}" } ?: if (tabs == null) "All" else "All categories", filter.shelf == chip?.id, {
-            apply(filter.copy(shelf = chip?.id))
-          }, Modifier.leftOpensRail(chip == null && tabs == null).remembersFocus(memory, key).testTag(key))
+      scope.launch {
+        grid.scrollToItem(0)
+        if (request.keepsSort && request.kind != null && (before?.sort != next.sort || before.reverse != next.reverse)) {
+          shell.source.saveBrowseSort(request.kind, next.sort, next.reverse)
         }
       }
     }
-    ChipRow(Modifier.padding(top = if (choosesKind || tabs != null || shelves.size > 1) 0.dp else 9.dp)) {
-      chipFacets.forEach { facet ->
-        val key = "facet:${facet.name}"
-        Chip(facetLabel(facet, filter), !filter.values[facet].isNullOrEmpty(), { shell.showMenu(facetPanel(controls, facet)) },
-          Modifier.leftOpensRail(key == FIRST_FILTER).remembersFocus(memory, key).testTag(key), opens = true)
-      }
-      Chip("Hide watched", filter.unwatchedOnly, { apply(filter.copy(unwatchedOnly = !filter.unwatchedOnly)) },
-        Modifier.remembersFocus(memory, "watched").testTag("watched"),
-        leading = if (!filter.unwatchedOnly) null else ({ Icon(MyraIcons.check, null, Modifier.size(12.dp)) }))
-      val more = filter.moreCount + if (filter.values[Facet.Library].isNullOrEmpty()) 0 else 1
-      Chip(if (more == 0) "More" else "More · $more", more > 0, { shell.showMenu(morePanel(controls, offersLibrary, shell.showMenu)) },
-        Modifier.remembersFocus(memory, "more").testTag("more"), opens = true)
-      if (active > 0) Chip("Clear $active", false, {
-        apply(cleared())
-        memory.key = initialFocus
-        scope.launch { memory.restore() }
-      }, Modifier.remembersFocus(memory, "clear").testTag("clear"))
+  }
+  val active = filter.activeCount
+  Column(Modifier.fillMaxSize().padding(top = 28.dp, bottom = Layout.safeY)) {
+    // The clock stands at the end of this line.
+    Row(Modifier.fillMaxWidth().padding(start = Layout.contentStart, end = 140.dp).height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+      if (tabs != null) Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(9.dp)) { tabs(memory) }
+      else Text(request.title, style = MyraType.headline, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 340.dp).testTag("page:title"))
+      Text(
+        options?.let { listOf(count(it, active > 0), filter.summary).filter(String::isNotEmpty).joinToString(" · ") }.orEmpty(),
+        Modifier.padding(start = 14.dp, end = 14.dp, top = if (tabs == null) 6.dp else 0.dp).weight(1f).testTag("count"),
+        style = MyraType.label, color = MyraColors.text2, maxLines = 1, overflow = TextOverflow.Ellipsis,
+      )
+      PillButton(
+        if (active == 0) "Filter and sort" else "Filter and sort · $active", { shell.showMenu(filterPanel(controls, shell.showMenu)) },
+        Modifier.leftOpensRail(tabs == null).remembersFocus(memory, FILTER).testTag(FILTER), MyraIcons.filters,
+      )
     }
     when {
-      refresh is LoadState.Error -> ErrorState("Could not load $title.", cards::retry)
-      refresh is LoadState.Loading && cards.itemCount == 0 -> PageSkeleton()
-      cards.itemCount == 0 -> EmptyState(MyraIcons.movie, "No matches", "Try another category or filter.",
-        "Reset filters", { apply(cleared()); memory.key = initialFocus; scope.launch { memory.restore() } })
-      else -> {
-        // The grid starts 8 dp lower than before: the focused poster grows 6% upward and needs the room.
-        Pivot(20.dp) {
-          LazyVerticalGrid(GridCells.Fixed(6), Modifier.fillMaxSize(), state = grid,
-            contentPadding = PaddingValues(start = Layout.contentStart, end = 48.dp, top = 20.dp, bottom = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            items(cards.itemCount, key = cards.itemKey { it.id }) { index ->
-              val card = cards[index]
-              if (card == null) SkeletonCard() else PosterCard(card, { shell.open(card, title) },
-                Modifier.leftOpensRail(index % 6 == 0).remembersFocus(memory, card.id).testTag("grid:${card.id}"),
-                { shell.showCardMenu(card) }, { shell.playCard(card) }, grid = true)
-            }
-            if (cards.loadState.append is LoadState.Error) item(span = { GridItemSpan(maxLineSpan) }) {
-              PillButton("Retry", cards::retry)
-            }
+      refresh is LoadState.Error -> ErrorState("Could not load ${request.title}.", cards::retry)
+      refresh is LoadState.Loading && cards.itemCount == 0 -> GridSkeleton()
+      cards.itemCount == 0 -> EmptyState(
+        MyraIcons.movie, "No matches", if (active > 0) "Nothing has all of: ${filter.summary}." else "No title is here any more.",
+        if (active > 0) "Clear filters" else "Go to Home",
+        {
+          memory.key = initialFocus ?: FILTER
+          if (active > 0) controls.change(filter.cleared()) else shell.openHome()
+          scope.launch { memory.restore() }
+        },
+        buttonModifier = Modifier.remembersFocus(memory, "clear").testTag("clear"),
+      )
+      else -> Pivot(20.dp) {
+        // The focused poster grows 6% upward and needs the 20 dp.
+        LazyVerticalGrid(GridCells.Fixed(COLUMNS), Modifier.fillMaxSize().testTag("grid"), state = grid,
+          contentPadding = PaddingValues(start = Layout.contentStart, end = Layout.safeX, top = 20.dp, bottom = 12.dp),
+          horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+          items(cards.itemCount, key = cards.itemKey { it.id }) { index ->
+            val card = cards[index]
+            if (card == null) SkeletonCard() else PosterCard(card, { shell.open(card, request.title) },
+              Modifier.leftOpensRail(index % COLUMNS == 0).remembersFocus(memory, card.id).testTag("grid:${card.id}"),
+              { shell.showCardMenu(card) }, { shell.playCard(card) }, grid = true)
+          }
+          if (cards.loadState.append is LoadState.Error) item(span = { GridItemSpan(maxLineSpan) }) {
+            PillButton("Retry", cards::retry)
           }
         }
       }
     }
   }
-  LaunchedEffect(refresh, cards.itemCount) {
-    if (refresh is LoadState.NotLoading && !isControl(memory.key) && shell.menu == null &&
-      cards.itemSnapshotList.items.none { it.id == memory.key }) {
-      memory.key = cards.itemSnapshotList.items.firstOrNull()?.id ?: FIRST_FILTER
+  // The first poster takes the focus once, when the page opens.
+  var entered by rememberSaveable { mutableStateOf(initialFocus != null) }
+  val menuOpen = shell.menu != null
+  LaunchedEffect(refresh, cards.itemCount, menuOpen) {
+    if (refresh !is LoadState.NotLoading) return@LaunchedEffect
+    val shown = cards.itemSnapshotList.items
+    val start = !entered && memory.key == FILTER && !menuOpen
+    entered = true
+    // A poster that left the page hands the focus to the first one, also after its menu closed.
+    val lost = !isControl(memory.key) && shown.none { it.id == memory.key }
+    if (!menuOpen && (start && shown.isNotEmpty() || lost)) {
+      memory.key = shown.firstOrNull()?.id ?: FILTER
       memory.restore()
     }
   }
   PageFocus(memory)
 }
 
-/** The facets with a chip of their own. The library is behind "More". */
-private val chipFacets = listOf(Facet.Genre, Facet.Language, Facet.Year, Facet.Quality, Facet.Source)
+private const val COLUMNS = 6
 
-/** Where focus starts: Down goes to the grid, and Up to the categories. */
-internal const val FIRST_FILTER = "facet:Genre"
+/** The one button of a grid page. */
+internal const val FILTER = "filter"
 
-private val controlKeys = listOf("facet:", "shelf:", "kind:", "tab:", "watched", "more", "clear", "sort", "pin")
+/** True for the focus key of a button or a tab; the others are title ids. */
+private fun isControl(key: String) = key == FILTER || key == "clear" || key.startsWith("tab:")
 
-/** True for the focus key of a chip or button; the others are title ids. */
-private fun isControl(key: String) = controlKeys.any { if (it.endsWith(':')) key.startsWith(it) else key == it }
+/** "1,284 of 26,950" while a filter is on, else "26,950 titles". */
+private fun count(options: BrowseOptions, filtered: Boolean) =
+  if (filtered) "%,d of %,d".format(options.shown, options.total) else titles(options.total)
 
-/** A page needs two or more libraries to filter by. */
-internal fun offersLibrary(libraries: List<String>): Boolean = libraries.size > 1
-
-/** Pins the category of this page to the top of Home, or takes it off again. */
+/** The posters of the page to come, under its line. */
 @Composable
-private fun PinButton(category: HomeCategoryKind, memory: FocusMemory) {
-  val source = LocalShell.current.source as? HomeCustomiser ?: return
-  val scope = rememberCoroutineScope()
-  val choices = (rememberLoad("homeChoices") { source.homeChoices() }.first as? Load.Ready)?.value ?: return
-  val pinned = choices.categories.firstOrNull { it.id == category.id }?.pinned ?: return
-  PillButton(
-    if (pinned) "Unpin from Home" else "Pin to Home", { scope.launch { source.setHomePinned(category.id, !pinned) } },
-    Modifier.remembersFocus(memory, "pin").testTag("pin"),
-  )
-  Spacer(Modifier.width(9.dp))
+private fun GridSkeleton() {
+  Column(Modifier.padding(start = Layout.contentStart, top = 20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    repeat(2) { Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { repeat(COLUMNS) { SkeletonCard() } } }
+  }
 }
 
 @Composable
 internal fun ChipRow(modifier: Modifier = Modifier, chips: @Composable RowScope.() -> Unit) {
   Row(
-    modifier.fillMaxWidth().padding(start = 106.dp, end = 50.dp).horizontalScroll(rememberScrollState())
+    modifier.fillMaxWidth().padding(start = Layout.contentStart - 6.dp, end = 50.dp).horizontalScroll(rememberScrollState())
       .padding(horizontal = 6.dp, vertical = 4.dp).focusGroup(),
-    horizontalArrangement = Arrangement.spacedBy(9.dp),
-      content = chips,
+    horizontalArrangement = Arrangement.spacedBy(9.dp), content = chips,
   )
 }

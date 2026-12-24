@@ -155,13 +155,13 @@ class FranchiseTest : TvTest() {
   }
 
   @Test
-  fun seeAllOpensMoviesOnTheFranchisesTab() {
+  fun seeAllOpensTheFranchisesPage() {
     toFranchiseRow()
     press(Key.DirectionRight, 8)
     assertFocused("franchises:all")
     press(Key.DirectionCenter)
     assertFocused("grid:orbital")
-    rule.onNodeWithTag("tab:franchises").assertExists()
+    rule.onNodeWithTag("franchise:grid").assertExists()
   }
 
   @Test
@@ -240,61 +240,35 @@ class FranchiseTest : TvTest() {
   private fun card(id: String, kind: FranchiseKind = FranchiseKind.UNIVERSE, onServer: Int = 5, watched: Int = 0) =
     FranchiseCard(id, id, kind, Art(startColor = 0xFF1E5F74, endColor = 0xFF0B1F2A), "English", onServer, watched, null, null)
 
-  // Frame B: the Movies tab
+  // Frame B: the Franchises page
 
-  private fun toFranchisesTab() {
-    launch(franchiseSource())
-    press(Key.DirectionLeft)
-    press(Key.DirectionDown)
+  private fun toFranchisesPage() {
+    toFranchiseRow()
+    press(Key.DirectionRight, 8)
     press(Key.DirectionCenter)
-    assertFocused("facet:Genre")
+    assertFocused("grid:orbital")
   }
 
   @Test
-  fun moviesGetsATabRowOnlyWhenFranchisesExist() {
-    launch()
-    press(Key.DirectionLeft)
-    press(Key.DirectionDown)
-    press(Key.DirectionCenter)
-    rule.onNodeWithTag("tab:franchises").assertDoesNotExist()
-  }
-
-  @Test
-  fun hidingEveryFranchiseKeepsTheTabAndTheWayToTheHiddenOnes() {
-    val gone = card("gone")
+  fun hidingEveryFranchiseKeepsTheWayToTheHiddenOnes() {
+    val gone = (1..6).map { card("gone$it") }
     launch(object : LibraryUiSource by franchiseSource() {
       override fun franchises() = flowOf(emptyList<FranchiseCard>())
-      override fun hiddenFranchises() = flowOf(listOf(gone))
+      override fun homeFranchises() = flowOf(emptyList<FranchiseCard>())
+      override fun hiddenFranchises() = flowOf(gone)
     })
     press(Key.DirectionLeft)
     press(Key.DirectionDown)
     press(Key.DirectionCenter)
-    assertFocused("facet:Genre")
-    // Without the tabs there would be no Franchises page at all.
-    rule.onNodeWithTag("tab:franchises").assertExists()
-    press(Key.DirectionUp)
-    press(Key.DirectionRight)
+    press(Key.DirectionDown, 12)
+    // The row of Movies has only its last tile left.
+    assertFocused("franchises:all")
     press(Key.DirectionCenter)
-    assertFocused("tab:franchises")
     rule.onNodeWithText("All franchises are hidden").assertExists()
-    var steps = 0
-    while (focusedTag() != "reset" && steps++ < 4) press(Key.DirectionDown)
     assertFocused("reset")
     press(Key.DirectionCenter)
     rule.onNodeWithText("OK shows a franchise again").assertExists()
-    rule.onNodeWithText("gone").assertExists()
-  }
-
-  @Test
-  fun moviesStaysPlainWhenNoFranchiseExistsHiddenOrNot() {
-    launch(object : LibraryUiSource by franchiseSource() {
-      override fun franchises() = flowOf(emptyList<FranchiseCard>())
-      override fun hiddenFranchises() = flowOf(emptyList<FranchiseCard>())
-    })
-    press(Key.DirectionLeft)
-    press(Key.DirectionDown)
-    press(Key.DirectionCenter)
-    rule.onNodeWithTag("tab:franchises").assertDoesNotExist()
+    rule.onNodeWithText("gone1").assertExists()
   }
 
   @Test
@@ -312,30 +286,19 @@ class FranchiseTest : TvTest() {
   }
 
   @Test
-  fun franchisesTabOpensOnOkAndKeepsFocusOnItsChip() {
-    toFranchisesTab()
-    press(Key.DirectionUp)
-    assertFocused("tab:films")
-    press(Key.DirectionRight)
-    assertFocused("tab:franchises")
-    press(Key.DirectionCenter)
-    assertFocused("tab:franchises")
+  fun theFranchisesPageGroupsUniversesAndFilmSeries() {
+    toFranchisesPage()
     rule.onNodeWithText("Universes · 4").assertExists()
     rule.onNodeWithText("Film series · 4").assertExists()
-    press(Key.DirectionDown, 2)
-    assertFocused("grid:orbital")
     press(Key.DirectionRight)
     assertFocused("grid:harbour")
     shot("franchises_page")
   }
 
   @Test
-  fun regionChipsFilterTheGridAndLeftOnTheFirstCardOpensTheRail() {
-    toFranchisesTab()
+  fun regionChipsFilterTheGridAndDownLandsOnItsFirstCard() {
+    toFranchisesPage()
     press(Key.DirectionUp)
-    press(Key.DirectionRight)
-    press(Key.DirectionCenter)
-    press(Key.DirectionDown)
     assertTrue(focusedTag(), focusedTag().startsWith("region:"))
     var steps = 0
     while (focusedTag() != "region:Hindi" && steps++ < 8) press(if (focusedTag() < "region:Hindi") Key.DirectionRight else Key.DirectionLeft)
@@ -344,22 +307,14 @@ class FranchiseTest : TvTest() {
     rule.onNodeWithText("Universes · 2").assertExists()
     rule.onNodeWithText("Film series", substring = true).assertDoesNotExist()
     press(Key.DirectionDown)
-    // The chip stands above the second card.
-    if (focusedTag() != "grid:harbour") press(Key.DirectionLeft)
     assertFocused("grid:harbour")
-    press(Key.DirectionLeft)
-    assertFocused("rail:movies")
   }
 
   @Test
-  fun backFromTheFranchisesTabReturnsToAllFilms() {
-    launch(franchiseSource())
-    press(Key.DirectionDown, 6)
-    press(Key.DirectionRight, 8)
-    press(Key.DirectionCenter)
-    assertFocused("grid:orbital")
+  fun backFromTheFranchisesPageReturnsToItsTile() {
+    toFranchisesPage()
     back()
-    assertFocused("tab:films")
+    assertFocused("franchises:all")
     rule.onNodeWithTag("franchise:grid").assertDoesNotExist()
   }
 
@@ -382,7 +337,7 @@ class FranchiseTest : TvTest() {
     press(Key.DirectionDown, 6)
     press(Key.DirectionRight, 8)
     press(Key.DirectionCenter)
-    press(Key.DirectionUp, 3)
+    press(Key.DirectionUp, 2)
     assertFocused("sort")
     press(Key.DirectionCenter)
     rule.onNodeWithText("Most titles").assertExists()

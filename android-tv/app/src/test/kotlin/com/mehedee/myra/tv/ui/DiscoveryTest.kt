@@ -31,43 +31,6 @@ class DiscoveryTest : TvTest() {
     press(Key.DirectionCenter)
   }
 
-  @Test fun movies() {
-    destination(1)
-    assertFocused("facet:Genre")
-    press(Key.DirectionDown)
-    assertFocused("grid:movie|the last orbit|2025")
-    shot("movies")
-    press(Key.DirectionDown, 4)
-    press(Key.DirectionCenter)
-    back()
-    press(Key.DirectionUp, 5)
-    press(Key.DirectionLeft, 5)
-    press(Key.DirectionRight)
-    var steps = 0
-    while (!focusedTag().startsWith("facet:") && steps++ < 3) press(Key.DirectionDown)
-    press(Key.DirectionRight, 6)
-    assertFocused("more")
-    press(Key.DirectionCenter)
-    assertFocused("more:library")
-    shot("movies_filters")
-    press(Key.DirectionCenter)
-    assertFocused("value:English 1080p")
-    press(Key.DirectionDown)
-    press(Key.DirectionCenter)
-    // The panel stays open for more values; Back steps out.
-    back()
-    assertFocused("more:library")
-    back()
-    assertFocused("more")
-  }
-
-  @Test fun seriesGrid() {
-    destination(2)
-    press(Key.DirectionDown)
-    assertFocused("grid:series|ember tide|")
-    shot("series_grid")
-  }
-
   @Test fun pick() {
     launch()
     press(Key.DirectionDown, 2)

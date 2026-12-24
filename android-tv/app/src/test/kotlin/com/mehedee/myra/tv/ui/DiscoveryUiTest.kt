@@ -98,7 +98,7 @@ class DiscoveryUiTest : TvTest() {
   @Test fun seeAllOpensTheRowsTitlesWithItsFilters() {
     val request = BrowseRequest(
       "Drama for You", null,
-      BrowseFilter(values = mapOf(Facet.Genre to setOf("Drama")), sort = BrowseSort.RECOMMENDED, allKinds = true),
+      BrowseFilter(rule = PageRule(genre = "Drama"), sort = BrowseSort.RECOMMENDED, allKinds = true),
     )
     val source = object : LibraryUiSource by sample {
       override fun home() = sample.home().map { feed ->
@@ -109,13 +109,12 @@ class DiscoveryUiTest : TvTest() {
     press(Key.DirectionRight)
     assertFocused("r:all")
     press(Key.DirectionCenter)
-    rule.onNodeWithText("Sort: Recommended").assertExists()
-    rule.onNodeWithTag("clear").assertExists()
+    // The genre is what the page is about: nothing is on, and nothing can take it off.
+    rule.onNodeWithText("Filter and sort").assertExists()
     shot("discovery_browse_see_all")
-    assertFocused("facet:Genre")
+    press(Key.DirectionUp)
     press(Key.DirectionCenter)
-    assertFocused("value:Drama")
-    shot("discovery_browse_filters")
+    rule.onNodeWithContentDescription("Sort, Recommended").assertExists()
   }
 
   private val onCard = hasTestTag("thumb:up") and hasAnyAncestor(hasTestTag("postplay"))

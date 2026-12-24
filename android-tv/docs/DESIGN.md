@@ -113,16 +113,30 @@ Motion (nothing longer than 250 ms):
    text follow the focused card.
 
 ### Movies and Series
-Header with a title count, Clear filters, Sort (the Discovery v2 keys and Reverse; kept per page) and a filter button, then
-a row of category chips with counts and a row of genre chips. The filter button opens a side panel:
-Library, Genre, Language, Year, Quality, Source (several values each), Runtime, Minimum rating,
-Unwatched only. Grid of posters, 6 per row.
 
-### Title page
-A plane with the title, facts, reason, franchise link, tagline and synopsis, then Resume/Play, Trailer and
-Watchlist, and when it ends. Under it a second row: thumbs, stars, note, Versions (when more than one
-release), Mark watched, Play in VLC, Fix match; then languages, director and cast. Below: Next in the
-franchise and More Like This.
+They answer "what should I watch?" in one glance. There are no chips, tabs or filters on them.
+
+1. The hero has one suggestion of that kind: a plain line, the title, star, year, genre and match, one reason, and
+   when it ends. Buttons: **Play** (focus on entry), **Suggest another**, **Details**. Suggest another swaps in
+   place and keeps its focus. No title returns before all were shown. Long OK opens the title's menu.
+2. Rows of at most 20 posters with See All: Top picks for you, Because you watched (two at most), Highly rated,
+   New on your servers, Short (films), Hidden gems, four genres. A title is in one row only. A row under 6 is left out.
+3. "Browse by genre" stands under the first row. Its first tile is All movies or All series.
+4. Franchises is the last row of Movies, from 6 franchises on. Its last tile opens the Franchises page.
+
+World titles are not suggested here; All movies and the genre pages list them. The page is ranked once per evening.
+What the viewer watches or turns down leaves it, and the rest keeps its place.
+
+### Grid pages
+
+All movies, All series, All titles, a genre, a category, See All and World are the same page: one line, then 6 columns
+of posters from 92 dp down. The line has the title, "1,284 of 26,950 · Science Fiction, 2020s", and one button,
+"Filter and sort · 2". World has its language tabs in place of the title. Focus starts on the first poster.
+
+The button opens a side panel with Sort, each facet, Hide watched and Clear all. A facet opens a list with counts and
+check marks; OK toggles and the focus stays. Counts follow the other filters. What the page is about (its genre, say)
+is not a filter and cannot be taken off. A new page starts without filters; Back from a title page keeps them. The sort
+of All movies and All series is remembered.
 
 ### Series page
 A low plane with title, facts and synopsis. Season line with the viewer's controls, season tabs (S1, S2 ...

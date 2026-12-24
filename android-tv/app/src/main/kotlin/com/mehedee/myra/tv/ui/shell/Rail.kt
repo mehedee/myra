@@ -52,12 +52,16 @@ import com.mehedee.myra.tv.ui.theme.MyraShapes
 import com.mehedee.myra.tv.ui.theme.MyraType
 import kotlinx.coroutines.launch
 
-enum class Destination(val route: String, val label: String, val icon: ImageVector) {
+enum class Destination(
+  val route: String, val label: String, val icon: ImageVector,
+  /** The rail opens it as new: its first element has the focus, and no filter is left from the last time. */
+  val startsClean: Boolean = false,
+) {
   Search("search", "Search", MyraIcons.search),
   Home("home", "Home", MyraIcons.home),
-  Movies("movies", "Movies", MyraIcons.movie),
-  Series("series", "Series", MyraIcons.series),
-  World("world", "World", MyraIcons.globe),
+  Movies("movies", "Movies", MyraIcons.movie, startsClean = true),
+  Series("series", "Series", MyraIcons.series, startsClean = true),
+  World("world", "World", MyraIcons.globe, startsClean = true),
   Watchlist("watchlist", "Watchlist", MyraIcons.bookmark),
   Settings("settings", "Settings", MyraIcons.settings),
 }

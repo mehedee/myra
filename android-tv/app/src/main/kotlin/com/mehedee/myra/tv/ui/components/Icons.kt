@@ -27,6 +27,7 @@ object MyraIcons {
   val series = icon("series", "M3.5 4h17q2 0 2 2v10q0 2 -2 2h-17q-2 0 -2 -2V6q0 -2 2 -2zM8 21h8")
   private const val bookmarkPath = "M5 3h14v19l-7 -5 -7 5z"
   val filters = icon("filters", "M3 6h18M6 12h12M10 18h4")
+  val grid = icon("grid", "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z")
   val globe = icon("globe", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0M2 12h20M12 2c3 3 4.5 6.5 4.5 10S15 19 12 22C9 19 7.5 15.5 7.5 12S9 5 12 2")
   val bookmark = icon("bookmark", bookmarkPath)
   val bookmarkFilled = icon("bookmarkFilled", bookmarkPath, true)

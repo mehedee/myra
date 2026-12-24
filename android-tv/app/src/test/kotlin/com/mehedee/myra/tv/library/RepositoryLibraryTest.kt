@@ -530,7 +530,7 @@ class RepositoryLibraryTest {
     assertTrue(genre.items.all { it.match != null && it.reason != null })
     val request = genre.seeAll!!
     assertEquals(null, request.kind)
-    assertEquals(mapOf(Facet.Genre to setOf("Action")), request.filter.values)
+    assertEquals("Action", request.filter.rule.genre)
     assertEquals(BrowseSort.RECOMMENDED, request.filter.sort)
     val listed = library.matching(library.currentCatalogue!!, TitleKind.Movie, request.filter, Marks(data.data.value, emptyMap()))
     assertEquals(59, listed.size)
@@ -585,6 +585,43 @@ class RepositoryLibraryTest {
     assertFalse("movie|film10|2020" in listed())
     // Clearing the filters keeps the page's own exclusions.
     assertTrue(request.filter.cleared().suggested)
+  }
+
+  @Test fun theMoviesPageIsRankedOncePerEveningAndLosesWhatWasTurnedDown() = runTest {
+    val data = FakeData((10..69).map { rated("Film$it") })
+    val library = library(data)
+    record(library.home())
+    val pages = record(library.discover(TitleKind.Movie))
+    settle()
+    val before = pages.last()
+    assertEquals(60, before.picks.size)
+    assertTrue(before.picks.all { it.match != null && it.reason != null })
+    assertEquals("topPicks", before.rows.first().id)
+    assertEquals(60, before.rows.first { it.id == "genres" }.categories.first().count)
+    val gone = before.picks.first().id
+    data.data.value = EntertainmentPersonalData(watched = setOf(gone), watchlist = setOf(before.picks[1].id))
+    settle()
+    val after = pages.last()
+    // The rest keeps its order.
+    assertEquals(before.picks.drop(1).map { it.id }, after.picks.map { it.id })
+    assertTrue(after.picks.first().watchlisted)
+    assertEquals(1, library.kindRankings)
+    assertEquals(KindFeed(emptyList(), emptyList()), library.discover(TitleKind.Series).first())
+  }
+
+  @Test fun everySeeAllOfTheMoviesPageHoldsItsRow() = runTest {
+    val data = FakeData((10..99).map { rated("Film$it") })
+    data.data.value = EntertainmentPersonalData(watched = setOf("movie|film10|2020"))
+    val library = library(data)
+    record(library.home())
+    val pages = record(library.discover(TitleKind.Movie))
+    settle()
+    val rows = pages.last().rows.filter { it.style == RowStyle.Poster }
+    assertTrue(rows.size > 1)
+    for (row in rows) {
+      val listed = library.matching(library.currentCatalogue!!, TitleKind.Movie, row.seeAll!!.filter, Marks(data.data.value, emptyMap()))
+      assertTrue(row.id, listed.containsAll(row.items.map { it.id }))
+    }
   }
 
   @Test fun aBrowsePageIsRankedOnceForItsCountAndItsGrid() = runTest {
@@ -800,9 +837,9 @@ class RepositoryLibraryTest {
     val chips = record(library.categories(TitleKind.Movie))
     settle()
     fun row(id: String) = feeds.last().rows.firstOrNull { it.id == id }
-    // A tile from the first title on; a row from 8 on; no Hindi at all.
+    // A tile from the first title on; a row from 8 on; no Hindi at all. The last tile is the whole library.
     assertEquals(
-      listOf("english-movies" to 9, "other-languages" to 8, "tv-series" to 1),
+      listOf("english-movies" to 9, "other-languages" to 8, "tv-series" to 1, "all" to 27),
       row("browse")!!.categories.map { it.id to it.count },
     )
     assertEquals(9, row("english-movies")!!.items.size)
@@ -815,7 +852,7 @@ class RepositoryLibraryTest {
     )
     fun matching(filter: BrowseFilter) =
       library.matching(library.currentCatalogue!!, TitleKind.Movie, filter, Marks(data.data.value, emptyMap()))
-    assertEquals(hindi.map { it.id }.toSet(), matching(BrowseFilter(shelf = "hindi-movies")).toSet())
+    assertEquals(hindi.map { it.id }.toSet(), matching(BrowseFilter(values = mapOf(Facet.Category to setOf("Hindi Movies")))).toSet())
     assertEquals(8, matching(row("other-languages")!!.seeAll!!.filter).size)
 
     // The viewer may still put Hindi on Home.

@@ -201,10 +201,10 @@ class Discovery(
     return "Unwatched in your library"
   }
 
-  private fun byPersonalScore(records: List<TitleRecord>): List<TitleRecord> =
+  internal fun byPersonalScore(records: List<TitleRecord>): List<TitleRecord> =
     records.sortedWith(compareByDescending<TitleRecord>(::personalScore).then(standardOrder))
 
-  private fun bySimilarity(to: TitleRecord, candidates: Sequence<TitleRecord>, minimum: Double): List<TitleRecord> =
+  internal fun bySimilarity(to: TitleRecord, candidates: Sequence<TitleRecord>, minimum: Double): List<TitleRecord> =
     candidates.map { checkCancelled(); it to similarity(to, it) }.filter { it.second >= minimum }
       .sortedWith { a, b ->
         val result = b.second.compareTo(a.second)
@@ -214,11 +214,11 @@ class Discovery(
 
   // Rows
 
-  /** The titles that start a "Because you" row: the latest watched or loved, at most three. */
-  fun seeds(): List<String> =
-    byId.values.filter { thumbs[it.id] != Thumb.DOWN && (it.id in watched || thumbs[it.id] == Thumb.LOVE) }
+  /** The titles that start a "Because you" row: the latest watched or loved, at most [limit]. */
+  fun seeds(limit: Int = SEEDS, eligible: (TitleRecord) -> Boolean = { true }): List<String> =
+    byId.values.filter { thumbs[it.id] != Thumb.DOWN && (it.id in watched || thumbs[it.id] == Thumb.LOVE) && eligible(it) }
       .sortedWith(compareByDescending<TitleRecord> { it.playedAt ?: Long.MIN_VALUE }.thenBy { it.id })
-      .take(SEEDS).map { it.id }
+      .take(limit).map { it.id }
 
   /**
    * The Home rows in order. A title appears in one row only. [eligible] narrows the pool, for what
@@ -287,7 +287,7 @@ class Discovery(
     const val SHORT_MINUTES = 100
     private const val SEEDS = 3
     private const val TOP = 3
-    private const val SEED_SIMILARITY = 0.20
+    internal const val SEED_SIMILARITY = 0.20
     private const val MORE_LIKE_THIS_SIMILARITY = 0.10
     private const val REASON_SIMILARITY = 0.30
     private const val TMDB_BONUS = 0.10

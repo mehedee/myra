@@ -8,7 +8,18 @@ import com.mehedee.myra.tv.core.home.HomeCategoryRules
 import com.mehedee.myra.tv.core.home.WorldLanguage
 import com.mehedee.myra.tv.core.home.isWorld
 import com.mehedee.myra.tv.core.home.FacetTally
-import com.mehedee.myra.tv.library.allTitlesPage
+import com.mehedee.myra.tv.core.recommend.KindDiscovery
+import com.mehedee.myra.tv.library.MOVIES
+import com.mehedee.myra.tv.library.SERIES
+import com.mehedee.myra.tv.library.allTitlesTile
+import com.mehedee.myra.tv.library.decadeOf
+import com.mehedee.myra.tv.library.genreTiles
+import com.mehedee.myra.tv.library.newestYearFirst
+import com.mehedee.myra.tv.library.seeAll
+import com.mehedee.myra.tv.library.withTiles
+import com.mehedee.myra.tv.ui.model.KindFeed
+import com.mehedee.myra.tv.ui.model.RatingStep
+import com.mehedee.myra.tv.ui.model.RuntimeRange
 import com.mehedee.myra.tv.library.categoryPage
 import com.mehedee.myra.tv.ui.model.BrowseOptions
 import com.mehedee.myra.tv.ui.model.FacetValue
@@ -214,10 +225,6 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
     if (library == "Animation") add(HomeCategoryKind.KIDS_AND_FAMILY)
   }
 
-  private fun BrowseFilter.holds(card: TitleCard) =
-    (shelf == null || shelvesOf(card).any { it.id == shelf }) && (category == "All" || card.genre == category) &&
-      (only == null || card.kind == only)
-
   override fun categories(kind: TitleKind) = flowOf(HomeCategoryKind.entries.mapNotNull { category ->
     catalogue.count { it.kind == kind && category in shelvesOf(it) }.takeIf { it > 0 }?.let { CategoryChip(category.id, category.displayName, it) }
   })
@@ -282,7 +289,7 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
         val members = catalogue.filter { kind in shelvesOf(it) }
         val lead = members[i % members.size]
         CategoryCard(kind.id, kind.displayName, kind.rule, members.size, lead.poster, lead.backdrop)
-      }, seeAll = allTitlesPage, total = catalogue.size),
+      } + allTitlesTile(catalogue.size)),
       posters("recommended", "Recommended for You", recommended.drop(1)),
       posters("recent", "New on your servers", recommended),
       HomeRow("watchlist", "Watchlist", RowStyle.Poster, s.watchlist.map { s.decorate(byId.getValue(it)) }),
@@ -545,19 +552,23 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
 
   override suspend fun deferPick(titleId: String) = state.update { it.copy(deferred = it.deferred + titleId) }
 
-  private fun TitleCard.value(facet: Facet): String? = when (facet) {
-    Facet.Library -> library(this)
-    Facet.Genre -> genre
-    Facet.Language -> language ?: "Language unknown"
-    Facet.Year -> year?.toString()
-    Facet.Quality -> quality
-    Facet.Source -> if (quality == "720p") "Archive" else "Living room server"
+  private fun TitleCard.values(facet: Facet): List<String> = when (facet) {
+    Facet.Kind -> listOf(if (kind == TitleKind.Movie) MOVIES else SERIES)
+    Facet.Category -> shelvesOf(this).map { it.displayName }
+    Facet.Library -> listOf(library(this))
+    Facet.Genre -> listOfNotNull(genre)
+    Facet.Language -> listOf(language ?: "Language unknown")
+    Facet.Year -> year?.toString()?.let { listOf(decadeOf(it), it) }.orEmpty()
+    Facet.Quality -> listOfNotNull(quality)
+    Facet.Source -> listOf(if (quality == "720p") "Archive" else "Living room server")
+    Facet.Runtime -> listOfNotNull(minutes?.let { RuntimeRange.of(it).label })
+    Facet.Rating -> RatingStep.entries.filter { (score?.toDoubleOrNull() ?: 0.0) >= it.least }.map { it.label }
   }
 
   override fun worlds() = flowOf(WorldLanguage.entries.filter { language -> catalogue.any { worldOf(it) == language } })
 
   override fun facets(kind: TitleKind, world: WorldLanguage?) = flowOf(Facet.entries.associateWith { facet ->
-    catalogue.filter { if (world == null) it.kind == kind else worldOf(it) == world }.mapNotNull { it.value(facet) }.distinct().sorted().let { values ->
+    catalogue.filter { if (world == null) it.kind == kind else worldOf(it) == world }.flatMap { it.values(facet) }.distinct().sorted().let { values ->
       if (facet == Facet.Library) libraryNames.filter { it in values } else values
     }
   })
@@ -577,51 +588,79 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
   override suspend fun setThumb(titleId: String, thumb: Thumb?) =
     thumbs.update { if (thumb == null) it - titleId else it + (titleId to thumb) }
 
-  override fun browseCount(kind: TitleKind, filter: BrowseFilter): Flow<Int?> = state.map { s ->
-    catalogue.count { (if (filter.world == null) filter.allKinds || it.kind == kind else worldOf(it) == filter.world) &&
-      (!filter.unwatchedOnly || it.id !in s.watched) && filter.values.all { (facet, value) -> it.value(facet) in value } &&
-      filter.holds(it) }
+  /** The titles of a grid page, before the viewer narrows it. */
+  private fun State.page(kind: TitleKind, filter: BrowseFilter): List<TitleCard> = catalogue.filter { card ->
+    (if (filter.world == null) filter.allKinds || card.kind == kind else worldOf(card) == filter.world) &&
+      (!filter.withoutWorld || worldOf(card) == null) &&
+      (filter.shelf == null || shelvesOf(card).any { it.id == filter.shelf }) &&
+      (!filter.suggested || card.id !in watched && card.id !in deferred) && filter.rule.let { rule ->
+        (rule.genre == null || card.genre == rule.genre) && (rule.library == null || library(card) == rule.library) &&
+          (rule.maxMinutes == null || (card.minutes ?: Int.MAX_VALUE) <= rule.maxMinutes) &&
+          (rule.minRating == null || (card.score?.toDoubleOrNull() ?: 0.0) >= rule.minRating)
+      }
   }
 
+  private fun State.tally(kind: TitleKind, filter: BrowseFilter) = FacetTally<TitleCard, Facet>(
+    Facet.entries, { card, facet -> filter.values[facet]?.let { chosen -> card.values(facet).any(chosen::contains) } != false },
+    { card, facet -> card.values(facet) },
+  ).also { tally -> page(kind, filter).filter { !filter.unwatchedOnly || it.id !in watched }.forEach(tally::add) }
+
+  override fun browseCount(kind: TitleKind, filter: BrowseFilter): Flow<Int?> = state.map { it.tally(kind, filter).passed.size }
+
   override fun browseOptions(kind: TitleKind, filter: BrowseFilter): Flow<BrowseOptions?> = state.map { s ->
-    fun onPage(card: TitleCard) = if (filter.world == null) filter.allKinds || card.kind == kind else worldOf(card) == filter.world
-    val tally = FacetTally<TitleCard, Facet>(
-      Facet.entries, passes = { card, facet -> filter.values[facet]?.contains(card.value(facet)) != false },
-      values = { card, facet -> listOfNotNull(card.value(facet)) },
+    val tally = s.tally(kind, filter)
+    BrowseOptions(tally.passed.size, s.page(kind, filter).size, Facet.entries.associateWith { facet ->
+      val found = tally.byCount(facet).map { FacetValue(it.value, it.count) }
+      val order = when (facet) {
+        Facet.Year -> found.sortedWith(compareBy(newestYearFirst) { it.label })
+        Facet.Quality -> found.sortedBy { listOf("4K", "1080p", "720p").indexOf(it.label) }
+        Facet.Kind, Facet.Rating -> found.sortedBy { it.label }
+        Facet.Runtime -> found.sortedBy { value -> RuntimeRange.entries.indexOfFirst { it.label == value.label } }
+        else -> found
+      }
+      order + filter.values[facet].orEmpty().filter { value -> found.none { it.label == value } }.map { FacetValue(it, 0) }
+    })
+  }
+
+  /** The page as the real library ranks it: a hero that can change, and rows with each title once. */
+  override fun discover(kind: TitleKind): Flow<KindFeed> = state.map { s ->
+    val reasons = listOf(
+      "Because you watched Orbit of Small Things", "You often watch science fiction", "Rated 8.1 on TMDB", "New in your library",
     )
-    catalogue.filter { onPage(it) && filter.holds(it) && (!filter.unwatchedOnly || it.id !in s.watched) }.forEach(tally::add)
-    BrowseOptions(
-      tally.passed.size, catalogue.count { onPage(it) && (!filter.allKinds || filter.copy(only = null).holds(it)) },
-      Facet.entries.associateWith { facet ->
-        val found = tally.byCount(facet).map { FacetValue(it.value, it.count) }
-        val order = when (facet) {
-          Facet.Year -> found.sortedByDescending { it.label }
-          Facet.Quality -> found.sortedBy { listOf("4K", "1080p", "720p").indexOf(it.label) }
-          else -> found
-        }
-        order + filter.values[facet].orEmpty().filter { value -> found.none { it.label == value } }.map { FacetValue(it, 0) }
-      },
+    val own = catalogue.filter { it.kind == kind }
+    val pool = own.filter { worldOf(it) == null && it.id !in s.watched && it.id !in s.deferred }
+      .sortedByDescending { it.backdrop.drawable != null }
+      .mapIndexed { i, card -> s.decorate(card).copy(match = 95 - i % 40, reason = reasons[i % reasons.size]) }
+    val picks = pool.filter { it.resume == null }
+    val left = pool.filter { it.id != picks.firstOrNull()?.id }.toMutableList()
+    fun row(id: String, title: String, length: Int = 9, holds: (TitleCard) -> Boolean = { true }): HomeRow? {
+      val found = left.filter(holds).take(length).takeIf { it.size >= KindDiscovery.MINIMUM } ?: return null
+      left.removeAll(found)
+      return HomeRow(id, title, RowStyle.Poster, found, seeAll = seeAll(kind, id, title))
+    }
+    val rows = listOfNotNull(
+      row(KindDiscovery.TOP_PICKS, "Top picks for you"),
+      row("${KindDiscovery.BECAUSE}${films[9].id}", "Because you watched ${films[9].title}", 7),
+      row(KindDiscovery.NEW, "New on your servers", 7),
+      if (kind == TitleKind.Movie) row(KindDiscovery.SHORT, "Short, under 100 min", 6) { (it.minutes ?: 0) < 100 } else null,
     )
+    val genres = own.groupBy { it.genre }.entries.filter { it.key != null }.sortedByDescending { it.value.size }
+      .map { (genre, cards) -> Triple(genre!!, cards.size, cards.firstOrNull { it.poster.drawable != null } ?: cards.first()) }
+    KindFeed(picks, withTiles(rows, genreTiles(kind, own.size, genres)))
   }
 
   @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
   override fun browse(kind: TitleKind, filter: BrowseFilter) = state.flatMapLatest { s ->
+    val results = s.tally(kind, filter).passed
     Pager(PagingConfig(pageSize = 12, initialLoadSize = 18, enablePlaceholders = false, maxSize = 48)) {
       object : PagingSource<Int, TitleCard>() {
         override fun getRefreshKey(state: PagingState<Int, TitleCard>) = state.anchorPosition
         override suspend fun load(params: LoadParams<Int>): LoadResult<Int, TitleCard> {
           val offset = params.key ?: 0
           val start = if (params is LoadParams.Prepend) (offset - params.loadSize).coerceAtLeast(0) else offset
-          val count = if (params is LoadParams.Prepend) offset - start else params.loadSize
-          val results = catalogue.asSequence().filter { card ->
-            (if (filter.world == null) filter.allKinds || card.kind == kind else worldOf(card) == filter.world) && (!filter.unwatchedOnly || card.id !in s.watched) &&
-              filter.values.all { (facet, value) -> card.value(facet) in value } &&
-              filter.holds(card)
-          }.drop(start).take(count + 1).map { s.decorate(it) }.toList()
+          val end = if (params is LoadParams.Prepend) offset else (start + params.loadSize).coerceAtMost(results.size)
           return LoadResult.Page(
-            results.take(count),
-            start.takeIf { it > 0 },
-            (start + count).takeIf { results.size > count },
+            results.subList(start, end).map { s.decorate(it) }, start.takeIf { it > 0 }, end.takeIf { it < results.size },
           )
         }
       }
