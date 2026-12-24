@@ -29,9 +29,9 @@ import com.mehedee.myra.tv.player.UpNext
 private val episodePrefix = Regex("""^S(\d+)\s*(?:·\s*)?(E\d+)\s*(?:·\s*)?""", RegexOption.IGNORE_CASE)
 
 internal fun Modifier.filmShade() = background(Brush.verticalGradient(
-  0f to Color(0xCF020717), .35f to Color.Transparent, .48f to Color.Transparent,
-  .81f to Color(0xDC060D19), 1f to Color(0xF7050911),
-)).background(Brush.horizontalGradient(0f to Color(0x78060916), .46f to Color.Transparent))
+  0f to Color(0xCF000000), .35f to Color.Transparent, .48f to Color.Transparent,
+  .81f to Color(0xDC0C0D0E), 1f to Color(0xF70A0B0C),
+)).background(Brush.horizontalGradient(0f to Color(0x78000000), .46f to Color.Transparent))
 
 @Composable
 internal fun Heading(title: String) {
@@ -77,13 +77,13 @@ internal fun UpNextCard(
   Box(Modifier.fillMaxSize().filmShade().padding(horizontal = 50.dp, vertical = 33.dp)) {
     Column(Modifier.align(Alignment.BottomStart).width(420.dp).padding(bottom = 12.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      Text("FINISHING", color = Color(0xFF92CBFF), fontSize = 12.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
+      Text("Finishing", color = Tokens.section, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
       Heading(current.title)
       current.subtitle?.let { Text(it, color = Tokens.text2, fontSize = 14.sp, maxLines = 1) }
     }
     Column(
       Modifier.align(Alignment.BottomEnd).width(405.dp)
-        .background(Color(0xFA111721), RoundedCornerShape(16.dp))
+        .background(Color(0xFA191A1C), RoundedCornerShape(16.dp))
         .border(1.dp, Tokens.line, RoundedCornerShape(16.dp)).padding(21.dp),
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
@@ -109,7 +109,7 @@ internal fun UpNextCard(
           request.durationHintMs?.takeIf { it >= 60000 }?.let { "${it / 60000} min" },
         ).joinToString("   ·   ")
         Box(Modifier.size(136.dp, 76.5.dp).background(
-          Brush.linearGradient(listOf(Color(0xFF235365), Color(0xFF101D2E))), RoundedCornerShape(6.5.dp)),
+          Tokens.card, RoundedCornerShape(6.5.dp)),
           contentAlignment = Alignment.Center) {
           Text(number ?: "▶", color = Tokens.text2, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         }

@@ -169,7 +169,7 @@ class NavigationTest : TvTest() {
   @Test
   fun seriesStartsOnTheNextEpisodeAndPlaysIt() {
     launch()
-    press(Key.DirectionRight, 5)
+    press(Key.DirectionRight)
     press(Key.DirectionCenter)
     assertFocused("ep:series|ember tide|#s4e5")
     press(Key.DirectionDown)
@@ -231,10 +231,9 @@ class NavigationTest : TvTest() {
   @Test
   fun leftJumpsToSeasonAndDownRestoresTheEpisode() {
     launch()
-    press(Key.DirectionRight, 5)
+    press(Key.DirectionRight)
     press(Key.DirectionCenter)
-    rule.onNodeWithText("4 of 10 watched").assertExists()
-    rule.onNodeWithText("E6   ·   Missing from your library").assertExists()
+    rule.onNodeWithText("4 of 10 watched · 1 missing").assertExists()
     press(Key.DirectionLeft)
     assertFocused("season:4")
     press(Key.DirectionDown)
@@ -248,7 +247,8 @@ class NavigationTest : TvTest() {
     launch()
     press(Key.DirectionDown, 5)
     press(Key.DirectionCenter)
-    press(Key.DirectionUp)
+    press(Key.DirectionDown)
+    press(Key.DirectionRight, 3)
     assertFocused("rating")
     press(Key.DirectionCenter)
     press(Key.DirectionCenter)
@@ -260,9 +260,6 @@ class NavigationTest : TvTest() {
     rule.onNodeWithText("Watch again with the family.").assertExists()
     back()
     assertFocused("note")
-    press(Key.DirectionDown)
-    assertFocused("btn:play")
-    press(Key.DirectionDown)
     press(Key.DirectionUp)
     assertFocused("btn:play")
   }

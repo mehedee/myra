@@ -161,14 +161,14 @@ fun MyraApp(
                 source.setThumb(card.id, thumb.takeUnless { on })
               })
             }
-            add(action("Not Tonight", MyraIcons.moon) { source.deferPick(card.id) })
+            add(action("Not tonight", MyraIcons.moon) { source.deferPick(card.id) })
             if (insight?.hasTrailer == true) add(MenuItem("Trailer", MyraIcons.trailer) {
               closeMenu()
               play.onTrailer(card.id)
             })
           }
           val summary = listOfNotNull(card.year?.toString(), card.lengthLabel, card.quality).joinToString("   ·   ")
-          context = MenuSpec(card.title, summary, items, section = card.kind.name.uppercase())
+          context = MenuSpec(card.title, summary, items, section = if (card.kind == TitleKind.Series) "Series" else "Film")
           showMenu(context)
         }
       }
@@ -177,7 +177,7 @@ fun MyraApp(
           action("Mark all watched", MyraIcons.check) { source.markFranchiseWatched(card.id) },
           action("Hide this franchise", MyraIcons.hide) { source.hideFranchise(card.id, true) },
         )
-        showMenu(MenuSpec(card.name, "${card.kind.tag} · ${films(card.onServer)} on your servers", items, section = "FRANCHISE"))
+        showMenu(MenuSpec(card.name, "${card.kind.tag} · ${films(card.onServer)} on your servers", items, section = "Franchise"))
       }
       shell = Shell(
         source = source,

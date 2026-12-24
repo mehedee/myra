@@ -30,7 +30,7 @@ class TitleChoicesTest : TvTest() {
 
   private fun openSeries() {
     launch(sample)
-    press(Key.DirectionRight, 5)
+    press(Key.DirectionRight)
     press(Key.DirectionCenter)
     press(Key.DirectionUp, 5)
     press(Key.DirectionUp)
@@ -73,8 +73,8 @@ class TitleChoicesTest : TvTest() {
     launch(sample)
     press(Key.DirectionDown, 5)
     press(Key.DirectionCenter)
-    press(Key.DirectionUp)
-    press(Key.DirectionRight)
+    press(Key.DirectionDown)
+    press(Key.DirectionRight, 4)
     assertFocused("note")
     press(Key.DirectionCenter)
     assertFocused("note:text")

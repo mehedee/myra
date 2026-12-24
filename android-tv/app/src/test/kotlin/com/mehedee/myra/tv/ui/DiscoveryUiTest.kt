@@ -44,22 +44,29 @@ class DiscoveryUiTest : TvTest() {
     settle()
   }
 
-  @Test fun heroShowsItsDetailsAndTakesAThumb() {
-    launch()
-    rule.onNodeWithText("95% match").assertExists()
-    rule.onNodeWithText("Some journeys only go one way.").assertExists()
-    shot("discovery_hero")
-    press(Key.DirectionRight, 3)
-    assertFocused("thumb:up")
+  /** Thumbs, trailer, Watchlist and "Not tonight" are one press away, under More. */
+  @Test fun theHeroHasThreeButtonsAndMoreHoldsTheRest() {
+    val source = Finished()
+    launch(source)
+    press(Key.DirectionRight)
+    assertFocused("hero:details")
+    press(Key.DirectionRight)
+    assertFocused("hero:more")
+    press(Key.DirectionRight)
+    assertFocused("hero:more")
     press(Key.DirectionCenter)
-    rule.onNodeWithContentDescription("Thumbs up, selected").assertExists()
+    listOf("Add to Watchlist", "Not tonight", "Trailer").forEach { rule.onNodeWithText(it).assertExists() }
+    choose("Thumbs up")
+    assertEquals(Thumb.UP, source.thumbs.single().second)
+    assertFocused("hero:more")
   }
 
   @Test fun aCardThatKeepsFocusShowsItsDetails() {
     launch()
     press(Key.DirectionDown, 7)
     advance(1_000)
-    rule.onAllNodesWithTag("facts").assertCountEquals(2)
+    rule.onAllNodesWithTag("facts").assertCountEquals(1)
+    rule.onNodeWithText("95% match").assertExists()
     shot("discovery_focused_info")
   }
 
@@ -74,13 +81,13 @@ class DiscoveryUiTest : TvTest() {
 
   @Test fun seriesPageHasTrailerThumbsAndMoreLikeThis() {
     launch()
-    press(Key.DirectionRight, 5)
+    press(Key.DirectionRight)
     press(Key.DirectionCenter)
     rule.onNodeWithTag("btn:trailer").assertExists()
     rule.onNodeWithTag("thumb:up").assertExists()
     rule.onNodeWithTag("series:about").assertExists()
     rule.onNodeWithTag("series:match").assertExists()
-    rule.onNodeWithText("44 min episodes  \u00b7  Created by Ana Rahman").assertExists()
+    rule.onNodeWithText("44 min episodes · Created by Ana Rahman").assertExists()
     rule.onNodeWithTag("rating").assertExists()
     val about = rule.onNodeWithTag("series:about").getUnclippedBoundsInRoot()
     val thumbs = rule.onNodeWithTag("thumb:up").getUnclippedBoundsInRoot()
@@ -132,10 +139,10 @@ class DiscoveryUiTest : TvTest() {
   @Test fun postPlayLeavesByItselfAndLeavesFocusAlone() {
     launch(Finished(), Player())
     press(Key.DirectionRight)
-    assertFocused("hero:trailer")
+    assertFocused("hero:details")
     advance(POST_PLAY_MILLIS)
     rule.onNodeWithTag("postplay").assertDoesNotExist()
-    assertFocused("hero:trailer")
+    assertFocused("hero:details")
   }
 
   @Test fun postPlayStaysWhileTheViewerIsOnIt() {

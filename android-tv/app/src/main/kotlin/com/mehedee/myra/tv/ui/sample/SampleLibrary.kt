@@ -15,6 +15,7 @@ import com.mehedee.myra.tv.ui.model.FacetValue
 import com.mehedee.myra.tv.ui.model.CategoryCard
 import com.mehedee.myra.tv.ui.model.CategoryChip
 import com.mehedee.myra.tv.ui.model.Art
+import com.mehedee.myra.tv.ui.model.artOf
 import com.mehedee.myra.tv.ui.model.BrowseFilter
 import com.mehedee.myra.tv.ui.model.EpisodeItem
 import com.mehedee.myra.tv.ui.franchise.nextEntry
@@ -80,12 +81,6 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
     "The Ferryman's Ledger", "Underpass", "Glasswing", "Old Quarter", "Signal Hill",
     "The Apiary", "Monday Kitchen", "Deep Field", "Lowland", "The Archivist", "Night Shift Radio",
   )
-  private val palette = listOf(
-    0xFF1E5F74 to 0xFF0B1F2A, 0xFF8A3B2E to 0xFF231012, 0xFF4B3F8F to 0xFF15122B,
-    0xFF2F6B4F to 0xFF0D2118, 0xFF9A6A1F to 0xFF2A1B08, 0xFF7A2F5C to 0xFF230E1C,
-    0xFF35557F to 0xFF101A2B, 0xFF6B6B2A to 0xFF1D1D0C, 0xFF1F7A7A to 0xFF0A2222,
-    0xFF8C4A62 to 0xFF261019, 0xFF44606B to 0xFF121B1F,
-  )
   private val genres = listOf("Drama", "Action", "Comedy", "Thriller", "Mystery", "Adventure", "Sci-Fi")
   private val synopses = listOf(
     "A harbour pilot finds a ledger that names every boat lost in forty years, including one that has not sailed yet.",
@@ -96,8 +91,6 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
     "A small kitchen fights to keep its licence while the city rebuilds the market around it.",
   )
 
-  private fun art(drawable: Int? = null) = Art(startColor = 0xFF154C56, endColor = 0xFF092332, drawable = drawable)
-
   private val catalogue: List<TitleCard> = movies.mapIndexed { i, name -> card(name, TitleKind.Movie, i) } +
     shows.mapIndexed { i, name -> card(name, TitleKind.Series, i + 3) }
   private val byId = catalogue.associateBy { it.id }
@@ -105,7 +98,7 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
   private val films = catalogue.filter { it.kind == TitleKind.Movie }
 
   private fun card(name: String, kind: TitleKind, i: Int): TitleCard {
-    val (a, b) = palette[i % palette.size]
+    fun art(drawable: Int? = null) = artOf(name, drawable = drawable)
     val series = kind == TitleKind.Series
     val year = when (name) {
       "Ember Tide" -> 2018
@@ -122,10 +115,11 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
       id = id,
       kind = kind,
       title = name,
-      poster = Art(startColor = a, endColor = b),
-      backdrop = Art(startColor = a, endColor = b),
+      poster = art(),
+      backdrop = art(),
       year = year,
       lengthLabel = if (series) "${1 + i % 3} seasons" else listOfNotNull("${minutes / 60} h", "${minutes % 60} min".takeIf { minutes % 60 > 0 }).joinToString(" "),
+      minutes = if (series) 44 else minutes,
       rating = listOf("PG", "PG-13", "TV-14", "R")[i % 4],
       quality = listOf("4K", "1080p", "1080p", "720p")[i % 4],
       synopsis = synopses[i % synopses.size],
@@ -139,7 +133,7 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
         backdrop = art(R.drawable.sample_ember), tile = art(R.drawable.sample_ember_tile),
       )
       "The Last Orbit" -> featured.copy(
-        lengthLabel = "2h 04m", genre = "Sci-Fi", score = "8.4",
+        lengthLabel = "2h 04m", minutes = 124, genre = "Sci-Fi", score = "8.4",
         synopsis = "One astronaut has a final chance to bring the lost crew of the Kepler home.",
         backdrop = art(R.drawable.sample_orbit), tile = art(R.drawable.sample_orbit_tile),
         poster = art(R.drawable.sample_orbit_poster),
@@ -150,7 +144,7 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
       )
       "Paper Lanterns" -> base.copy(languages = LanguageInfo(badge = "Dual audio", tag = "Dual audio"))
       "Monsoon Letters" -> featured.copy(
-        genre = "Romance", lengthLabel = "1h 38m", score = "8.1",
+        genre = "Romance", lengthLabel = "1h 38m", minutes = 98, score = "8.1",
         synopsis = "When a letter arrives twenty years late, two old friends retrace a rainy summer through Dhaka.",
         language = "Bangla", backdrop = art(R.drawable.sample_letters),
         tile = art(R.drawable.sample_letters_tile), poster = art(R.drawable.sample_letters_poster),
@@ -164,7 +158,7 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
         language = "Bangla", backdrop = art(R.drawable.sample_letters),
         poster = art(R.drawable.sample_letters_tile).copy(overlayTitle = true),
       )
-      "Winter Song", "Paper Boats" -> featured.copy(language = "Malayalam", poster = art(), backdrop = art())
+      "Winter Song", "Paper Boats" -> featured.copy(language = "Malayalam")
       "Seoul After Dark" -> featured.copy(
         language = "Korean", backdrop = art(R.drawable.sample_seoul),
         tile = art(R.drawable.sample_seoul_tile), poster = art(R.drawable.sample_seoul_poster),
@@ -327,7 +321,7 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
       followed = titleId in s.followed,
       qualities = if (isSeries) listOf("2160p", "1080p") else versionList(base).map { it.label.substringBefore(" ").replace("4K", "2160p") },
       savedQuality = s.qualities[titleId],
-      seriesBackdrop = if (base == series.first()) art(R.drawable.sample_ember_series) else null,
+      seriesBackdrop = if (base == series.first()) artOf(base.title, drawable = R.drawable.sample_ember_series) else null,
       moreLikeThis = if (orbit) listOf(films[2], series[1], series[0], series[2], films[1]).map { s.decorate(it) }
       else catalogue.filter { it.kind == base.kind && it.id != base.id }
         .let { list -> List(minOf(12, list.size)) { list[(i + 1 + it * 3) % list.size] } }
@@ -364,8 +358,8 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
         synopsis = if (missing) "" else if (n == 4) "Mira traces the signal to an old ferry route." else synopses[(n + season) % synopses.size],
         still = when {
           show != series.first() -> show.tile
-          n % 2 == 0 -> art(R.drawable.sample_crossing)
-          else -> art(R.drawable.sample_lightkeeper)
+          n % 2 == 0 -> artOf("Crossing", drawable = R.drawable.sample_crossing)
+          else -> artOf("Lightkeeper", drawable = R.drawable.sample_lightkeeper)
         },
         progress = if (resume?.versionId == id && id !in s.watchedEpisodes) resume.progress else 0f,
         watched = id in s.watchedEpisodes,
@@ -434,10 +428,9 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
   private fun slice(from: Int, count: Int) = (from until from + count).map { Part(it) }
 
   private val franchiseSpecs: List<Spec> by lazy {
-    fun placeholder(i: Int) = palette[i % palette.size].let { (a, b) -> Art(startColor = a, endColor = b) }
     listOf(
       Spec(
-        "orbital", "Orbital Universe", FranchiseKind.UNIVERSE, "English", art(R.drawable.sample_orbit),
+        "orbital", "Orbital Universe", FranchiseKind.UNIVERSE, "English", artOf("Orbital Universe", drawable = R.drawable.sample_orbit),
         "One story told across eleven films. Start anywhere, or follow the order below.",
         story = listOf(4, 1, 2, 5, 3, 6, 8, 7, 9, 10, 11), watchedFirst = 3,
         parts = listOf(
@@ -445,13 +438,13 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
           Part(6), Part(name = "Star Wardens", year = 2014), Part(7), Part(8), Part(name = "Orbit Rising", year = 2027, upcoming = true),
         ),
       ),
-      Spec("harbour", "Harbour Cop Universe", FranchiseKind.UNIVERSE, "Hindi", placeholder(1), null, watchedFirst = 3, parts = slice(10, 7)),
-      Spec("night", "Night Market Universe", FranchiseKind.UNIVERSE, "Tamil", placeholder(2), null, watchedFirst = 1, parts = slice(17, 4)),
-      Spec("spy", "Spy Wing Universe", FranchiseKind.UNIVERSE, "Hindi", placeholder(3), null, parts = slice(21, 5)),
-      Spec("rudra", "Detective Rudra", FranchiseKind.SERIES, "Bangla", placeholder(4), null, watchedFirst = 2, parts = slice(26, 6)),
-      Spec("ghost", "Ghost Train", FranchiseKind.SERIES, "Korean", placeholder(5), null, watchedFirst = 2, parts = slice(32, 2)),
-      Spec("kingdom", "Kingdom of Ash", FranchiseKind.SERIES, "Telugu", placeholder(6), null, parts = slice(34, 3)),
-      Spec("madroad", "Mad Road", FranchiseKind.SERIES, "English", placeholder(7), null, watchedFirst = 1, parts = slice(37, 4)),
+      Spec("harbour", "Harbour Cop Universe", FranchiseKind.UNIVERSE, "Hindi", artOf("Harbour Cop Universe"), null, watchedFirst = 3, parts = slice(10, 7)),
+      Spec("night", "Night Market Universe", FranchiseKind.UNIVERSE, "Tamil", artOf("Night Market Universe"), null, watchedFirst = 1, parts = slice(17, 4)),
+      Spec("spy", "Spy Wing Universe", FranchiseKind.UNIVERSE, "Hindi", artOf("Spy Wing Universe"), null, parts = slice(21, 5)),
+      Spec("rudra", "Detective Rudra", FranchiseKind.SERIES, "Bangla", artOf("Detective Rudra"), null, watchedFirst = 2, parts = slice(26, 6)),
+      Spec("ghost", "Ghost Train", FranchiseKind.SERIES, "Korean", artOf("Ghost Train"), null, watchedFirst = 2, parts = slice(32, 2)),
+      Spec("kingdom", "Kingdom of Ash", FranchiseKind.SERIES, "Telugu", artOf("Kingdom of Ash"), null, parts = slice(34, 3)),
+      Spec("madroad", "Mad Road", FranchiseKind.SERIES, "English", artOf("Mad Road"), null, watchedFirst = 1, parts = slice(37, 4)),
     )
   }
 

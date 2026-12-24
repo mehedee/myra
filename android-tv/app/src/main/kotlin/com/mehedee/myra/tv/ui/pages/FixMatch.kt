@@ -124,7 +124,7 @@ internal fun FixMatchPanel(
     }
   }
 
-  Box(Modifier.fillMaxSize().background(Color(0x99000000))) {
+  Box(Modifier.fillMaxSize().background(MyraColors.veil)) {
     Column(
       Modifier
         .align(Alignment.CenterEnd)
@@ -141,7 +141,7 @@ internal fun FixMatchPanel(
         .padding(vertical = 6.dp),
       verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-      Text("Fix match", style = MyraType.headline)
+      Text("Fix match", style = MyraType.compact)
       Text("Watchlist, ratings and notes move with the title.", style = MyraType.detail, color = MyraColors.text3)
       Spacer(Modifier.height(4.dp))
       Field("Name", form.name, "fix:name", Modifier.focusRequester(first)) { edit(form.copy(name = it.take(300))) }
@@ -235,7 +235,7 @@ private fun Field(
   BackHandler(editing, ::done)
   if (editing) {
     Box(
-      Modifier.fillMaxWidth().height(44.dp).border(1.dp, MyraColors.currentIcon, MyraShapes.option).padding(horizontal = 12.dp),
+      Modifier.fillMaxWidth().height(44.dp).border(1.dp, MyraColors.text, MyraShapes.option).padding(horizontal = 12.dp),
       contentAlignment = Alignment.CenterStart,
     ) {
       BasicTextField(

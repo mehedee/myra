@@ -244,8 +244,8 @@ private fun FranchisesPage(
           contentPadding = PaddingValues(start = Layout.contentStart, end = Layout.safeX, top = 12.dp, bottom = 12.dp),
           horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-          group("UNIVERSES", universes, shell, memory)
-          group("FILM SERIES", series, shell, memory)
+          group("Universes", universes, shell, memory)
+          group("Film series", series, shell, memory)
         }
       }
     }
@@ -261,7 +261,7 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.group(
 ) {
   if (cards.isEmpty()) return
   item(key = "group:$title", span = { GridItemSpan(maxLineSpan) }) {
-    Text("$title · ${cards.size}", Modifier.padding(top = 10.dp), style = MyraType.section, color = MyraColors.section)
+    Text("$title · ${cards.size}", Modifier.padding(top = 10.dp), style = MyraType.section, color = MyraColors.text2)
   }
   items(cards.size, key = { cards[it].id }) { index ->
     val card = cards[index]

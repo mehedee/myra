@@ -195,13 +195,13 @@ internal fun BrowseContent(
         // The grid starts 8 dp lower than before: the focused poster grows 6% upward and needs the room.
         Pivot(20.dp) {
           LazyVerticalGrid(GridCells.Fixed(6), Modifier.fillMaxSize(), state = grid,
-            contentPadding = PaddingValues(start = 112.dp, end = 48.dp, top = 20.dp, bottom = 12.dp),
+            contentPadding = PaddingValues(start = Layout.contentStart, end = 48.dp, top = 20.dp, bottom = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             items(cards.itemCount, key = cards.itemKey { it.id }) { index ->
               val card = cards[index]
               if (card == null) SkeletonCard() else PosterCard(card, { shell.open(card, title) },
                 Modifier.leftOpensRail(index % 6 == 0).remembersFocus(memory, card.id).testTag("grid:${card.id}"),
-                { shell.showCardMenu(card) }, { shell.playCard(card) })
+                { shell.showCardMenu(card) }, { shell.playCard(card) }, grid = true)
             }
             if (cards.loadState.append is LoadState.Error) item(span = { GridItemSpan(maxLineSpan) }) {
               PillButton("Retry", cards::retry)

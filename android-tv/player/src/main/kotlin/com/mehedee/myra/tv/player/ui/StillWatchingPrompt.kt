@@ -42,9 +42,9 @@ internal fun StillWatchingPrompt(
   nowMs: Long = System.currentTimeMillis(),
   modifier: Modifier = Modifier,
 ) {
-  Box(modifier.fillMaxSize().background(Color(0xC705080E))) {
+  Box(modifier.fillMaxSize().background(Color(0xC70A0B0C))) {
     Text(
-      com.mehedee.myra.tv.player.PlayerTime.clock(nowMs), Modifier.align(Alignment.TopEnd).padding(top = 31.dp, end = 51.dp),
+      com.mehedee.myra.tv.player.PlayerTime.clock(nowMs, hours24 = hours24()), Modifier.align(Alignment.TopEnd).padding(top = 31.dp, end = 51.dp),
       color = Tokens.text, fontSize = 15.sp,
     )
     Column(
@@ -57,7 +57,7 @@ internal fun StillWatchingPrompt(
       Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
           Modifier.size(112.dp, 63.dp).background(
-            Brush.linearGradient(listOf(Color(0xFF235365), Color(0xFF101D2E))), RoundedCornerShape(6.5.dp),
+            Tokens.card, RoundedCornerShape(6.5.dp),
           ),
         )
         Column {

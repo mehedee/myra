@@ -53,17 +53,17 @@ fun SetupScreen(states: Flow<SetupUiState>, onBack: () -> Unit) {
       Text("Myra", Modifier.padding(start = 7.dp), style = MyraType.wordmark)
     }
     Text("Open this address\non your phone", Modifier.padding(start = 64.dp, top = 113.dp),
-      style = MyraType.display.copy(fontSize = 36.sp, lineHeight = 39.sp))
+      style = MyraType.display.copy(fontSize = 34.sp, lineHeight = 38.sp))
     Text("Use the same Wi-Fi as your TV. Scan the QR code\nor enter this address in your browser.",
-      Modifier.padding(start = 66.dp, top = 219.dp), style = MyraType.body, color = MyraColors.body)
+      Modifier.padding(start = 66.dp, top = 219.dp), style = MyraType.body, color = MyraColors.text)
     Text(state.url, Modifier.padding(start = 66.dp, top = 281.dp).width(510.dp),
-      style = MyraType.wordmark.copy(fontSize = 22.sp, letterSpacing = 0.sp, fontWeight = FontWeight.Medium),
-      color = MyraColors.selectedText, maxLines = 2)
+      style = MyraType.wordmark.copy(fontWeight = FontWeight.Medium),
+      color = MyraColors.text, maxLines = 2)
     if (state.code.matches(Regex("[0-9]{6}"))) {
-      Text("ENTER THIS CODE ON YOUR PHONE", Modifier.padding(start = 66.dp, top = 341.dp),
-        style = MyraType.section, color = MyraColors.section)
+      Text("Enter this code on your phone", Modifier.padding(start = 66.dp, top = 341.dp),
+        style = MyraType.section, color = MyraColors.text2)
       Text(state.code.chunked(3).joinToString(" "), Modifier.padding(start = 64.dp, top = 366.dp),
-        style = MyraType.compact.copy(letterSpacing = 7.sp, fontFeatureSettings = "tnum", fontWeight = FontWeight.SemiBold))
+        style = MyraType.wordmark.copy(fontSize = 40.sp, lineHeight = 44.sp, letterSpacing = 7.sp, fontFeatureSettings = "tnum"))
     }
     Column(Modifier.padding(start = 605.dp, top = 133.dp).size(259.dp)
       .background(if (help || state.url.isBlank()) MyraColors.menu else Color.White, MyraShapes.panel)
@@ -72,7 +72,7 @@ fun SetupScreen(states: Flow<SetupUiState>, onBack: () -> Unit) {
         Text("Setup help", style = MyraType.title)
         Spacer(Modifier.height(16.dp))
         Text("1. Connect your phone to the TV’s Wi-Fi.\n2. Open the address on your phone.\n3. Enter the code and add your sources.",
-          style = MyraType.body, color = MyraColors.body)
+          style = MyraType.body, color = MyraColors.text)
       } else if (state.url.isNotBlank()) PairingQr(state.qrUrl)
       else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Icon(MyraIcons.mark, "Myra", Modifier.size(80.dp), tint = Color.Unspecified)

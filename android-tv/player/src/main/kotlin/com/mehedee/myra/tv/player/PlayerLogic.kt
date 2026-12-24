@@ -28,16 +28,16 @@ object PlayerTime {
     durationMs: Long,
     speed: Float = 1f,
     zone: TimeZone = TimeZone.getDefault(),
+    hours24: Boolean = true,
   ): String {
     if (durationMs <= 0 || speed <= 0f) return ""
     val left = ((durationMs - positionMs).coerceAtLeast(0) / speed).toLong()
-    val format = SimpleDateFormat("HH:mm", Locale.ROOT).apply { timeZone = zone }
-    return "Ends at ${format.format(Date(nowMs + left))}"
+    return "Ends at ${clock(nowMs + left, zone, hours24)}"
   }
 
-  /** "20:40": the wall clock time at [ms]. */
-  fun clock(ms: Long, zone: TimeZone = TimeZone.getDefault()): String =
-    SimpleDateFormat("HH:mm", Locale.ROOT).apply { timeZone = zone }.format(Date(ms))
+  /** "20:40", or "8:40 PM" where the TV is not set to 24 hours: the wall clock time at [ms]. */
+  fun clock(ms: Long, zone: TimeZone = TimeZone.getDefault(), hours24: Boolean = true): String =
+    SimpleDateFormat(if (hours24) "HH:mm" else "h:mm a", Locale.ENGLISH).apply { timeZone = zone }.format(Date(ms))
 
   /** "+4:28" or "−1:05": how far a seek from [fromMs] to [toMs] jumps. */
   fun jump(fromMs: Long, toMs: Long): String {

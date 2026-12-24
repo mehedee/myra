@@ -18,6 +18,7 @@ import com.mehedee.myra.tv.ui.model.TitleInsight
 import com.mehedee.myra.tv.ui.theme.MyraColors
 import com.mehedee.myra.tv.ui.theme.MyraShapes
 import com.mehedee.myra.tv.ui.theme.MyraType
+import com.mehedee.myra.tv.ui.theme.Quiet
 
 val Thumb.label: String get() = when (this) {
   Thumb.DOWN -> "Thumbs down"
@@ -40,12 +41,12 @@ fun ThumbButtons(selected: Thumb?, onPick: (Thumb?) -> Unit, modifier: (Thumb) -
       FocusSurface(
         onClick = { onPick(thumb.takeUnless { on }) },
         description = if (on) "${thumb.label}, selected" else thumb.label,
-        shape = MyraShapes.pill,
+        shape = MyraShapes.card,
         modifier = modifier(thumb).size(38.dp).testTag("thumb:${thumb.value}"),
         containerColor = if (on) MyraColors.accent else MyraColors.surfaceRaised,
         focusedContainerColor = MyraColors.focusFill,
-        contentColor = MyraColors.action,
-        focusedContentColor = if (on) MyraColors.accent else MyraColors.ink,
+        contentColor = if (on) MyraColors.ink else MyraColors.text,
+        focusedContentColor = MyraColors.ink,
       ) { Icon(thumb.icon, null, Modifier.align(Alignment.Center).size(17.dp)) }
     }
   }
@@ -56,22 +57,22 @@ fun ThumbButtons(selected: Thumb?, onPick: (Thumb?) -> Unit, modifier: (Thumb) -
 fun FactsLine(insight: TitleInsight, match: Int? = insight.match, modifier: Modifier = Modifier) {
   Row(modifier.testTag("facts"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
     match?.let {
-      Text("$it% match", style = MyraType.label, color = MyraColors.success, fontWeight = FontWeight.Bold, maxLines = 1)
+      Text("$it% match", style = MyraType.label, fontWeight = FontWeight.Bold, maxLines = 1)
     }
     insight.tmdbRating?.let {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.5.dp)) {
         Icon(MyraIcons.star, "TMDB rating", Modifier.size(13.dp), tint = MyraColors.gold)
-        Text(it, style = MyraType.label, color = MyraColors.metadata)
+        Text(it, style = MyraType.label)
       }
     }
     insight.certification?.let {
       Text(
-        it, Modifier.border(1.dp, Color(0x80FFFFFF), MyraShapes.badge).padding(horizontal = 5.dp),
+        it, Modifier.border(1.dp, Color.White.copy(alpha = .5f), MyraShapes.badge).padding(horizontal = 5.dp),
         style = MyraType.caption, fontWeight = FontWeight.Bold, maxLines = 1,
       )
     }
     val rest = listOfNotNull(insight.year?.toString(), insight.runtime, insight.genres.take(3).joinToString(", ").ifEmpty { null })
-    Text(rest.joinToString("  \u00b7  "), style = MyraType.label, color = MyraColors.metadata, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(rest.joinToString(" · "), style = MyraType.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
   }
 }
 
@@ -79,24 +80,19 @@ fun FactsLine(insight: TitleInsight, match: Int? = insight.match, modifier: Modi
 @Composable
 fun InsightBlock(
   insight: TitleInsight, fallback: String, width: Dp, match: Int? = null, reason: String? = null, plotLines: Int = 3,
-  /** Leads the facts line, as the hero's "NOW" does. */
-  label: String? = null,
 ) {
   insight.tagline?.let {
-    Text(it, style = MyraType.label, color = MyraColors.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(it, style = MyraType.label, color = Quiet.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
     Spacer(Modifier.height(5.dp))
   }
-  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-    label?.let { Text(it, style = MyraType.section, color = MyraColors.section) }
-    FactsLine(insight, match ?: insight.match)
-  }
+  FactsLine(insight, match ?: insight.match)
   Spacer(Modifier.height(8.dp))
   Text(
-    insight.overview.ifEmpty { fallback }, Modifier.widthIn(max = width), style = MyraType.body, color = MyraColors.body,
+    insight.overview.ifEmpty { fallback }, Modifier.widthIn(max = width), style = MyraType.body,
     maxLines = plotLines, overflow = TextOverflow.Ellipsis,
   )
   (reason ?: insight.reason)?.let {
     Spacer(Modifier.height(6.dp))
-    Text(it, style = MyraType.caption, color = MyraColors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(it, style = MyraType.caption, color = Quiet.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
   }
 }

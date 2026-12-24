@@ -68,8 +68,8 @@ internal fun SheetSurface(modifier: Modifier = Modifier, content: @Composable Co
 @Composable
 internal fun SectionLabel(text: String) {
   Text(
-    text, Modifier.padding(start = 10.dp, bottom = 6.dp), color = Tokens.section, fontSize = 12.sp,
-    letterSpacing = 2.sp, fontWeight = FontWeight.Bold,
+    text, Modifier.padding(start = 10.dp, bottom = 6.dp), color = Tokens.section, fontSize = 13.sp,
+    fontWeight = FontWeight.SemiBold,
   )
 }
 
@@ -175,7 +175,7 @@ internal fun TrackSheet(
       Column(
         Modifier.weight(1f).verticalScroll(rememberScrollState()).switchColumn(Key.DirectionRight, subtitleStart),
       ) {
-        SectionLabel("AUDIO")
+        SectionLabel("Audio")
         // While nothing is listed (buffering, or no playable audio) the placeholder takes the focus,
         // so the column can still be entered and left with the D-pad.
         if (tracks.audio.isEmpty()) {
@@ -218,7 +218,7 @@ internal fun TrackSheet(
       Column(
         Modifier.weight(1f).verticalScroll(rememberScrollState()).switchColumn(Key.DirectionLeft, audioStart),
       ) {
-        SectionLabel("SUBTITLES")
+        SectionLabel("Subtitles")
         SheetOption(
           "Off", null, tracks.subtitlesOff, onSubtitlesOff,
           Modifier.testTag("sub:off").then(if (selectedSubtitle < 0) Modifier.focusRequester(subtitleStart) else Modifier),
@@ -255,7 +255,7 @@ internal fun SpeedSheet(speed: Float, onChoose: (Float) -> Unit, modifier: Modif
   val focus = remember { FocusRequester() }
   FocusOnOpen(focus)
   SheetSurface(modifier.width(240.dp)) {
-    SectionLabel("SPEED")
+    SectionLabel("Speed")
     PlayerSpeeds.forEach { value ->
       SheetOption(
         speedLabel(value), null, value == speed, { onChoose(value) },
@@ -278,12 +278,12 @@ internal fun SleepTimerState.option(): SleepOption? = when (this) {
 }
 
 /** "Stops at 20:48" for [option]; null for Off. */
-internal fun stopsAt(option: SleepOption, nowMs: Long, positionMs: Long, durationMs: Long, speed: Float): String? {
+internal fun stopsAt(option: SleepOption, nowMs: Long, positionMs: Long, durationMs: Long, speed: Float, hours24: Boolean = true): String? {
   val ms = option.minutes?.let { nowMs + it * 60_000L } ?: run {
     if (durationMs <= 0 || speed <= 0f) return null
     nowMs + ((durationMs - positionMs).coerceAtLeast(0) / speed).toLong()
   }
-  return "Stops at ${PlayerTime.clock(ms)}"
+  return "Stops at ${PlayerTime.clock(ms, hours24 = hours24)}"
 }
 
 /**
@@ -302,13 +302,14 @@ internal fun SleepSheet(
   onChoose: (SleepOption?) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val hours24 = hours24()
   val current = state.option()
   val wanted = current ?: last ?: SleepOption.MINUTES_30
   val start = if (wanted in SleepChoices) wanted else SleepOption.MINUTES_30
   val focus = remember { FocusRequester() }
   FocusOnOpen(focus)
   SheetSurface(modifier.width(330.dp)) {
-    SectionLabel("SLEEP TIMER")
+    SectionLabel("Sleep timer")
     SleepChoices.forEach { option ->
       val name = when (option) {
         null -> "Off"
@@ -316,7 +317,7 @@ internal fun SleepSheet(
         else -> option.label
       }
       SheetOption(
-        name, option?.let { stopsAt(it, nowMs, positionMs, durationMs, speed) }, option == current,
+        name, option?.let { stopsAt(it, nowMs, positionMs, durationMs, speed, hours24) }, option == current,
         { onChoose(option) },
         Modifier.testTag("sleep:${option?.name ?: "OFF"}").then(if (option == start) Modifier.focusRequester(focus) else Modifier),
       )
@@ -360,7 +361,7 @@ internal fun MoreSheet(
   SheetSurface(modifier.width(600.dp)) {
     Row(Modifier.fillMaxWidth().heightIn(max = 330.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
       Column(Modifier.weight(.82f).switchColumn(Key.DirectionRight, skipStart)) {
-        SectionLabel("PICTURE")
+        SectionLabel("Picture")
         PictureMode.entries.forEach { mode ->
           SheetOption(
             mode.label, mode.detail, mode == picture, { onPicture(mode) },
@@ -369,7 +370,7 @@ internal fun MoreSheet(
         }
       }
       Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).switchColumn(Key.DirectionLeft, pictureStart)) {
-        SectionLabel("SKIP")
+        SectionLabel("Skip")
         SheetOption(
           "Intro starts here", start?.let { "Now at ${PlayerTime.duration(it)}" } ?: "Not set", false,
           {
@@ -469,7 +470,7 @@ internal fun SyncStyleSheet(
   val first = remember { FocusRequester() }
   FocusOnOpen(first)
   SheetSurface(modifier.width(360.dp)) {
-    SectionLabel("SYNC AND STYLE")
+    SectionLabel("Sync and style")
     ValueRow(
       "Delay", String.format(Locale.ROOT, "%+.1f s", delayMs / 1000f), { onDelay(delayMs + it * 100) },
       Modifier.focusRequester(first), onClick = { onDelay(0) },

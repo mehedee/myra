@@ -955,7 +955,7 @@ class RepositoryLibrary(
   private fun outline(titleId: String): Flow<Pair<SeriesOutline, Art>?> =
     data.observeTitle(titleId).map { stored ->
       stored?.title?.takeIf { it.kind == Kind.SERIES }?.let {
-        SeriesOutline(it, today()) to art(it.id, it.metadata?.backdropUrl ?: it.posterUrl)
+        SeriesOutline(it, today()) to artOf(it.name, it.metadata?.backdropUrl ?: it.posterUrl)
       }
     }
 

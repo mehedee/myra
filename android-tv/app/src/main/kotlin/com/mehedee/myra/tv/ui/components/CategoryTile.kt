@@ -15,7 +15,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -27,6 +26,7 @@ import com.mehedee.myra.tv.ui.model.CategoryCard
 import com.mehedee.myra.tv.ui.theme.MyraColors
 import com.mehedee.myra.tv.ui.theme.MyraShapes
 import com.mehedee.myra.tv.ui.theme.MyraType
+import com.mehedee.myra.tv.ui.theme.PlaneColour
 
 private val artSize = DpSize(78.dp, 106.dp)
 
@@ -42,36 +42,34 @@ private val slanted = GenericShape { size, _ ->
 fun titles(count: Int) = if (count == 1) "1 title" else "%,d titles".format(count)
 
 /** A category keeps one colour whatever picture leads it, so that tiles stay recognisable. The Mac's hues. */
-private fun plane(id: String): Color {
-  val hue = when (HomeCategoryKind.fromId(id)) {
-    HomeCategoryKind.ENGLISH_MOVIES -> .54f
-    HomeCategoryKind.HINDI_MOVIES -> .95f
-    HomeCategoryKind.ANIME -> .99f
-    HomeCategoryKind.OTHER_LANGUAGES -> .49f
-    HomeCategoryKind.TV_SERIES, null -> .58f
-    HomeCategoryKind.KOREAN_SERIES -> .75f
-    HomeCategoryKind.DOCUMENTARIES -> .36f
-    HomeCategoryKind.KIDS_AND_FAMILY -> .10f
+private fun plane(card: CategoryCard): Color {
+  val hue = when (HomeCategoryKind.fromId(card.id)) {
+    HomeCategoryKind.ENGLISH_MOVIES -> .54
+    HomeCategoryKind.HINDI_MOVIES -> .95
+    HomeCategoryKind.ANIME -> .99
+    HomeCategoryKind.OTHER_LANGUAGES -> .49
+    HomeCategoryKind.TV_SERIES, null -> .58
+    HomeCategoryKind.KOREAN_SERIES -> .75
+    HomeCategoryKind.DOCUMENTARIES -> .36
+    HomeCategoryKind.KIDS_AND_FAMILY -> .10
   }
-  return Color.hsv(hue * 360, .58f, .42f)
+  return Color(PlaneColour.of(hue, .58))
 }
 
 /** A Browse tile: the category's name and size on its colour, beside its leading poster. */
 @Composable
 fun CategoryTile(card: CategoryCard, onClick: () -> Unit, modifier: Modifier = Modifier) {
   FocusSurface(onClick, "${card.name}, ${titles(card.count)}", MyraShapes.card, modifier.size(TileSize)) {
-    Box(Modifier.fillMaxSize().background(plane(card.id)))
+    Box(Modifier.fillMaxSize().background(plane(card)))
     CardArt(card.art, artSize, Modifier.align(Alignment.CenterEnd).size(artSize).clip(slanted))
     Column(Modifier.padding(12.dp).width(106.dp).fillMaxHeight()) {
       Text(
-        card.name, style = MyraType.title.copy(
-          // A long word must fit on one line: "Documentaries".
-          fontSize = if (card.name.split(" ").any { it.length > 11 }) 15.sp else 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold,
-        ),
+        // A long word must fit on one line: "Documentaries".
+        card.name, style = if (card.name.split(" ").any { it.length > 10 }) MyraType.cover.copy(fontSize = 12.5.sp, lineHeight = 16.sp) else MyraType.cover,
         color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis,
       )
       Spacer(Modifier.weight(1f))
-      Text(titles(card.count), style = MyraType.caption, color = Color.White.copy(alpha = .88f), maxLines = 1)
+      Text(titles(card.count), style = MyraType.caption, color = Color.White.copy(alpha = PlaneColour.QUIET), maxLines = 1)
     }
   }
 }
@@ -84,7 +82,7 @@ fun FiltersTile(total: Int?, onClick: () -> Unit, modifier: Modifier = Modifier)
     Column(Modifier.padding(12.dp).fillMaxSize()) {
       Icon(MyraIcons.filters, null, Modifier.size(22.dp))
       Spacer(Modifier.weight(1f))
-      Text("Filters", style = MyraType.title.copy(fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold), color = Color.White)
+      Text("Filters", style = MyraType.cover, color = Color.White)
       Text(all, Modifier.padding(top = 2.dp), style = MyraType.caption, color = MyraColors.text2, maxLines = 1)
     }
   }

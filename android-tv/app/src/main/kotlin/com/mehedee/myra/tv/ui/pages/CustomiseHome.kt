@@ -76,11 +76,11 @@ internal fun CustomiseHomeScreen() {
           }
         }
       }
-      item { Text("TONIGHT", style = MyraType.section, color = MyraColors.section) }
+      item { Text("Tonight", style = MyraType.section, color = MyraColors.text2) }
       items(choices.sections, key = { "section:${it.id}" }) {
         row("section:${it.id}", it.title, state(it)) { actions(it) }()
       }
-      item { Text("ROWS", Modifier.padding(top = 8.dp), style = MyraType.section, color = MyraColors.section) }
+      item { Text("Rows", Modifier.padding(top = 8.dp), style = MyraType.section, color = MyraColors.text2) }
       if (choices.categories.isEmpty()) {
         item { Text("Rows appear here once your library has titles.", style = MyraType.label, color = MyraColors.text2) }
       }

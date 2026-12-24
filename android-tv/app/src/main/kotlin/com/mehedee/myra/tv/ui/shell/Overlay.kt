@@ -47,7 +47,7 @@ import com.mehedee.myra.tv.ui.theme.MyraShapes
 import com.mehedee.myra.tv.ui.theme.MyraType
 
 private val veil = Brush.horizontalGradient(
-  .49f to Color(0x08080C12), .6f to Color(0xC9080C12), 1f to Color(0xDC080C12),
+  .49f to Color(0x08121314), .6f to Color(0xC9121314), 1f to Color(0xDC121314),
 )
 
 /** Each layer owns its focus group. Closing Versions restores the parent option. */
@@ -65,11 +65,9 @@ fun SidePanel(menu: MenuSpec, onDismiss: () -> Unit) = key(menu) {
   Box(Modifier.fillMaxSize()) {
     // Only a card's menu, and what opens from it, covers a row of posters.
     if (generateSequence(menu) { it.parent }.last().section != null) {
-      // Conceal the trailing posters without moving the underlying list or its focus anchor.
-      Box(Modifier.padding(start = 510.dp, top = 275.dp).fillMaxSize().background(MyraColors.bg))
       Box(Modifier.fillMaxSize().background(veil))
     } else {
-      Box(Modifier.fillMaxSize().background(Color(0x99000000)))
+      Box(Modifier.fillMaxSize().background(MyraColors.veil))
     }
     Column(
       Modifier
@@ -91,12 +89,12 @@ fun SidePanel(menu: MenuSpec, onDismiss: () -> Unit) = key(menu) {
         .focusGroup(),
     ) {
       menu.section?.let {
-        Text(it, style = MyraType.section, color = MyraColors.section)
+        Text(it, style = MyraType.section, color = MyraColors.text2)
         Spacer(Modifier.height(7.dp))
       }
-      Text(menu.title, style = MyraType.headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      Text(menu.title, style = MyraType.compact, maxLines = 2, overflow = TextOverflow.Ellipsis)
       menu.subtitle?.let {
-        Text(it, Modifier.padding(top = 8.dp), style = MyraType.detail, color = MyraColors.text3, maxLines = 3)
+        Text(it, Modifier.padding(top = 8.dp), style = MyraType.detail, color = MyraColors.text2, maxLines = 3)
       }
       Spacer(Modifier.height(18.dp))
       if (menu.body != null) menu.body.invoke(this, first)

@@ -48,8 +48,8 @@ import com.mehedee.myra.tv.player.VersionOption
 import kotlinx.coroutines.delay
 
 private val panelShape = RoundedCornerShape(16.dp)
-private val section = Color(0xFF92CBFF)
-private val muted = Color(0xFFBEC8D6)
+private val section = Tokens.section
+private val muted = Color(0xFFACADB0)
 
 private fun HealthLevel.color(): Color = when (this) {
   HealthLevel.GOOD -> Color(0xFF30D158)
@@ -89,7 +89,7 @@ internal fun InfoPanel(
   val problem = state.level == HealthLevel.WARNING || state.level == HealthLevel.BAD
   Column(
     modifier.width(410.dp)
-      .background(Color(0xF7121822), panelShape)
+      .background(Tokens.sheet, panelShape)
       .border(1.dp, Tokens.line, panelShape)
       .padding(horizontal = 21.dp, vertical = 19.dp)
       .focusProperties { exit = { FocusRequester.Cancel } }
@@ -98,7 +98,7 @@ internal fun InfoPanel(
       .focusGroup()
       .testTag("info"),
   ) {
-    Text("PLAYBACK", color = section, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
+    Text("Playback", color = section, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold)
     Row(Modifier.padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
       Box(Modifier.size(10.dp).background(state.level.color(), RoundedCornerShape(99.dp)))
       Text(state.verdict, color = Tokens.text, fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
@@ -173,7 +173,7 @@ internal fun VersionPicker(
 ) {
   val current = versions.indexOfFirst { it.url == currentUrl }.coerceAtLeast(0)
   SheetSurface(modifier.width(410.dp).heightIn(max = 360.dp).testTag("versions")) {
-    SectionLabel("VERSION")
+    SectionLabel("Version")
     versions.forEachIndexed { index, version ->
       SheetOption(
         version.label, null, version.url == currentUrl, { onPick(version) },

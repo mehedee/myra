@@ -95,9 +95,9 @@ class RemoteFixesTest : TvTest() {
 
   private fun dismissTheHero() {
     launch(NoSecondPick())
-    press(Key.DirectionRight, 5)
-    assertFocused("hero:dismiss")
+    press(Key.DirectionRight, 2)
     press(Key.DirectionCenter)
+    choose("Not tonight")
     rule.onNodeWithTag("hero:play").assertDoesNotExist()
   }
 
@@ -145,7 +145,7 @@ class RemoteFixesTest : TvTest() {
   }
 
   @Test
-  fun notTonightTurnsASuggestionDownAndReturnsToPlay() {
+  fun notTonightTurnsASuggestionDownAndKeepsTheFocus() {
     val sample = SampleLibrary()
     val deferred = ArrayList<String>()
     val source = object : LibraryUiSource by sample {
@@ -157,9 +157,8 @@ class RemoteFixesTest : TvTest() {
       }
     }
     launch(source)
-    press(Key.DirectionRight, 5)
-    assertFocused("hero:dismiss")
-    press(Key.DirectionCenter)
+    longPressOk()
+    choose("Not tonight")
     assertEquals(1, deferred.size)
     assertFocused("hero:play")
   }

@@ -14,7 +14,7 @@ class ScreenshotTest : TvTest() {
   fun homeHero() {
     launch()
     assertFocused("hero:play")
-    shot("home_hero")
+    shot("home")
   }
 
   @Test
@@ -60,7 +60,7 @@ class ScreenshotTest : TvTest() {
   @Test
   fun seriesPage() {
     launch()
-    press(Key.DirectionRight, 5)
+    press(Key.DirectionRight)
     press(Key.DirectionCenter)
     shot("series_page")
   }

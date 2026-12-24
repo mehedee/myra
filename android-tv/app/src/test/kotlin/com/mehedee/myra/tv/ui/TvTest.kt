@@ -10,6 +10,8 @@ import com.mehedee.myra.tv.ui.components.LocalFixedTime
 import java.time.LocalTime
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -81,6 +83,15 @@ abstract class TvTest {
       keyUp(Key.DirectionCenter)
     }
     settle()
+  }
+
+  /** In an open menu, moves to the entry [label] and presses OK. */
+  protected fun choose(label: String) {
+    var steps = 0
+    fun reached() = rule.onAllNodes(isFocused() and hasText(label)).fetchSemanticsNodes().isNotEmpty()
+    while (!reached() && steps++ < 20) press(Key.DirectionDown)
+    check(reached()) { "No menu entry $label" }
+    press(Key.DirectionCenter)
   }
 
   protected fun assertFocused(tag: String) = rule.onNodeWithTag(tag).assertIsFocused()

@@ -52,7 +52,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
-import com.mehedee.myra.tv.ui.components.HeroBackdrop
+import com.mehedee.myra.tv.core.recommend.Thumb
+import com.mehedee.myra.tv.ui.components.EndsAt
+import com.mehedee.myra.tv.ui.components.HeroHeight
+import com.mehedee.myra.tv.ui.components.HeroPlane
+import com.mehedee.myra.tv.ui.components.OnPlane
+import com.mehedee.myra.tv.ui.components.PlaneTitle
+import com.mehedee.myra.tv.ui.components.onPlane
+import com.mehedee.myra.tv.ui.components.rememberPlane
+import com.mehedee.myra.tv.ui.model.TitleCard
+import com.mehedee.myra.tv.ui.model.TitleInsight
+import com.mehedee.myra.tv.ui.theme.PlaneColour
+import com.mehedee.myra.tv.ui.theme.Quiet
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.graphics.Color
 import com.mehedee.myra.tv.ui.components.ErrorState
 import com.mehedee.myra.tv.ui.components.MetadataLine
 import com.mehedee.myra.tv.ui.components.MyraIcons
@@ -80,7 +93,6 @@ import com.mehedee.myra.tv.ui.theme.MyraType
 import com.mehedee.myra.tv.ui.theme.Spacing
 import kotlinx.coroutines.launch
 import com.mehedee.myra.tv.ui.components.ThumbButtons
-import com.mehedee.myra.tv.ui.components.FactsLine
 
 @Composable
 fun TitleScreen(titleId: String, showSimilar: Boolean, from: String = "Home") {
@@ -131,142 +143,120 @@ private fun Content(detail: TitleDetail, showSimilar: Boolean, from: String) {
   }
   val nextRow = rememberFocusMemory("next:${following.firstOrNull()?.tmdbId}")
 
-  Box(Modifier.fillMaxSize()) {
-    HeroBackdrop(card.backdrop)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 34.dp)) {
-      Column(Modifier.padding(horizontal = 52.dp)) {
-        ReturnLabel(from)
-        Spacer(Modifier.height(29.dp))
-        Text(detail.genres.joinToString(" · ").uppercase(), style = MyraType.section, color = MyraColors.section)
-        Spacer(Modifier.height(7.dp))
-        Text(
-          card.title, Modifier.widthIn(max = 660.dp),
-          style = if (card.title.length > 26) MyraType.compact else MyraType.display,
-          maxLines = 2, overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(9.dp))
-        // What the facts line below says is not said here too.
-        MetadataLine(
-          listOfNotNull(
-            card.year?.toString().takeIf { insight?.year == null }, card.lengthLabel.takeIf { insight?.runtime == null },
-            card.language, card.rating.takeIf { insight?.certification == null },
-          ),
-          quality = card.quality, score = card.score.takeIf { insight?.tmdbRating == null },
-          badges = listOfNotNull(card.languages?.tag),
-        )
-        insight?.let {
-          Spacer(Modifier.height(8.dp))
-          it.tagline?.let { line ->
-            Text(line, style = MyraType.label, color = MyraColors.text2, maxLines = 1)
-            Spacer(Modifier.height(5.dp))
+  val plane = rememberPlane(card.backdrop)
+  val second = remember { FocusRequester() }
+  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Box(Modifier.fillMaxWidth().heightIn(min = HeroHeight)) {
+      HeroPlane(plane, Modifier.matchParentSize())
+      OnPlane(plane) {
+        Column(Modifier.padding(start = Layout.titleStart, top = 34.dp, bottom = 22.dp)) {
+          ReturnLabel(from)
+          Spacer(Modifier.height(16.dp))
+          PlaneTitle(card.title, TITLE_TEXT)
+          Spacer(Modifier.height(7.dp))
+          Facts(card, insight)
+          insight?.reason?.let { why ->
+            Text(why, Modifier.padding(top = 4.dp).widthIn(max = TITLE_TEXT), style = MyraType.detail, color = Quiet.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
           }
-          FactsLine(it.copy(genres = emptyList()))
-          it.reason?.let { why -> Text(why, Modifier.padding(top = 4.dp), style = MyraType.caption, color = MyraColors.text3) }
-          if (it.directors.isNotEmpty()) {
-            Text("Directed by ${it.directors.joinToString(", ")}", Modifier.padding(top = 4.dp), style = MyraType.label, color = MyraColors.text2)
+          if (link != null) {
+            Spacer(Modifier.height(10.dp))
+            FranchiseLinkRow(link, emptyList(), onOpen = { shell.openFranchise(link.franchiseId, card.id) }, play, memory)
           }
-        }
-        if (link != null) {
-          Spacer(Modifier.height(10.dp))
-          FranchiseLinkRow(link, links.drop(1), onOpen = { shell.openFranchise(link.franchiseId, card.id) }, play, memory)
-        }
-        Spacer(Modifier.height(14.dp))
-        Text(
-          detail.description ?: card.synopsis, Modifier.widthIn(max = 344.dp),
-          style = MyraType.body, color = MyraColors.body, maxLines = 6, overflow = TextOverflow.Ellipsis,
-        )
-        card.languages?.takeIf { it.audio.isNotEmpty() || it.subtitles.isNotEmpty() }?.let {
-          Spacer(Modifier.height(14.dp))
-          LanguageLine(it)
-        }
-        Spacer(Modifier.height(14.dp))
-        val cast = insight?.cast?.takeIf { it.isNotEmpty() } ?: detail.cast
-        if (cast.isNotEmpty()) {
-          Row {
-            Text("With   ", style = MyraType.label, color = MyraColors.text2)
-            Text(
-              cast.joinToString(", "), Modifier.widthIn(max = 700.dp), style = MyraType.action,
-              color = MyraColors.text2, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+          Spacer(Modifier.height(11.dp))
+          insight?.tagline?.let {
+            Text(it, Modifier.widthIn(max = TITLE_TEXT), style = MyraType.action, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(3.dp))
           }
-        }
-        Spacer(Modifier.height(14.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Rating(detail, memory)
-          Spacer(Modifier.width(14.dp))
-          ThumbButtons(insight?.thumb, { thumb -> scope.launch { shell.source.setThumb(card.id, thumb) } }) {
-            Modifier.remembersFocus(memory, "thumb:${it.value}")
+          Text(
+            detail.description ?: card.synopsis, Modifier.widthIn(max = TITLE_TEXT),
+            style = MyraType.body, color = Quiet.text2, maxLines = 4, overflow = TextOverflow.Ellipsis,
+          )
+          Spacer(Modifier.height(16.dp))
+          MainButtons(detail, memory, play)
+          (card.resume?.remainingMinutes ?: card.minutes)?.takeIf { it > 0 }?.let {
+            EndsAt(it, left = card.resume != null, Modifier.padding(top = 11.dp))
           }
         }
       }
+    }
+    Spacer(Modifier.height(10.dp))
+    MoreButtons(detail, insight, memory, second)
+    Column(Modifier.padding(start = Layout.titleStart, end = Layout.safeX, top = 10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+      card.languages?.takeIf { it.audio.isNotEmpty() || it.subtitles.isNotEmpty() }?.let { LanguageLine(it) }
+      insight?.directors?.takeIf { it.isNotEmpty() }?.let { Text("Directed by ${it.joinToString(", ")}", style = MyraType.label, color = MyraColors.text2, maxLines = 1) }
+      val cast = insight?.cast?.takeIf { it.isNotEmpty() } ?: detail.cast
+      if (cast.isNotEmpty()) {
+        Text("With ${cast.joinToString(", ")}", style = MyraType.label, color = MyraColors.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
+      links.drop(1).takeIf { it.isNotEmpty() }?.let { others ->
+        Text("Also in: ${others.joinToString(", ") { it.name }}", style = MyraType.label, color = MyraColors.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
+    }
+    if (link != null && following.isNotEmpty()) {
       Spacer(Modifier.height(18.dp))
-      Buttons(detail, memory, play)
-      if (link != null && following.isNotEmpty()) {
-        Spacer(Modifier.height(11.dp))
-        Text("Next in ${link.name}", Modifier.padding(start = 52.dp), style = MyraType.title, maxLines = 1)
-        Pivot(54.dp) {
-          LazyRow(
-            Modifier
-              .fillMaxWidth()
-              .testTag("franchise:next")
-              .focusProperties {
-                enter = { if (it == FocusDirection.Down) nextRow.entry else FocusRequester.Default }
-                exit = {
-                  when (it) {
-                    FocusDirection.Up -> play
-                    FocusDirection.Left, FocusDirection.Right -> FocusRequester.Cancel
-                    else -> FocusRequester.Default
-                  }
-                }
-              }
-              .focusGroup(),
-            contentPadding = PaddingValues(start = 54.dp, end = 54.dp, top = 12.dp, bottom = if (similar.isEmpty()) Layout.safeY else 0.dp),
-            horizontalArrangement = Arrangement.spacedBy(13.dp),
-          ) {
-            items(following, key = { it.tmdbId }) { entry ->
-              val key = "next:${entry.tmdbId}"
-              EntryTile(
-                entry, entry.position, next = false, size = EntryTileSmall,
-                onClick = { shell.openEntry(entry, link.name, scope) },
-                modifier = Modifier.remembersFocus(memory, key).remembersFocus(nextRow, key).testTag(key),
-                onLongClick = entry.card?.let { c -> { shell.showCardMenu(c) } },
-                onPlayKey = { if (!entry.greyed) shell.playEntry(entry) },
-              )
-            }
-          }
-        }
-      }
-      if (similar.isEmpty()) return@Column
-      Spacer(Modifier.height(11.dp))
-      Text("More like this", Modifier.padding(start = 52.dp), style = MyraType.title)
-      Pivot(54.dp) {
+      Text("Next in ${link.name}", Modifier.padding(start = Layout.titleStart), style = MyraType.title, maxLines = 1)
+      Pivot(Layout.titleStart) {
         LazyRow(
           Modifier
             .fillMaxWidth()
+            .testTag("franchise:next")
             .focusProperties {
-              enter = { if (it == FocusDirection.Down) row.entry else FocusRequester.Default }
+              enter = { if (it == FocusDirection.Down) nextRow.entry else FocusRequester.Default }
               exit = {
                 when (it) {
-                  FocusDirection.Up -> play
+                  FocusDirection.Up -> second
                   FocusDirection.Left, FocusDirection.Right -> FocusRequester.Cancel
                   else -> FocusRequester.Default
                 }
               }
             }
             .focusGroup(),
-          contentPadding = PaddingValues(start = 54.dp, end = 54.dp, top = 6.dp, bottom = Layout.safeY),
+          contentPadding = PaddingValues(start = Layout.titleStart, end = Layout.titleStart, top = 12.dp, bottom = if (similar.isEmpty()) Layout.safeY else 0.dp),
           horizontalArrangement = Arrangement.spacedBy(13.dp),
         ) {
-          items(similar, key = { it.id }) { other ->
-            val key = "more:${other.id}"
-            LandscapeTile(
-              other, similar = true,
-              onClick = { shell.open(other, "More like this") },
-              modifier = Modifier.remembersFocus(memory, key).remembersFocus(row, key),
-              onLongClick = { shell.showCardMenu(other) },
-              onPlayKey = { shell.playCard(other) },
+          items(following, key = { it.tmdbId }) { entry ->
+            val key = "next:${entry.tmdbId}"
+            EntryTile(
+              entry, entry.position, next = false, size = EntryTileSmall,
+              onClick = { shell.openEntry(entry, link.name, scope) },
+              modifier = Modifier.remembersFocus(memory, key).remembersFocus(nextRow, key).testTag(key),
+              onLongClick = entry.card?.let { c -> { shell.showCardMenu(c) } },
+              onPlayKey = { if (!entry.greyed) shell.playEntry(entry) },
             )
           }
+        }
+      }
+    }
+    if (similar.isEmpty()) return@Column
+    Spacer(Modifier.height(18.dp))
+    Text("More like this", Modifier.padding(start = Layout.titleStart), style = MyraType.title)
+    Pivot(Layout.titleStart) {
+      LazyRow(
+        Modifier
+          .fillMaxWidth()
+          .focusProperties {
+            enter = { if (it == FocusDirection.Down) row.entry else FocusRequester.Default }
+            exit = {
+              when (it) {
+                FocusDirection.Up -> second
+                FocusDirection.Left, FocusDirection.Right -> FocusRequester.Cancel
+                else -> FocusRequester.Default
+              }
+            }
+          }
+          .focusGroup(),
+        contentPadding = PaddingValues(start = Layout.titleStart, end = Layout.titleStart, top = 6.dp, bottom = Layout.safeY),
+        horizontalArrangement = Arrangement.spacedBy(13.dp),
+      ) {
+        items(similar, key = { it.id }) { other ->
+          val key = "more:${other.id}"
+          LandscapeTile(
+            other, similar = true,
+            onClick = { shell.open(other, "More like this") },
+            modifier = Modifier.remembersFocus(memory, key).remembersFocus(row, key),
+            onLongClick = { shell.showCardMenu(other) },
+            onPlayKey = { shell.playCard(other) },
+          )
         }
       }
     }
@@ -275,6 +265,28 @@ private fun Content(detail: TitleDetail, showSimilar: Boolean, from: String) {
 }
 
 private const val NEXT_IN_FRANCHISE = 8
+
+/** Text on the plane ends before the diagonal. The page starts further left than Home, which has the rail. */
+private val TITLE_TEXT = 372.dp
+
+/** Rating, year, length, genre, match and age rating: one line, which wraps where a title has them all. */
+@Composable
+private fun Facts(card: TitleCard, insight: TitleInsight?) {
+  val match = insight?.match ?: card.match
+  Column(Modifier.testTag("facts"), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    MetadataLine(
+      listOfNotNull(
+        (card.year ?: insight?.year)?.toString(), card.lengthLabel ?: insight?.runtime,
+        (insight?.genres?.take(2)?.joinToString(", ")?.ifEmpty { null } ?: card.genre),
+      ),
+      score = insight?.tmdbRating ?: card.score,
+    )
+    MetadataLine(
+      listOfNotNull(match?.let { "$it% match" }, card.language),
+      badges = listOfNotNull(insight?.certification ?: card.rating, card.quality, card.languages?.tag),
+    )
+  }
+}
 
 /**
  * "Part of Orbital Universe · #23", a link to the franchise page, and the other franchises of the title.
@@ -290,12 +302,12 @@ internal fun FranchiseLinkRow(
 ) {
   Row(Modifier.padding(start = 1.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
     FocusSurface(
-      onOpen, "Part of ${link.name}${link.position?.let { ", number $it" }.orEmpty()}", MyraShapes.pill,
+      onOpen, "Part of ${link.name}${link.position?.let { ", number $it" }.orEmpty()}", MyraShapes.card,
       Modifier.height(34.dp)
         .focusProperties { down = below }
         .remembersFocus(memory, "franchise:link").testTag("franchise:link"),
-      containerColor = MyraColors.surfaceRaised, focusedContainerColor = MyraColors.focusFill,
-      contentColor = MyraColors.action, focusedContentColor = MyraColors.ink,
+      containerColor = if (onPlane) Color.White.copy(alpha = PlaneColour.BUTTON) else MyraColors.surfaceRaised, focusedContainerColor = MyraColors.focusFill,
+      contentColor = Color.White, focusedContentColor = MyraColors.ink,
     ) {
       Row(
         Modifier.align(Alignment.Center).padding(horizontal = 14.dp),
@@ -306,7 +318,7 @@ internal fun FranchiseLinkRow(
       }
     }
     if (others.isNotEmpty()) {
-      Text("Also in: ${others.joinToString(", ") { it.name }}", style = MyraType.caption, color = MyraColors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      Text("Also in: ${others.joinToString(", ") { it.name }}", style = MyraType.caption, color = Quiet.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
   }
 }
@@ -321,12 +333,12 @@ internal fun LanguageLine(languages: LanguageInfo, modifier: Modifier = Modifier
   ) {
     if (languages.audio.isNotEmpty()) {
       Icon(MyraIcons.audio, "Audio", Modifier.size(15.dp), tint = MyraColors.text2)
-      Text(languages.audio.joinToString(" · "), style = MyraType.label, color = MyraColors.metadata, fontWeight = FontWeight.SemiBold, maxLines = 1)
+      Text(languages.audio.joinToString(" · "), style = MyraType.label, color = MyraColors.text, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
     if (languages.subtitles.isNotEmpty()) {
       Spacer(Modifier.width(3.dp))
       Icon(MyraIcons.subtitles, "Subtitles", Modifier.size(15.dp), tint = MyraColors.text2)
-      Text(languages.subtitles.joinToString(" · "), style = MyraType.label, color = MyraColors.metadata, fontWeight = FontWeight.SemiBold, maxLines = 1)
+      Text(languages.subtitles.joinToString(" · "), style = MyraType.label, color = MyraColors.text, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
     languages.plays?.let {
       Spacer(Modifier.width(3.dp))
@@ -364,10 +376,6 @@ internal fun Rating(
       modifier = Modifier.remembersFocus(memory, "rating").testTag("rating"),
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
-        if (!compact) {
-          Text("Your rating", style = MyraType.label, color = MyraColors.text2)
-          Spacer(Modifier.width(14.dp))
-        }
         Row(horizontalArrangement = Arrangement.spacedBy(3.5.dp)) {
           repeat(5) {
             Icon(if (it < stars) MyraIcons.star else MyraIcons.emptyStar, null, Modifier.size(15.dp), tint = MyraColors.gold)
@@ -416,28 +424,55 @@ internal fun qualityItem(shell: Shell, detail: TitleDetail, scope: CoroutineScop
   }
 }
 
+/** Play, and the two things a viewer does next: see the trailer, or keep the title for later. */
 @Composable
-private fun Buttons(detail: TitleDetail, memory: FocusMemory, play: FocusRequester) {
+private fun MainButtons(detail: TitleDetail, memory: FocusMemory, play: FocusRequester) {
   val shell = LocalShell.current
   val scope = rememberCoroutineScope()
   val card = detail.card
-  val resume = card.resume
   Row(
     Modifier
-      .padding(horizontal = Layout.safeX)
-      .horizontalScroll(rememberScrollState())
-      .padding(6.dp)
       // The remote lands on Play; a restore after a panel closes goes back to its own button.
       .focusProperties { enter = { if (it == FocusDirection.Enter) FocusRequester.Default else play } }
       .focusGroup(),
-    horizontalArrangement = Arrangement.spacedBy(10.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     PillButton(
-      if (resume != null) "Resume" else "Play",
-      onClick = { shell.play.onPlay(card.id, resume?.versionId ?: detail.versions.firstOrNull()?.id) },
-      icon = MyraIcons.play,
+      if (card.resume != null) "Resume" else "Play",
+      onClick = { shell.play.onPlay(card.id, card.resume?.versionId ?: detail.versions.firstOrNull()?.id) },
+      icon = MyraIcons.play, prominent = true,
       modifier = Modifier.focusRequester(play).remembersFocus(memory, "btn:play").testTag("btn:play"),
     )
+    if (detail.hasTrailer) {
+      PillButton("Trailer", { shell.play.onTrailer(card.id) }, Modifier.remembersFocus(memory, "btn:trailer").testTag("btn:trailer"))
+    }
+    PillButton(
+      if (card.watchlisted) "In Watchlist" else "Watchlist",
+      { scope.launch { shell.source.toggleWatchlist(card.id) } },
+      Modifier.remembersFocus(memory, "btn:watchlist").testTag("btn:watchlist"),
+      if (card.watchlisted) MyraIcons.bookmarkFilled else MyraIcons.plus,
+    )
+  }
+}
+
+/** The second row, under the plane: thumbs and stars, versions, and the rest. */
+@Composable
+private fun MoreButtons(detail: TitleDetail, insight: TitleInsight?, memory: FocusMemory, first: FocusRequester) {
+  val shell = LocalShell.current
+  val scope = rememberCoroutineScope()
+  val card = detail.card
+  Row(
+    Modifier
+      .horizontalScroll(rememberScrollState())
+      .padding(start = Layout.titleStart, end = Layout.safeX, top = 6.dp, bottom = 6.dp)
+      .focusProperties { enter = { if (it == FocusDirection.Enter) FocusRequester.Default else first } }
+      .focusGroup(),
+    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+  ) {
+    ThumbButtons(insight?.thumb, { thumb -> scope.launch { shell.source.setThumb(card.id, thumb) } }) {
+      Modifier.remembersFocus(memory, "thumb:${it.value}").then(if (it == Thumb.entries.first()) Modifier.focusRequester(first) else Modifier)
+    }
+    Rating(detail, memory, Modifier.padding(horizontal = 10.dp))
     if (detail.versions.size > 1) {
       PillButton("Versions · ${detail.versions.size}", {
         lateinit var menu: MenuSpec
@@ -448,27 +483,18 @@ private fun Buttons(detail: TitleDetail, memory: FocusMemory, play: FocusRequest
           }
         } + listOfNotNull(qualityItem(shell, detail, scope) { menu }))
         shell.showMenu(menu)
-      }, Modifier.remembersFocus(memory, "btn:versions"), MyraIcons.versions)
+      }, Modifier.remembersFocus(memory, "btn:versions").testTag("btn:versions"), MyraIcons.versions)
     }
-    if (detail.hasTrailer) {
-      PillButton("Trailer", { shell.play.onTrailer(card.id) }, Modifier.remembersFocus(memory, "btn:trailer"), MyraIcons.trailer)
-    }
-    PillButton(
-      if (card.watchlisted) "In Watchlist" else "Watchlist",
-      { scope.launch { shell.source.toggleWatchlist(card.id) } },
-      Modifier.remembersFocus(memory, "btn:watchlist"),
-      if (card.watchlisted) MyraIcons.bookmarkFilled else MyraIcons.plus,
-    )
     PillButton(
       if (card.watched) "Watched" else "Mark watched",
       { scope.launch { shell.source.setWatched(card.id, !card.watched) } },
-      Modifier.remembersFocus(memory, "btn:watched"),
+      Modifier.remembersFocus(memory, "btn:watched").testTag("btn:watched"),
       MyraIcons.check,
     )
     PillButton(
       "Play in VLC",
-      { shell.play.onPlayInVlc(card.id, resume?.versionId ?: detail.versions.firstOrNull()?.id) },
-      Modifier.remembersFocus(memory, "btn:vlc"),
+      { shell.play.onPlayInVlc(card.id, card.resume?.versionId ?: detail.versions.firstOrNull()?.id) },
+      Modifier.remembersFocus(memory, "btn:vlc").testTag("btn:vlc"),
       MyraIcons.external,
     )
     if (shell.source is MatchFixer) {

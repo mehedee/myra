@@ -10,7 +10,7 @@ cinematic screen where the next thing to watch is always one or two presses away
    returns to the element that was focused before.
 3. **Artwork leads, text supports.** Posters and backdrops carry the screen; text is short.
 4. **Fast beats fancy.** No live blur, no heavy shadows, no animation longer than 250 ms
-   except the backdrop crossfade. Respect the system "Remove animations" setting.
+   anywhere. Respect the system "Remove animations" setting.
 5. **Nothing surprising on the network.** Metadata lookups need a TMDB token the user gave;
    no AI or paid requests.
 
@@ -22,41 +22,55 @@ cinematic screen where the next thing to watch is always one or two presses away
 
 ## Tokens
 
-Colours (dark only):
+The TV follows the Mac app: flat colour from each title's own picture, one diagonal, and two typefaces.
+
+Colours (dark only, `ui/theme/Theme.kt`):
 
 | Token | Value | Use |
 | --- | --- | --- |
-| `bg` | `#0E0F11` | screen background |
-| `surface` | `#17181B` | cards, panels |
-| `surfaceRaised` | `#212226` | menus, dialogs, player panel |
-| `text` | `#F4F4F3` | primary text (Myra `text`, dark) |
-| `text2` | `#ACADB0` | secondary text (Myra `text2`, dark) |
-| `text3` | `#8B8C91` | tertiary text (Myra `text3`, dark) |
-| `line` | `#FFFFFF` at 8% | dividers |
-| `accent` | `#0A84FF` | progress, selected chips, focus ring tint |
-| `focusRing` | `#FFFFFF` at 90% | 2 dp ring on focused cards |
-| `scrim` | `bg` 0% → 70% → 100% | gradients over backdrops |
+| `bg` | `#121314` | screen background, ink on white |
+| `menu` | `#191A1C` | panels, the open rail |
+| `surface` / `surfaceRaised` | white at 6 % / 11 % | rows and keys / buttons and chips |
+| `text` / `text2` / `text3` | `#F4F4F3` / `#ACADB0` / `#8B8C91` | text on the background |
+| on a plane | white, and white at 86 % | text on a hero (`Quiet`) |
+| `line` / `track` | white at 8 % / 28 % | borders / the rest of a progress bar |
+| `accent` | `#8B7CFF` | what is selected, and progress. Never focus |
+| `focusRing` | `#FFFFFF` | 2.5 dp ring with a 2.5 dp gap |
 | `success` / `warning` / `danger` | `#30D158` / `#FFD60A` / `#FF453A` | status only |
 
-Type (Compose for TV `MaterialTheme.typography`, Inter or the system sans):
+**The plane.** A hero is one flat colour with the picture at its right, in 56 % of the width, cut on one
+diagonal of 78 dp over 318 dp. There is no gradient over the picture and no blur. The colour is the hue with
+the most weight in a 64 px copy of the picture, at a saturation of 0.42 to 0.72 and a brightness of 0.40 (0.32
+for yellow and green). Until it is known, and for a title without a picture, the hue comes from the title.
+`PlaneColour` makes a plane a little darker where white text on a button (white at 16 %) would fall below
+4.5:1; `PlaneColourTest` checks every hue. Without a backdrop the poster stands there, sharp and cropped.
+The generated cover of a title without a poster is the same colour with one lighter diagonal and its name.
+
+Type. **Mona Sans** (wide, bold) sets page titles, hero titles, generated covers and tiles, and nothing else.
+**Inter** sets the rest. Both hold Latin only; Android draws every other script. Sentence case everywhere: no
+letter-spaced capitals.
 
 | Style | Size / weight | Use |
 | --- | --- | --- |
-| Display | 40 sp / SemiBold | hero title |
-| Headline | 28 sp / SemiBold | page titles |
-| Title | 20 sp / Medium | row headers, dialog titles |
-| Body | 16 sp / Regular | synopsis (max 3 lines on Home, 6 on title page) |
-| Label | 14 sp / Medium | chips, metadata line, buttons |
-| Caption | 12 sp / Regular | episode numbers, sizes |
+| Display | 38 sp / Mona Sans | hero title. Steps down to 28 and 21 sp when a title does not fit two lines |
+| Headline | 28 sp / Mona Sans | page titles, the title of a focused card |
+| Cover | 15 sp / Mona Sans | generated covers and tiles |
+| Title | 17 sp / Bold | row titles |
+| Menu | 15 sp / Regular | menus, the plain line over a hero's title |
+| Body, Label, Action | 14 sp / Regular, Regular, SemiBold | synopsis, facts, buttons |
+| Caption, Detail | 13 sp / Regular | what stands under a card |
 
-Spacing: 4, 8, 12, 16, 24, 32, 48 dp. Corner radius: cards 10 dp, buttons and chips 999 dp
-(pill), panels 16 dp.
+Spacing: 4, 8, 12, 16, 24, 32, 48 dp. Content starts at 104 dp beside the rail and at 56 dp on the pages of one
+title; 16 dp between posters, 32 dp between rows. Corner radius: cards and buttons 10 dp, chips 999 dp, panels
+16 dp. Buttons are 38 dp high, and 42 dp on a plane.
 
-Motion:
-- Focus: scale 1.0 → 1.08 with a 2 dp white ring, 150 ms, `FastOutSlowIn`. No shadow.
-- Backdrop: changes 350 ms after focus settles on a card, crossfade 400 ms.
-- Page change: fade 200 ms. Rows never animate their own position on focus beyond the
-  standard `TvLazyRow` pivot (focused item kept at 48 dp from the left edge).
+Posters carry no badges but a small tick when watched. In a row only the focused poster shows its name; in a
+grid every poster has its name and year.
+
+Motion (nothing longer than 250 ms):
+- Focus: a white ring in 120 ms; posters rise by 6 %. No shadow.
+- Plane and picture change together 250 ms after focus settles on a card, in 200 ms.
+- Page change: fade 200 ms. Rows never animate their own position on focus beyond the pivot.
 
 ## Remote mapping
 
@@ -71,20 +85,19 @@ Motion:
 
 ## Navigation shell
 
-- Left rail, collapsed 72 dp (icons), expanded 240 dp (icons + labels) when it has focus.
+- Left rail, collapsed (icons, white at 62 %, the current one white), expanded 240 dp (icons + labels) when it has focus.
   Items: Search, Home, Movies, Series, Watchlist, Settings. Myra logo at top.
-- The rail floats over content with a `bg`-to-transparent gradient; content does not
-  reflow when it expands.
+- The collapsed rail has no ground of its own, so a hero's plane runs under it; rows end at its edge. The
+  open rail is a solid panel. Content does not reflow when it expands.
 
 ## Screens
 
 ### Home
-1. **Now hero** (top 60% of the screen): full-bleed backdrop with left and bottom scrims.
-   Title, metadata line (year · runtime or "S2 · E5" · rating · quality), 3-line synopsis,
-   progress bar when resuming, tagline, match %, certification and reason, buttons:
-   **Resume / Play** (focused on entry), **Trailer**, thumbs, **Not Tonight**, **More Info**,
-   **Watchlist**. The hero shows the best "next action": in-progress episode or film first,
-   then Tonight's pick. The pick holds until 5 am while it still qualifies (720p or better,
+1. **Hero** (318 dp): the title's plane and picture. A plain line ("Pick up where you left off", "A good one
+   for tonight"), the title, one facts line, one reason or the progress, then three buttons: **Resume /
+   Play** (focused on entry), **Details**, **More** (the card menu: Watchlist, thumbs, Trailer, Not
+   tonight), and "2h 04m, ends 10:22 PM". The hero shows the best "next action": in-progress episode or film
+   first, then Tonight's pick. The pick holds until 5 am while it still qualifies (720p or better,
    unwatched, not 3D only, not turned down; with a TMDB token also a backdrop and a rating of
    7.0 or more). Without a hero, focus starts on the first row and Back returns there.
 2. Rows, in Customise Home order: Continue Watching (16:9 tiles with progress and "32 min
@@ -96,8 +109,8 @@ Motion:
    "Recommended for You" (Top Picks, Because you watched, genre rows, Short on Time) follows
    Continue Watching unless the viewer set an order; a suggested genre row replaces the fixed one,
    and rows end with See All. A card that keeps focus for 600 ms shows its details.
-3. When focus moves into the rows, the hero shrinks to a 40% header and the backdrop
-   follows the focused card.
+3. When focus moves into the rows, the hero shrinks to 212 dp, and its plane, picture and
+   text follow the focused card.
 
 ### Movies and Series
 Header with a title count, Clear filters, Sort (the Discovery v2 keys and Reverse; kept per page) and a filter button, then
@@ -106,14 +119,15 @@ Library, Genre, Language, Year, Quality, Source (several values each), Runtime, 
 Unwatched only. Grid of posters, 6 per row.
 
 ### Title page
-Backdrop with scrim. Left column: title, metadata line, genres, synopsis, cast (names),
-your rating (stars), private note indicator. Buttons: Resume/Play, Versions (when more than
-one release), Trailer, Watchlist, Mark watched, Play in VLC. Below: More Like This row.
+A plane with the title, facts, reason, franchise link, tagline and synopsis, then Resume/Play, Trailer and
+Watchlist, and when it ends. Under it a second row: thumbs, stars, note, Versions (when more than one
+release), Mark watched, Play in VLC, Fix match; then languages, director and cast. Below: Next in the
+franchise and More Like This.
 
 ### Series page
-Fixed summary at top. Season tabs (S1, S2 ... with a small progress ring). Episode list:
-16:9 still or numbered tile, "E5 · The Bear", runtime, progress, watched tick. Missing
-episodes appear as dim placeholders ("E6 missing"). Other Files appear at the end.
+A low plane with title, facts and synopsis. Season line with the viewer's controls, season tabs (S1, S2 ...
+with a small progress ring). Episode list: 16:9 still or numbered tile, "E5 · The Bear", runtime, progress,
+watched tick. Missing episodes appear as dim placeholders ("E6 missing"). Other Files appear at the end.
 Focus enters on the next unwatched episode.
 
 ### Search
@@ -150,5 +164,5 @@ never a blocking dialog.
 
 ## Accessibility
 
-Minimum text 12 sp at 3 m is the floor; body text is 16 sp. Contrast at least 4.5:1 for
-text over scrims. Every focusable element has a content description.
+Minimum text 12 sp at 3 m is the floor; body text is 14 sp. Contrast at least 4.5:1 for
+text on planes. Every focusable element has a content description.

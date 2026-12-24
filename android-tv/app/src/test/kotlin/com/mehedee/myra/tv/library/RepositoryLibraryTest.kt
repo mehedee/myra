@@ -399,14 +399,12 @@ class RepositoryLibraryTest {
     assertTrue(data.enrichCalls.isEmpty())
   }
 
-  @Test fun aTitleWithoutABackdropShowsItsPosterBlurredInsteadOfAnEmptyGradient() {
+  @Test fun aTitleWithoutABackdropShowsItsPosterInstead() {
     val summary = TitleSummary("movie|avatar|2009", "Avatar", "2009", Kind.MOVIE, "https://poster", null, 0)
     val card = card(summary, null, Marks(EntertainmentPersonalData(), emptyMap()), null)
     assertEquals("https://poster", card.backdrop.url)
-    assertTrue(card.backdrop.blurred)
     val withBackdrop = card(summary.copy(backdropUrl = "https://backdrop"), null, Marks(EntertainmentPersonalData(), emptyMap()), null)
     assertEquals("https://backdrop", withBackdrop.backdrop.url)
-    assertFalse(withBackdrop.backdrop.blurred)
     assertNull(card(summary.copy(posterUrl = null), null, Marks(EntertainmentPersonalData(), emptyMap()), null).backdrop.url)
   }
 

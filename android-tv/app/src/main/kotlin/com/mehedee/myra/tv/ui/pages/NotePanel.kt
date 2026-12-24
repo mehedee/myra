@@ -77,7 +77,7 @@ internal fun NotePanel(title: String, saved: String, onDismiss: () -> Unit, onSa
       }
     }
   }
-  Box(Modifier.fillMaxSize().background(Color(0x99000000))) {
+  Box(Modifier.fillMaxSize().background(MyraColors.veil)) {
     Column(
       Modifier
         .align(Alignment.CenterEnd)
@@ -91,12 +91,12 @@ internal fun NotePanel(title: String, saved: String, onDismiss: () -> Unit, onSa
         .focusProperties { exit = { FocusRequester.Cancel } }
         .focusGroup(),
     ) {
-      Text("Private note", style = MyraType.headline)
+      Text("Private note", style = MyraType.compact)
       Text(title, Modifier.padding(top = 4.dp), style = MyraType.detail, color = MyraColors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
       Spacer(Modifier.height(16.dp))
       val height = Modifier.fillMaxWidth().height(150.dp)
       if (editing) {
-        Box(height.border(1.dp, MyraColors.currentIcon, MyraShapes.option).padding(12.dp)) {
+        Box(height.border(1.dp, MyraColors.text, MyraShapes.option).padding(12.dp)) {
           BasicTextField(
             text, { text = it }, Modifier.fillMaxSize().focusRequester(input).testTag("note:input"),
             textStyle = MyraType.menu.copy(color = MyraColors.text), cursorBrush = SolidColor(Color.White),
@@ -108,7 +108,7 @@ internal fun NotePanel(title: String, saved: String, onDismiss: () -> Unit, onSa
         FocusSurface(
           { editing = true }, "Note, ${text.text.ifEmpty { "empty" }}", MyraShapes.option,
           height.focusRequester(field).testTag("note:text"), containerColor = MyraColors.surfaceRaised,
-          focusedContainerColor = MyraColors.episodeFocus,
+          focusedContainerColor = MyraColors.surfaceRaised,
         ) {
           Text(
             text.text.ifEmpty { "Press OK to write. Only you see this." }, Modifier.padding(12.dp), style = MyraType.menu,

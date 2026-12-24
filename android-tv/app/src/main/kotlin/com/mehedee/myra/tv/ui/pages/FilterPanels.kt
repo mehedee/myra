@@ -142,7 +142,7 @@ private fun FindField(
     keyboard?.show()
   }
   val size = Modifier.padding(top = 6.dp).fillMaxWidth().height(40.dp)
-  if (editing) Box(size.border(1.dp, MyraColors.currentIcon, MyraShapes.option).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+  if (editing) Box(size.border(1.dp, MyraColors.text, MyraShapes.option).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
     BasicTextField(
       text, onChange, Modifier.fillMaxWidth().focusRequester(input).testTag("find:input"), singleLine = true,
       textStyle = MyraType.menu.copy(color = MyraColors.text), cursorBrush = SolidColor(Color.White),

@@ -1,5 +1,6 @@
 package com.mehedee.myra.tv.ui.model
 
+import com.mehedee.myra.tv.ui.theme.PlaneColour
 import androidx.compose.runtime.Immutable
 import com.mehedee.myra.tv.core.home.WorldLanguage
 import com.mehedee.myra.tv.core.recommend.DiscoverySort
@@ -9,12 +10,14 @@ import com.mehedee.myra.tv.core.recommend.Thumb
 
 /**
  * Artwork reference. [url] is loaded by Coil. When it is null (no metadata match, or sample mode)
- * the UI uses an optional pre-sized [drawable] or a fallback palette (ARGB).
+ * the UI uses an optional pre-sized [drawable] or a generated cover in the two colours (ARGB) of the title.
  */
 @Immutable
-data class Art(val url: String? = null, val startColor: Long, val endColor: Long, val drawable: Int? = null, val overlayTitle: Boolean = false,
-  /** A poster standing in for a missing backdrop: the Backdrop draws it blurred. */
-  val blurred: Boolean = false)
+data class Art(val url: String? = null, val startColor: Long, val endColor: Long, val drawable: Int? = null, val overlayTitle: Boolean = false)
+
+/** The artwork of the title [name]. The generated cover and the plane take their colour from the name. */
+fun artOf(name: String, url: String? = null, drawable: Int? = null) =
+  Art(url, PlaneColour.fallback(name), PlaneColour.diagonal(name), drawable)
 
 enum class TitleKind { Movie, Series }
 
@@ -30,6 +33,8 @@ data class TitleCard(
   val year: Int? = null,
   /** Already formatted: "2 h 14 min" for a film, "S2 · E5" for a series. */
   val lengthLabel: String? = null,
+  /** The running time of a film, or of one episode. */
+  val minutes: Int? = null,
   /** Age or audience rating, for example "PG-13". */
   val rating: String? = null,
   /** Best quality token, for example "4K" or "1080p". */

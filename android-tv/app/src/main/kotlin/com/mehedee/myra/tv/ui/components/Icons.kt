@@ -10,8 +10,8 @@ import androidx.compose.ui.unit.dp
 
 object MyraIcons {
   val mark = ImageVector.Builder("Myra", 27.dp, 23.dp, 54f, 46f)
-    .addPath(nodes("M0 42V8Q0 -2 9 4L27 23V42L13 27V42Z"), fill = SolidColor(Color(0xFF248AFF)))
-    .addPath(nodes("M27 23L45 4Q54 -2 54 8V42H41V27L27 42Z"), fill = SolidColor(Color(0xFF85D9FF)))
+    .addPath(nodes("M0 42V8Q0 -2 9 4L27 23V42L13 27V42Z"), fill = SolidColor(Color(0xFFF4F4F3)))
+    .addPath(nodes("M27 23L45 4Q54 -2 54 8V42H41V27L27 42Z"), fill = SolidColor(Color(0xFF8B7CFF)))
     .build()
   val mic = icon("mic", "M9 5a3 3 0 1 1 6 0v7a3 3 0 1 1 -6 0zM5 10v2a7 7 0 0 0 14 0v-2M12 19v4")
   val clock = icon("clock", "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0 -20M12 6v6l4 3")

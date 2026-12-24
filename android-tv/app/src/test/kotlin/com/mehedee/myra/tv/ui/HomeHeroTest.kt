@@ -10,7 +10,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import com.mehedee.myra.tv.R
-import com.mehedee.myra.tv.ui.model.Art
+import com.mehedee.myra.tv.ui.model.artOf
 import com.mehedee.myra.tv.ui.model.LibraryUiSource
 import com.mehedee.myra.tv.ui.sample.SampleLibrary
 import kotlinx.coroutines.flow.map
@@ -21,14 +21,14 @@ import org.junit.Test
 class HomeHeroTest : TvTest() {
   private val orbit = "recent:movie|the last orbit|2025"
 
-  /** A hero without a backdrop: its poster fills the region, soft and dark, with the sharp poster on top. */
+  /** A hero without a backdrop: its poster stands sharp in the place of the picture, cropped to it. */
   private fun posterOnly(): LibraryUiSource {
     val base = SampleLibrary()
-    val poster = Art(startColor = 0xFF154C56, endColor = 0xFF092332, drawable = R.drawable.sample_orbit_poster)
+    val poster = artOf("The Last Orbit", drawable = R.drawable.sample_orbit_poster)
     return object : LibraryUiSource by base {
       override fun home() = base.home().map { feed ->
         feed.copy(hero = feed.hero?.let { hero ->
-          hero.copy(card = hero.card.copy(poster = poster, backdrop = poster.copy(blurred = true)))
+          hero.copy(card = hero.card.copy(poster = poster, backdrop = poster))
         })
       }
     }
@@ -51,7 +51,7 @@ class HomeHeroTest : TvTest() {
     assertEquals(1, rule.onAllNodes(hasTestTag("hero:art")).fetchSemanticsNodes().size)
   }
 
-  @Test fun heroWithOnlyAPosterShowsItSoftAndSharp() {
+  @Test fun heroWithOnlyAPosterShowsItSharp() {
     launch(posterOnly())
     assertFocused("hero:play")
     shot("home_hero_poster_fallback")
@@ -64,14 +64,17 @@ class HomeHeroTest : TvTest() {
     shot("home_card_focus")
   }
 
-  @Test fun onlyTitlesWithTwoAudioLanguagesShowABadge() {
+  /** Posters stay clean: the languages are on the title page, and only the focused poster shows its name. */
+  @Test fun aRowOfPostersHasNoBadgesAndOneName() {
     launch()
     press(Key.DirectionDown, 5)
-    // The Last Orbit is English and Hindi.
     rule.onNodeWithTag(orbit).assertIsFocused()
-    rule.onAllNodesWithText("English · Hindi").assertCountEquals(1)
-    // A title with one language has none of these badges.
+    rule.onAllNodesWithText("English · Hindi").assertCountEquals(0)
     rule.onAllNodesWithText("Dual audio").assertCountEquals(0)
+    // The header and the caption of the focused poster.
+    rule.onAllNodesWithText("The Last Orbit").assertCountEquals(2)
+    press(Key.DirectionRight)
+    rule.onAllNodesWithText("The Last Orbit").assertCountEquals(0)
   }
 
   @Test fun theTitlePageNamesTheLanguagesAndWhatPlays() {

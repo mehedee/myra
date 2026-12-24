@@ -93,10 +93,10 @@ class FranchiseTest : TvTest() {
   @Test
   fun homeRowMovesAlongAndTheHeaderFollowsTheCard() {
     toFranchiseRow()
-    rule.onNodeWithText("UNIVERSE · 8 ON YOUR SERVERS").assertExists()
+    rule.onNodeWithText("Universe · 8 on your servers").assertExists()
     press(Key.DirectionRight)
     assertFocused("franchises:harbour")
-    rule.onNodeWithText("UNIVERSE · 7 ON YOUR SERVERS").assertExists()
+    rule.onNodeWithText("Universe · 7 on your servers").assertExists()
     press(Key.DirectionRight, 7)
     assertFocused("franchises:all")
     // The last card keeps the header of the last franchise.
@@ -320,8 +320,8 @@ class FranchiseTest : TvTest() {
     assertFocused("tab:franchises")
     press(Key.DirectionCenter)
     assertFocused("tab:franchises")
-    rule.onNodeWithText("UNIVERSES · 4").assertExists()
-    rule.onNodeWithText("FILM SERIES · 4").assertExists()
+    rule.onNodeWithText("Universes · 4").assertExists()
+    rule.onNodeWithText("Film series · 4").assertExists()
     press(Key.DirectionDown, 2)
     assertFocused("grid:orbital")
     press(Key.DirectionRight)
@@ -341,9 +341,11 @@ class FranchiseTest : TvTest() {
     while (focusedTag() != "region:Hindi" && steps++ < 8) press(if (focusedTag() < "region:Hindi") Key.DirectionRight else Key.DirectionLeft)
     assertFocused("region:Hindi")
     press(Key.DirectionCenter)
-    rule.onNodeWithText("UNIVERSES · 2").assertExists()
-    rule.onNodeWithText("FILM SERIES", substring = true).assertDoesNotExist()
+    rule.onNodeWithText("Universes · 2").assertExists()
+    rule.onNodeWithText("Film series", substring = true).assertDoesNotExist()
     press(Key.DirectionDown)
+    // The chip stands above the second card.
+    if (focusedTag() != "grid:harbour") press(Key.DirectionLeft)
     assertFocused("grid:harbour")
     press(Key.DirectionLeft)
     assertFocused("rail:movies")
@@ -406,9 +408,8 @@ class FranchiseTest : TvTest() {
   @Test
   fun theFranchisePageFocusesPlayNextUnwatchedAndStartsTheNextFilm() {
     toOrbitalPage()
-    rule.onNodeWithText("Play next unwatched").assertExists()
-    rule.onNodeWithText("3 of 8 watched").assertExists()
-    rule.onNodeWithText("Up next: #5 The Last Orbit").assertExists()
+    rule.onNodeWithText("Play next").assertExists()
+    rule.onNodeWithText("3 of 8 watched, next is #5 The Last Orbit").assertExists()
     shot("franchise_detail")
     press(Key.DirectionCenter)
     assertEquals(listOf(LAST_ORBIT to null), played)
@@ -530,8 +531,8 @@ class FranchiseTest : TvTest() {
     assertFocused("btn:play")
     rule.onNodeWithText("Part of Orbital Universe · #5").assertExists()
     shot("title_page_franchise")
-    // Focus starts on Play. Up passes your rating, then reaches the link.
-    press(Key.DirectionUp, 2)
+    // Focus starts on Play, right under the link.
+    press(Key.DirectionUp)
     assertFocused("franchise:link")
     press(Key.DirectionCenter)
     // The page opens on this film's tile.
@@ -548,6 +549,8 @@ class FranchiseTest : TvTest() {
     press(Key.DirectionDown)
     press(Key.DirectionCenter)
     rule.onNodeWithText("Next in Orbital Universe").assertExists()
+    press(Key.DirectionDown)
+    assertFocused("thumb:down")
     press(Key.DirectionDown)
     // Entry 6 is the series.
     assertFocused("next:${"orbital6".hashCode()}")

@@ -83,9 +83,10 @@ class DiscoveryTest : TvTest() {
     press(Key.DirectionUp)
     press(Key.DirectionDown)
     assertFocused("pick:another")
-    press(Key.DirectionRight, 2)
-    press(Key.DirectionCenter)
-    assertFocused("pick:defer")
+    // Everything else, also "Not tonight", is in the title's menu.
+    longPressOk()
+    choose("Not tonight")
+    assertFocused("pick:another")
     back()
     assertFocused("moods:cosy")
     assertTrue(played.isEmpty())

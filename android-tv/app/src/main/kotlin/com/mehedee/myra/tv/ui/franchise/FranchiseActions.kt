@@ -72,6 +72,6 @@ internal fun Shell.showHiddenFranchises(hidden: List<FranchiseCard>, scope: Coro
         scope.launch { source.hideFranchise(card.id, false) }
       }
     },
-    section = "FRANCHISE",
+    section = "Franchise",
   ))
 }
