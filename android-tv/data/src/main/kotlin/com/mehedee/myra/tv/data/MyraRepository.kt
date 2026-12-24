@@ -70,17 +70,21 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 
@@ -142,6 +146,36 @@ class MyraRepository internal constructor(
   }
 
   /**
+   * Adds the SamOnline sources to a library without sources and queues their scans, if one of their
+   * servers answers within [limitMillis]. On any other network it changes nothing, so a later launch
+   * can try again. Once a source was removed, the list belongs to the user and is never filled again.
+   * Returns true when sources were added.
+   */
+  internal suspend fun addPresetSources(presets: List<PresetSource>, limitMillis: Long): Boolean =
+    withContext(Dispatchers.IO) {
+      suspend fun wanted() = db.sources().all().isEmpty() && personal.extra(SOURCE_REMOVED) == null
+      if (!wanted() || !anyAnswers(presets, limitMillis)) return@withContext false
+      val added = db.withTransaction {
+        // The phone may have added a source in the meantime.
+        if (wanted()) presets.map { addSource(it.name, it.url) } else emptyList()
+      }
+      added.forEach { refresh(it.id) }
+      added.isNotEmpty()
+    }
+
+  suspend fun addDefaultSources(): Boolean = addPresetSources(SamOnline.sources, PRESET_LIMIT_MILLIS)
+
+  /** Asks one folder of each server at once. Only a listing with entries counts as an answer. */
+  private suspend fun anyAnswers(presets: List<PresetSource>, limitMillis: Long): Boolean =
+    withTimeoutOrNull(limitMillis) {
+      channelFlow {
+        for (preset in presets.distinctBy { it.url.split('/')[2] }) launch {
+          quietly { if (testSource(preset.url) > 0) send(true) }
+        }
+      }.firstOrNull()
+    } ?: false
+
+  /**
    * A new address drops the indexed files outside it and starts a fresh scan; personal data stays.
    */
   suspend fun updateSource(id: String, name: String, url: String) = withContext(Dispatchers.IO) {
@@ -176,6 +210,7 @@ class MyraRepository internal constructor(
       val old = db.sources().get(id) ?: return@withTransaction emptyList()
       val others = dropIndex(old, null)
       db.sources().delete(id)
+      personal.setExtra(SOURCE_REMOVED, "true")
       others
     }
     owed.remove(id)
@@ -805,6 +840,9 @@ class MyraRepository internal constructor(
     const val OUTAGE_FAILURES = 3
     const val OUTAGE_PAUSE = 10 * 60_000L
     private const val STALE_PER_BATCH = 5
+    private const val SOURCE_REMOVED = "tv.sources.removed"
+    /** The setup screen waits this long on a network without the preset servers. */
+    private const val PRESET_LIMIT_MILLIS = 4_000L
     private const val AUDIO_KIND = 0
     private const val SUBTITLE_KIND = 1
     private val yearPattern = Regex("(19|20)[0-9]{2}")

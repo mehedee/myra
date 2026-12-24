@@ -59,7 +59,8 @@ class MainActivity : ComponentActivity() {
       startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
     } else null
     val needsSetup: suspend () -> Boolean = {
-      source is LibrarySettings && source.sources().first().isEmpty()
+      if (source is RepositoryLibrary) source.needsSetup()
+      else source is LibrarySettings && source.sources().first().isEmpty()
     }
     setContent {
       CompositionLocalProvider(LocalDemoMode provides demo, LocalVlcStarter provides ::startVlc) {

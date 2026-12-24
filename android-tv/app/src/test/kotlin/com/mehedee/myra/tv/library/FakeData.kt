@@ -50,6 +50,14 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
   /** Runs before each batch of a build is handed out, with its position. */
   var beforeBatch: (Int) -> Unit = {}
 
+  /** Whether the servers of the default sources answer. */
+  var defaultsAnswer = false
+  var defaultTries = 0
+  override suspend fun addDefaultSources(): Boolean {
+    defaultTries++
+    return defaultsAnswer
+  }
+
   override val progress = MutableStateFlow(IndexProgress())
   override val sources = MutableStateFlow(emptyList<Source>())
   override val personal = data
