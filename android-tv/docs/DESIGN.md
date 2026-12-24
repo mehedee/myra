@@ -125,6 +125,19 @@ a check marks the collections that hold the title, and the panel stays open. Sma
 Mac's fields and operators (`SmartCollections`), edited in side panels with a live count. Delete asks
 first, starts on Keep, and says that no file is deleted. World titles show here, but not in pinned Home rows.
 
+### Needs Attention
+Opened from Settings, without the rail. Four groups with their counts on the left: Unmatched, Wrong
+match, Missing poster, Duplicates. The focused group shows its titles on the right by name: the title,
+what is wrong and the first file name. OK opens Fix match, or the title page for a duplicate; after a
+fix the list stays open. A title that TMDB was not asked about yet is not called unmatched: one line
+says how many still wait, or that a token is needed. An empty group says "All clear".
+
+### Insights
+Opened from Settings, without the rail. One button chooses This year, Last year or All time. Four
+facts (hours watched, titles finished, current streak, top genre), hours per month as bars with their
+values, and the five most watched titles. The page only reads the history of this TV. Without history
+it says what will appear.
+
 ### Search
 Voice first: the screen opens listening when entered with the mic key. On-screen keyboard
 on the left, results grid on the right, updating as you type (fuzzy, typo-tolerant).

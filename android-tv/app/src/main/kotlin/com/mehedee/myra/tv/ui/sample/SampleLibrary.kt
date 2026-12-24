@@ -47,7 +47,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
 /** In-memory sample data. Invented titles, bundled artwork, no network. */
-class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSource, TitleChoices, RatingWriter, LibraryPages {
+class SampleLibrary(
+  private val withFranchises: Boolean = false,
+  /** False: nothing was ever played, for Insights. */
+  private val history: Boolean = true,
+  /** Titles that TMDB was not asked about yet, for Needs Attention. */
+  private val waiting: Int = 0,
+) : LibraryUiSource, TitleChoices, RatingWriter, LibraryPages {
   private data class State(
     val watchlist: List<String>,
     val watched: Set<String>,
@@ -299,9 +305,11 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
   }
 
   private val pages by lazy {
-    SamplePages(catalogue, state.map { it.watched }) { id -> state.map { it.decorate(byId.getValue(id)) } }
+    SamplePages(catalogue, state.map { it.watched }, { id -> state.map { it.decorate(byId.getValue(id)) } }, history, waiting)
   }
   override val collections get() = pages.collections
+  override val attention get() = pages.attention
+  override val insights get() = pages.insights
 
   override fun title(titleId: String): Flow<TitleDetail?> = state.map { s ->
     val base = byId[titleId] ?: return@map null

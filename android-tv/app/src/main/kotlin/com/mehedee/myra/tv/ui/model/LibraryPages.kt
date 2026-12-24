@@ -1,14 +1,43 @@
 package com.mehedee.myra.tv.ui.model
 
 import androidx.paging.PagingData
+import com.mehedee.myra.tv.core.InsightsPeriod
+import com.mehedee.myra.tv.core.InsightsSummary
 import com.mehedee.myra.tv.core.SmartCollection
 import com.mehedee.myra.tv.core.SmartField
 import com.mehedee.myra.tv.core.SmartRule
+import com.mehedee.myra.tv.core.home.AttentionItem
+import com.mehedee.myra.tv.core.home.AttentionKind
 import kotlinx.coroutines.flow.Flow
 
 /** Optional capability for sources that have the pages about the viewer's own library. */
 interface LibraryPages {
   val collections: CollectionLibrary
+  val attention: AttentionLibrary
+  val insights: InsightsLibrary
+}
+
+/** How many titles need each kind of decision. */
+data class AttentionSummary(
+  val counts: Map<AttentionKind, Int>,
+  /** Titles that TMDB was not asked about yet. They are not called unmatched. */
+  val waiting: Int,
+  val hasToken: Boolean,
+) {
+  val total: Int get() = counts.values.sum()
+}
+
+data class AttentionRow(val card: TitleCard, val item: AttentionItem)
+
+/** Titles that need a decision by the viewer. */
+interface AttentionLibrary {
+  fun summary(): Flow<AttentionSummary>
+  /** The titles of one kind by name. */
+  fun rows(kind: AttentionKind): Flow<PagingData<AttentionRow>>
+}
+
+interface InsightsLibrary {
+  fun insights(period: InsightsPeriod): Flow<InsightsSummary>
 }
 
 /** One collection as its card and the head of its page show it. */

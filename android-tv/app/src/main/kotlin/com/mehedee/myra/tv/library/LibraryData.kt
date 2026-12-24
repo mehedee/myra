@@ -72,6 +72,10 @@ interface LibraryData {
   val tokenRefused: StateFlow<Boolean> get() = MutableStateFlow(false)
   suspend fun loadMetadata(titleId: String)
   suspend fun enrichPending(limit: Int, priority: List<String>): Int
+  /** Titles that TMDB was asked about and did not match. */
+  suspend fun unmatchedTitles(): Set<String> = emptySet()
+  /** The last recorded play of every file. */
+  suspend fun playbackHistory(): List<PlaybackFact> = emptyList()
   /** One step of the pass that matches the library with TMDB's lists. */
   suspend fun bulkMatch(): BulkStep = BulkStep.NONE
   /** True while a batch of TMDB lookups runs. */
@@ -168,6 +172,9 @@ class RepositoryData(private val repository: MyraRepository) : LibraryData {
     repository.loadMetadata(titleId)
   }
   override suspend fun enrichPending(limit: Int, priority: List<String>) = repository.enrichPending(limit, priority)
+  override suspend fun unmatchedTitles() = repository.unmatchedTitles()
+  override suspend fun playbackHistory() =
+    repository.playbackHistory().map { PlaybackFact(it.titleId, it.seconds, it.duration, it.updated) }
   override suspend fun bulkMatch() = repository.bulkMatch()
   override val enriching get() = repository.enrichingBatch
   override val isPlaying get() = repository.playback.isPlaying

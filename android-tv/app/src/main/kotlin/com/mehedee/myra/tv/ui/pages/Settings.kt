@@ -20,6 +20,7 @@ import com.mehedee.myra.tv.core.home.SourceLibraries
 import com.mehedee.myra.tv.playback.VlcAccess
 import com.mehedee.myra.tv.ui.model.HomeCustomiser
 import com.mehedee.myra.tv.ui.model.HomeHiding
+import com.mehedee.myra.tv.ui.model.LibraryPages
 import com.mehedee.myra.tv.ui.model.LibrarySettings
 import com.mehedee.myra.tv.player.subtitles.SubtitleSizeStep
 import com.mehedee.myra.tv.player.subtitles.SubtitleStyle
@@ -201,6 +202,7 @@ fun SettingsScreen() {
         },
       )))
     },
+    MenuItem("Needs Attention", MyraIcons.check, "Unmatched, wrong and duplicate titles", onSelect = shell.showAttention).takeIf { shell.source is LibraryPages },
     MenuItem("Import from Mac", MyraIcons.external, "Transfer a Myra export over Wi-Fi", onSelect = shell.showSetup),
     MenuItem("Back up to phone", MyraIcons.external, "Download your library data from the setup page", onSelect = shell.showSetup),
     library?.let {
@@ -217,6 +219,7 @@ fun SettingsScreen() {
         }
       }
     },
+    MenuItem("Insights", MyraIcons.clock, "Your hours, streak and favourites", onSelect = shell.showInsights).takeIf { shell.source is LibraryPages },
     MenuItem("Player", MyraIcons.play, "$engine   ·   ${sizes[size]} subtitles") {
       shell.showMenu(MenuSpec("Player", if (library == null) "Preview settings" else null, listOf(
         option("Default player", engine) { player { vlc = !vlc } },

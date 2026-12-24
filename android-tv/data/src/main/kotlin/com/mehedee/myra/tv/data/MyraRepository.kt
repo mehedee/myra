@@ -31,6 +31,7 @@ import com.mehedee.myra.tv.core.franchise.FranchiseSet
 import com.mehedee.myra.tv.data.franchise.FranchiseStore
 import com.mehedee.myra.tv.data.db.DiscoveryDatabase
 import com.mehedee.myra.tv.data.db.HistoryEntity
+import com.mehedee.myra.tv.data.db.HistoryFileRow
 import com.mehedee.myra.tv.data.db.MyraDatabase
 import com.mehedee.myra.tv.data.db.ReleaseTracksEntity
 import com.mehedee.myra.tv.data.db.SQL_CHUNK
@@ -691,6 +692,12 @@ class MyraRepository internal constructor(
       }
     }
   }
+
+  /** Titles that TMDB was asked about and did not match. */
+  suspend fun unmatchedTitles(): Set<String> = withContext(Dispatchers.IO) { db.metadata().unmatched().toHashSet() }
+
+  /** The last recorded play of every file that is still on a server, newest first. */
+  suspend fun playbackHistory(): List<HistoryFileRow> = withContext(Dispatchers.IO) { db.history().recent(Int.MAX_VALUE) }
 
   /** True when at least one of [ids] still waits for its TMDB details (not looked up, or its retry time passed). */
   suspend fun anyNeedingMetadata(ids: List<String>): Boolean = withContext(Dispatchers.IO) {

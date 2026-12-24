@@ -205,6 +205,8 @@ interface MetadataDao {
   @Query("SELECT * FROM metadata WHERE titleId = :titleId") suspend fun get(titleId: String): MetadataEntity?
   @Upsert suspend fun put(metadata: MetadataEntity)
 
+  @Query("SELECT titleId FROM metadata WHERE providerId IS NULL") suspend fun unmatched(): List<String>
+
   /** What the bulk pass needs to know of every row, without its texts. */
   @Query("SELECT m.titleId AS titleId, m.providerId AS providerId, m.voteCount AS voteCount, $SUMMARY AS summary FROM metadata m")
   suspend fun stamps(): List<MetadataStamp>

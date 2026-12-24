@@ -211,6 +211,8 @@ class RepositoryLibrary(
   // Pages of the viewer's own library
 
   override val collections: CollectionLibrary by lazy { Collections(data, ready, marks, ::cards, compute, clock) }
+  override val attention: AttentionLibrary by lazy { Attention(data, ready, { cards(it, catalogue.value, marks.first()) }, compute) }
+  override val insights: InsightsLibrary by lazy { Insights(data, ready, marks, compute, clock, zone) }
 
   // Index
 

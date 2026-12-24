@@ -220,6 +220,8 @@ fun MyraApp(
           nav.navigate("browse")
         },
         openCollection = { nav.navigate("collection/${Uri.encode(it)}") },
+        showAttention = { nav.navigate("attention") },
+        showInsights = { nav.navigate("insights") },
       )
       shell
     }
@@ -291,6 +293,8 @@ fun MyraApp(
           composable("watchlist") { WatchlistScreen() }
           composable("collections") { CollectionsScreen() }
           composable("collection/{id}") { CollectionScreen(it.arguments?.getString("id").orEmpty()) }
+          composable("attention") { AttentionScreen() }
+          composable("insights") { InsightsScreen() }
           composable("settings") { SettingsScreen() }
           composable("update") { updater?.let { UpdatesScreen(it) { nav.popBackStack() } } }
           composable("customise") { CustomiseHomeScreen() }
@@ -359,9 +363,13 @@ fun MyraApp(
             },
             onUpdated = { updated ->
               shell.fix = null
-              // The open page belongs to the old id.
-              if (entry?.arguments?.getString("id") == fixing.id) nav.popBackStack()
-              shell.openTitle(updated.titleId, updated.kind, false)
+              // Needs Attention stays open for the next title.
+              if (route == "attention") shell.close(false, scope)
+              else {
+                // The open page belongs to the old id.
+                if (entry?.arguments?.getString("id") == fixing.id) nav.popBackStack()
+                shell.openTitle(updated.titleId, updated.kind, false)
+              }
               Toast.makeText(context, "Match updated", Toast.LENGTH_SHORT).show()
             },
           )

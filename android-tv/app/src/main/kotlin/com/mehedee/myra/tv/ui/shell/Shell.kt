@@ -95,6 +95,9 @@ class Shell(
   val showBrowse: (BrowseRequest) -> Unit = {},
   /** Opens the page of one collection. */
   val openCollection: (id: String) -> Unit = {},
+  /** Opens Needs Attention and Insights, pages of Settings without the rail. */
+  val showAttention: () -> Unit = {},
+  val showInsights: () -> Unit = {},
 ) {
   /** Set by [showBrowse] and read by the page. */
   var browse: BrowseRequest? = null
