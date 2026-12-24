@@ -19,11 +19,8 @@ import com.mehedee.myra.tv.core.home.*
 import com.mehedee.myra.tv.core.franchise.FranchiseCatalogue
 import com.mehedee.myra.tv.core.franchise.FranchiseSet
 import com.mehedee.myra.tv.core.recommend.Discovery
-import com.mehedee.myra.tv.core.recommend.DiscoveryFilter
 import com.mehedee.myra.tv.core.recommend.Thumb
-import com.mehedee.myra.tv.core.recommend.comparator
 import com.mehedee.myra.tv.core.recommend.effectiveThumb
-import com.mehedee.myra.tv.core.recommend.filtered
 import com.mehedee.myra.tv.core.recommend.DiscoveryRow
 import com.mehedee.myra.tv.core.recommend.MyraMood
 import com.mehedee.myra.tv.core.recommend.MyraRecommender
@@ -644,7 +641,7 @@ class RepositoryLibrary(
         val card = cards[lead] ?: return@mapNotNull null
         val kind = HomeCategoryKind.fromId(tile.first) ?: return@mapNotNull null
         CategoryCard(kind.id, kind.displayName, kind.rule, tile.second, card.poster, card.backdrop)
-      })
+      }, seeAll = allTitlesPage, total = current?.index?.count)
       else UiRow(
         row.id, row.title, row.style,
         row.ids.mapNotNull { id -> cards[id]?.let { card -> row.notes[id]?.let { card.copy(match = it.first, reason = it.second) } ?: card } },
@@ -1072,61 +1069,7 @@ class RepositoryLibrary(
   internal fun matching(
     current: Catalogue, kind: TitleKind, filter: BrowseFilter, marks: Marks,
     discovery: Discovery = newDiscovery(current, marks.personal),
-  ): List<String> {
-    val languages = current.index.records.asSequence().mapNotNull { it.traits.language }.toSet()
-    val chosenLanguages = filter.values[Facet.Language].orEmpty()
-    val chosenLibraries = filter.values[Facet.Library].orEmpty()
-    val chosenGenres = filter.values[Facet.Genre].orEmpty()
-    fun chosen(facet: Facet) = filter.values[facet].orEmpty()
-    // A World page lists films and series together.
-    val world = filter.world
-    val both = world != null || filter.allKinds
-    val selection = LibraryFilterSelection(
-      kind = if (both) LibraryKind.ALL else if (kind == TitleKind.Movie) LibraryKind.MOVIES else LibraryKind.SERIES,
-      languages = if (chosenLanguages.isEmpty()) emptySet()
-        else languages.filterTo(HashSet()) { TitleFacetDerivation.languageLabel(it) in chosenLanguages },
-      years = chosen(Facet.Year),
-      qualities = chosen(Facet.Quality).map(::qualityValue).toSet(),
-      sources = chosen(Facet.Source),
-    )
-    fun TitleRecord.has(name: String) = traits.genres.any { HomeGenre.canonical(it) == name }
-    val shelf = filter.shelf?.let(HomeCategoryKind::fromId)
-    var found = current.index.filtered(marks.personal, HomeFilter(selection = selection)).asSequence()
-      // An unselected kind filter returns everything, so the kind is checked here too.
-      .filter { both || it.kind == kindOf(kind) }
-      .filter { world == null || WorldLanguage.has(it.worldMask, world) }
-      .filter {
-        when (filter.shelf) {
-          null -> true
-          HomeCategoryKind.LANGUAGE_UNKNOWN -> it.categories.primary == null
-          else -> shelf != null && shelf in it.categories
-        }
-      }
-      .filter { !filter.withoutWorld || !it.isWorld }
-      .filter { chosenLibraries.isEmpty() || it.libraries.any(chosenLibraries::contains) }
-      .filter { chosenGenres.isEmpty() || chosenGenres.any(it::has) }
-      .filter { filter.category == "All" || it.has(filter.category) }.toList()
-    found = discovery.filtered(
-      DiscoveryFilter(
-        runtimeMin = filter.runtime?.min, runtimeMax = filter.runtime?.max,
-        minRating = filter.minRating?.toDouble(), unwatchedOnly = filter.unwatchedOnly,
-      ),
-      found,
-    )
-    if (filter.suggested) {
-      // As the row: by film too, so that another release of one does not come back.
-      val out = discovery.excludedFilms()
-      found = found.filterNot { discovery.isExcluded(it) || Discovery.filmKey(it) in out }
-    }
-    val seed = filter.similarTo?.let(current.index::record)
-    if (seed != null) {
-      val byId = found.associateBy { it.id }
-      found = discovery.moreLikeThis(seed, Int.MAX_VALUE).mapNotNull(byId::get)
-      if (filter.sort == BrowseSort.RECOMMENDED && !filter.reverse) return found.map { it.id }
-    }
-    val order = discovery.comparator(filter.sort.key, filter.reverse, marks.personal.ratings.orEmpty())
-    return found.sortedWith(order).map { it.id }
-  }
+  ): List<String> = browsePass(current.index, kind, filter, marks, discovery).ids
 
   private suspend fun savedSort(kind: TitleKind) = BrowseSort.saved(data.appSetting("browse.sort.${kind.name}"))
 
@@ -1137,21 +1080,25 @@ class RepositoryLibrary(
   override suspend fun saveBrowseSort(kind: TitleKind, sort: BrowseSort, reverse: Boolean) =
     data.setAppSetting("browse.sort.${kind.name}", sort.name + if (reverse) ":reverse" else "")
 
-  private var lastMatches: Pair<Pair<TitleKind, BrowseFilter>, Flow<Result<Matches>>>? = null
+  private class SharedMatches(val key: Pair<TitleKind, BrowseFilter>, val sharing: UntilReplaced, val flow: Flow<Result<Matches>>)
+
+  private var lastMatches: SharedMatches? = null
   /** How often a browse page was ranked; for tests. */
   internal var rankings = 0
 
-  private data class Matches(val ids: List<String>, val catalogue: Catalogue, val marks: Marks)
+  private data class Matches(val ids: List<String>, val catalogue: Catalogue, val marks: Marks, val options: BrowseOptions)
 
-  /** The ordered ids of a page. Its count and its grid share one pass. */
+  /** The ordered ids of a page. Its counts and its grid share one pass, which ends when the filter changes. */
   @Synchronized
   private fun matches(kind: TitleKind, filter: BrowseFilter): Flow<Matches> {
     val key = kind to filter
-    val shared = lastMatches?.takeIf { it.first == key }?.second ?: combine(ready, marks, ::Pair)
+    val shared = lastMatches?.takeIf { it.key == key }?.flow ?: combine(ready, marks, ::Pair)
       .mapLatest { (current, marks) ->
         try {
           rankings++
-          Result.success(Matches(ranked(current, marks.personal) { matching(current, kind, filter, marks, it) }, current, marks))
+          val job = currentCoroutineContext().job
+          val found = ranked(current, marks.personal) { browsePass(current.index, kind, filter, marks, it) { job.ensureActive() } }
+          Result.success(Matches(found.ids, current, marks, found.options))
         } catch (error: CancellationException) {
           throw error
         } catch (error: Exception) {
@@ -1160,13 +1107,19 @@ class RepositoryLibrary(
         }
       }
       .flowOn(compute)
-      .shareIn(scope, SharingStarted.WhileSubscribed(5_000, 0), 1)
-      .also { lastMatches = key to it }
+      .let { pass ->
+        lastMatches?.sharing?.replace()
+        val sharing = UntilReplaced()
+        pass.shareIn(scope, sharing, 1).also { lastMatches = SharedMatches(key, sharing, it) }
+      }
     return shared.map { it.getOrThrow() }
   }
 
   override fun browseCount(kind: TitleKind, filter: BrowseFilter): Flow<Int?> =
     matches(kind, filter).map<Matches, Int?> { it.ids.size }.distinctUntilChanged().flowOn(compute)
+
+  override fun browseOptions(kind: TitleKind, filter: BrowseFilter): Flow<BrowseOptions?> =
+    matches(kind, filter).map<Matches, BrowseOptions?> { it.options }.distinctUntilChanged().flowOn(compute)
 
   override fun browse(kind: TitleKind, filter: BrowseFilter): Flow<PagingData<TitleCard>> =
     matches(kind, filter)

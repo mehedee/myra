@@ -39,6 +39,9 @@ interface LibraryUiSource {
   /** How many titles [browse] lists, or null when the source cannot count. */
   fun browseCount(kind: TitleKind, filter: BrowseFilter): Flow<Int?> = flowOf(null)
 
+  /** The size and the filter values, with counts, of what [browse] lists; null when the source cannot count. */
+  fun browseOptions(kind: TitleKind, filter: BrowseFilter): Flow<BrowseOptions?> = flowOf(null)
+
   /** Seasons of a series in order. Empty for a film. */
   fun seasons(titleId: String): Flow<List<SeasonInfo>>
 

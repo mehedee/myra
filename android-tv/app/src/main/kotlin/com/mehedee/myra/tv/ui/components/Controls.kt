@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -66,6 +67,8 @@ fun Chip(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
   leading: (@Composable () -> Unit)? = null,
+  /** Draws an arrow after the label: OK opens a list. */
+  opens: Boolean = false,
 ) {
   FocusSurface(
     onClick = onClick,
@@ -92,6 +95,7 @@ fun Chip(
     ) {
       leading?.invoke()
       Text(text, style = MyraType.action, maxLines = 1)
+      if (opens) Icon(MyraIcons.next, null, Modifier.size(10.dp).rotate(90f))
     }
   }
 }

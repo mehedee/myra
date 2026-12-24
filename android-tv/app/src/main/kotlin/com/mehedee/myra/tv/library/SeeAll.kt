@@ -11,6 +11,9 @@ import com.mehedee.myra.tv.ui.model.*
 internal fun categoryPage(id: String, name: String) =
   BrowseRequest(name, null, BrowseFilter(sort = BrowseSort.RECOMMENDED, allKinds = true, shelf = id, withoutWorld = HomeCategoryKind.fromId(id)?.isWorld != true))
 
+/** Every title of the library, World titles too, with all the filters. */
+internal val allTitlesPage = BrowseRequest("All titles", null, BrowseFilter(allKinds = true), choosesKind = true)
+
 /** What "See All" of a Home row opens; null for Continue Watching, the Watchlist and collections. */
 internal fun seeAll(rowId: String, title: String): BrowseRequest? {
   fun all(filter: BrowseFilter) = BrowseRequest(title, null, filter.copy(allKinds = true))

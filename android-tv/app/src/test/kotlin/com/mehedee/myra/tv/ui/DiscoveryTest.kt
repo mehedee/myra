@@ -17,6 +17,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowSpeechRecognizer
 
 class DiscoveryTest : TvTest() {
+  private fun focusedTag(): String = rule.onNode(isFocused()).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.TestTag]
+
   private fun back() {
     rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
     settle()
@@ -31,26 +33,32 @@ class DiscoveryTest : TvTest() {
 
   @Test fun movies() {
     destination(1)
-    assertFocused("category:All")
+    assertFocused("facet:Genre")
     press(Key.DirectionDown)
     assertFocused("grid:movie|the last orbit|2025")
     shot("movies")
     press(Key.DirectionDown, 4)
     press(Key.DirectionCenter)
     back()
-    press(Key.DirectionUp, 7)
-    press(Key.DirectionRight, 2)
-    assertFocused("filters")
+    press(Key.DirectionUp, 5)
+    press(Key.DirectionLeft, 5)
+    press(Key.DirectionRight)
+    var steps = 0
+    while (!focusedTag().startsWith("facet:") && steps++ < 3) press(Key.DirectionDown)
+    press(Key.DirectionRight, 6)
+    assertFocused("more")
     press(Key.DirectionCenter)
-    assertFocused("menu:0")
+    assertFocused("more:library")
     shot("movies_filters")
     press(Key.DirectionCenter)
+    assertFocused("value:English 1080p")
     press(Key.DirectionDown)
     press(Key.DirectionCenter)
     // The panel stays open for more values; Back steps out.
     back()
+    assertFocused("more:library")
     back()
-    assertFocused("filters")
+    assertFocused("more")
   }
 
   @Test fun seriesGrid() {

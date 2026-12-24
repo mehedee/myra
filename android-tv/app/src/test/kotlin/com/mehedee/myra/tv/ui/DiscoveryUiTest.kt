@@ -105,10 +105,9 @@ class DiscoveryUiTest : TvTest() {
     rule.onNodeWithText("Sort: Recommended").assertExists()
     rule.onNodeWithTag("clear").assertExists()
     shot("discovery_browse_see_all")
-    press(Key.DirectionUp, 8)
-    press(Key.DirectionRight, 8)
-    assertFocused("filters")
+    assertFocused("facet:Genre")
     press(Key.DirectionCenter)
+    assertFocused("value:Drama")
     shot("discovery_browse_filters")
   }
 

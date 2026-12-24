@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import com.mehedee.myra.tv.core.home.WorldLanguage
 import com.mehedee.myra.tv.ui.model.LibraryUiSource
+import com.mehedee.myra.tv.ui.pages.offersLibrary
 import com.mehedee.myra.tv.ui.sample.SampleLibrary
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertFalse
@@ -39,21 +40,23 @@ class WorldPageTest : TvTest() {
     shot("world_hindi")
   }
 
-  @Test fun theLibraryRowNeedsTwoLibrariesInAWorldTab() {
-    assertFalse(com.mehedee.myra.tv.ui.pages.showLibraryRow(WorldLanguage.HINDI, listOf("All")))
-    assertFalse(com.mehedee.myra.tv.ui.pages.showLibraryRow(WorldLanguage.HINDI, listOf("All", "Hindi")))
-    assertTrue(com.mehedee.myra.tv.ui.pages.showLibraryRow(WorldLanguage.HINDI, listOf("All", "Hindi", "IMDb Top 250")))
-    // Movies and Series have categories in its place.
-    assertFalse(com.mehedee.myra.tv.ui.pages.showLibraryRow(null, listOf("All")))
+  @Test fun theLibraryFilterNeedsTwoLibraries() {
+    assertFalse(offersLibrary(emptyList()))
+    assertFalse(offersLibrary(listOf("Hindi")))
+    assertTrue(offersLibrary(listOf("Hindi", "IMDb Top 250")))
   }
 
   @Test fun aWorldTabListsOnlyTheLibrariesOfItsTitles() {
     openWorld()
     press(Key.DirectionRight)
     assertFocused("tab:SOUTH_INDIAN")
-    // Each sample tab holds one library, so its row is gone.
-    rule.onNodeWithTag("library:All").assertDoesNotExist()
-    rule.onNodeWithTag("library:English").assertDoesNotExist()
+    // Each sample tab holds one library, so "More" does not offer it.
+    press(Key.DirectionDown)
+    var steps = 0
+    while (focusedTag() != "more" && steps++ < 8) press(Key.DirectionRight)
+    press(Key.DirectionCenter)
+    assertFocused("more:runtime")
+    rule.onNodeWithTag("more:library").assertDoesNotExist()
   }
 
   @Test fun leftAndRightPageThroughTheLanguages() {

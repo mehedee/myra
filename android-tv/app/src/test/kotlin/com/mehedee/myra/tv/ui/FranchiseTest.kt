@@ -247,7 +247,7 @@ class FranchiseTest : TvTest() {
     press(Key.DirectionLeft)
     press(Key.DirectionDown)
     press(Key.DirectionCenter)
-    assertFocused("category:All")
+    assertFocused("facet:Genre")
   }
 
   @Test
@@ -269,10 +269,10 @@ class FranchiseTest : TvTest() {
     press(Key.DirectionLeft)
     press(Key.DirectionDown)
     press(Key.DirectionCenter)
-    assertFocused("category:All")
+    assertFocused("facet:Genre")
     // Without the tabs there would be no Franchises page at all.
     rule.onNodeWithTag("tab:franchises").assertExists()
-    press(Key.DirectionUp, 2)
+    press(Key.DirectionUp)
     press(Key.DirectionRight)
     press(Key.DirectionCenter)
     assertFocused("tab:franchises")
@@ -314,7 +314,7 @@ class FranchiseTest : TvTest() {
   @Test
   fun franchisesTabOpensOnOkAndKeepsFocusOnItsChip() {
     toFranchisesTab()
-    press(Key.DirectionUp, 2)
+    press(Key.DirectionUp)
     assertFocused("tab:films")
     press(Key.DirectionRight)
     assertFocused("tab:franchises")
@@ -332,7 +332,7 @@ class FranchiseTest : TvTest() {
   @Test
   fun regionChipsFilterTheGridAndLeftOnTheFirstCardOpensTheRail() {
     toFranchisesTab()
-    press(Key.DirectionUp, 2)
+    press(Key.DirectionUp)
     press(Key.DirectionRight)
     press(Key.DirectionCenter)
     press(Key.DirectionDown)

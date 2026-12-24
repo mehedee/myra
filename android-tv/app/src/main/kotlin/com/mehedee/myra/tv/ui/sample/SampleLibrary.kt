@@ -7,7 +7,11 @@ import com.mehedee.myra.tv.core.home.HomeCategoryKind
 import com.mehedee.myra.tv.core.home.HomeCategoryRules
 import com.mehedee.myra.tv.core.home.WorldLanguage
 import com.mehedee.myra.tv.core.home.isWorld
+import com.mehedee.myra.tv.core.home.FacetTally
+import com.mehedee.myra.tv.library.allTitlesPage
 import com.mehedee.myra.tv.library.categoryPage
+import com.mehedee.myra.tv.ui.model.BrowseOptions
+import com.mehedee.myra.tv.ui.model.FacetValue
 import com.mehedee.myra.tv.ui.model.CategoryCard
 import com.mehedee.myra.tv.ui.model.CategoryChip
 import com.mehedee.myra.tv.ui.model.Art
@@ -169,6 +173,8 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
         language = "Japanese", backdrop = art(R.drawable.sample_temple),
         tile = art(R.drawable.sample_temple_tile), poster = art(R.drawable.sample_temple_poster),
       )
+      // One film that nothing gives a language.
+      "Thin Ice Society" -> base.copy(language = null)
       else -> base
     }
   }
@@ -206,7 +212,7 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
         card.language == "Japanese" -> HomeCategoryKind.ANIME
         card.kind == TitleKind.Series -> if (library == "Korean") HomeCategoryKind.KOREAN_SERIES else HomeCategoryKind.TV_SERIES
         library == "Hindi" -> HomeCategoryKind.HINDI_MOVIES
-        card.language != "English" -> HomeCategoryKind.OTHER_LANGUAGES
+        card.language != null && card.language != "English" -> HomeCategoryKind.OTHER_LANGUAGES
         else -> HomeCategoryKind.ENGLISH_MOVIES
       }
     )
@@ -215,7 +221,8 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
   }
 
   private fun BrowseFilter.holds(card: TitleCard) =
-    (shelf == null || shelvesOf(card).any { it.id == shelf }) && (category == "All" || card.genre == category)
+    (shelf == null || shelvesOf(card).any { it.id == shelf }) && (category == "All" || card.genre == category) &&
+      (only == null || card.kind == only)
 
   override fun categories(kind: TitleKind) = flowOf(HomeCategoryKind.entries.mapNotNull { category ->
     catalogue.count { it.kind == kind && category in shelvesOf(it) }.takeIf { it > 0 }?.let { CategoryChip(category.id, category.displayName, it) }
@@ -281,7 +288,7 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
         val members = catalogue.filter { kind in shelvesOf(it) }
         val lead = members[i % members.size]
         CategoryCard(kind.id, kind.displayName, kind.rule, members.size, lead.poster, lead.backdrop)
-      }),
+      }, seeAll = allTitlesPage, total = catalogue.size),
       posters("recommended", "Recommended for You", recommended.drop(1)),
       posters("recent", "New on your servers", recommended),
       HomeRow("watchlist", "Watchlist", RowStyle.Poster, s.watchlist.map { s.decorate(byId.getValue(it)) }),
@@ -548,7 +555,7 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
   private fun TitleCard.value(facet: Facet): String? = when (facet) {
     Facet.Library -> library(this)
     Facet.Genre -> genre
-    Facet.Language -> language
+    Facet.Language -> language ?: "Language unknown"
     Facet.Year -> year?.toString()
     Facet.Quality -> quality
     Facet.Source -> if (quality == "720p") "Archive" else "Living room server"
@@ -581,6 +588,27 @@ class SampleLibrary(private val withFranchises: Boolean = false) : LibraryUiSour
     catalogue.count { (if (filter.world == null) filter.allKinds || it.kind == kind else worldOf(it) == filter.world) &&
       (!filter.unwatchedOnly || it.id !in s.watched) && filter.values.all { (facet, value) -> it.value(facet) in value } &&
       filter.holds(it) }
+  }
+
+  override fun browseOptions(kind: TitleKind, filter: BrowseFilter): Flow<BrowseOptions?> = state.map { s ->
+    fun onPage(card: TitleCard) = if (filter.world == null) filter.allKinds || card.kind == kind else worldOf(card) == filter.world
+    val tally = FacetTally<TitleCard, Facet>(
+      Facet.entries, passes = { card, facet -> filter.values[facet]?.contains(card.value(facet)) != false },
+      values = { card, facet -> listOfNotNull(card.value(facet)) },
+    )
+    catalogue.filter { onPage(it) && filter.holds(it) && (!filter.unwatchedOnly || it.id !in s.watched) }.forEach(tally::add)
+    BrowseOptions(
+      tally.passed.size, catalogue.count { onPage(it) && (!filter.allKinds || filter.copy(only = null).holds(it)) },
+      Facet.entries.associateWith { facet ->
+        val found = tally.byCount(facet).map { FacetValue(it.value, it.count) }
+        val order = when (facet) {
+          Facet.Year -> found.sortedByDescending { it.label }
+          Facet.Quality -> found.sortedBy { listOf("4K", "1080p", "720p").indexOf(it.label) }
+          else -> found
+        }
+        order + filter.values[facet].orEmpty().filter { value -> found.none { it.label == value } }.map { FacetValue(it, 0) }
+      },
+    )
   }
 
   @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)

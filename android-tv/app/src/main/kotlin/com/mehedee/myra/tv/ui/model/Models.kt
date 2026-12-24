@@ -148,11 +148,17 @@ data class HomeRow(
   val categories: List<CategoryCard> = emptyList(),
   /** What the "See All" tile at the end of the row opens; null for a row without one. */
   val seeAll: BrowseRequest? = null,
+  /** The size of what [seeAll] opens, for the last tile of the Browse row; null when it is not known. */
+  val total: Int? = null,
 )
 
 /** A browse page opened on one row's titles. A null [kind] lists films and series together. */
 @Immutable
-data class BrowseRequest(val title: String, val kind: TitleKind?, val filter: BrowseFilter)
+data class BrowseRequest(
+  val title: String, val kind: TitleKind?, val filter: BrowseFilter,
+  /** The page offers All, Movies and Series. */
+  val choosesKind: Boolean = false,
+)
 
 /** Home content: hero (null when the library is empty) and rows in Customise Home order. */
 @Immutable
@@ -304,8 +310,16 @@ data class BrowseFilter(
   val shelf: String? = null,
   /** Leaves out the titles of the World page, as Home does. */
   val withoutWorld: Boolean = false,
+  /** The viewer's choice on a page that lists films and series together. */
+  val only: TitleKind? = null,
 ) {
-  val filtered: Boolean get() = category != "All" || values.isNotEmpty() || unwatchedOnly || runtime != null || minRating != null
+  val filtered: Boolean get() = activeCount > 0
+
+  /** The number on "Clear": every chosen value and every other filter that is on. */
+  val activeCount: Int get() = values.values.sumOf { it.size } + moreCount + listOf(category != "All", unwatchedOnly, only != null).count { it }
+
+  /** The filters behind the "More" chip that are on, without the libraries. */
+  val moreCount: Int get() = listOf(runtime != null, minRating != null).count { it }
 
   /** Everything off, in the same order and on the same set of titles. */
   fun cleared() = BrowseFilter(sort = sort, reverse = reverse, world = world, allKinds = allKinds, similarTo = similarTo, suggested = suggested, withoutWorld = withoutWorld)

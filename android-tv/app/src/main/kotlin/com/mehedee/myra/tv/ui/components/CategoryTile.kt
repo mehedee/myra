@@ -20,9 +20,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.mehedee.myra.tv.core.home.HomeCategoryKind
 import com.mehedee.myra.tv.ui.model.CategoryCard
+import com.mehedee.myra.tv.ui.theme.MyraColors
 import com.mehedee.myra.tv.ui.theme.MyraShapes
 import com.mehedee.myra.tv.ui.theme.MyraType
 
@@ -70,6 +72,20 @@ fun CategoryTile(card: CategoryCard, onClick: () -> Unit, modifier: Modifier = M
       )
       Spacer(Modifier.weight(1f))
       Text(titles(card.count), style = MyraType.caption, color = Color.White.copy(alpha = .88f), maxLines = 1)
+    }
+  }
+}
+
+/** The last Browse tile: every title of the library with the filters. [total] is null until it is known. */
+@Composable
+fun FiltersTile(total: Int?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+  val all = total?.let { "All ${titles(it)}" } ?: "All titles"
+  FocusSurface(onClick, "Filters, $all", MyraShapes.card, modifier.size(TileSize), containerColor = MyraColors.surfaceRaised) {
+    Column(Modifier.padding(12.dp).fillMaxSize()) {
+      Icon(MyraIcons.filters, null, Modifier.size(22.dp))
+      Spacer(Modifier.weight(1f))
+      Text("Filters", style = MyraType.title.copy(fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold), color = Color.White)
+      Text(all, Modifier.padding(top = 2.dp), style = MyraType.caption, color = MyraColors.text2, maxLines = 1)
     }
   }
 }

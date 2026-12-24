@@ -99,7 +99,8 @@ fun SidePanel(menu: MenuSpec, onDismiss: () -> Unit) = key(menu) {
         Text(it, Modifier.padding(top = 8.dp), style = MyraType.detail, color = MyraColors.text3, maxLines = 3)
       }
       Spacer(Modifier.height(18.dp))
-      Column(
+      if (menu.body != null) menu.body.invoke(this, first)
+      else Column(
         Modifier.verticalScroll(rememberScrollState()).padding(vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {

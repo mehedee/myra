@@ -1,6 +1,7 @@
 package com.mehedee.myra.tv.ui.shell
 
 import com.mehedee.myra.tv.ui.model.BrowseRequest
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -63,6 +64,8 @@ class MenuSpec(
   val section: String? = null,
   val parent: MenuSpec? = null,
   var initialIndex: Int = 0,
+  /** Draws the panel in place of [items], for one that changes while it is open. The element that takes focus first gets the requester. */
+  val body: (@Composable ColumnScope.(first: FocusRequester) -> Unit)? = null,
 )
 
 /** What a page can ask of the shell. */

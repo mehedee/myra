@@ -129,7 +129,7 @@ fun MoviesScreen() {
   if (tab == FRANCHISES) {
     FranchisesPage(cards, hidden, tabs, firstTab = onTab, backToFilms = { tab = FILMS; onTab = true })
   } else {
-    BrowseContent(TitleKind.Movie, null, "Movies", tabs, initialFocus = if (onTab) "tab:$FILMS" else "All")
+    BrowseContent(TitleKind.Movie, null, "Movies", tabs, initialFocus = if (onTab) "tab:$FILMS" else FIRST_FILTER)
   }
 }
 

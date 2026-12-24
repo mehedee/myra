@@ -16,6 +16,7 @@ import androidx.paging.LoadState
 import androidx.paging.cachedIn
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
+import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.mehedee.myra.tv.core.home.HomeCategoryKind
 import com.mehedee.myra.tv.core.home.WorldLanguage
@@ -28,8 +29,10 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextOverflow
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.stateIn
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private class BrowseModel(source: LibraryUiSource, kind: TitleKind, world: WorldLanguage?, preset: BrowseFilter?) : ViewModel() {
@@ -37,6 +40,12 @@ private class BrowseModel(source: LibraryUiSource, kind: TitleKind, world: World
   val filter = MutableStateFlow<BrowseFilter?>(null)
   @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
   val pages = filter.filterNotNull().flatMapLatest { source.browse(kind, it) }.cachedIn(viewModelScope)
+
+  /** Holds the last counts until the next ones are ready, so an open panel never empties. */
+  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+  val options: StateFlow<BrowseOptions?> = filter.filterNotNull()
+    .flatMapLatest { chosen -> source.browseOptions(kind, chosen).catch { emit(null) } }
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
   init {
     viewModelScope.launch {
@@ -55,12 +64,13 @@ fun BrowseScreen(kind: TitleKind) {
 /** The titles of one Home row, with the sort and filters it starts with. */
 @Composable
 fun SeeAllScreen(request: BrowseRequest) {
-  BrowseContent(request.kind ?: TitleKind.Movie, null, request.title, preset = request.filter)
+  BrowseContent(request.kind ?: TitleKind.Movie, null, request.title, preset = request.filter, choosesKind = request.choosesKind)
 }
 
 /**
  * The grid, filters and focus of a Movies, Series or World page. With a [world] it lists that
- * language's films and series together. [tabs] draw under the header, in the page's focus.
+ * language's films and series together. [tabs] draw under the header, in the page's focus, and on Movies
+ * share their row with the categories. [choosesKind] offers All, Movies and Series there.
  */
 @Composable
 internal fun BrowseContent(
@@ -68,8 +78,9 @@ internal fun BrowseContent(
   world: WorldLanguage?,
   title: String,
   tabs: (@Composable (FocusMemory) -> Unit)? = null,
-  initialFocus: String = "All",
+  initialFocus: String = FIRST_FILTER,
   preset: BrowseFilter? = null,
+  choosesKind: Boolean = false,
 ) {
   val shell = LocalShell.current
   val scope = rememberCoroutineScope()
@@ -78,16 +89,7 @@ internal fun BrowseContent(
   }
   val saved by model.filter.collectAsState()
   val filter = saved ?: BrowseFilter(world = world)
-  val allKinds = preset?.allKinds == true
-  val (facets, retry) = rememberLoad("facets:${world?.name}:$allKinds") {
-    if (!allKinds) shell.source.facets(kind, world)
-    else combine(shell.source.facets(TitleKind.Movie), shell.source.facets(TitleKind.Series)) { films, series ->
-      Facet.entries.associateWith { (films[it].orEmpty() + series[it].orEmpty()).distinct() }
-    }
-  }
-  val count by remember(filter) { saved?.let { shell.source.browseCount(kind, it) } ?: flowOf(null) }
-    .collectAsStateWithLifecycle(null)
-  val options = (facets as? Load.Ready)?.value.orEmpty()
+  val options by model.options.collectAsStateWithLifecycle()
   val cards = model.pages.collectAsLazyPagingItems()
   // Nothing is loading yet while the saved order is read.
   val refresh = if (saved == null) LoadState.Loading else cards.loadState.refresh
@@ -117,116 +119,74 @@ internal fun BrowseContent(
       MenuItem(sort.label, if (sort == filter.sort) MyraIcons.check else null) { order(filter.copy(sort = sort, reverse = false)) }
     } + MenuItem("Reverse order", detail = if (filter.reverse) "On" else "Off") { order(filter.copy(reverse = !filter.reverse)) }))
   }
-  fun filters() {
-    // The panels stay open while values are picked, so each one reads the filter as it is now.
-    fun now() = model.filter.value ?: filter
-    fun change(next: BrowseFilter) {
+  /** From an open panel, which stays. */
+  val controls = remember(model) {
+    FilterControls(model.filter, model.options) { next ->
       model.filter.value = next
       scope.launch { grid.scrollToItem(0) }
     }
-    fun panel(at: Int): MenuSpec {
-      lateinit var root: MenuSpec
-      fun values(parent: MenuSpec, facet: Facet, index: Int): MenuSpec {
-        val chosen = now().values[facet].orEmpty()
-        val choices = listOf("All") + options[facet].orEmpty()
-        return MenuSpec(facet.name, parent = parent, initialIndex = index, items = choices.mapIndexed { i, value ->
-          val on = if (value == "All") chosen.isEmpty() else value in chosen
-          MenuItem(value, if (on) MyraIcons.check else null) {
-            val next = when {
-              value == "All" -> emptySet()
-              value in chosen -> chosen - value
-              else -> chosen + value
-            }
-            change(now().copy(values = if (next.isEmpty()) now().values - facet else now().values + (facet to next)))
-            shell.showMenu(values(panel(facet.ordinal), facet, i))
-          }
-        })
-      }
-      val current = now()
-      val items = Facet.entries.map { facet ->
-        MenuItem(facet.name, detail = current.values[facet]?.joinToString(", ") ?: "All") {
-          shell.showMenu(values(root, facet, 0))
-        }
-      } + listOf(
-        MenuItem("Runtime", detail = current.runtime?.label ?: "Any") {
-          val ranges = listOf(null) + RuntimeRange.entries
-          change(current.copy(runtime = ranges[(ranges.indexOf(current.runtime) + 1) % ranges.size]))
-          shell.showMenu(panel(Facet.entries.size))
-        },
-        MenuItem("Minimum rating", detail = current.minRating?.let { "$it+" } ?: "Any") {
-          val ratings = listOf(null, 6, 7, 8)
-          change(current.copy(minRating = ratings[(ratings.indexOf(current.minRating) + 1) % ratings.size]))
-          shell.showMenu(panel(Facet.entries.size + 1))
-        },
-        MenuItem("Unwatched only", detail = if (current.unwatchedOnly) "On" else "Off") {
-          change(current.copy(unwatchedOnly = !current.unwatchedOnly))
-          shell.showMenu(panel(Facet.entries.size + 2))
-        },
-      )
-      root = MenuSpec("Filters", items = items, initialIndex = at)
-      return root
-    }
-    shell.showMenu(panel(0))
   }
-  val categories = listOf("All") + options[Facet.Genre].orEmpty()
+  // A page whose titles share one library has nothing to choose there.
+  val offersLibrary = offersLibrary(options?.values?.get(Facet.Library).orEmpty().map { it.label })
   // Movies and Series start with the library's categories. A page of one Home row has its own set of titles.
   val shelves = if (world != null || preset != null) emptyList()
     else (rememberLoad("shelves:${kind.name}") { shell.source.categories(kind) }.first as? Load.Ready)?.value.orEmpty()
   val category = preset?.shelf?.let(HomeCategoryKind::fromId)
-  val libraries = listOf("All") + options[Facet.Library].orEmpty()
-  val chosenLibraries = filter.values[Facet.Library].orEmpty()
+  val active = filter.activeCount + if (filter.shelf != preset?.shelf) 1 else 0
   Column(Modifier.fillMaxSize().padding(top = 32.dp, bottom = Layout.safeY)) {
     Row(Modifier.fillMaxWidth().padding(start = Layout.contentStart, end = 140.dp), verticalAlignment = Alignment.CenterVertically) {
-      Text(title, style = MyraType.headline, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 300.dp))
+      Text(title, style = MyraType.headline, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = if (category != null) 230.dp else 300.dp))
       Text(
-        count?.let { "$it ${if (it == 1) "title" else "titles"}" }.orEmpty(),
-        Modifier.padding(start = 12.dp).weight(1f).testTag("count"), style = MyraType.label, color = MyraColors.text2,
+        options?.let { "%,d of %s".format(it.shown, titles(it.total)) }.orEmpty(),
+        Modifier.padding(start = 12.dp, end = 9.dp).weight(1f).testTag("count"), style = MyraType.label, color = MyraColors.text2,
+        maxLines = 1, overflow = TextOverflow.Ellipsis,
       )
-      if (filter.filtered || filter.shelf != preset?.shelf) {
-        PillButton("Clear filters", {
-          apply(cleared())
-          memory.key = initialFocus
-          scope.launch { memory.restore() }
-        }, Modifier.remembersFocus(memory, "clear").testTag("clear"))
-        Spacer(Modifier.width(9.dp))
-      }
       if (category != null) PinButton(category, memory)
       PillButton("Sort: ${filter.sort.label}", ::sorts, Modifier.remembersFocus(memory, "sort").testTag("sort"))
-      Spacer(Modifier.width(9.dp))
-      PillButton("Filters", ::filters, Modifier.remembersFocus(memory, "filters").testTag("filters"), MyraIcons.settings)
     }
     if (category != null) Text(
       category.rule, Modifier.padding(start = Layout.contentStart, top = 6.dp, bottom = 9.dp).widthIn(max = 640.dp),
       style = MyraType.detail, color = MyraColors.text3, maxLines = 2, overflow = TextOverflow.Ellipsis,
     )
-    if (tabs != null) ChipRow(Modifier.padding(top = 9.dp)) { tabs(memory) }
-    // A World tab lists only the libraries its own titles are in, and no row for one library or none.
-    if (showLibraryRow(world, libraries)) ChipRow(Modifier.padding(top = 9.dp)) {
-      libraries.forEach { library ->
-        val key = "library:$library"
-        Chip(if (library == "All") "All libraries" else library, if (library == "All") chosenLibraries.isEmpty() else library in chosenLibraries, {
-          val values = if (library == "All") filter.values - Facet.Library else filter.values + (Facet.Library to setOf(library))
-          apply(filter.copy(values = values))
-        }, Modifier.leftOpensRail(library == "All").remembersFocus(memory, key).testTag(key))
+    if (choosesKind) ChipRow(Modifier.padding(top = 9.dp)) {
+      listOf(null, TitleKind.Movie, TitleKind.Series).forEach { only ->
+        val key = "kind:${only?.name ?: "All"}"
+        val label = when (only) { null -> "All"; TitleKind.Movie -> "Movies"; TitleKind.Series -> "Series" }
+        Chip(label, filter.only == only, { apply(filter.copy(only = only)) },
+          Modifier.leftOpensRail(only == null).remembersFocus(memory, key).testTag(key))
       }
     }
-    if (shelves.size > 1) ChipRow(Modifier.padding(top = 9.dp)) {
-      (listOf<CategoryChip?>(null) + shelves).forEach { chip ->
-        val key = "shelf:${chip?.id ?: "all"}"
-        Chip(chip?.let { "${it.name}  ${"%,d".format(it.count)}" } ?: "All", filter.shelf == chip?.id, {
-          apply(filter.copy(shelf = chip?.id))
-        }, Modifier.leftOpensRail(chip == null).remembersFocus(memory, key).testTag(key))
+    if (tabs != null || shelves.size > 1) ChipRow(Modifier.padding(top = 9.dp)) {
+      tabs?.invoke(memory)
+      if (shelves.size > 1) {
+        if (tabs != null) Box(Modifier.padding(horizontal = 3.dp).align(Alignment.CenterVertically).size(1.dp, 20.dp).background(MyraColors.track))
+        (listOf<CategoryChip?>(null) + shelves).forEach { chip ->
+          val key = "shelf:${chip?.id ?: "all"}"
+          Chip(chip?.let { "${it.name}  ${"%,d".format(it.count)}" } ?: if (tabs == null) "All" else "All categories", filter.shelf == chip?.id, {
+            apply(filter.copy(shelf = chip?.id))
+          }, Modifier.leftOpensRail(chip == null && tabs == null).remembersFocus(memory, key).testTag(key))
+        }
       }
     }
-    ChipRow {
-      categories.forEach { category ->
-        Chip(if (category == "All") "All genres" else category, filter.category == category, {
-          apply(filter.copy(category = category))
-        }, Modifier.leftOpensRail(category == "All").remembersFocus(memory, category).testTag("category:$category"))
+    ChipRow(Modifier.padding(top = if (choosesKind || tabs != null || shelves.size > 1) 0.dp else 9.dp)) {
+      chipFacets.forEach { facet ->
+        val key = "facet:${facet.name}"
+        Chip(facetLabel(facet, filter), !filter.values[facet].isNullOrEmpty(), { shell.showMenu(facetPanel(controls, facet)) },
+          Modifier.leftOpensRail(key == FIRST_FILTER).remembersFocus(memory, key).testTag(key), opens = true)
       }
+      Chip("Hide watched", filter.unwatchedOnly, { apply(filter.copy(unwatchedOnly = !filter.unwatchedOnly)) },
+        Modifier.remembersFocus(memory, "watched").testTag("watched"),
+        leading = if (!filter.unwatchedOnly) null else ({ Icon(MyraIcons.check, null, Modifier.size(12.dp)) }))
+      val more = filter.moreCount + if (filter.values[Facet.Library].isNullOrEmpty()) 0 else 1
+      Chip(if (more == 0) "More" else "More · $more", more > 0, { shell.showMenu(morePanel(controls, offersLibrary, shell.showMenu)) },
+        Modifier.remembersFocus(memory, "more").testTag("more"), opens = true)
+      if (active > 0) Chip("Clear $active", false, {
+        apply(cleared())
+        memory.key = initialFocus
+        scope.launch { memory.restore() }
+      }, Modifier.remembersFocus(memory, "clear").testTag("clear"))
     }
     when {
-      facets is Load.Failed -> ErrorState(facets.message, retry)
       refresh is LoadState.Error -> ErrorState("Could not load $title.", cards::retry)
       refresh is LoadState.Loading && cards.itemCount == 0 -> PageSkeleton()
       cards.itemCount == 0 -> EmptyState(MyraIcons.movie, "No matches", "Try another category or filter.",
@@ -252,18 +212,28 @@ internal fun BrowseContent(
     }
   }
   LaunchedEffect(refresh, cards.itemCount) {
-    if (refresh is LoadState.NotLoading && memory.key !in categories && memory.key != "filters" &&
-      memory.key != "sort" && memory.key != "clear" && !memory.key.startsWith("library:") && !memory.key.startsWith("shelf:") && memory.key != "pin" && !memory.key.startsWith("tab:") &&
-      shell.menu == null && cards.itemSnapshotList.items.none { it.id == memory.key }) {
-      memory.key = cards.itemSnapshotList.items.firstOrNull()?.id ?: "All"
+    if (refresh is LoadState.NotLoading && !isControl(memory.key) && shell.menu == null &&
+      cards.itemSnapshotList.items.none { it.id == memory.key }) {
+      memory.key = cards.itemSnapshotList.items.firstOrNull()?.id ?: FIRST_FILTER
       memory.restore()
     }
   }
   PageFocus(memory)
 }
 
-/** [libraries] begins with "All". A World tab needs two or more real libraries to filter by; other pages have categories. */
-internal fun showLibraryRow(world: WorldLanguage?, libraries: List<String>): Boolean = world != null && libraries.size > 2
+/** The facets with a chip of their own. The library is behind "More". */
+private val chipFacets = listOf(Facet.Genre, Facet.Language, Facet.Year, Facet.Quality, Facet.Source)
+
+/** Where focus starts: Down goes to the grid, and Up to the categories. */
+internal const val FIRST_FILTER = "facet:Genre"
+
+private val controlKeys = listOf("facet:", "shelf:", "kind:", "tab:", "watched", "more", "clear", "sort", "pin")
+
+/** True for the focus key of a chip or button; the others are title ids. */
+private fun isControl(key: String) = controlKeys.any { if (it.endsWith(':')) key.startsWith(it) else key == it }
+
+/** A page needs two or more libraries to filter by. */
+internal fun offersLibrary(libraries: List<String>): Boolean = libraries.size > 1
 
 /** Pins the category of this page to the top of Home, or takes it off again. */
 @Composable
@@ -280,10 +250,11 @@ private fun PinButton(category: HomeCategoryKind, memory: FocusMemory) {
 }
 
 @Composable
-internal fun ChipRow(modifier: Modifier = Modifier, chips: @Composable () -> Unit) {
+internal fun ChipRow(modifier: Modifier = Modifier, chips: @Composable RowScope.() -> Unit) {
   Row(
     modifier.fillMaxWidth().padding(start = 106.dp, end = 50.dp).horizontalScroll(rememberScrollState())
       .padding(horizontal = 6.dp, vertical = 4.dp).focusGroup(),
     horizontalArrangement = Arrangement.spacedBy(9.dp),
-  ) { chips() }
+      content = chips,
+  )
 }
