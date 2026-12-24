@@ -42,6 +42,15 @@ internal class FakeData(titles: List<Title> = emptyList()) : LibraryData {
   var plays = emptyList<PlaybackFact>()
   override suspend fun unmatchedTitles() = unmatched
   override suspend fun playbackHistory() = plays
+  /** What a clear returns, and the clears that were asked for. */
+  var cleared = emptySet<String>()
+  val clears = ArrayList<String?>()
+  var clearedAt = 0L
+  override suspend fun clearContinueWatching(titleId: String?): Set<String> {
+    clears.add(titleId)
+    return cleared
+  }
+  override suspend fun continueClearedAt(titleId: String) = clearedAt
   var builds = 0
   var stopped = 0
   /** The database generation the data reports; -1 is unknown, which always rebuilds. */

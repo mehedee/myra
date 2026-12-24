@@ -59,6 +59,7 @@ class MyraApplication : Application() {
       systemCaptions = {
         runCatching { getSystemService(CaptioningManager::class.java)?.toSystemCaptions() }.getOrNull()
       },
+      removeFromLauncher = { publisher.remove(it) },
     )
   }
 

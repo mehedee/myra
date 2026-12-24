@@ -15,6 +15,8 @@ interface LibraryPages {
   val collections: CollectionLibrary
   val attention: AttentionLibrary
   val insights: InsightsLibrary
+  /** Forgets where the viewer stopped in [titleId], or in every title. Nothing else changes. */
+  suspend fun clearContinueWatching(titleId: String? = null)
 }
 
 /** How many titles need each kind of decision. */

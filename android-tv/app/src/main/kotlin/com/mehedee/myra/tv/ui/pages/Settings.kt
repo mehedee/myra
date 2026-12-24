@@ -13,6 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.unit.dp
@@ -180,7 +182,7 @@ fun SettingsScreen() {
   val style = SubtitleStyleOptions.summary(savedStyle)
   val languageLine = languageName(savedLanguages.subtitles, "Off")
   val problems = sources.count { !it.healthy }
-  val rows = listOfNotNull(
+  val rows: List<MenuItem> = listOfNotNull(
     if (library == null) MenuItem("Sources", MyraIcons.series, "Add a source from your phone", onSelect = shell.showSetup)
     else MenuItem("Sources", MyraIcons.series, when {
       sources.isEmpty() -> "Add a source from your phone"
@@ -266,14 +268,28 @@ fun SettingsScreen() {
         )))
       }
     },
+    (shell.source as? LibraryPages)?.let { pages ->
+      MenuItem("Clear Continue Watching", MyraIcons.delete, "Forgets where you stopped") {
+        shell.showMenu(MenuSpec("Clear Continue Watching?", "Your files, watched marks, watchlist and collections stay.", listOf(
+          MenuItem("Keep") { close() },
+          MenuItem("Clear") { run("Clear Continue Watching") { pages.clearContinueWatching() } },
+        )))
+      }
+    },
     demo?.let {
       MenuItem("Demo mode", MyraIcons.movie, if (it.enabled) "On · Sample titles" else "Off", onSelect = it.toggle)
     },
   )
+  // The header of a group stays in view above its first row.
+  Pivot(96.dp) {
   Column(Modifier.fillMaxSize().padding(start = Layout.contentStart, top = 32.dp, end = 100.dp).verticalScroll(rememberScrollState())) {
     Text("Settings", style = MyraType.headline)
     Spacer(Modifier.height(27.dp))
-    rows.forEach { row ->
+    settingGroups.forEachIndexed { at, (name, labels) ->
+      val group = labels.mapNotNull { label -> rows.firstOrNull { it.label == label } }
+      if (group.isEmpty()) return@forEachIndexed
+      Text(name, Modifier.padding(top = if (at == 0) 0.dp else 14.dp, bottom = 9.dp).semantics { heading() }, style = MyraType.label, color = MyraColors.text2)
+      group.forEach { row ->
       FocusSurface(row.onSelect, "${row.label}, ${row.detail}", MyraShapes.card,
         Modifier.fillMaxWidth().height(58.dp).remembersFocus(memory, row.label)
           .testTag("settings:${row.label}").focusProperties { left = shell.rail },
@@ -287,10 +303,21 @@ fun SettingsScreen() {
         }
       }
       Spacer(Modifier.height(11.dp))
+      }
     }
+  }
   }
   PageFocus(memory)
 }
+
+/** The rows by group, in the order of the page. */
+private val settingGroups = listOf(
+  "Library" to listOf("Sources", "Metadata", "Needs Attention"),
+  "Playback" to listOf("Player", "Subtitles"),
+  "Home" to listOf("Home"),
+  "Data" to listOf("Import from Mac", "Back up to phone", "Export", "Insights", "Clear Continue Watching"),
+  "About" to listOf("About", "Demo mode"),
+)
 
 /**
  * VLC sends no result, so Myra reads its media session, which Android lets only an app with notification

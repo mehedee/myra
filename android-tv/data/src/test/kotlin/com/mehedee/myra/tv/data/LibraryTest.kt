@@ -88,6 +88,48 @@ class LibraryTest {
   }
 
   @Test
+  fun clearingContinueWatchingLeavesOtherHistoryAndMarks() = runBlocking<Unit> {
+    val episode = file("Show/Season 1/Show.S01E01.mkv")
+    val gone = server.url("/elsewhere/Old.2001.mkv")
+    repository.saveProgress(file("Dune.2021.mkv"), 100.0, 1000.0)
+    repository.saveProgress(gone, 100.0, 1000.0)
+    repository.saveProgress(episode, 995.0, 1000.0)
+    // Watched, and started again since: the Mac keeps that position too.
+    repository.setWatched("movie|heat|1995", true)
+    repository.saveProgress(file("Heat.1995.mkv"), 200.0, 1000.0)
+    repository.saveProgress(file("Alien.1979.mkv"), 300.0, 1000.0)
+    repository.toggleWatchlist("movie|dune|2021")
+    val before = repository.personalData.first()
+    val kept = library.db.history().get(listOf(episode, file("Heat.1995.mkv"))).toSet()
+
+    time += 10
+    assertEquals(setOf("movie|alien|1979"), repository.clearContinueWatching("movie|alien|1979"))
+    assertEquals(listOf("Dune"), repository.continueWatching().first().map { it.title.name })
+    assertEquals(time, repository.continueClearedAt("movie|alien|1979"))
+    assertEquals(0, repository.continueClearedAt("movie|dune|2021"))
+
+    time += 10
+    assertEquals(setOf("movie|dune|2021"), repository.clearContinueWatching())
+    assertTrue(repository.continueWatching().first().isEmpty())
+    assertEquals(kept, library.db.history().all().toSet())
+    assertEquals(before, repository.personalData.first())
+    assertEquals(time, repository.continueClearedAt("movie|alien|1979"))
+    assertEquals(4, repository.titleCount())
+
+    // It returns when it is played again.
+    time += 10
+    repository.saveProgress(file("Dune.2021.mkv"), 50.0, 1000.0)
+    assertEquals(listOf("Dune"), repository.continueWatching().first().map { it.title.name })
+  }
+
+  @Test
+  fun onlyTitlesThatTmdbAnsweredCountAsUnmatched() = runBlocking<Unit> {
+    assertTrue(repository.unmatchedTitles().isEmpty())
+    library.db.metadata().put(MetadataEntity("movie|dune|2021", cacheKey = "k", fetchedAt = time))
+    assertEquals(setOf("movie|dune|2021"), repository.unmatchedTitles())
+  }
+
+  @Test
   fun trackChoicesAreKeptPerTitleAndKindAndStayOutOfTheExport() = runBlocking<Unit> {
     val show = "series|show|"
     assertTrue(repository.trackChoices(show).isEmpty())

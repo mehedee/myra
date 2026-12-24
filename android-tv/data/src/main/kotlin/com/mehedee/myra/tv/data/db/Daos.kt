@@ -212,6 +212,8 @@ interface MetadataDao {
   suspend fun stamps(): List<MetadataStamp>
 }
 
+data class UnfinishedRow(val fileUrl: String, val titleId: String?)
+
 @Dao
 interface HistoryDao {
   @Upsert suspend fun put(records: List<HistoryEntity>)
@@ -230,6 +232,13 @@ interface HistoryDao {
     FROM history h JOIN files f ON f.url = h.fileUrl ORDER BY h.updated DESC LIMIT :limit"""
   )
   suspend fun recent(limit: Int): List<HistoryFileRow>
+
+  /** Every file stopped part way, with its title; no title when the file is on no server now. */
+  @Query(
+    """SELECT h.fileUrl AS fileUrl, f.titleId AS titleId FROM history h LEFT JOIN files f ON f.url = h.fileUrl
+    WHERE h.seconds >= 5 AND (h.duration = 0 OR h.duration > h.seconds + 10)"""
+  )
+  suspend fun unfinished(): List<UnfinishedRow>
 
   /** The latest playback time of each title that has history, for catching edits made while the app was closed. */
   @Query(

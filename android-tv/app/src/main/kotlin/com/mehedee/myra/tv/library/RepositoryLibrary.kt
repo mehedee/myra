@@ -93,6 +93,8 @@ class RepositoryLibrary(
   private val systemCaptions: () -> SystemCaptions? = { null },
   /** The curated franchise list; the one inside the app unless a test passes its own. */
   private val franchiseCatalogue: FranchiseCatalogue = bundledFranchises,
+  /** Takes a title off the launcher's Continue watching row. */
+  private val removeFromLauncher: suspend (String) -> Unit = {},
 ) : LibraryUiSource, RatingWriter, LibrarySettings, TitleChoices, MatchFixer, HomeCustomiser, LibraryPages {
   private val catalogue = MutableStateFlow<Catalogue?>(null)
   private val mood = MutableStateFlow<String?>(null)
@@ -213,6 +215,13 @@ class RepositoryLibrary(
   override val collections: CollectionLibrary by lazy { Collections(data, ready, marks, ::cards, compute, clock) }
   override val attention: AttentionLibrary by lazy { Attention(data, ready, { cards(it, catalogue.value, marks.first()) }, compute) }
   override val insights: InsightsLibrary by lazy { Insights(data, ready, marks, compute, clock, zone) }
+
+  override suspend fun clearContinueWatching(titleId: String?) {
+    val changed = data.clearContinueWatching(titleId)
+    // Also those beyond the row, whose records would keep the old position.
+    patch(changed)
+    changed.forEach { removeFromLauncher(it) }
+  }
 
   // Index
 

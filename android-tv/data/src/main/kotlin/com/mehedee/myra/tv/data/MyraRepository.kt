@@ -87,6 +87,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 
 /**
@@ -579,6 +580,32 @@ class MyraRepository internal constructor(
     }
   }
 
+  /**
+   * Forgets where unfinished files stopped: those of [titleId], or all of them. Files, finished
+   * records, watched marks and the other personal data stay. Returns the titles it changed.
+   */
+  suspend fun clearContinueWatching(titleId: String? = null): Set<String> = withContext(Dispatchers.IO) {
+    db.withTransaction {
+      val watched = personal.load().watched
+      val rows = db.history().unfinished().filter { it.titleId !in watched && (titleId == null || it.titleId == titleId) }
+      rows.map { it.fileUrl }.chunked(SQL_CHUNK).forEach { db.history().delete(it) }
+      val cleared = if (titleId == null) emptyMap() else clearedTimes()
+      // A clear of everything makes the older entries for single titles needless.
+      val next = (cleared + ((titleId ?: EVERY_TITLE) to clock())).entries.sortedByDescending { it.value }
+      val kept = next.take(MAXIMUM_CLEARED) + next.drop(MAXIMUM_CLEARED).filter { it.key == EVERY_TITLE }
+      personal.setExtra(CLEARED, dataJson.encodeToString(clearedFormat, kept.associate { it.key to it.value }))
+      rows.mapNotNullTo(HashSet()) { it.titleId }
+    }
+  }
+
+  /** When Continue Watching was last cleared for [titleId]; 0 for never. A playback that began before must not be saved. */
+  suspend fun continueClearedAt(titleId: String): Long = withContext(Dispatchers.IO) {
+    clearedTimes().let { maxOf(it[titleId] ?: 0, it[EVERY_TITLE] ?: 0) }
+  }
+
+  private suspend fun clearedTimes(): Map<String, Long> =
+    personal.extra(CLEARED)?.let { runCatching { dataJson.decodeFromString(clearedFormat, it) }.getOrNull() }.orEmpty()
+
   /** The saved position and length in seconds. */
   suspend fun playbackPosition(fileUrl: String): Pair<Double, Double>? = withContext(Dispatchers.IO) {
     db.history().get(fileUrl)?.let { it.seconds to it.duration }
@@ -893,6 +920,11 @@ class MyraRepository internal constructor(
   companion object {
     private const val MAXIMUM_NOTE = 5_000
     private const val HISTORY_WINDOW = 500
+    /** When Continue Watching was cleared, by title id; [EVERY_TITLE] for all of them. */
+    private const val CLEARED = "tv.continue.cleared"
+    private const val EVERY_TITLE = "*"
+    private const val MAXIMUM_CLEARED = 50
+    private val clearedFormat = MapSerializer(String.serializer(), Long.serializer())
     /** Server errors and timeouts in a row that end a batch, and how long lookups then rest. */
     const val OUTAGE_FAILURES = 3
     const val OUTAGE_PAUSE = 10 * 60_000L

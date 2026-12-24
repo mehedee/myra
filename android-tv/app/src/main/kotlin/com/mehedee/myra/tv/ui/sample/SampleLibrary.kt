@@ -65,6 +65,8 @@ class SampleLibrary(
     val followed: Set<String> = emptySet(),
     val notes: Map<String, String> = emptyMap(),
     val qualities: Map<String, String> = emptyMap(),
+    /** Titles taken off Continue Watching. */
+    val cleared: Set<String> = emptySet(),
   )
 
   private val movies = listOf(
@@ -262,7 +264,7 @@ class SampleLibrary(
   )
 
   private fun State.decorate(card: TitleCard): TitleCard {
-    val resume = inProgress[card.id]?.takeIf { card.id !in watched && it.versionId !in watchedEpisodes }
+    val resume = inProgress[card.id]?.takeIf { card.id !in watched && card.id !in cleared && it.versionId !in watchedEpisodes }
     return card.copy(
       watchlisted = card.id in watchlist,
       watched = card.id in watched,
@@ -310,6 +312,8 @@ class SampleLibrary(
   override val collections get() = pages.collections
   override val attention get() = pages.attention
   override val insights get() = pages.insights
+  override suspend fun clearContinueWatching(titleId: String?) =
+    state.update { it.copy(cleared = if (titleId == null) inProgress.keys.toSet() else it.cleared + titleId) }
 
   override fun title(titleId: String): Flow<TitleDetail?> = state.map { s ->
     val base = byId[titleId] ?: return@map null

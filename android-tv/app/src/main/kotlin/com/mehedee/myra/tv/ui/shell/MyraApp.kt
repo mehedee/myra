@@ -127,6 +127,9 @@ fun MyraApp(
             add(action(if (card.watched) "Mark unwatched" else "Mark watched", MyraIcons.check) {
               source.setWatched(card.id, !card.watched)
             })
+            if (card.resume != null) (source as? LibraryPages)?.let { pages ->
+              add(action("Remove from Continue Watching", MyraIcons.hide) { pages.clearContinueWatching(card.id) })
+            }
             val choices = source as? TitleChoices
             if (choices != null && card.kind == TitleKind.Series) {
               val followed = choices.isFollowed(card.id)

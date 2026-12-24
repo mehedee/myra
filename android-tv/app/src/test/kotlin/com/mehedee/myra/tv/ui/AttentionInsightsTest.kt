@@ -27,6 +27,7 @@ class AttentionInsightsTest : TvTest() {
     override val collections get() = sample.collections
     override val attention get() = sample.attention
     override val insights get() = sample.insights
+    override suspend fun clearContinueWatching(titleId: String?) = sample.clearContinueWatching(titleId)
     override suspend fun canSearchMatches() = false
     override suspend fun searchMatches(name: String, year: String?, kind: TitleKind) = emptyList<MatchOption>()
     override suspend fun fixMatch(titleId: String, name: String, year: String?, kind: TitleKind, providerId: Int?): FixResult =

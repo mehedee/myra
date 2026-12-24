@@ -113,6 +113,8 @@ internal class PlaybackRecorder(
     if (!result.completed && announced.remove(session to result.url)) {
       finished.value?.takeIf { it.url == result.url }?.let(::consume)
     }
+    // VLC may still report a run that began before the viewer cleared Continue Watching.
+    if (session in 1..data.continueClearedAt(titleId)) return
     val before = data.playbackPosition(result.url)
     // A failed or empty result must not replace the progress already saved.
     if (!SavedProgress.shouldSave(before?.first?.let { (it * 1000).toLong() }, result)) return

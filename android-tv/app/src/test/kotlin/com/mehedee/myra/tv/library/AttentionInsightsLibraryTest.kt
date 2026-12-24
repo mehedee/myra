@@ -92,4 +92,22 @@ class AttentionInsightsLibraryTest {
     assertEquals(3.5, insights.insights(InsightsPeriod.ALL_TIME).first().hoursWatched, .001)
     assertFalse(library(FakeData(listOf(seen))).insights.insights(InsightsPeriod.ALL_TIME).first().hasHistory)
   }
+
+  @Test fun aClearedTitleLeavesTheLauncherAndItsRecordIsMadeAgain() = runTest {
+    val started = title("Alpha").let { it.copy(versions = it.versions.map { v -> v.copy(progressSeconds = 100.0, duration = 6_000.0, lastPlayed = 1_000) }) }
+    val data = FakeData(listOf(started)).apply { cleared = setOf(started.id) }
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val launcher = ArrayList<String>()
+    val library = RepositoryLibrary(
+      data, File(folder, "home.json"), File(folder, "exports"), scope = backgroundScope, io = dispatcher, compute = dispatcher,
+      clock = { 1_700_000_000_000 }, zone = { ZoneId.of("UTC") }, removeFromLauncher = { launcher.add(it) },
+    )
+    library.attention.summary().first()
+    assertEquals(1_000L, library.currentCatalogue!!.index.record(started.id)!!.lastPlayed)
+    data.library.value = mapOf(started.id to started.copy(versions = started.versions.map { it.copy(progressSeconds = 0.0, duration = 0.0, lastPlayed = null) }))
+    library.clearContinueWatching(started.id)
+    assertEquals(listOf<String?>(started.id), data.clears)
+    assertEquals(listOf(started.id), launcher)
+    assertNull(library.currentCatalogue!!.index.record(started.id)!!.lastPlayed)
+  }
 }

@@ -424,6 +424,17 @@ class PlaybackTest {
     assertEquals(listOf(300.0, 310.0), data.saved.map { it.second })
   }
 
+  @Test fun aRunFromBeforeAClearIsNotSavedAndALaterOneIs() = runTest {
+    val data = FakeData(listOf(dune(hd))).apply { clearedAt = 500 }
+    val rows = Rows()
+    val recorder = PlaybackRecorder(data, rows, backgroundScope, { 1 }, { TODAY })
+    // Handled, so that the pending VLC run is dropped.
+    assertTrue(recorder.recordDurably("movie|dune|2021", PlaybackResult(hd.id, 300_000, 6_000_000, false), session = 499))
+    assertTrue(data.saved.isEmpty())
+    recorder.recordDurably("movie|dune|2021", PlaybackResult(hd.id, 60_000, 6_000_000, false), session = 501)
+    assertEquals(listOf(60.0), data.saved.map { it.second })
+  }
+
   @Test fun replayingTheRunningFileResumesFromThePlayersPosition() = runTest {
     val data = StoredData(listOf(dune(hd)))
     val controller = controller(data.fake, data2 = data)

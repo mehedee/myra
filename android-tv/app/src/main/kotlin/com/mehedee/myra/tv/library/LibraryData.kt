@@ -76,6 +76,10 @@ interface LibraryData {
   suspend fun unmatchedTitles(): Set<String> = emptySet()
   /** The last recorded play of every file. */
   suspend fun playbackHistory(): List<PlaybackFact> = emptyList()
+  /** Forgets where files of [titleId], or of every title, stopped. Returns the titles it changed. */
+  suspend fun clearContinueWatching(titleId: String?): Set<String> = emptySet()
+  /** When that was last done for [titleId]; 0 for never. */
+  suspend fun continueClearedAt(titleId: String): Long = 0
   /** One step of the pass that matches the library with TMDB's lists. */
   suspend fun bulkMatch(): BulkStep = BulkStep.NONE
   /** True while a batch of TMDB lookups runs. */
@@ -175,6 +179,8 @@ class RepositoryData(private val repository: MyraRepository) : LibraryData {
   override suspend fun unmatchedTitles() = repository.unmatchedTitles()
   override suspend fun playbackHistory() =
     repository.playbackHistory().map { PlaybackFact(it.titleId, it.seconds, it.duration, it.updated) }
+  override suspend fun clearContinueWatching(titleId: String?) = repository.clearContinueWatching(titleId)
+  override suspend fun continueClearedAt(titleId: String) = repository.continueClearedAt(titleId)
   override suspend fun bulkMatch() = repository.bulkMatch()
   override val enriching get() = repository.enrichingBatch
   override val isPlaying get() = repository.playback.isPlaying

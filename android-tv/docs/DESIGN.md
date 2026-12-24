@@ -160,9 +160,13 @@ Recent searches when empty.
 ### Setup and Settings
 - First run: welcome → "Open this address on your phone" with QR code, URL and 6-digit
   code → sources and token arrive → indexing progress → Home.
-- Settings: Sources (health, refresh), Metadata (token status), Import from Mac, Player
-  (default Myra or VLC, auto-switch to VLC on unsupported formats, subtitle size), Home
-  (customise rows), About (version, storage use).
+- Settings has five groups with short headers. Library: Sources (health, refresh), Metadata (token
+  status), Needs Attention. Playback: Player (default Myra or VLC, auto-switch to VLC on unsupported
+  formats, subtitle size), Subtitles. Home: customise rows. Data: Import from Mac, Back up to phone,
+  Export, Insights, Clear Continue Watching. About: version, storage use, updates.
+- Clear Continue Watching asks first. It forgets where unfinished titles stopped and says that files,
+  watched marks, watchlist and collections stay. "Remove from Continue Watching" in a card's menu does
+  the same for one title. A cleared title returns when it is played again.
 
 ## States
 
