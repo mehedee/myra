@@ -275,6 +275,10 @@ public partial class PlayerView : UserControl
     {
         if (from.Content is not Control content) return;
         from.Content = null;
+        // The slots are in different windows: the overlay over the video has its own layout manager. Finish the old
+        // window's queued layout while the content is in neither, or that queue meets a control of the other window
+        // and Avalonia throws "wrong LayoutManager", which ends the app.
+        from.UpdateLayout();
         to.Content = content;
     }
 
