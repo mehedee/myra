@@ -90,6 +90,8 @@
             <Button Content="{Binding WatchlistLabel}" Command="{Binding ToggleWatchlistCommand}" />
             <Button Content="{Binding WatchedLabel}" Command="{Binding ToggleWatchedCommand}" />
             <Button Content="{Binding FollowLabel}" Command="{Binding ToggleFollowCommand}" IsVisible="{Binding IsSeries}" />
+            <Button x:Name="AlwaysUseButton" Content="{Binding AlwaysUseLabel}" IsVisible="{Binding HasQualityChoice}"
+                    ToolTip.Tip="The release Play starts for this title" />
             <Button Content="Add to / remove from collection" x:Name="CollectionsButton" IsVisible="{Binding HasCollections}" />
           </WrapPanel>
           <TextBlock Text="{Binding SourcesText}" Classes="caption" />

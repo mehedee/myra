@@ -21,6 +21,9 @@ public enum ShellSection
     Downloads,
     Transfers,
     Personal,
+    Collections,
+    Attention,
+    Insights,
 }
 
 /// One selectable sidebar row. <see cref="Section"/> is null for Settings, which opens a window instead of a page.
@@ -126,8 +129,11 @@ public sealed partial class MainViewModel : ObservableObject
     public IReadOnlyList<ShellNavItem> NavItems { get; } =
     [
         new(ShellSection.Home, "Home", "IconHome", "Watch Now", startsGroup: true),
+        new(ShellSection.Collections, "Collections", "IconStack", "Watch Now"),
         new(ShellSection.Sources, "Sources", "IconServer", "Library", startsGroup: true),
         new(ShellSection.Downloads, "Downloaded", "IconDownload", "Library"),
+        new(ShellSection.Attention, "Needs Attention", "IconWarning", "Library"),
+        new(ShellSection.Insights, "Insights", "IconChart", "Library"),
         new(ShellSection.Transfers, "Transfers", "IconTransfers", "Torrents", startsGroup: true),
         new(null, "Settings", "IconSettings", "Myra", startsGroup: true),
     ];
@@ -136,7 +142,7 @@ public sealed partial class MainViewModel : ObservableObject
     public PickViewModel? LastPick { get; set; }
 
     [ObservableProperty] private ShellNavItem? _selectedNav;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsHome), nameof(IsSources), nameof(IsDownloads), nameof(IsTransfers), nameof(IsPersonal), nameof(SectionTitle), nameof(ShowInspector),
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsHome), nameof(IsSources), nameof(IsDownloads), nameof(IsTransfers), nameof(IsPersonal), nameof(IsCollections), nameof(IsAttention), nameof(IsInsights), nameof(SectionTitle), nameof(ShowInspector),
         nameof(SearchPrompt), nameof(ToolbarSearchText), nameof(ShowHomeActions), nameof(ShowAskMyraRow))]
     private ShellSection _section = ShellSection.Home;
     [ObservableProperty] private Category? _selectedCategory;
@@ -193,6 +199,9 @@ public sealed partial class MainViewModel : ObservableObject
         ShellSection.Downloads => "Downloaded",
         ShellSection.Transfers => "Transfers",
         ShellSection.Personal => "Watchlist & Collections",
+        ShellSection.Collections => "Collections",
+        ShellSection.Attention => "Needs Attention",
+        ShellSection.Insights => "Insights",
         _ => "Home",
     };
 
@@ -949,7 +958,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (ShowAiSettings is not null) await ShowAiSettings();
     }
 
-    /// macOS HomeView.start: resume the latest unfinished file, play a single file, or choose an episode/version.
+    /// macOS HomeView.start: resume the latest unfinished file, play a movie's best release, or choose an episode.
     /// Callers close Details or Pick before this runs, so the chooser never stacks on them.
     public async Task StartTitleAsync(EntertainmentTitle title, bool resume = true)
     {
@@ -959,9 +968,10 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
         if (title.Versions.Count == 0) return;
-        if (title.Versions.Count == 1)
+        // A movie starts its best release at once; every other release stays one click away in Details.
+        if (title.Versions.Count == 1 || title.Kind == EntertainmentKind.Movie)
         {
-            await StartChosenAsync(title.Versions[0].Media);
+            await StartChosenAsync(Entertainment.BestVersion(title.Id, title.Versions)!.Version.Media);
             return;
         }
         if (Windows is null) return;
@@ -1025,7 +1035,7 @@ public sealed partial class MainViewModel : ObservableObject
     private Task PlayResultItemAsync(GlobalResultViewModel? item) => item is null ? Task.CompletedTask : PlayResultAsync(item.Result);
 
     /// macOS AppCoordinator.play: alternate releases from the catalogue, else from the folder listing;
-    /// several releases open the version chooser.
+    /// several releases open the version chooser, unless the title has an "Always use" quality one of them meets.
     public async Task PlayResultAsync(GlobalSearchResult result)
     {
         _playChoice?.Cancel();
@@ -1046,6 +1056,12 @@ public sealed partial class MainViewModel : ObservableObject
         if (choice.IsCancellationRequested) return;
         if (PlaybackChoices.For(versions, result) is { } choices)
         {
+            if (Entertainment.TitleContaining(result) is { } known && Entertainment.TitleQuality(known.Id) is not null
+                && Entertainment.BestVersion(known.Id, choices.Versions) is { FollowsTitlePreference: true } always)
+            {
+                await StartChosenAsync(always.Version.Media);
+                return;
+            }
             var media = choices.Versions.Select(v => v.Media).ToList();
             // Highlighted release first: the most recently played, else the requested file.
             var preferred = media.FindIndex(m => m.Entry.Url == choices.PreferredUrl);

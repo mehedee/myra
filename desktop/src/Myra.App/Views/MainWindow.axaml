@@ -53,6 +53,9 @@
         <pages:SourcesPage x:Name="SourcesPageHost" IsVisible="{Binding IsSources}" />
         <pages:DownloadsPage x:Name="DownloadsPageHost" IsVisible="{Binding IsDownloads}" />
         <pages:TransfersPage x:Name="TransfersPageHost" IsVisible="{Binding IsTransfers}" />
+        <pages:CollectionsPage x:Name="CollectionsPageHost" IsVisible="{Binding IsCollections}" />
+        <pages:AttentionPage x:Name="AttentionPageHost" IsVisible="{Binding IsAttention}" />
+        <pages:InsightsPage x:Name="InsightsPageHost" IsVisible="{Binding IsInsights}" />
 
         <!-- Toast (macOS: top right capsule) -->
         <Border IsVisible="{Binding ToastMessage, Converter={x:Static ObjectConverters.IsNotNull}}"

@@ -66,6 +66,7 @@ public sealed partial class MainViewModel
         HasSources = Categories.Count > 0,
         TorrentsAvailable = OpenTorrentLinkHandler is not null,
         CurrentSection = Section,
+        HasConfidentMatches = ConfidentMatchCount > 0,
     };
 
     public MyraCommandAvailability Availability(MyraCommand command) => MyraCommands.Availability(command, CommandContext);
@@ -80,6 +81,9 @@ public sealed partial class MainViewModel
             case MyraCommand.ShowSources: Section = ShellSection.Sources; break;
             case MyraCommand.ShowDownloads: Section = ShellSection.Downloads; break;
             case MyraCommand.ShowTransfers: Section = ShellSection.Transfers; break;
+            case MyraCommand.ShowCollections: Section = ShellSection.Collections; break;
+            case MyraCommand.ShowAttention: Section = ShellSection.Attention; break;
+            case MyraCommand.ShowInsights: Section = ShellSection.Insights; break;
             case MyraCommand.AddSource: AddSourceCommand.Execute(null); break;
             case MyraCommand.OpenTorrentLink:
                 Section = ShellSection.Transfers;
@@ -185,6 +189,12 @@ public sealed partial class MainViewModel
             case ShellSection.Transfers:
                 ToolbarActions.Add(new(this, MyraCommand.OpenTorrentLink, "IconLink", isPrimary: true));
                 break;
+            case ShellSection.Collections:
+                ToolbarActions.Add(new(this, MyraCommand.NewSmartCollection, "IconPlus", isPrimary: true));
+                break;
+            case ShellSection.Attention:
+                ToolbarActions.Add(new(this, MyraCommand.AcceptConfidentMatches, "IconCheck", isPrimary: true));
+                break;
         }
         OnPropertyChanged(nameof(HasToolbarActions));
         UpdateToolbarAvailability();
@@ -228,6 +238,9 @@ public sealed partial class MainViewModel
             ShellSection.Home or ShellSection.Personal => Home.Query,
             ShellSection.Sources => SearchText,
             ShellSection.Downloads => Offline.Query,
+            ShellSection.Collections => CollectionsQuery,
+            ShellSection.Attention => AttentionQuery,
+            ShellSection.Insights => InsightsQuery,
             _ => TransfersSearchText,
         };
         set
@@ -238,6 +251,9 @@ public sealed partial class MainViewModel
                 case ShellSection.Home or ShellSection.Personal: Home.Query = value; break;
                 case ShellSection.Sources: SearchText = value; break;
                 case ShellSection.Downloads: Offline.Query = value; break;
+                case ShellSection.Collections: CollectionsQuery = value; break;
+                case ShellSection.Attention: AttentionQuery = value; break;
+                case ShellSection.Insights: InsightsQuery = value; break;
                 default: TransfersSearchText = value; break;
             }
         }
@@ -251,6 +267,9 @@ public sealed partial class MainViewModel
         ShellSection.Sources => SearchWatermark,
         ShellSection.Downloads => "Search downloads",
         ShellSection.Transfers => "Search torrents",
+        ShellSection.Collections => "Search collections",
+        ShellSection.Attention => "Search unmatched files",
+        ShellSection.Insights => "Search titles",
         _ => "Search or ask Myra",
     };
 

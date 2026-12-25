@@ -29,9 +29,9 @@ internal static class SettingsTorrentUpdateChecks
         // ---------- Torrents tab ----------
         window.SelectTab(SettingsTab.Torrents);
         await pump(() => false, 150);
-        check(window.GroupTitles(SettingsTab.Torrents).SequenceEqual(["Privacy", "Streaming", "Discovery Sources"]), "the Torrents tab has Privacy, Streaming and Discovery Sources: " + string.Join(", ", window.GroupTitles(SettingsTab.Torrents)));
+        check(window.GroupTitles(SettingsTab.Torrents).SequenceEqual(["Privacy", "Streaming", "Search indexers"]), "the Torrents tab has Privacy, Streaming and Search indexers: " + string.Join(", ", window.GroupTitles(SettingsTab.Torrents)));
         var texts = window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "").ToList();
-        var expected = new[] { "Torrent networking", "Stream cache limit", "Seed after download", "Upload limit", "Open Movies", "Internet Archive", "Source name", "Torznab endpoint", "API key", "Add a Torznab source" };
+        var expected = new[] { "Torrent networking", "Stream cache limit", "Seed after download", "Upload limit", "Blender Open Movies", "Internet Archive", "Add indexer" };
         check(expected.All(e => texts.Any(t => t.Contains(e))), "the Torrents tab shows every setting of macOS: " + string.Join(", ", expected.Where(e => !texts.Any(t => t.Contains(e)))));
         check(texts.Any(t => t.StartsWith("Agreed")), "the Privacy row shows the consent date");
         ComboBox Select(string name) => window.GetVisualDescendants().OfType<ComboBox>().First(c => Avalonia.Automation.AutomationProperties.GetName(c) == name);
@@ -53,29 +53,8 @@ internal static class SettingsTorrentUpdateChecks
         }
         check(!service.NetworkingActive || service.Jobs.Count == 0, "saving settings starts no transfer");
 
-        // Torznab sources: add, validate, remove.
-        var name = Named<TextBox>(window, "TorznabName")!;
-        var endpoint = Named<TextBox>(window, "TorznabEndpoint")!;
-        var key = Named<TextBox>(window, "TorznabKey")!;
-        var add = Named<Button>(window, "AddTorznab")!;
-        check(!add.IsEnabled, "Add is disabled until a name and an endpoint are typed");
-        name.Text = "Local Torznab";
-        endpoint.Text = "http://example.com/api";
-        key.Text = "secret-key";
-        await pump(() => add.IsEnabled, 1000);
-        add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await pump(() => false, 150);
-        check(service.Discovery.Sources.Count == 0 && Named<TextBlock>(window, "TorznabError")?.Text?.StartsWith("Could not save source") == true, "a plain-HTTP remote endpoint is refused with an explanation");
-        endpoint.Text = "http://127.0.0.1:9/api";
-        add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await pump(() => false, 150);
-        var source = service.Discovery.Sources.SingleOrDefault();
-        check(source?.Name == "Local Torznab" && services.Secrets.Read(source.SecretName) == "secret-key" && Named<TextBox>(window, "TorznabName")!.Text == "",
-            "a loopback endpoint is saved and its API key goes to the secret store");
-        check(window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Local Torznab") && window.GetVisualDescendants().OfType<Button>().Any(b => b.Content as string == "Remove…"), "the new source is listed with Remove");
+        // Adding and removing indexers is checked in TorrentSearchChecks.
         await ShotsAsync(window, output, "settings-torrents", pump);
-        service.Discovery.RemoveSource(source!.Id);
-        check(service.Discovery.Sources.Count == 0 && services.Secrets.Read(source.SecretName) == "", "removing a source deletes its API key");
         // Put the preferences back for the checks that follow.
         Choose("Stream cache limit", 10);
         Choose("Upload limit", 0);

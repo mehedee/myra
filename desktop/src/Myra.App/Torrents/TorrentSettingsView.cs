@@ -8,7 +8,7 @@ using Myra.Core.Torrents;
 
 namespace Myra.App.Torrents;
 
-/// The Torrents tab (macOS TorrentSettingsSection): Privacy, Streaming and Discovery Sources, built from
+/// The Torrents tab (macOS TorrentSettingsSection): Privacy, Streaming and Search indexers, built from
 /// <see cref="TorrentSettingsModel"/>. Values apply as they change, like the other tabs, and nothing here contacts a
 /// peer: opening the tab only reads the saved preferences.
 public static class TorrentSettingsView
@@ -81,82 +81,83 @@ public static class TorrentSettingsView
         streaming.Add(status);
         root.Children.Add(streaming);
 
-        // ---------- Discovery Sources ----------
-        // The group is built once. Its source list is one row that holds a row per Torznab source, so the input boxes
-        // below it never change parent.
-        var sources = new SettingsGroup("Discovery Sources", TorrentSettingsModel.SourcesNote);
-        var sourceList = new StackPanel { Name = "TorznabSources" };
-        string? sourceError = null;
-        var name = new TextBox { Watermark = "Name", Width = 220, Classes = { "search" }, Name = "TorznabName" };
-        var endpoint = new TextBox { Watermark = "https://…", Width = 220, Classes = { "search" }, Name = "TorznabEndpoint" };
-        var key = new TextBox { Watermark = "API key", Width = 220, PasswordChar = '•', Classes = { "search" }, Name = "TorznabKey" };
-        var add = new Button { Content = "Add…", Name = "AddTorznab" };
+        // ---------- Search indexers ----------
+        root.Children.Add(Indexers(service));
+        return root;
+    }
+
+    /// Every indexer with its switch, the health from the last search, Remove for the user's own, and Add.
+    private static SettingsGroup Indexers(TorrentService service)
+    {
+        // The group is built once. Its rows live in one list, which is rebuilt when the indexers change.
+        var group = new SettingsGroup("Search indexers", TorrentSettingsModel.SourcesNote);
+        var list = new StackPanel { Name = "TorznabSources" };
         var error = SettingsInlineMessage.Create("", warning: true);
-        error.Name = "TorznabError";
+        error.Name = "IndexerError";
         error.IsVisible = false;
+        var discovery = service.Discovery;
 
-        void Rebuild()
-        {
-            sourceList.Children.Clear();
-            foreach (var source in service.Discovery.Sources)
-            {
-                var remove = new Button { Content = "Remove…" };
-                remove.Click += async (_, _) =>
-                {
-                    if (TopLevel.GetTopLevel(remove) is not Window owner) return;
-                    if (!await new ConfirmDialog($"Remove \"{source.Name}\" and its API key?").ShowDialog<bool>(owner)) return;
-                    try
-                    {
-                        service.Discovery.RemoveSource(source.Id);
-                        sourceError = null;
-                    }
-                    catch (TorrentException failure)
-                    {
-                        sourceError = failure.Message;
-                    }
-                    Rebuild();
-                };
-                sourceList.Children.Add(new Border { Classes = { "line" } });
-                sourceList.Children.Add(new SettingsRow(source.Name, source.Endpoint.AbsoluteUri, remove));
-            }
-            error.Text = sourceError;
-            error.IsVisible = sourceError is not null;
-            sourceList.IsVisible = sourceList.Children.Count > 0;
-        }
-
-        void UpdateAdd() => add.IsEnabled = service.Ready && !string.IsNullOrWhiteSpace(name.Text) && !string.IsNullOrWhiteSpace(endpoint.Text);
-        name.TextChanged += (_, _) => UpdateAdd();
-        endpoint.TextChanged += (_, _) => UpdateAdd();
-        add.Click += (_, _) =>
+        void Attempt(Action change, string failed)
         {
             try
             {
-                service.Discovery.AddSource(name.Text ?? "", endpoint.Text ?? "", key.Text ?? "");
-                name.Text = endpoint.Text = key.Text = "";
-                sourceError = null;
+                change();
+                error.IsVisible = false;
             }
-            catch (TorrentException)
+            catch (Exception failure) when (failure is TorrentException or Myra.Core.SecretStoreException or IOException or UnauthorizedAccessException)
             {
-                sourceError = "Could not save source. Use HTTPS or local loopback HTTP, and enter the API key separately.";
+                error.Text = failed + " " + failure.Message;
+                error.IsVisible = true;
             }
-            catch (Exception failure) when (failure is Myra.Core.SecretStoreException or IOException)
+        }
+
+        void Rebuild()
+        {
+            list.Children.Clear();
+            var statuses = discovery.Search.Statuses;
+            foreach (var indexer in discovery.Indexers)
             {
-                sourceError = "Could not save source: " + failure.Message;
+                var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+                if (statuses.FirstOrDefault(s => s.IndexerId == indexer.Id) is { Searching: false } status)
+                    controls.Children.Add(new StatusPill(status.Failure is null ? "Reachable" : "Offline", status.Failure is null ? StatusPillStyle.Ok : StatusPillStyle.Err)
+                    { VerticalAlignment = VerticalAlignment.Center });
+                if (!indexer.IsBuiltIn)
+                {
+                    var remove = new Button { Content = "Remove…", Name = "RemoveIndexer" };
+                    remove.Click += async (_, _) =>
+                    {
+                        if (TopLevel.GetTopLevel(remove) is not Window owner) return;
+                        var ask = new ConfirmDialog($"Remove this indexer? \"{indexer.Name}\" and its API key are removed.");
+                        if (!await ask.ShowDialog<bool>(owner)) return;
+                        Attempt(() => discovery.RemoveSource(indexer.Id), "Could not remove the indexer or its API key.");
+                        Rebuild();
+                    };
+                    controls.Children.Add(remove);
+                }
+                var toggle = new ToggleSwitch { IsChecked = indexer.Enabled, OnContent = null, OffContent = null, MinWidth = 0 };
+                Avalonia.Automation.AutomationProperties.SetName(toggle, indexer.Name);
+                toggle.IsCheckedChanged += (_, _) =>
+                {
+                    Attempt(() => discovery.SetEnabled(indexer.Id, toggle.IsChecked == true), "Could not save the choice.");
+                    Rebuild();
+                };
+                controls.Children.Add(toggle);
+                if (list.Children.Count > 0) list.Children.Add(new Border { Classes = { "line" } });
+                list.Children.Add(new SettingsRow(indexer.Name, indexer.IsBuiltIn ? "Built in · " + indexer.Note : indexer.Note, controls));
             }
+        }
+
+        var add = new Button { Content = "Add…", Name = "AddTorznab", IsEnabled = service.Ready };
+        add.Click += async (_, _) =>
+        {
+            if (TopLevel.GetTopLevel(add) is not Window owner) return;
+            await new AddIndexerDialog(discovery).ShowDialog(owner);
             Rebuild();
-            UpdateAdd();
         };
-        sources.Add(new SettingsRow("Open Movies", "Built in", new StatusPill("On", StatusPillStyle.Ok)));
-        sources.Add(new SettingsRow("Internet Archive", "Built in", new StatusPill("On", StatusPillStyle.Ok)));
-        sources.Add(sourceList);
-        sources.Add(new SettingsRow("Source name", null, name));
-        sources.Add(new SettingsRow("Torznab endpoint", "HTTPS or localhost", endpoint));
-        sources.Add(new SettingsRow("API key", "Optional", key));
-        sources.Add(new SettingsRow("Add a Torznab source", null, add));
-        sources.Add(error);
-        root.Children.Add(sources);
+        group.Add(list);
+        group.Add(new SettingsRow("Add indexer", "Any Torznab-compatible URL. The API key is kept in the protected credential store.", add));
+        group.Add(error);
         Rebuild();
-        UpdateAdd();
-        return root;
+        return group;
     }
 }

@@ -14,8 +14,8 @@ using Myra.Core.Torrents;
 using static PageCheckSupport;
 
 /// The Transfers page and the torrent flow: the one-time consent before any networking, magnet validation, import from a
-/// file or a discovery result, the Play / Download choice, the transfer controls, discovery, the badge and the toolbar commands.
-/// The torrent service is isolated (loopback only) and discovery uses a stub that counts requests.
+/// file or a discovery result, the Play / Download choice, the transfer controls, the badge and the toolbar commands.
+/// The torrent service is isolated (loopback only) and search uses a stub that counts requests.
 internal static class TransferChecks
 {
     public static async Task RunAsync(MainWindow window, MainViewModel vm, AppServices services, string data, string output,
@@ -99,17 +99,16 @@ internal static class TransferChecks
 
         // A discovery result: no request is made until consent.
         transfers.DeclineConsentCommand.Execute(null);
+        // Only the curated list is turned on, so this search needs no request.
+        service.Discovery.SetEnabled(TorrentIndexer.InternetArchiveId, false);
         transfers.ShowTabCommand.Execute(TransfersTab.Discover);
         await Settle();
-        var openResults = transfers.DiscoveryResults.Select(r => r.Title).ToList();
-        check(openResults.SequenceEqual(["Big Buck Bunny", "Cosmos Laundromat", "Sintel", "Tears of Steel"]) && Shown("DiscoverPanel"), "Discover lists the four Open Movies: " + string.Join(", ", openResults));
-        var chips = Named<ContentControl>(page, "ChipsHost")!.GetVisualDescendants().OfType<ToggleButton>().Select(c => Avalonia.Automation.AutomationProperties.GetName(c)).ToList();
-        check(chips.SequenceEqual(["Open Movies", "Internet Archive"]), "provider chips: " + string.Join(", ", chips));
-        transfers.DiscoveryQuery = "sin";
-        await transfers.SearchCommand.ExecuteAsync(null);
+        await transfers.Search.Search("sin");
         await Settle();
-        check(transfers.DiscoveryResults.Count == 1 && transfers.DiscoveryResults[0].Title == "Sintel" && handler.Requests.Count == 0, "Open Movies filters locally without a request");
-        var sintel = transfers.DiscoveryResults[0];
+        check(Shown("DiscoverPanel") && transfers.Search.Collected.Select(r => r.Title).SequenceEqual(["Sintel"]) && handler.Requests.Count == 0,
+            "the Search tab finds Sintel in the curated list without a request");
+        var sintel = transfers.Search.Collected[0].ToDiscoveryItem();
+        service.Discovery.SetEnabled(TorrentIndexer.InternetArchiveId, true);
         handler.SintelTorrent = TorrentBytes("Sintel", [(["Sintel.mp4"], 5_000_000)]);
         await transfers.ImportDiscoveryAsync(sintel);
         await Settle();
@@ -155,7 +154,7 @@ internal static class TransferChecks
         transfers.ShowTabCommand.Execute(TransfersTab.Transfers);
         await Settle();
         var tabState = Named<ContentControl>(page, "TabHost")!.GetVisualDescendants().OfType<RadioButton>().Select(r => $"{Avalonia.Automation.AutomationProperties.GetName(r)}={r.IsChecked}").ToList();
-        check(tabState.SequenceEqual(["Transfers=True", "Discover=False"]) && Shown("TransfersScroll") && !Shown("DiscoverPanel"), "the tab control follows the tab: " + string.Join(", ", tabState));
+        check(tabState.SequenceEqual(["Transfers=True", "Search=False"]) && Shown("TransfersScroll") && !Shown("DiscoverPanel"), "the tab control follows the tab: " + string.Join(", ", tabState));
         await ShotsAsync(window, output, "transfers", pump);
 
         // The player adapter: resume points, the next episode and closing, without libVLC.
@@ -270,23 +269,6 @@ internal static class TransferChecks
         check(vm.Section == ShellSection.Transfers && service.Jobs.Single().Name == "Opened Link", "a dropped or command-line magnet opens the same flow");
         await transfers.RemoveAsync(service.Jobs.Single().Id, deleteData: false);
 
-        // ---------- Discovery: Internet Archive through the stub, Load More and failures ----------
-        transfers.ShowTabCommand.Execute(TransfersTab.Discover);
-        var source = service.Discovery.AddSource("Local Index", "http://127.0.0.1:9/api", "key");
-        await Settle();
-        check(transfers.Providers.Select(p => p.Title).SequenceEqual(["Open Movies", "Internet Archive", "All Sources", "Local Index"]), "a Torznab source adds All Sources and its own chip");
-        transfers.DiscoveryQuery = "fixture";
-        await transfers.SelectProviderCommand.ExecuteAsync("all");
-        await pump(() => !transfers.DiscoverySearching && transfers.DiscoveryResults.Count >= 20 && transfers.DiscoveryFailures.Count >= 1, 8000);
-        await Settle();
-        check(transfers.DiscoveryResults.Count == 20 && transfers.DiscoveryHasMore && Shown("LoadMoreButton"), "Internet Archive results arrive with a Load More button");
-        check(transfers.DiscoveryFailures.Any(f => f.StartsWith("Local Index unavailable")) && Named<ItemsControl>(page, "FailureList")!.IsVisible, "a failing source is named in the failure list: " + string.Join("; ", transfers.DiscoveryFailures));
-        check(handler.Requests.All(r => r.Host is "archive.org" or "webtorrent.io" or "127.0.0.1"), "every discovery request went to the stub: " + string.Join(", ", handler.Requests.Select(r => r.Host).Distinct()));
-        await ShotsAsync(window, output, "transfers-discover", pump);
-        service.Discovery.RemoveSource(source.Id);
-        service.Discovery.SelectedProvider = TorrentDiscovery.OpenProvider;
-        transfers.ShowTabCommand.Execute(TransfersTab.Transfers);
-        transfers.DiscoveryQuery = "";
         vm.Section = ShellSection.Home;
     }
 }

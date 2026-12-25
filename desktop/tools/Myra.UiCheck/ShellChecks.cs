@@ -172,16 +172,28 @@ internal static class ShellChecks
         var pickWindow = Owned<PickWindow>();
         check(pickWindow is not null && vm.LastPick?.Details?.DisplayName.Contains("Arrival") == true, "Pick window shows a title matching the filters");
         if (pickWindow is not null) Save(pickWindow, "12-pick.png");
-        vm.LastPick?.Details?.PlayCommand.Execute(null);
-        await pump(() => Owned<DetailChooserWindow>() is not null, 5000);
-        var chooser = Owned<DetailChooserWindow>();
-        check(chooser is not null && Owned<PickWindow>() is null, "Play closes the Pick window before the version chooser opens");
-        if (chooser is not null)
+        // A movie with two releases starts the best one at once; the chooser is for episodes and Details.
+        Myra.App.ViewModels.PlayerViewModel? started = null;
+        var showPlayer = vm.ShowPlayer;
+        // As in PlaybackChecks, the player runs without the native view: a headless window has no video surface.
+        var playerView = window.FindControl<PlayerView>("Player")!;
+        vm.ShowPlayer = player =>
         {
-            Save(chooser, "14-version-chooser.png");
-            chooser.Close(null);
-        }
+            started = player;
+            playerView.DataContext = null;
+            player.VideoSurfaceReady();
+        };
+        vm.LastPick?.Details?.PlayCommand.Execute(null);
+        await pump(() => started is not null, 5000);
+        check(started is not null && Owned<PickWindow>() is null && Owned<DetailChooserWindow>() is null,
+            "Play closes the Pick window and starts the movie without a chooser");
+        check(arrival is not null && started?.Current?.Entry.Url == BestVersionPicker.Ranked(arrival.Title.Versions)[0].Media.Entry.Url,
+            "Play starts the highest quality release: " + started?.Current?.Entry.Name);
         await pump(() => pickTask.IsCompleted, 3000);
+        started?.BackToLibraryCommand.Execute(null);
+        vm.ShowPlayer = showPlayer;
+        await pump(() => !vm.IsPlayerVisible, 3000);
+        playerView.Bind(Avalonia.StyledElement.DataContextProperty, new Avalonia.Data.Binding("Player"));
 
         // Another Pick never repeats while another unwatched title exists; watched titles are excluded.
         vm.Home.Query = "";

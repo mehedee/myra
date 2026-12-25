@@ -24,6 +24,11 @@ public enum MyraCommand
     PickSomething,
     AskMyra,
     ShowSettings,
+    ShowCollections,
+    ShowAttention,
+    ShowInsights,
+    NewSmartCollection,
+    AcceptConfidentMatches,
 }
 
 /// Live state the menus need to decide which items can act right now.
@@ -37,6 +42,7 @@ public sealed record MyraCommandContext
     /// The Torrents worker sets <see cref="MainViewModel.OpenTorrentLinkHandler"/>; until then the torrent commands are disabled.
     public bool TorrentsAvailable { get; init; }
     public ShellSection CurrentSection { get; init; } = ShellSection.Home;
+    public bool HasConfidentMatches { get; init; }
 }
 
 public readonly record struct MyraCommandAvailability(bool IsEnabled, string? Reason = null)
@@ -52,6 +58,7 @@ public static class MyraCommands
         MyraCommand.AddSource => context.CurrentSection == ShellSection.Sources
             ? MyraCommandAvailability.Enabled : MyraCommandAvailability.Disabled("Open Sources to add a source."),
         MyraCommand.Find => context.CurrentSection is ShellSection.Home or ShellSection.Sources or ShellSection.Downloads or ShellSection.Transfers or ShellSection.Personal
+            or ShellSection.Collections or ShellSection.Attention or ShellSection.Insights
             ? MyraCommandAvailability.Enabled : MyraCommandAvailability.Disabled("Find is available on Home, Sources and Downloaded."),
         MyraCommand.RefreshLibrary => context.HasSources
             ? MyraCommandAvailability.Enabled : MyraCommandAvailability.Disabled("Add a source to build your library."),
@@ -65,6 +72,10 @@ public static class MyraCommands
             ? MyraCommandAvailability.Enabled : MyraCommandAvailability.Disabled("No completed downloads to clear."),
         MyraCommand.OpenTorrentLink or MyraCommand.ImportTorrentFile => context.TorrentsAvailable
             ? MyraCommandAvailability.Enabled : MyraCommandAvailability.Disabled("Torrent transfers are not available yet."),
+        MyraCommand.NewSmartCollection => context.CurrentSection == ShellSection.Collections
+            ? MyraCommandAvailability.Enabled : MyraCommandAvailability.Disabled("Open Collections to add one."),
+        MyraCommand.AcceptConfidentMatches => context is { CurrentSection: ShellSection.Attention, HasConfidentMatches: true }
+            ? MyraCommandAvailability.Enabled : MyraCommandAvailability.Disabled("No confident matches to accept."),
         _ => MyraCommandAvailability.Enabled,
     };
 
@@ -78,6 +89,9 @@ public static class MyraCommands
                 Key.D2 or Key.NumPad2 => MyraCommand.ShowSources,
                 Key.D3 or Key.NumPad3 => MyraCommand.ShowDownloads,
                 Key.D4 or Key.NumPad4 => MyraCommand.ShowTransfers,
+                Key.D5 or Key.NumPad5 => MyraCommand.ShowCollections,
+                Key.D6 or Key.NumPad6 => MyraCommand.ShowAttention,
+                Key.D7 or Key.NumPad7 => MyraCommand.ShowInsights,
                 Key.N => MyraCommand.AddSource,
                 Key.L => MyraCommand.OpenTorrentLink,
                 Key.O => MyraCommand.ImportTorrentFile,
@@ -96,6 +110,11 @@ public static class MyraCommands
         MyraCommand.ShowSources => "Sources",
         MyraCommand.ShowDownloads => "Downloaded",
         MyraCommand.ShowTransfers => "Transfers",
+        MyraCommand.ShowCollections => "Collections",
+        MyraCommand.ShowAttention => "Needs Attention",
+        MyraCommand.ShowInsights => "Insights",
+        MyraCommand.NewSmartCollection => "New Collection…",
+        MyraCommand.AcceptConfidentMatches => "Accept Confident Matches",
         MyraCommand.AddSource => "Add Source…",
         MyraCommand.OpenTorrentLink => "Open Torrent Link…",
         MyraCommand.ImportTorrentFile => "Import .torrent File…",

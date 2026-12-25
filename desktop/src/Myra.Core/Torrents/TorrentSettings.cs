@@ -31,7 +31,7 @@ public sealed partial class TorrentSettingsModel : ObservableObject
     public const string StreamingNote =
         "The cache is separate from your library and HTTP downloads. Active and kept files are protected. BitTorrent may upload verified pieces while downloading even when seeding is off.";
 
-    public const string SourcesNote = "Add your own Torznab API endpoint. API keys stay in Myra's protected credential store.";
+    public const string SourcesNote = "Nothing is sent until you press Search. API keys stay in Myra's protected credential store. Myra bundles no third-party sites: add your own Torznab endpoint.";
 
     [ObservableProperty] private bool _consentGranted;
     [ObservableProperty] private string _consentDetail = "Not agreed yet. You are asked once, when you add a link.";

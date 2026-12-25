@@ -625,6 +625,7 @@ public sealed partial class EntertainmentStore
                 if (data.Followed.Remove(previousId)) data.Followed.Add(nextId);
                 foreach (var collection in data.Collections)
                     if (collection.TitleIds.Remove(previousId)) collection.TitleIds.Add(nextId);
+                MoveTitleQuality(data, previousId, nextId);
             }
         });
         if (changed) await ReloadAsync(cancellationToken).ConfigureAwait(false);
@@ -777,10 +778,13 @@ public sealed partial class EntertainmentStore
             feedback.Dismissed = dismissed;
         }
         cleaned.Thumbs = PortableAdvisory(cleaned.Thumbs);
+        cleaned.TitleQualities = PortableAdvisory(cleaned.TitleQualities);
         cleaned.Ratings = PortableAdvisory(cleaned.Ratings);
         cleaned.Notes = PortableAdvisory(cleaned.Notes);
         // Unknown keys can hold library references that cannot be cleaned, so they stay on this computer.
         cleaned.OtherData = null;
+        cleaned.Preferences.OtherData = null;
+        foreach (var collection in cleaned.SmartCollections ?? []) collection.OtherData = null;
         ArchivePlayerState? player = playerState is null ? null : ArchivePlayerState.From(playerState) with
         {
             Markers = PortableDictionary(playerState.Markers),
@@ -894,6 +898,9 @@ public sealed partial class EntertainmentStore
         MyraThumbs.Mirror(result);
         foreach (var (id, stars) in incoming.Ratings ?? []) (result.Ratings ??= []).TryAdd(id, stars);
         foreach (var (id, note) in incoming.Notes ?? []) (result.Notes ??= []).TryAdd(id, note);
+        MergeSmartCollections(result, incoming);
+        foreach (var (id, quality) in incoming.TitleQualities ?? []) (result.TitleQualities ??= []).TryAdd(id, quality);
+        result.Preferences.PreferredQuality ??= incoming.Preferences.PreferredQuality;
         return result;
     }
 

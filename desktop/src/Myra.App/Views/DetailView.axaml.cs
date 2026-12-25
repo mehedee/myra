@@ -17,6 +17,14 @@ public partial class DetailView : UserControl
                 menu.Items.Add(new MenuItem { Header = label, Command = vm.ToggleCollectionCommand, CommandParameter = id });
             menu.ShowAt(CollectionsButton);
         };
+        AlwaysUseButton.Click += (_, _) =>
+        {
+            if (DataContext is not DetailViewModel vm) return;
+            var menu = new MenuFlyout();
+            foreach (var (quality, label) in vm.QualityChoices)
+                menu.Items.Add(new MenuItem { Header = label, Command = vm.AlwaysUseCommand, CommandParameter = quality });
+            menu.ShowAt(AlwaysUseButton);
+        };
         AnotherPickButton.Click += (_, _) => AnotherPick?.Invoke();
     }
 

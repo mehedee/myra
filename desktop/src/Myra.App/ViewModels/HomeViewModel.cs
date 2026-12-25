@@ -346,6 +346,7 @@ public sealed partial class HomeViewModel : ObservableObject
             specs.Add(new ShelfSpec(shelf.Kind + "|" + (shelf.CollectionId?.ToString() ?? shelf.Name), shelf.Name, shelf.Subtitle, shelf.EmptyMessage,
                 shelf.Titles, role));
         }
+        specs.AddRange(SmartSpecs(projection, personal));
         return specs;
     }
 
