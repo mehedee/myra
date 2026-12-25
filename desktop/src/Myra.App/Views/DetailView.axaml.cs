@@ -3,7 +3,7 @@ using Myra.App.ViewModels;
 
 namespace Myra.App.Views;
 
-/// DataContext: DetailViewModel. Pick Something sets AnotherPick.
+/// DataContext: DetailViewModel.
 public partial class DetailView : UserControl
 {
     public DetailView()
@@ -25,8 +25,5 @@ public partial class DetailView : UserControl
                 menu.Items.Add(new MenuItem { Header = label, Command = vm.AlwaysUseCommand, CommandParameter = quality });
             menu.ShowAt(AlwaysUseButton);
         };
-        AnotherPickButton.Click += (_, _) => AnotherPick?.Invoke();
     }
-
-    public Action? AnotherPick { get; set; }
 }

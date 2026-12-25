@@ -57,6 +57,11 @@ public partial class ShellSidebar : UserControl
             NavGroups.Children.Add(new TextBlock { Text = group.Key, Classes = { "navGroup" } });
             var list = new ListBox { Classes = { "sidebar" }, ItemsSource = group.ToList(), ItemTemplate = template };
             list.SelectionChanged += OnListSelectionChanged;
+            // Clicking the selected row again leaves a title page over it.
+            list.Tapped += (_, e) =>
+            {
+                if ((e.Source as Avalonia.StyledElement)?.DataContext is ShellNavItem { Section: { } section }) _viewModel?.GoToSection(section);
+            };
             _lists.Add(list);
             NavGroups.Children.Add(list);
         }

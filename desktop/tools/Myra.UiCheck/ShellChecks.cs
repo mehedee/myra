@@ -222,19 +222,19 @@ internal static class ShellChecks
         await pump(() => !vm.Home.IsPreparing && vm.Home.Filtered.Count > 2, 5000);
         {
             var empty = NewPick(() => vm.Home.ResetCommand.Execute(null));
-            check(empty.IsEmpty && empty.CanResetFilters, "Pick shows the empty state with Reset Home Filters when every title is watched");
+            check(empty.IsEmpty && empty.CanResetFilters, "Pick shows the empty state with Reset Filters when every title is watched");
             var emptyWindow = new Myra.App.HomeUi.PickForMeWindow(empty);
             _ = emptyWindow.ShowDialog<EntertainmentTitle?>(window);
             await pump(() => emptyWindow.IsVisible, 2000);
             Save(emptyWindow, "13-pick-empty.png");
             var resetButton = emptyWindow.Find<Button>("ResetFiltersButton");
-            check(resetButton is { IsVisible: true }, "the empty Pick window shows Reset Home Filters");
+            check(resetButton is { IsVisible: true }, "the empty Pick window shows Reset Filters");
             vm.Home.Query = "arriv";
             await pump(() => !vm.Home.IsPreparing && vm.Home.Filtered.Count == 1, 5000);
             empty.ResetFiltersCommand.Execute(null);
             await pump(() => !emptyWindow.IsVisible, 2000);
             await pump(() => !vm.Home.IsPreparing && vm.Home.Query.Length == 0, 5000);
-            check(!emptyWindow.IsVisible && vm.Home.Query.Length == 0, "Reset Home Filters closes the window and clears the filters");
+            check(!emptyWindow.IsVisible && vm.Home.Query.Length == 0, "Reset Filters closes the window and clears the filters");
         }
         foreach (var id in watched) services.Entertainment.ToggleWatched(id);
         await pump(() => !vm.Home.IsPreparing, 3000);
@@ -242,20 +242,22 @@ internal static class ShellChecks
         // ---------- Details ----------
         if (show is not null)
         {
-            var detailsTask = vm.ShowDetailsAsync(show.Title);
-            await pump(() => Owned<DetailWindow>() is not null, 5000);
-            var details = Owned<DetailWindow>();
-            check(details?.DataContext is DetailViewModel { IsSeries: true, Episodes.Seasons.Count: 1 }, "Details lists the series by season");
-            if (details is not null)
+            await vm.ShowDetailsAsync(show.Title);
+            var host = window.FindControl<Myra.App.Pages.TitlePageHost>("TitleHost")!;
+            await pump(() => host.View is not null, 5000);
+            var model = vm.TitlePage?.Details;
+            check(model is { IsSeries: true, Episodes.Seasons.Count: 1 } && vm.TitlePage!.Outline.Seasons.Count == 1 && Owned<DetailWindow>() is null,
+                "the title page, inside the window, lists the series by season");
+            if (model is not null)
             {
-                var model = (DetailViewModel)details.DataContext!;
                 model.CorrectMatchCommand.Execute(null);
                 await pump(() => dialogs.Calls.Contains("CorrectMatch"), 2000);
                 check(dialogs.Calls.Contains("CorrectMatch"), "Correct Match opens through IAppDialogs");
-                Save(details, "15-details.png");
+                Save(window, "15-details.png");
                 model.CloseCommand.Execute(null);
             }
-            await pump(() => detailsTask.IsCompleted, 3000);
+            await pump(() => !vm.IsTitleShown, 3000);
+            check(!vm.IsTitleShown && vm.IsHome, "closing the title page returns to Home");
         }
 
         // ---------- Watchlist and the Personal section ----------

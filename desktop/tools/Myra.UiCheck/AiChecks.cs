@@ -106,21 +106,24 @@ internal static class AiChecks
         var series = catalogue.FirstOrDefault(t => t.Kind == EntertainmentKind.Series);
         if (series is not null)
         {
-            var detailsTask = vm.ShowDetailsAsync(series);
-            await pump(() => Owned<DetailWindow>(window) is not null, 5000);
-            var details = Owned<DetailWindow>(window);
-            var model = details?.DataContext as DetailViewModel;
-            check(model is { CanAskAi: true } && details is not null && Named<Grid>(details, "AiRow")?.IsVisible == true, "Details shows Explore with Myra");
+            await vm.ShowDetailsAsync(series);
+            var titleHost = window.FindControl<Myra.App.Pages.TitlePageHost>("TitleHost")!;
+            await pump(() => titleHost.View is not null, 5000);
+            var details = titleHost.View;
+            var model = vm.TitlePage?.Details;
+            check(model is { CanAskAi: true } && details is not null && PageCheckSupport.Named<Grid>(details, "AiRow")?.IsVisible == true, "Details shows Explore with Myra");
             model?.AskAiCommand.Execute(AiFeature.Recap);
             await pump(() => Owned<AiWorkspaceWindow>(window) is not null, 5000);
             var recapWindow = Owned<AiWorkspaceWindow>(window);
             var recap = recapWindow?.DataContext as AiWorkspaceViewModel;
-            check(details?.IsVisible == false && recap is { Feature: AiFeature.Recap } && recap.SelectedIds.Contains(series.Id),
+            // The page stays under the workspace window; there is no Details window to close.
+            check(Owned<DetailWindow>(window) is null && recap is { Feature: AiFeature.Recap } && recap.SelectedIds.Contains(series.Id),
                 "Details › AI tools › Episode Recap opens the workspace with the series selected");
             check(recap is { IsRecap: true, HasNoEpisodes: true, CanImportSubtitles: false },
                 "a series without completed episodes offers no recap episode and no subtitle import");
             recap?.CloseCommand.Execute(null);
-            await pump(() => detailsTask.IsCompleted, 3000);
+            await pump(() => recapWindow?.IsVisible != true, 3000);
+            vm.Navigator.Back();
         }
 
         // ---------- Fake cloud provider ----------

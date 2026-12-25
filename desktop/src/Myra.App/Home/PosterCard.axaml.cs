@@ -33,7 +33,12 @@ public partial class PosterCard : UserControl
         AddHandler(LostFocusEvent, (_, _) => Disarm());
         AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (e.Key == Key.Escape && Preview is not null)
+            if (e.Key == Key.B && e.KeyModifiers == KeyModifiers.None && Card is { } card)
+            {
+                card.Home.ToggleWatchlistCommand.Execute(card);
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape && Preview is not null)
             {
                 ClosePreview();
                 e.Handled = true;
@@ -49,6 +54,9 @@ public partial class PosterCard : UserControl
     public Popup? Preview { get; private set; }
 
     private HomeCardViewModel? Card => DataContext as HomeCardViewModel;
+
+    /// Puts keyboard focus back on the poster.
+    internal void FocusTile() => CardRoot.GetVisualDescendants().OfType<Button>().FirstOrDefault()?.Focus(NavigationMethod.Tab);
 
     private void Arm()
     {

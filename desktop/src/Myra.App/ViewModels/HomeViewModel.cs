@@ -123,7 +123,7 @@ public sealed partial class HomeViewModel : ObservableObject
     private HomeCatalogueFilter? _preparedFilter;
 
     /// Enabled once the projection for the current filters is ready, even when every title is watched:
-    /// the Pick window then offers Reset Home Filters.
+    /// the Pick window then offers Reset Filters.
     public bool CanPick => IsReady && HasTitles && _preparedFilter == Filter;
 
     /// True once the first projection has run (Home shows its empty state only after that).

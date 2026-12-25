@@ -116,7 +116,7 @@ public sealed class PickForMeWindow : Window
         var panel = new DockPanel { Margin = new Thickness(24) };
         var buttons = Buttons();
         if (_pick.CanBringBack) buttons.Children.Add(Action("BringBackButton", "Bring Back “Not Tonight” Titles", _pick.BringBackCommand));
-        if (_pick.CanResetFilters) buttons.Children.Add(Action("ResetFiltersButton", "Reset Home Filters", _pick.ResetFiltersCommand));
+        if (_pick.CanResetFilters) buttons.Children.Add(Action("ResetFiltersButton", "Reset Filters", _pick.ResetFiltersCommand));
         var close = Action("PickCloseButton", "Close", _pick.CloseCommand);
         close.IsDefault = true;
         buttons.Children.Add(close);

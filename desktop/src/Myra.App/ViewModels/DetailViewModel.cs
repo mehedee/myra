@@ -13,12 +13,11 @@ public sealed partial class DetailViewModel : ObservableObject, IDisposable
     private readonly MainViewModel _main;
     private string _titleId;
 
-    public DetailViewModel(MainViewModel main, EntertainmentTitle title, string? pickFilters = null)
+    public DetailViewModel(MainViewModel main, EntertainmentTitle title)
     {
         _main = main;
         _titleId = title.Id;
         _title = main.Entertainment.Catalogue.FirstOrDefault(t => t.Id == title.Id) ?? title;
-        PickFilters = pickFilters;
         Episodes = BuildEpisodes();
         Thumbs = new ThumbsViewModel(() => MyraThumbs.Effective(Personal, _titleId), thumb => main.Entertainment.SetThumb(_titleId, thumb));
         main.Entertainment.Changed += OnStoreChanged;
@@ -109,10 +108,6 @@ public sealed partial class DetailViewModel : ObservableObject, IDisposable
     [ObservableProperty] private DetailEpisodeListViewModel? _episodes;
     [ObservableProperty] private string? _message;
 
-    public string? PickFilters { get; }
-    public bool IsPick => PickFilters is not null;
-    public string PickText => $"An unwatched title matching {PickFilters}.";
-    public string CloseLabel => IsPick ? "Close" : "Done";
 
     private EntertainmentPersonalData Personal => _main.Entertainment.Personal;
     private EntertainmentMetadata? Metadata => Title.Metadata;
@@ -223,76 +218,6 @@ public sealed record SimilarTitle(EntertainmentTitle Title)
 {
     public string DisplayName => Title.DisplayName;
     public IReadOnlyList<ArtworkCandidate> PosterCandidates => ArtworkResolver.PosterCandidates(Title);
-}
-
-/// Pick Something window state: the current pick (or none) and Another Pick.
-public sealed partial class PickViewModel : ObservableObject, IDisposable
-{
-    private readonly MainViewModel _main;
-    private readonly IReadOnlyList<EntertainmentTitle> _candidates;
-
-    private readonly Action? _resetFilters;
-
-    public PickViewModel(MainViewModel main, IReadOnlyList<EntertainmentTitle> candidates, string filters, Action? resetFilters = null)
-    {
-        _main = main;
-        _candidates = candidates;
-        _resetFilters = resetFilters;
-        Filters = filters;
-        AnotherPick();
-    }
-
-    public event Action<EntertainmentTitle>? PlayRequested;
-    public event Action? CloseRequested;
-
-    public string Filters { get; }
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsEmpty), nameof(HasPick))] private DetailViewModel? _details;
-    public bool IsEmpty => Details is null;
-    public bool HasPick => Details is not null;
-
-    /// The empty state offers Reset Home Filters when the caller can reset them.
-    public bool CanResetFilters => _resetFilters is not null;
-
-    /// IDs shown so far, newest last (for checks).
-    public List<string> History { get; } = [];
-
-    [RelayCommand]
-    private void AnotherPick()
-    {
-        var previous = Details?.Title.Id;
-        var watched = _main.Entertainment.Personal.Watched;
-        var next = EntertainmentPick.Select(_candidates, watched, previous);
-        if (Details is { } old)
-        {
-            old.PlayRequested -= OnPlay;
-            old.CloseRequested -= OnClose;
-            old.Dispose();
-        }
-        if (next is null)
-        {
-            Details = null;
-            return;
-        }
-        History.Add(next.Id);
-        var details = new DetailViewModel(_main, next, Filters);
-        details.PlayRequested += OnPlay;
-        details.CloseRequested += OnClose;
-        Details = details;
-    }
-
-    [RelayCommand] private void Close() => CloseRequested?.Invoke();
-
-    [RelayCommand]
-    private void ResetFilters()
-    {
-        CloseRequested?.Invoke();
-        _resetFilters?.Invoke();
-    }
-
-    private void OnPlay(EntertainmentTitle title) => PlayRequested?.Invoke(title);
-    private void OnClose() => CloseRequested?.Invoke();
-
-    public void Dispose() => Details?.Dispose();
 }
 
 /// "Choose an episode" / "Choose a version" for a Home title (macOS EntertainmentVersionChooser).

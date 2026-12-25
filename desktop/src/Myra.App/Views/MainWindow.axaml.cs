@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Myra.App.Chrome;
@@ -16,6 +17,10 @@ public partial class MainWindow : Window, IShellWindows
     {
         InitializeComponent();
         KeyDown += OnKeyDown;
+        // Alt+Left and Alt+Right are taken before the window's Alt access keys can swallow them.
+        AddHandler(KeyDownEvent, OnNavigationKeys, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        // The mouse's back and forward buttons, wherever the pointer is.
+        AddHandler(PointerPressedEvent, OnNavigationButtons, Avalonia.Interactivity.RoutingStrategies.Tunnel);
     }
 
     private MainViewModel? ViewModel => DataContext as MainViewModel;
@@ -37,6 +42,24 @@ public partial class MainWindow : Window, IShellWindows
         vm.ShowPlayerWindow = ShowPlayerWindow;
         vm.ShowAiWorkspace = workspace => AiWorkspaceWindow.ShowAsync(this, workspace);
         vm.ShowAiSettings = () => AiSettingsWindow.ShowAsync(this, vm.Services.Ai);
+        vm.CommandPosted += command =>
+        {
+            if (command == MyraCommand.OpenQuickly) Palette.Open(vm);
+        };
+        // A title page takes the focus; leaving it gives the focus back to what opened it.
+        var openers = new Stack<IInputElement?>();
+        vm.PropertyChanging += (_, e) =>
+        {
+            if (e.PropertyName == nameof(MainViewModel.TitlePage) && vm.TitlePage is null) openers.Push(FocusManager?.GetFocusedElement());
+        };
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(MainViewModel.IsPlayerVisible) && vm.IsPlayerVisible) Palette.Close(restoreFocus: false);
+            if (e.PropertyName != nameof(MainViewModel.TitlePage) || vm.TitlePage is not null) return;
+            if (openers.TryPop(out var opener) && opener is Visual { } visual && TopLevel.GetTopLevel(visual) == this)
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => opener.Focus(NavigationMethod.Tab), Avalonia.Threading.DispatcherPriority.Loaded);
+            openers.Clear();
+        };
     }
 
     // ---------- IShellWindows ----------
@@ -76,10 +99,32 @@ public partial class MainWindow : Window, IShellWindows
         }
     }
 
+    private void OnNavigationButtons(object? sender, PointerPressedEventArgs e)
+    {
+        if (ViewModel is not { IsPlayerVisible: false } vm || Palette.IsVisible) return;
+        var buttons = e.GetCurrentPoint(this).Properties;
+        if (!buttons.IsXButton1Pressed && !buttons.IsXButton2Pressed) return;
+        vm.Post(buttons.IsXButton1Pressed ? MyraCommand.GoBack : MyraCommand.GoForward);
+        e.Handled = true;
+    }
+
+    private void OnNavigationKeys(object? sender, KeyEventArgs e)
+    {
+        if (ViewModel is not { IsPlayerVisible: false } vm || Palette.IsVisible || e.KeyModifiers != KeyModifiers.Alt) return;
+        if (MyraCommands.FromShortcut(e.Key, e.KeyModifiers) is not { } command) return;
+        vm.Post(command);
+        e.Handled = true;
+    }
+
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
-        if (ViewModel is not { } vm || vm.IsPlayerVisible) return;
-        if (MyraCommands.FromShortcut(e.Key, e.KeyModifiers) is { } command)
+        if (ViewModel is not { } vm || vm.IsPlayerVisible || Palette.IsVisible) return;
+        if (e.Key == Key.Escape && vm.IsTitleShown && e.Source is not TextBox)
+        {
+            vm.Navigator.Back();
+            e.Handled = true;
+        }
+        else if (MyraCommands.FromShortcut(e.Key, e.KeyModifiers) is { } command)
         {
             vm.Post(command);
             e.Handled = true;

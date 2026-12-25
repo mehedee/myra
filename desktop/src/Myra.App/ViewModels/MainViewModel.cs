@@ -24,6 +24,8 @@ public enum ShellSection
     Collections,
     Attention,
     Insights,
+    Movies,
+    Series,
 }
 
 /// One selectable sidebar row. <see cref="Section"/> is null for Settings, which opens a window instead of a page.
@@ -81,6 +83,7 @@ public sealed partial class MainViewModel : ObservableObject
             RefreshDownloadOverview();
         };
         InitializeShell();
+        InitializeNavigation();
         InitializeTorrents();
         Store.Items.CollectionChanged += (_, _) =>
         {
@@ -130,6 +133,8 @@ public sealed partial class MainViewModel : ObservableObject
     public IReadOnlyList<ShellNavItem> NavItems { get; } =
     [
         new(ShellSection.Home, "Home", "IconHome", "Watch Now", startsGroup: true),
+        new(ShellSection.Movies, "Movies", "IconMovie", "Watch Now"),
+        new(ShellSection.Series, "TV Series", "IconTv", "Watch Now"),
         new(ShellSection.Collections, "Collections", "IconStack", "Watch Now"),
         new(ShellSection.Sources, "Sources", "IconServer", "Library", startsGroup: true),
         new(ShellSection.Downloads, "Downloaded", "IconDownload", "Library"),
@@ -203,6 +208,8 @@ public sealed partial class MainViewModel : ObservableObject
         ShellSection.Collections => "Collections",
         ShellSection.Attention => "Needs Attention",
         ShellSection.Insights => "Insights",
+        ShellSection.Movies => "Movies",
+        ShellSection.Series => "TV Series",
         _ => "Home",
     };
 
@@ -909,16 +916,11 @@ public sealed partial class MainViewModel : ObservableObject
 
     // ---------- Home titles ----------
 
-    public async Task ShowDetailsAsync(EntertainmentTitle title)
+    /// Opens the title page inside the window.
+    public Task ShowDetailsAsync(EntertainmentTitle title)
     {
-        if (Windows is null) return;
-        using var details = new DetailViewModel(this, title) { CanAskAi = true };
-        AiFeature? ai = null;
-        details.AiRequested += feature => ai = feature;
-        var chosen = await Windows.ShowDetailsAsync(details);
-        if (chosen is not null) await StartTitleAsync(chosen);
-        // macOS closes Details first, then opens the AI workspace for the title.
-        else if (ai is { } feature) await OpenAiAsync(feature, details.Title);
+        Navigator.Open(ShellRoute.Title(title.Id) with { Payload = title });
+        return Task.CompletedTask;
     }
 
     // ---------- Myra AI ----------
