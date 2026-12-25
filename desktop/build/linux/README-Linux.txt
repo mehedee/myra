@@ -1,5 +1,5 @@
-Myra 3.0.2 for Linux (x86-64)
-============================
+Myra 4.0.0 for Linux (x86-64)
+=============================
 
 1. Install the system dependencies.
    Arch/Omarchy:  sudo pacman -S --needed aria2 libvlc vlc-plugins-base vlc-plugins-video-output vlc-plugin-ffmpeg vlc-plugin-matroska vlc-plugin-pulse xorg-xwayland libnotify
@@ -21,8 +21,9 @@ If upgrading from a differently named app, migrate before Myra's first start:
 Use the actual old profile directory and JSON filename. The utility keeps the
 original profile and refuses to overwrite an existing destination.
 
-Features match the Windows 3.0.2 build: AI with OpenAI/Claude, fuzzy search,
-subtitles, icon choices, confirmed Continue Watching clearing and Home search.
+Features match the Windows 4.0.0 build, including torrents and Discovery v2
+(recommendations, thumbs, ratings and trailers).
+To play a video, use "Open with > Myra" in your file manager, or run: myra <file or URL>
 Apple Intelligence and Apple Shortcuts remain macOS-only.
 In-app updates are currently macOS-only; Linux and Windows use install scripts.
 REVISION.txt identifies the source revision used to build this package.

@@ -144,6 +144,9 @@ MYRA_LINUX_NATIVE_ONLY=1 MYRA_VLC_ARGS='--aout=dummy' dotnet run --project tools
   serving media from `tests/e2e/make_media.py`. It checks browsing, search and indexing, real aria2
   downloads (pause, resume across an aria2 restart, content match), and real libVLC playback
   (auto-next, repeat, English tracks over French defaults, resume, command-line play).
+- `build/smoke-linux.sh [package] [screenshot-folder]`: installs the Linux package into a new, empty home on a
+  virtual X11 display. It checks file-manager addresses, playback, repeated fullscreen changes, a clean exit, the
+  profile location and the uninstaller. It needs `xvfb`, `openbox`, `xdotool`, `ffmpeg`, libVLC and aria2.
 - `build/smoke-windows.ps1`: on a Windows machine, launches the packaged `Myra.exe` with a video URL,
   checks that the main and player windows open and that the app exits cleanly, and saves a screenshot.
 
