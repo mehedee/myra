@@ -35,6 +35,7 @@ public partial class SettingsWindow
         playerGroup.Add(new SettingsRow("Subtitle language", null, SettingsSelect.Create("Subtitle language",
             subtitles.Select(c => new SettingsOption<string>(c.Code, c.Label)).ToList(), player.SubtitleLanguage, value => player.SubtitleLanguage = value)));
         page.Children.Add(playerGroup);
+        if (_services is { } services) page.Children.Add(VersionsGroup(services.Entertainment));
 
         // External player
         var external = new SettingsGroup("External player", "Used by Open in VLC. Leave empty to find VLC automatically.");

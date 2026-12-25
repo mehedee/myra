@@ -17,10 +17,19 @@ public sealed class VersionChooserDialog : AppDialog
 {
     private readonly ListBox _list = new() { MinHeight = 200 };
     private readonly IReadOnlyList<VersionChoice> _choices;
+    private readonly EntertainmentStore _store;
+    private readonly string? _titleId;
+    private readonly TextBlock _reason = Muted("");
+    private readonly Button _always = Action("Always use");
 
     public VersionChooserDialog(AppServices services, IReadOnlyList<GlobalSearchResult> versions)
-        : base("Choose a version", 640, 460, resizable: true)
+        : base("Choose a version", 640, 560, resizable: true)
     {
+        _store = services.Entertainment;
+        var urls = versions.Select(v => v.Entry.Url.AbsoluteUri).ToHashSet();
+        _titleId = _store.Catalogue.FirstOrDefault(t => t.Versions.Any(v => urls.Contains(v.Id)))?.Id;
+        // Offered in the order of the shared rule: highest resolution first, then the smallest file.
+        versions = BestVersionPicker.Ranked(versions, m => m);
         var known = services.Entertainment.Catalogue
             .SelectMany(t => t.Versions)
             .GroupBy(v => v.Id)
@@ -42,7 +51,15 @@ public sealed class VersionChooserDialog : AppDialog
 
         _list.ItemsSource = _choices;
         _list.ItemTemplate = new FuncDataTemplate<VersionChoice>((choice, _) => Row(choice));
-        _list.SelectedIndex = Math.Max(0, _choices.ToList().FindIndex(c => c.Badge is not null));
+        var best = BestVersionPicker.Choose(
+            versions.Select(m => new EntertainmentVersion(m, default)).ToList(),
+            _titleId is null ? null : _store.TitleQuality(_titleId), _store.PreferredQuality);
+        var wanted = preferred ?? best?.Version.Id;
+        _list.SelectedIndex = Math.Max(0, _choices.ToList().FindIndex(c => c.Media.Entry.Url.AbsoluteUri == wanted));
+        _reason.Text = preferred is not null ? "You played this title last time." : best?.Reason ?? "";
+        _list.SelectionChanged += (_, _) => UpdateAlways();
+        _always.Click += (_, _) => AlwaysUse();
+        UpdateAlways();
         _list.DoubleTapped += (_, _) => Choose();
         _list.KeyDown += (_, e) =>
         {
@@ -61,6 +78,12 @@ public sealed class VersionChooserDialog : AppDialog
         buttons.Margin = new Thickness(0, 12, 0, 0);
         DockPanel.SetDock(buttons, Dock.Bottom);
         panel.Children.Add(buttons);
+        var why = new StackPanel { Spacing = 6, Margin = new Thickness(0, 10, 0, 0) };
+        why.Children.Add(_reason);
+        _always.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
+        why.Children.Add(_always);
+        DockPanel.SetDock(why, Dock.Bottom);
+        panel.Children.Add(why);
         var top = new StackPanel { Spacing = 4, Margin = new Thickness(0, 0, 0, 12) };
         top.Children.Add(Title2("Choose a version"));
         top.Children.Add(Muted("Quality and source labels are inferred from filenames. Different releases of the same title are grouped together."));
@@ -88,6 +111,26 @@ public sealed class VersionChooserDialog : AppDialog
         stack.Children.Add(new TextBlock { Text = choice.Quality });
         stack.Children.Add(new TextBlock { Text = choice.Detail, FontSize = 12, Opacity = 0.65 });
         return stack;
+    }
+
+    private string? SelectedQuality =>
+        _list.SelectedItem is VersionChoice choice && BestVersionPicker.Height(choice.Media.Entry.Name) is > 0 and var height ? height + "p" : null;
+
+    private void UpdateAlways()
+    {
+        var quality = SelectedQuality;
+        _always.IsVisible = _titleId is not null && quality is not null;
+        if (quality is null || _titleId is null) return;
+        var set = _store.TitleQuality(_titleId) == quality;
+        _always.IsEnabled = !set;
+        _always.Content = set ? $"Always using {quality} for this title" : $"Always use {quality} for this title";
+    }
+
+    private void AlwaysUse()
+    {
+        if (_titleId is null || SelectedQuality is not { } quality) return;
+        if (!_store.SetTitleQuality(_titleId, quality)) _reason.Text = _store.ErrorMessage ?? "The choice was not saved.";
+        UpdateAlways();
     }
 
     private void Choose()

@@ -137,6 +137,30 @@ public sealed partial class DetailViewModel : ObservableObject, IDisposable
     public string VersionsHeading => IsSeries ? "Available Episodes" : "Available Versions";
     public string SourcesText => string.Join(", ", Title.Versions.Select(v => v.Media.CategoryName).Distinct().Order(StringComparer.CurrentCulture));
 
+    // ---------- "Always use" ----------
+
+    /// Offered when the title has releases at two or more resolutions, or already has a choice.
+    public bool HasQualityChoice => Personal.TitleQualities?.ContainsKey(Title.Id) == true
+        || Title.Versions.Select(BestVersionPicker.Height).Where(h => h > 0).Distinct().Count() > 1;
+
+    public string AlwaysUseLabel => Personal.TitleQualities?.GetValueOrDefault(Title.Id) is { } quality
+        ? "Always " + quality : "Highest resolution, then smallest";
+
+    public IReadOnlyList<(string Quality, string Label)> QualityChoices
+    {
+        get
+        {
+            var current = Personal.TitleQualities?.GetValueOrDefault(Title.Id);
+            var found = Title.Versions.Select(BestVersionPicker.Height).Where(h => h > 0).Distinct().OrderDescending().Select(h => h + "p").ToList();
+            if (current is not null && !found.Contains(current)) found.Add(current);
+            var choices = new List<(string, string)> { (BestVersionPicker.Highest, (current is null ? "✓ " : "") + "Highest resolution, then smallest") };
+            choices.AddRange(found.Select(q => (q, (q == current ? "✓ " : "") + "Always " + q)));
+            return choices;
+        }
+    }
+
+    [RelayCommand] private void AlwaysUse(string quality) => _main.Entertainment.SetTitleQuality(Title.Id, quality);
+
     /// Collection names with a check mark for membership, for the collections menu.
     public IReadOnlyList<(Guid Id, string Label)> CollectionChoices => Personal.Collections
         .Select(c => (c.Id, (c.TitleIds.Contains(Title.Id) ? "✓ " : "") + c.Name)).ToList();
@@ -310,14 +334,14 @@ public sealed class DetailEpisodeListViewModel
                 season, open,
                 season.Episodes.Select(episode => new DetailEpisodeViewModel(
                     episode, episode.Versions.Any(v => v.Id == currentId), episode.Versions.Any(v => v.Id == lastPlayedId),
-                    episode.Versions.Select(Row).ToList())).ToList())).ToList();
+                    BestVersionPicker.Ranked(episode.Versions).Select(Row).ToList())).ToList())).ToList();
             Versions = [];
         }
         else
         {
             ExpandedSeasons = expanded ?? new HashSet<string>();
             Seasons = [];
-            Versions = versions.Select(Row).ToList();
+            Versions = BestVersionPicker.Ranked(versions).Select(Row).ToList();
         }
     }
 

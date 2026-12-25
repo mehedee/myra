@@ -102,8 +102,9 @@ public sealed record SmartRule
     }
 
     [JsonIgnore]
-    public string Summary =>
-        $"{(ParsedField is { } f ? FieldTitle(f) : this.Field)} {(ParsedOp is { } o ? OperatorTitle(o) : Op)} {Value}";
+    public string Summary => ParsedField == SmartField.Added && ParsedOp == SmartOperator.Within
+        ? $"Added in the last {Value} days"
+        : $"{(ParsedField is { } f ? FieldTitle(f) : this.Field)} {(ParsedOp is { } o ? OperatorTitle(o) : Op)} {Value}";
 }
 
 /// A saved rule set that updates itself whenever the library changes. Stored as the Mac stores it.
