@@ -160,7 +160,7 @@ public sealed class EntertainmentPreferences
     /// Opt-in desktop notifications for followed-series episodes (shown by the UI layer).
     public bool Notifications { get; set; }
     /// The release quality to play when a title has several ("1080p"). Null means the highest.
-    public string? PreferredQuality { get; set; }
+    [JsonConverter(typeof(LenientStringConverter))] public string? PreferredQuality { get; set; }
     /// Keys this version does not know are written back unchanged.
     [JsonExtensionData] public Dictionary<string, JsonElement>? OtherData { get; set; }
 }
@@ -192,9 +192,9 @@ public sealed class EntertainmentPersonalData
     public Dictionary<string, double>? Ratings { get; set; }
     public Dictionary<string, JsonElement>? Notes { get; set; }
     /// Smart collections. Null means the built-in ones; the first change writes the whole list.
-    public List<SmartCollection>? SmartCollections { get; set; }
+    [JsonConverter(typeof(LenientSmartCollectionsConverter))] public List<SmartCollection>? SmartCollections { get; set; }
     /// "Always use" quality per title ID.
-    public Dictionary<string, string>? TitleQualities { get; set; }
+    [JsonConverter(typeof(LenientStringMapConverter))] public Dictionary<string, string>? TitleQualities { get; set; }
     /// Keys this version does not know are written back unchanged.
     [JsonExtensionData] public Dictionary<string, JsonElement>? OtherData { get; set; }
 

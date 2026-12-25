@@ -61,8 +61,13 @@ public sealed partial class EntertainmentStore
     /// Saves the guessed identity of each title in one write and one reload. Titles that no longer exist are
     /// skipped, and whole titles are skipped once the profile's correction limit is reached.
     /// Returns how many titles were accepted.
-    public async Task<int> AcceptMatchesAsync(
-        IReadOnlyList<(string TitleId, AttentionGuess Guess)> matches, CancellationToken cancellationToken = default)
+    /// Runs on a worker thread: thousands of matches take a while to apply and write.
+    public Task<int> AcceptMatchesAsync(
+        IReadOnlyList<(string TitleId, AttentionGuess Guess)> matches, CancellationToken cancellationToken = default) =>
+        Task.Run(() => AcceptMatchesCoreAsync(matches, cancellationToken), cancellationToken);
+
+    private async Task<int> AcceptMatchesCoreAsync(
+        IReadOnlyList<(string TitleId, AttentionGuess Guess)> matches, CancellationToken cancellationToken)
     {
         var titles = Catalogue.ToDictionary(t => t.Id, StringComparer.Ordinal);
         var accepted = 0;

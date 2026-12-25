@@ -160,6 +160,7 @@ public sealed class TorrentSearchSession(TorrentSearchEngine engine, Func<IReadO
     private readonly Lock _lock = new();
     private CancellationTokenSource? _cancellation;
     private int _generation;
+    private readonly Dictionary<Guid, IReadOnlyList<TorrentSearchResult>> _answers = [];
     private List<TorrentSearchResult> _collected = [];
     private List<IndexerStatus> _statuses = [];
 
@@ -201,6 +202,7 @@ public sealed class TorrentSearchSession(TorrentSearchEngine engine, Func<IReadO
         lock (_lock)
         {
             SearchedQuery = text;
+            _answers.Clear();
             _collected = [];
             _statuses = [];
         }
@@ -227,6 +229,18 @@ public sealed class TorrentSearchSession(TorrentSearchEngine engine, Func<IReadO
             // An unanswered indexer is left out, not reported as failed.
             _statuses.RemoveAll(s => s.Searching);
             if (Phase == TorrentSearchPhase.Searching) Phase = TorrentSearchPhase.Done;
+        }
+        Raise();
+    }
+
+    /// Drops everything a removed indexer answered, also the links it added to a shared result.
+    public void Forget(Guid indexerId)
+    {
+        Cancel();
+        lock (_lock)
+        {
+            _statuses.RemoveAll(s => s.IndexerId == indexerId);
+            if (_answers.Remove(indexerId)) _collected = TorrentSearchDeduper.Merge(_answers.Values.SelectMany(r => r));
         }
         Raise();
     }
@@ -270,7 +284,8 @@ public sealed class TorrentSearchSession(TorrentSearchEngine engine, Func<IReadO
                 lock (_lock)
                 {
                     if (generation != _generation) return;
-                    _collected = TorrentSearchDeduper.Merge(_collected.Concat(results));
+                    _answers[indexer.Id] = results;
+                    _collected = TorrentSearchDeduper.Merge(_answers.Values.SelectMany(r => r));
                     var index = _statuses.FindIndex(s => s.IndexerId == indexer.Id);
                     if (index >= 0) _statuses[index] = new IndexerStatus(indexer.Id, indexer.Name, false, failure);
                 }

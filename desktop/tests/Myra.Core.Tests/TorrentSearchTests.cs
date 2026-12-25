@@ -68,6 +68,57 @@ public sealed class TorrentSearchTests : IDisposable
     private TorrentDiscovery Store(string file = "sources.json") =>
         new(new TorrentDiscoveryService(_handler.Client()), _secrets, Path.Combine(_root, file));
 
+    [Fact]
+    public void PasskeysStayOutOfCopiedLinksAndPrivateTorrentsKeepTheirFile()
+    {
+        var url = new Uri("https://idx.example/dl?passkey=SECRETPASS");
+        var both = Result("Private", hash: HashA) with { TorrentUrl = url };
+        Assert.Null(both.ToDiscoveryItem().Magnet);
+        Assert.Equal(url, both.ToDiscoveryItem().TorrentUrl);
+
+        var magnet = $"magnet:?xt=urn:btih:{HashA}&tr=https%3A%2F%2Ftracker.example%2FSECRETPASS%2Fannounce";
+        var supplied = Result("Private", hash: HashA) with { Magnet = magnet };
+        Assert.DoesNotContain("SECRETPASS", supplied.ShareableMagnet);
+        Assert.Equal(magnet, supplied.ToDiscoveryItem().Magnet);
+    }
+
+    [Fact]
+    public async Task ARemovedIndexerTakesItsResultsAndAFailedRemovalKeepsTheKey()
+    {
+        Serve("one.example", 200, Rss(Item("Sintel 2010 1080p", HashA, 5, link: "https://one.example/dl")));
+        Serve("two.example", 200, Rss(Item("Sintel 2010 1080p", HashA, 9), Item("Sintel 2010 720p", HashB, 3)));
+        var store = Store();
+        store.SetEnabled(TorrentIndexer.InternetArchiveId, false);
+        store.SetEnabled(TorrentIndexer.BlenderId, false);
+        var one = store.AddSource("One", "https://one.example/api", "KEY1");
+        store.AddSource("Two", "https://two.example/api", "KEY2");
+        await store.Search.Search("sintel");
+        Assert.Equal(2, store.Search.Collected.Count);
+
+        var file = Path.Combine(_root, "sources.json");
+        var saved = File.ReadAllText(file);
+        File.Delete(file);
+        Directory.CreateDirectory(Path.Combine(file, "held")); // the list cannot be written
+        Assert.ThrowsAny<Exception>(() => store.RemoveSource(one.Id));
+        Assert.Equal("KEY1", _secrets.Read(one.SecretName));
+        Assert.Equal(2, store.Sources.Count);
+        Directory.Delete(file, true);
+        File.WriteAllText(file, saved);
+
+        store.RemoveSource(one.Id);
+        Assert.Equal("", _secrets.Read(one.SecretName));
+        Assert.All(store.Search.Collected, r => Assert.Null(r.TorrentUrl));
+        Assert.All(store.Search.Collected, r => Assert.Empty(r.AlsoFrom));
+        Assert.Equal(2, store.Search.Collected.Count);
+    }
+
+    [Fact]
+    public void AKeyIsRemovedBeforeALongMessageIsCut()
+    {
+        var failure = new TorrentSearchFailure(TorrentSearchFailureKind.Provider, 900, new string('x', 155) + "SECRETKEY").Without("SECRETKEY");
+        Assert.DoesNotContain("SECRE", failure.Message);
+    }
+
     private static Dictionary<string, string> Query(Uri url) =>
         url.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
             .Select(p => p.Split('=', 2))

@@ -93,16 +93,18 @@ public sealed record TorrentSearchResult(string Id, string Title, Guid IndexerId
         : ArchiveId is not null ? "archive:" + ArchiveId
         : "t:" + new string(Title.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray()) + ":" + (Size ?? 0).ToString(CultureInfo.InvariantCulture);
 
-    /// A magnet that can be copied or added: the supplied one, else one built from the info hash.
-    public string? ShareableMagnet => Magnet ?? (Infohash is null ? null : $"magnet:?xt=urn:btih:{Infohash}&dn={Uri.EscapeDataString(Title)}");
+    /// A magnet that can be copied. It is always built from the info hash: a supplied magnet can carry the
+    /// user's tracker passkey.
+    public string? ShareableMagnet => Infohash is null ? null : $"magnet:?xt=urn:btih:{Infohash}&dn={Uri.EscapeDataString(Title)}";
 
     /// True when Play Now and Download have something to start from.
-    public bool IsActionable => ShareableMagnet is not null || TorrentUrl is not null || ArchiveId is not null;
+    public bool IsActionable => Magnet is not null || ShareableMagnet is not null || TorrentUrl is not null || ArchiveId is not null;
 
-    /// The form the transfer service imports.
+    /// The form the transfer service imports: the supplied magnet, else the .torrent file, which holds the trackers
+    /// a private torrent needs, else a magnet built from the info hash.
     public TorrentDiscoveryItem ToDiscoveryItem() => new(
         Id, Title, IndexerName, SourceUrl ?? new Uri("https://archive.org/"), License ?? "Rights depend on your source",
-        TorrentUrl, ShareableMagnet, ArchiveId, Size, Seeders);
+        TorrentUrl, Magnet ?? (TorrentUrl is null ? ShareableMagnet : null), ArchiveId, Size, Seeders);
 }
 
 public enum TorrentSearchSort
@@ -203,16 +205,16 @@ public sealed class TorrentSearchFailure(TorrentSearchFailureKind kind, int code
         TorrentSearchFailureKind.Unreachable => "The indexer could not be reached. Check the address and your network.",
         TorrentSearchFailureKind.NotTorznab => "The indexer replied with something that is not a Torznab feed.",
         TorrentSearchFailureKind.Http => $"The indexer returned HTTP {Code}.",
-        TorrentSearchFailureKind.Provider => text.Length == 0 ? $"The indexer reported error {Code}." : "The indexer reported: " + text,
+        TorrentSearchFailureKind.Provider => text.Length == 0 ? $"The indexer reported error {Code}." : "The indexer reported: " + (text.Length > 160 ? text[..160] : text),
         TorrentSearchFailureKind.SecretStore => "The API key could not be read from the credential store.",
         TorrentSearchFailureKind.InvalidEndpoint => "The indexer address is not allowed. Use HTTPS or a local address.",
         _ => "The indexer response was too large.",
     };
 
     /// A server can echo the request back; the key is removed from its words.
-    internal TorrentSearchFailure Without(string key) =>
-        key.Length == 0 || !text.Contains(key, StringComparison.OrdinalIgnoreCase) ? this
-            : new TorrentSearchFailure(Kind, Code, text.Replace(key, "•••", StringComparison.OrdinalIgnoreCase));
+    internal TorrentSearchFailure Without(string key) => key.Length == 0 ? this
+        : new TorrentSearchFailure(Kind, Code, text.Replace(key, "•••", StringComparison.OrdinalIgnoreCase)
+            .Replace(Uri.EscapeDataString(key), "•••", StringComparison.OrdinalIgnoreCase));
 }
 
 /// What a Torznab response held: search results, or the advertised capabilities.
@@ -262,7 +264,7 @@ public static class TorznabParser
                             var text = reader.GetAttribute("description") ?? "";
                             throw code is >= 100 and <= 102
                                 ? new TorrentSearchFailure(TorrentSearchFailureKind.BadKey)
-                                : new TorrentSearchFailure(TorrentSearchFailureKind.Provider, code, text.Length > 160 ? text[..160] : text);
+                                : new TorrentSearchFailure(TorrentSearchFailureKind.Provider, code, text);
                         }
                         if (name == "item") item = reader.IsEmptyElement ? null : new Item();
                         else if (root == "caps" && Capability(name) is { } label && reader.GetAttribute("available")?.Equals("yes", StringComparison.OrdinalIgnoreCase) == true

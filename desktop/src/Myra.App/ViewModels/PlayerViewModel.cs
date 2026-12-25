@@ -552,7 +552,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     /// Loads a subtitle file into the playing video. forMedia guards against a late download for another video.
     public bool LoadSubtitleFile(string path, GlobalSearchResultId? forMedia = null)
     {
-        if (Current is null || _isClosingPlayer || (forMedia is { } id && Current.Id != id)) return false;
+        if (IsClosed || Current is null || _isClosingPlayer || (forMedia is { } id && Current.Id != id)) return false;
         if (!File.Exists(path)) return false;
         if (MediaPlayer.AddSlave(MediaSlaveType.Subtitle, new Uri(path).AbsoluteUri, true))
         {
@@ -647,13 +647,14 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
 
     public void ChooseVersion(GlobalSearchResult choice)
     {
-        if (_sequence is null || !VersionChoices.Any(v => v.Id == choice.Id)) return;
+        if (IsClosed || _isClosingPlayer || _sequence is null || !VersionChoices.Any(v => v.Id == choice.Id)) return;
         VersionChoices.Clear();
         Load(choice, _sequence);
     }
 
     public void CancelVersionChoice()
     {
+        if (IsClosed) return;
         VersionChoices.Clear();
         NoteInteraction();
     }

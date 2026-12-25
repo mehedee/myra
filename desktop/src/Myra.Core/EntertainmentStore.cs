@@ -222,7 +222,7 @@ public sealed partial class EntertainmentStore
 
         bool enrich;
         lock (_lock) enrich = _automaticEnrichment && _enrichmentIds.Count > 0;
-        if (enrich && HasTmdbToken()) _ = EnrichCoreAsync(_stopping.Token);
+        if (enrich && HasTmdbToken()) _ = EnrichCoreAsync(null, _stopping.Token);
     }
 
     /// Lets Global search find provider and corrected titles ("Amelie" for a French file name). Runs once
@@ -395,9 +395,13 @@ public sealed partial class EntertainmentStore
     /// Enriches up to 50 titles that lack fresh TMDB data. Pauses while indexing runs. Ambiguous titles
     /// are remembered for 7 days and reported so the user can Correct Match.
     /// Runs on a worker thread: it opens the index and reads the token before its first await.
-    public Task EnrichAsync(CancellationToken cancellationToken = default) => Task.Run(() => EnrichCoreAsync(cancellationToken));
+    public Task EnrichAsync(CancellationToken cancellationToken = default) => Task.Run(() => EnrichCoreAsync(null, cancellationToken));
 
-    private async Task EnrichCoreAsync(CancellationToken cancellationToken)
+    /// Looks up one title the user asked for, also when its details are still fresh.
+    public Task EnrichTitleAsync(string titleId, CancellationToken cancellationToken = default) =>
+        Task.Run(() => EnrichCoreAsync(titleId, cancellationToken));
+
+    private async Task EnrichCoreAsync(string? titleId, CancellationToken cancellationToken)
     {
         if (!cancellationToken.CanBeCanceled) cancellationToken = _stopping.Token;
         if (cancellationToken.IsCancellationRequested || _isIndexing() || Interlocked.CompareExchange(ref _enriching, 1, 0) != 0) return;
@@ -408,12 +412,15 @@ public sealed partial class EntertainmentStore
             if (token.Length == 0) throw new DiscoveryException(DiscoveryErrorKind.MissingToken);
             var index = _index();
             // Recomputed each run, so a failed title returns once its retry interval has passed.
-            var eligible = EntertainmentCatalogue.Eligible(index, Catalogue, Personal, DateTimeOffset.Now);
-            lock (_lock) _enrichmentIds = eligible;
+            if (titleId is null)
+            {
+                var eligible = EntertainmentCatalogue.Eligible(index, Catalogue, Personal, DateTimeOffset.Now);
+                lock (_lock) _enrichmentIds = eligible;
+            }
             List<EntertainmentTitle> targets;
             // Titles without any metadata go first, so an upgrade's stale records never hold up new titles.
             lock (_lock)
-                targets = _catalogue.Where(t => _enrichmentIds.Contains(t.Id)).OrderBy(t => t.Metadata is null ? 0 : 1)
+                targets = _catalogue.Where(t => titleId is null ? _enrichmentIds.Contains(t.Id) : t.Id == titleId).OrderBy(t => t.Metadata is null ? 0 : 1)
                     .Take(EnrichmentBatch).ToList();
             var uncertain = 0;
             foreach (var target in targets)
@@ -596,7 +603,7 @@ public sealed partial class EntertainmentStore
     /// Opt-in flag for followed-show notifications. Asking the OS for permission is the UI's job.
     public bool SetNotifications(bool enabled) => Mutate(data => data.Preferences.Notifications = enabled);
 
-    /// Corrects one or more files' identity. Everything saved for the old title ID moves to the new one. Reloads the catalogue. Returns false for invalid input.
+    /// Corrects one or more files' identity. Everything saved for a title moves with it once all its files are corrected. Reloads the catalogue. Returns false for invalid input.
     public async Task<bool> CorrectMatchAsync(
         IReadOnlyList<string> versionIds, string title, string? year, EntertainmentKind kind, int? providerId = null,
         CancellationToken cancellationToken = default)
@@ -614,13 +621,13 @@ public sealed partial class EntertainmentStore
         var nextId = EntertainmentGrouping.TitleId(kind, name, year);
         var changed = Mutate(data =>
         {
-            foreach (var versionId in versionIds)
-            {
-                var previousId = catalogue.FirstOrDefault(t => t.Versions.Any(v => v.Id == versionId))?.Id;
+            var corrected = versionIds.ToHashSet(StringComparer.Ordinal);
+            foreach (var versionId in corrected)
                 data.MatchCorrections[versionId] = new EntertainmentMatchCorrection(name, year, kind, providerId);
-                if (previousId is null || previousId == nextId) continue;
-                MoveTitle(data, previousId, nextId);
-            }
+            // A title that keeps some of its files also keeps what the user saved for it.
+            foreach (var title in catalogue)
+                if (title.Id != nextId && title.Versions.Count > 0 && title.Versions.All(v => corrected.Contains(v.Id)))
+                    MoveTitle(data, title.Id, nextId);
         });
         if (changed) await ReloadAsync(cancellationToken).ConfigureAwait(false);
         return changed;

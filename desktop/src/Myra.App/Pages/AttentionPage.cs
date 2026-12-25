@@ -146,7 +146,7 @@ public sealed class AttentionPage : LibraryPage
                 actions.Children.Add(Button("Choose…", () => _ = ChooseAsync(item), name: "Choose a match for " + item.DisplayName));
                 break;
             case AttentionKind.MissingPoster:
-                actions.Children.Add(Button("Fetch Poster", () => _ = FetchPosterAsync(), name: "Fetch poster for " + item.DisplayName));
+                actions.Children.Add(Button("Fetch Poster", () => _ = FetchPosterAsync(item), name: "Fetch poster for " + item.DisplayName));
                 break;
             default:
                 var keep = new Button { Content = "Keep Best…" };
@@ -213,13 +213,19 @@ public sealed class AttentionPage : LibraryPage
         await Main.Dialogs.ShowCorrectMatchAsync(owner, title);
     }
 
-    private async Task FetchPosterAsync()
+    private async Task FetchPosterAsync(AttentionItem item)
     {
         var store = Main.Entertainment;
+        if (store.IsEnriching)
+        {
+            Main.ShowToast("Myra is already looking up details. Try again in a moment.");
+            return;
+        }
         store.ClearError();
         Main.ShowToast("Looking up details…");
-        await store.EnrichAsync();
+        await store.EnrichTitleAsync(item.TitleId);
         if (store.ErrorMessage is { } error) Main.ErrorMessage = error;
+        else if (Title(item.TitleId) is { PosterUrl: null }) Main.ShowToast($"TMDB has no poster for {item.DisplayName}.");
     }
 
     private void ShowQualities(Button anchor, AttentionItem item)

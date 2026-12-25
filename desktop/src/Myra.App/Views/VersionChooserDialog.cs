@@ -32,6 +32,7 @@ public sealed class VersionChooserDialog : AppDialog
         versions = BestVersionPicker.Ranked(versions, m => m);
         var known = services.Entertainment.Catalogue
             .SelectMany(t => t.Versions)
+            .Where(v => urls.Contains(v.Id))
             .GroupBy(v => v.Id)
             .ToDictionary(g => g.Key, g => g.First());
         var preferred = versions

@@ -337,6 +337,73 @@ public class LibraryQualityTests
     }
 
     [Fact]
+    public void AWrongValueInANewFieldNeverHidesTheLibrary()
+    {
+        using var fixture = new StoreFixture();
+        File.WriteAllText(fixture.PersonalPath, """
+            {"schemaVersion":1,"watchlist":["movie|hero|2018"],"watched":[],"collections":[],"followed":[],"knownEpisodeIDs":[],
+             "matchCorrections":{},"history":{},"preferences":{"notifications":true,"preferredQuality":5},
+             "titleQualities":{"a":"720p","b":null,"c":7},
+             "smartCollections":[null,3,{"name":"No rule","rules":[null]},{"name":"Kept","rules":[]}]}
+            """);
+        var store = new EntertainmentStore(() => fixture.Index, fixture.PersonalPath, new InMemorySecretStore(), automaticEnrichment: false);
+        Assert.True(store.CanWrite, store.ErrorMessage);
+        Assert.Equal(["movie|hero|2018"], store.Personal.Watchlist);
+        Assert.True(store.Personal.Preferences.Notifications);
+        Assert.Null(store.PreferredQuality);
+        Assert.Equal(["a"], store.Personal.TitleQualities!.Keys);
+        Assert.Equal(["Kept"], store.SmartCollections.Select(c => c.Name));
+        Assert.True(store.SetTitleQuality("d", "1080p"));
+    }
+
+    [Fact]
+    public async Task ATitleThatKeepsFilesKeepsItsChoices()
+    {
+        using var fixture = new StoreFixture();
+        fixture.SetCatalogue([QualityFixture.Title("a", [QualityFixture.Version("Hero 2018 1080p.mkv"), QualityFixture.Version("Hero 2018 720p.mkv")])]);
+        var store = fixture.Store;
+        var hero = Assert.Single(store.Catalogue);
+        store.SetThumb(hero.Id, MyraThumb.Up);
+        Assert.True(await store.CorrectMatchAsync([hero.Versions[0].Id], "Other", "2001", EntertainmentKind.Movie));
+        Assert.Equal([hero.Id], store.Personal.Thumbs!.Keys);
+        Assert.True(await store.CorrectMatchAsync([hero.Versions[1].Id], "Other", "2001", EntertainmentKind.Movie));
+        Assert.Equal([EntertainmentGrouping.TitleId(EntertainmentKind.Movie, "Other", "2001")], store.Personal.Thumbs!.Keys);
+    }
+
+    [Fact]
+    public void AThumbAndItsProfileRecordAreSavedAsOneUnit()
+    {
+        using var fixture = new StoreFixture();
+        var store = fixture.Store;
+        store.SetThumb("movie|a|", MyraThumb.Up);
+        // The profile cannot be replaced, as when another program holds it: the change is refused as a whole.
+        var saved = File.ReadAllText(fixture.PersonalPath);
+        File.Delete(fixture.PersonalPath);
+        Directory.CreateDirectory(Path.Combine(fixture.PersonalPath, "held"));
+        Assert.False(store.SetThumb("movie|a|", MyraThumb.Down));
+        Assert.NotNull(store.ErrorMessage);
+        Directory.Delete(fixture.PersonalPath, true);
+        File.WriteAllText(fixture.PersonalPath, saved);
+
+        var next = new EntertainmentStore(() => fixture.Index, fixture.PersonalPath, new InMemorySecretStore(), automaticEnrichment: false);
+        Assert.Equal("up", next.Personal.Thumbs!["movie|a|"]);
+        Assert.Equal(["movie|a|"], next.Personal.RecommendationFeedback!.Liked);
+        Assert.True(store.SetThumb("movie|a|", MyraThumb.Down));
+
+        // The same rule when the thumbs file is the one that is held: nothing waits for the next start.
+        saved = File.ReadAllText(store.DiscoveryPath);
+        File.Delete(store.DiscoveryPath);
+        Directory.CreateDirectory(Path.Combine(store.DiscoveryPath, "held"));
+        Assert.False(store.SetThumb("movie|a|", MyraThumb.Up));
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(fixture.PersonalPath)!, "*.restore-*"));
+        Directory.Delete(store.DiscoveryPath, true);
+        File.WriteAllText(store.DiscoveryPath, saved);
+        next = new EntertainmentStore(() => fixture.Index, fixture.PersonalPath, new InMemorySecretStore(), automaticEnrichment: false);
+        Assert.Equal("down", next.Personal.Thumbs!["movie|a|"]);
+        Assert.Equal(["movie|a|"], next.Personal.RecommendationFeedback!.Disliked);
+    }
+
+    [Fact]
     public async Task AcceptingMatchesSavesCorrectionsAndMovesTheTitleData()
     {
         using var fixture = new StoreFixture();

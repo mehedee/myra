@@ -374,17 +374,27 @@ public sealed class TorrentDiscovery
 
     public void RemoveSource(Guid id)
     {
-        Search.Cancel();
-        TorznabSource? source;
-        lock (_lock) source = _sources.FirstOrDefault(s => s.Id == id);
-        if (source is null) return;
-        _secrets.Save(source.SecretName, "");
+        TorznabSource source;
         lock (_lock)
         {
-            _sources.RemoveAll(s => s.Id == id);
-            Persist();
+            var index = _sources.FindIndex(s => s.Id == id);
+            if (index < 0) return;
+            source = _sources[index];
+            _sources.RemoveAt(index);
+            try
+            {
+                Persist();
+            }
+            catch
+            {
+                // Still configured on disk, so it keeps its place and its key.
+                _sources.Insert(index, source);
+                throw;
+            }
         }
+        Search.Forget(id);
         Raise();
+        _secrets.Save(source.SecretName, "");
     }
 
     /// Called with the lock held, so two changes cannot write an older list over a newer one.

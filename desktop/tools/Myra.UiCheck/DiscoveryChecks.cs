@@ -275,12 +275,12 @@ internal static class DiscoveryChecks
         check(card.IsVisible && Named<TextBlock>(window, "PostPlayQuestion")!.Text == $"Did you like {film.DisplayName}?", "a finished movie asks for a thumb");
         Capture(window, output, "74-discovery-post-play.png");
         // A folder where the temporary file goes makes the thumb save fail.
-        Directory.CreateDirectory(store.DiscoveryPath + ".tmp");
+        Directory.CreateDirectory(store.DiscoveryPath + ".restore-tmp.tmp");
         ClickAt(Named<Button>(Named<ThumbBar>(window, "PostPlayThumbs")!, "LikeButton")!);
         await pump(() => false, 300);
         check(vm.PostPlay is not null && card.IsVisible && Named<TextBlock>(window, "PostPlayError")!.IsEffectivelyVisible
             && MyraThumbs.Chosen(store.Personal, film.Id) is null, "a failed thumb save keeps the card and shows an error");
-        Directory.Delete(store.DiscoveryPath + ".tmp");
+        Directory.Delete(store.DiscoveryPath + ".restore-tmp.tmp");
         store.ClearError();
         ClickAt(Named<Button>(Named<ThumbBar>(window, "PostPlayThumbs")!, "LikeButton")!);
         check(store.Personal.Thumbs?.GetValueOrDefault(film.Id) == "up" && vm.PostPlay is null && !card.IsVisible, "a post-play thumb is saved and closes the card");

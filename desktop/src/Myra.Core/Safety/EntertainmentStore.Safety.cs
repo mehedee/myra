@@ -78,7 +78,9 @@ public sealed partial class EntertainmentStore
                 updated.KnownEpisodeIds = current.KnownEpisodeIds;
             }
             updated.Validate();
-            ReplaceBothFiles(updated);
+            ErrorMessage = null;
+            var (discovery, profile) = Documents(updated);
+            ReplaceBothFiles(discovery, profile);
             _personal = updated;
             _personalDirty = false;
             _lastWrite = Environment.TickCount64;
@@ -90,9 +92,8 @@ public sealed partial class EntertainmentStore
 
     /// Both new files are written beside the old ones before either is replaced. A marker lets the next
     /// start finish the pair when Myra stops between the two renames.
-    private void ReplaceBothFiles(EntertainmentPersonalData data)
+    private void StageBothFiles(string discovery, string profile)
     {
-        var (discovery, profile) = Documents(data);
         try
         {
             AtomicFile.WriteAllText(DiscoveryPath + RestoreTemporarySuffix, discovery);
@@ -104,8 +105,40 @@ public sealed partial class EntertainmentStore
             DeleteRestoreFiles();
             throw;
         }
+    }
+
+    /// A normal save of both files. When one of them cannot be replaced, the other is put back and the caller
+    /// gets the error, so the change is refused as a whole.
+    private void SaveBothFiles(string discovery, string profile)
+    {
+        var previous = File.Exists(DiscoveryPath) ? File.ReadAllText(DiscoveryPath) : null;
+        StageBothFiles(discovery, profile);
+        try
+        {
+            CompletePendingRestore();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            _writtenDiscovery = null;
+            // The sidecar is replaced first. While its new file still waits, the old one was never touched.
+            if (!File.Exists(DiscoveryPath + RestoreTemporarySuffix))
+            {
+                if (previous is not null) AtomicFile.WriteAllText(DiscoveryPath, previous);
+                else File.Delete(DiscoveryPath);
+            }
+            File.Delete(StoragePath + PendingRestoreSuffix);
+            DeleteRestoreFiles();
+            throw;
+        }
+        _writtenDiscovery = discovery;
+    }
+
+    /// A restore is decided once both new files are written: a file that is held now is replaced later.
+    private void ReplaceBothFiles(string discovery, string profile)
+    {
+        StageBothFiles(discovery, profile);
         _keepOriginal = false;
-        ErrorMessage = null;
+        _writtenDiscovery = discovery;
         try
         {
             CompletePendingRestore();
