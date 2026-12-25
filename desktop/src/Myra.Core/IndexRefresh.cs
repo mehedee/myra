@@ -297,7 +297,10 @@ internal sealed class IndexListingLoader(
             {
                 if (attempt >= 2 || !IsTransient(error))
                 {
-                    _failureStreak.AddOrUpdate(source, 1, (_, streak) => streak + 1);
+                    // A folder that answers 403 or 404 shows that the server is up, so it never counts towards the breaker
+                    // (macOS counts it, and three dead folders in a row then skip the whole source).
+                    if (IsTransient(error)) _failureStreak.AddOrUpdate(source, 1, (_, streak) => streak + 1);
+                    else _failureStreak[source] = 0;
                     throw;
                 }
             }

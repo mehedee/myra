@@ -141,6 +141,20 @@ public sealed class IndexingStateTests : IDisposable
     }
 
     [Fact]
+    public async Task MissingFoldersDoNotSkipTheHealthyOnes()
+    {
+        var shows = Root("Shows");
+        var seasons = Enumerable.Range(0, 20).Select(n => new Uri(shows.Url, $"Season{n:00}/")).ToList();
+        _server.PublishFolders(shows, seasons);
+        foreach (var missing in seasons.Take(12)) _server.Missing(missing);
+        foreach (var season in seasons.Skip(12)) _server.Publish(new GlobalSearchRoot(Guid.NewGuid(), "Season", season), "Show.S01E01.mkv");
+        using var index = Index();
+        await Refresh(Controller(index), shows);
+
+        Assert.All(seasons, u => Assert.Equal(1, _server.Requests(u)));
+    }
+
+    [Fact]
     public async Task AutomaticRetryRecoversASourceWithBackoff()
     {
         var flaky = Root("Flaky");
@@ -194,6 +208,7 @@ public sealed class IndexingStateTests : IDisposable
         private readonly Dictionary<string, int> _requests = [];
         private readonly HashSet<string> _offline = [];
         private readonly HashSet<string> _held = [];
+        private readonly HashSet<string> _missing = [];
         public TimeSpan Delay { get; set; }
 
         private const string Parent = "<a href='../'>Parent Directory</a>";
@@ -211,6 +226,8 @@ public sealed class IndexingStateTests : IDisposable
 
         public void Offline(Uri url) { lock (_pages) _offline.Add(url.AbsoluteUri); }
         public void Online(Uri url) { lock (_pages) _offline.Remove(url.AbsoluteUri); }
+        /// The server is up, but this folder is gone.
+        public void Missing(Uri url) { lock (_pages) _missing.Add(url.AbsoluteUri); }
         /// The address never answers until the request is cancelled.
         public void Hold(Uri url) { lock (_pages) _held.Add(url.AbsoluteUri); }
         public int Requests(Uri url) { lock (_pages) return _requests.GetValueOrDefault(url.AbsoluteUri); }
@@ -218,18 +235,20 @@ public sealed class IndexingStateTests : IDisposable
         public async Task<HttpResponseMessage> ReplyAsync(HttpRequestMessage request)
         {
             var key = request.RequestUri!.AbsoluteUri;
-            bool offline, held;
+            bool offline, held, missing;
             string? page;
             lock (_pages)
             {
                 _requests[key] = _requests.GetValueOrDefault(key) + 1;
                 offline = _offline.Contains(key);
                 held = _held.Contains(key);
+                missing = _missing.Contains(key);
                 page = _pages.GetValueOrDefault(key);
             }
             if (Delay > TimeSpan.Zero) await Task.Delay(Delay);
             if (held) await Task.Delay(TimeSpan.FromSeconds(30));
             if (offline) throw new HttpRequestException("The source is offline.");
+            if (missing) return FakeHttpHandler.Text(404, "gone", "text/html");
             return page is null ? FakeHttpHandler.Text(503, "down", "text/html") : FakeHttpHandler.Text(200, page, "text/html");
         }
     }
