@@ -11,7 +11,7 @@ namespace Myra.App.Views;
 public static class AboutAttribution
 {
     /// macOS release this port matches. Used when the assembly carries no explicit version.
-    public const string ParityVersion = "4.0.0";
+    public const string ParityVersion = "5.2.0";
 
     public const string TmdbNotice = "This product uses the TMDB API but is not endorsed or certified by TMDB.";
     public const string TmdbDetail = "Metadata and images for personal, noncommercial use.";

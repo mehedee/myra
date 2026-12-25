@@ -62,6 +62,7 @@ only if you turn it on in Settings → General → Links.
 | Open in external VLC, copy link, reveal in Explorer, light/dark theme | Ported |
 | `Myra.exe <url-or-file>` plays a video directly | New |
 | Home (Now plate, Tonight time line, movable sections, Browse tiles, filters), Pick for Me with Suggest Another (Ctrl+D) | Ported from macOS 5.0–5.3. The desktop keeps its Tonight mood row and recommendation rows |
+| Movies and TV Series pages with one filter row, title and series pages inside the window (season menu, missing episodes), Back and Forward (Alt+Left, Alt+Right), Open Quickly (Ctrl+K) | Ported from macOS 5.0–5.3 |
 | Automatic downloads of new episodes of followed series in off-peak hours (Downloads → Scheduled; off by default) | Ported from macOS 5.x. Myra must be open |
 | Tray icon: now playing, indexing, downloads, pause indexing, quit (Settings → General; off by default) | Ported. Some Linux desktops have no tray |
 | Details, Watchlist/Collections, followed shows | Ported |
@@ -81,6 +82,7 @@ only if you turn it on in Settings → General → Links.
 | API keys (TMDB, OMDb, OpenSubtitles, OpenAI, Claude) | Stored with DPAPI on Windows (Keychain on macOS), 0600 file on Linux |
 | Followed-show notifications | In-app toast on Windows, `notify-send` on Linux |
 | "Play on Sam Online" (Apple Shortcuts) | Dropped (macOS only) |
+| Widget, Siri and Shortcuts, Spotlight, Dock badge | Dropped (macOS only) |
 
 ## Layout
 
