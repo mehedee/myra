@@ -92,7 +92,8 @@ public partial class SettingsWindow : Window
         BuildDiscovery();
         BuildTorrents();
         BuildData();
-        SelectTab(SettingsTab.General);
+        SelectTab(NextTab);
+        NextTab = SettingsTab.General;
 
         SaveButton.Click += (_, _) => Save();
         CloseButton.Click += (_, _) => Close();
@@ -107,6 +108,9 @@ public partial class SettingsWindow : Window
     }
 
     private bool _closeSaveFailed;
+
+    /// The tab the next Settings window opens on (a page's "Manage…" link).
+    public static SettingsTab NextTab { get; set; } = SettingsTab.General;
 
     /// The tab on screen.
     public SettingsTab SelectedTab { get; private set; }

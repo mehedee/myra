@@ -5,7 +5,7 @@
              x:Class="Myra.App.Pages.TransfersPage"
              x:DataType="vm:MainViewModel">
   <!--
-    Transfers page (macOS TorrentsView): the Transfers and Discover tabs, the add bar, the Now Streaming card and the
+    Transfers page (macOS TorrentsView): the Transfers and Search tabs, the add bar, the Now Streaming card and the
     Active list; the one-time consent sheet and the Play / Download choice open over the page. DataContext is the
     MainViewModel; the page binds to its Transfers view model. Lists are RowCards that code-behind rebuilds.
   -->
@@ -75,57 +75,13 @@
             <StackPanel x:Name="EmptyState" IsVisible="{Binding ShowEmpty}" HorizontalAlignment="Center" Spacing="8" Margin="0,40,0,0" MaxWidth="460">
               <PathIcon Data="{StaticResource IconTransfers}" Width="40" Height="40" Opacity="0.5" />
               <TextBlock Text="No torrents yet" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
-              <TextBlock Text="Paste a magnet link, drop a .torrent file, or discover an open video." Classes="muted" TextWrapping="Wrap" TextAlignment="Center" />
+              <TextBlock Text="Paste a magnet link, drop a .torrent file, or search for an open video." Classes="muted" TextWrapping="Wrap" TextAlignment="Center" />
             </StackPanel>
           </StackPanel>
         </ScrollViewer>
 
-        <!-- Discover tab -->
-        <DockPanel x:Name="DiscoverPanel" IsVisible="{Binding IsDiscoverTab}">
-          <StackPanel DockPanel.Dock="Top" Margin="26,0,26,12" Spacing="10">
-            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-              <TextBox x:Name="DiscoverBox" Classes="search" Text="{Binding DiscoveryQuery}" Watermark="Search titles"
-                       AutomationProperties.Name="Search torrent titles">
-                <TextBox.InnerLeftContent>
-                  <PathIcon Data="{StaticResource IconSearch}" Width="13" Height="13" Opacity="0.6" Margin="9,0,0,0" />
-                </TextBox.InnerLeftContent>
-                <TextBox.KeyBindings>
-                  <KeyBinding Gesture="Enter" Command="{Binding SearchCommand}" />
-                </TextBox.KeyBindings>
-              </TextBox>
-              <Button x:Name="SearchButton" Grid.Column="1" Content="Search" Command="{Binding SearchCommand}" />
-              <Button x:Name="CancelSearchButton" Grid.Column="2" Content="Cancel" Command="{Binding CancelSearchCommand}" IsVisible="{Binding DiscoverySearching}" />
-            </Grid>
-            <ContentControl x:Name="ChipsHost" />
-          </StackPanel>
-          <StackPanel DockPanel.Dock="Top" Margin="26,0,26,8" Spacing="4">
-            <ItemsControl x:Name="FailureList" ItemsSource="{Binding DiscoveryFailures}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="x:String">
-                  <TextBlock Text="{Binding}" FontSize="12" Foreground="{DynamicResource MyraWarnBrush}" TextWrapping="Wrap" />
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <TextBlock x:Name="DiscoveryErrorText" Text="{Binding DiscoveryError}" IsVisible="{Binding HasDiscoveryError}"
-                       FontSize="12" Foreground="{DynamicResource MyraErrBrush}" TextWrapping="Wrap" />
-            <StackPanel x:Name="ImportingRow" Orientation="Horizontal" Spacing="8" IsVisible="{Binding Importing}">
-              <ProgressBar IsIndeterminate="True" Width="80" Height="4" VerticalAlignment="Center" />
-              <TextBlock Text="Importing torrent metadata…" FontSize="12" VerticalAlignment="Center" />
-              <Button Content="Cancel" Command="{Binding CancelImportCommand}" />
-            </StackPanel>
-          </StackPanel>
-          <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Margin="26,0,26,30">
-              <ContentControl x:Name="ResultsHost" />
-              <TextBlock x:Name="NoResults" IsVisible="{Binding DiscoveryEmpty}" Text="No matching torrents. Try another title or source."
-                         Classes="muted" HorizontalAlignment="Center" Margin="0,40" />
-              <Button x:Name="LoadMoreButton" Content="Load More" Command="{Binding LoadMoreCommand}" IsVisible="{Binding DiscoveryHasMore}"
-                      IsEnabled="{Binding !DiscoverySearching}" HorizontalAlignment="Center" Margin="0,12,0,0" />
-              <TextBlock Text="Archive license declarations are supplied by uploaders. Verify permission at the source. Sources are searched only when requested."
-                         FontSize="12" Foreground="{DynamicResource MyraText3Brush}" TextWrapping="Wrap" Margin="0,12,0,0" />
-            </StackPanel>
-          </ScrollViewer>
-        </DockPanel>
+        <!-- Search tab: TorrentSearchView -->
+        <ContentControl x:Name="DiscoverPanel" IsVisible="{Binding IsDiscoverTab}" />
       </Panel>
     </DockPanel>
 

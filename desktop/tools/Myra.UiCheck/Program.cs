@@ -121,6 +121,14 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
         return;
     }
 
+    // MYRA_SEARCH_ONLY=1 runs only the torrent search and indexer checks.
+    if (Environment.GetEnvironmentVariable("MYRA_SEARCH_ONLY") == "1")
+    {
+        await TorrentSearchChecks.RunAsync(window, vm, services, output, Check, Pump);
+        window.Close();
+        return;
+    }
+
     // MYRA_PLAYBACK_ONLY=1 runs only the libVLC playback checks. MYRA_PAGES_ONLY=1 runs everything that has no mode of its own.
     // Together with the other modes they cover the full run, so they can run side by side.
     var hasVlc = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MYRA_LIBVLC_DIR"));
@@ -334,6 +342,7 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
     _ = setup.ShowDialog(window);
     await SafetyChecks.FirstRunAsync(setup, vm, services, root, output, Check, Pump);
     await SafetyChecks.DataTabAsync(services, output, Check, Pump);
+    await TorrentSearchChecks.RunAsync(window, vm, services, output, Check, Pump);
     await ProviderChecks.RunAsync(window, vm, services, output, Check, Pump);
     await HealthChecks.RunAsync(window, vm, services, output, Check, Pump);
     // Last: it adds a library of over 23,000 titles.

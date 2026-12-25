@@ -20,11 +20,9 @@ public partial class TransfersPage : UserControl
     private MainViewModel? _main;
     private TransfersViewModel? _vm;
     private SegmentedControl<TransfersTab>? _tabs;
-    private ChipBar<string>? _chips;
-    private string _chipsKey = "";
+    private TorrentSearchView? _search;
     private string _activeKey = "";
     private string _streamingKey = "";
-    private string _resultsKey = "";
     private bool _syncing;
     private TopLevel? _dropHost;
 
@@ -110,15 +108,14 @@ public partial class TransfersPage : UserControl
         if (_vm is not { } vm) return;
         if (_tabs is null)
         {
-            _tabs = new SegmentedControl<TransfersTab>([(TransfersTab.Transfers, "Transfers"), (TransfersTab.Discover, "Discover")], vm.Tab, tab => vm.Tab = tab);
+            _tabs = new SegmentedControl<TransfersTab>([(TransfersTab.Transfers, "Transfers"), (TransfersTab.Discover, "Search")], vm.Tab, tab => vm.Tab = tab);
             TabHost.Content = _tabs;
         }
         _tabs.Selection = vm.Tab;
         SyncFileSelection(vm);
         RebuildStreaming(vm);
         RebuildActive(vm);
-        RebuildChips(vm);
-        RebuildResults(vm);
+        RebuildSearch(vm);
     }
 
     private void SyncFileSelection(TransfersViewModel vm)
@@ -251,44 +248,17 @@ public partial class TransfersPage : UserControl
 
     private IBrush Brush(string key) => this.TryFindResource(key, ActualThemeVariant, out var value) && value is IBrush brush ? brush : Brushes.Gray;
 
-    private void RebuildChips(TransfersViewModel vm)
+    /// The search view is built the first time its tab shows.
+    private void RebuildSearch(TransfersViewModel vm)
     {
-        var providers = vm.Providers;
-        var key = string.Join('|', providers.Select(p => p.Id + ":" + p.Title));
-        if (key != _chipsKey || _chips is null)
+        if (_main is null || vm.Tab != TransfersTab.Discover) return;
+        if (_search is not null)
         {
-            _chipsKey = key;
-            _chips = new ChipBar<string>(providers.Select(p => new ChipItem<string>(p.Id, p.Title)), id => id == vm.SelectedProvider,
-                id => vm.SelectProviderCommand.Execute(id));
-            ChipsHost.Content = _chips;
+            _search.Rebuild();
+            return;
         }
-        _chips.Refresh();
-    }
-
-    private void RebuildResults(TransfersViewModel vm)
-    {
-        var busy = vm.Importing || !vm.Ready;
-        var items = vm.DiscoveryResults.Select(item =>
-        {
-            List<string> meta = [item.Provider];
-            if (item.Size is { } size) meta.Add(Myra.App.ViewModels.Format.Bytes(size));
-            if (item.Seeders is { } seeders) meta.Add($"{seeders} seeders");
-            // Play and Download both fetch the torrent, then open the Play / Download choice.
-            void Import()
-            {
-                if (!vm.Importing && vm.Ready) _ = vm.ImportDiscoveryAsync(item);
-            }
-            return new RowCardItem(item.Id, item.Title, item.ArchiveId is null ? "IconMovie" : "IconServer", null, meta, null, null,
-            [
-                new RowCardAction("Play", null, Import, IsTextButton: true),
-                new RowCardAction("Download", null, Import, IsTextButton: true),
-                new RowCardAction("View source", "IconLink", () => ShellLinks.Open(item.SourceUrl.AbsoluteUri)),
-            ]);
-        }).ToList();
-        var key = busy + "|" + Signature(items);
-        if (key == _resultsKey) return;
-        _resultsKey = key;
-        ResultsHost.Content = items.Count == 0 ? null : new RowCard(items);
+        DiscoverPanel.Content = _search = new TorrentSearchView(_main, vm);
+        Dispatcher.UIThread.Post(_search.FocusQuery, DispatcherPriority.Loaded);
     }
 
     private static string Signature(IEnumerable<RowCardItem> items) => string.Join('\n', items.Select(i =>
