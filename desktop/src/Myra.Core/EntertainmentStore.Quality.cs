@@ -96,13 +96,23 @@ public sealed partial class EntertainmentStore
         if (data.Followed.Remove(previousId)) data.Followed.Add(nextId);
         foreach (var collection in data.Collections)
             if (collection.TitleIds.Remove(previousId)) collection.TitleIds.Add(nextId);
-        MoveTitleQuality(data, previousId, nextId);
-    }
+        // The target keeps its own choice when it already has one.
+        Move(data.TitleQualities);
+        Move(data.Ratings);
+        Move(data.Notes);
+        if (data.RecommendationFeedback is { } feedback)
+        {
+            if (feedback.Liked.Remove(previousId)) feedback.Liked.Add(nextId);
+            if (feedback.Disliked.Remove(previousId)) feedback.Disliked.Add(nextId);
+            Move(feedback.Dismissed);
+        }
+        Move(data.Thumbs);
+        MyraThumbs.Mirror(data);
 
-    /// The target keeps its own choice when it already has one.
-    private static void MoveTitleQuality(EntertainmentPersonalData data, string previousId, string nextId)
-    {
-        if (data.TitleQualities is { } qualities && qualities.Remove(previousId, out var quality)) qualities.TryAdd(nextId, quality);
+        void Move<T>(Dictionary<string, T>? values)
+        {
+            if (values is not null && values.Remove(previousId, out var value)) values.TryAdd(nextId, value);
+        }
     }
 
     /// Imported collections are added; one the current profile already has keeps the current rules.

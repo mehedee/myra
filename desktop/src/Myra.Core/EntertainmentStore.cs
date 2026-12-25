@@ -596,8 +596,7 @@ public sealed partial class EntertainmentStore
     /// Opt-in flag for followed-show notifications. Asking the OS for permission is the UI's job.
     public bool SetNotifications(bool enabled) => Mutate(data => data.Preferences.Notifications = enabled);
 
-    /// Corrects one or more files' identity. Watchlist, watched, follow and collection membership move
-    /// from the old title ID to the new one. Reloads the catalogue. Returns false for invalid input.
+    /// Corrects one or more files' identity. Everything saved for the old title ID moves to the new one. Reloads the catalogue. Returns false for invalid input.
     public async Task<bool> CorrectMatchAsync(
         IReadOnlyList<string> versionIds, string title, string? year, EntertainmentKind kind, int? providerId = null,
         CancellationToken cancellationToken = default)
@@ -620,12 +619,7 @@ public sealed partial class EntertainmentStore
                 var previousId = catalogue.FirstOrDefault(t => t.Versions.Any(v => v.Id == versionId))?.Id;
                 data.MatchCorrections[versionId] = new EntertainmentMatchCorrection(name, year, kind, providerId);
                 if (previousId is null || previousId == nextId) continue;
-                if (data.Watchlist.Remove(previousId)) data.Watchlist.Add(nextId);
-                if (data.Watched.Remove(previousId)) data.Watched.Add(nextId);
-                if (data.Followed.Remove(previousId)) data.Followed.Add(nextId);
-                foreach (var collection in data.Collections)
-                    if (collection.TitleIds.Remove(previousId)) collection.TitleIds.Add(nextId);
-                MoveTitleQuality(data, previousId, nextId);
+                MoveTitle(data, previousId, nextId);
             }
         });
         if (changed) await ReloadAsync(cancellationToken).ConfigureAwait(false);

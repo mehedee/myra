@@ -350,6 +350,7 @@ public class LibraryQualityTests
         var spring = store.Catalogue.Single(t => t.Name == "Spring");
         store.ToggleWatchlist(hero.Id);
         store.SetTitleQuality(hero.Id, "1080p");
+        store.SetThumb(hero.Id, MyraThumb.Down);
 
         var accepted = await store.AcceptMatchesAsync(
         [
@@ -362,6 +363,8 @@ public class LibraryQualityTests
         var renamed = EntertainmentGrouping.TitleId(EntertainmentKind.Movie, "Hero Returns", "2018");
         Assert.Contains(renamed, store.Personal.Watchlist);
         Assert.Equal("1080p", store.TitleQuality(renamed));
+        Assert.Equal([renamed], store.Personal.Thumbs!.Keys);
+        Assert.Equal([renamed], store.Personal.RecommendationFeedback!.Disliked);
         Assert.Equal(2, store.Personal.MatchCorrections.Count);
         Assert.Contains(store.Catalogue, t => t.Id == renamed);
     }
