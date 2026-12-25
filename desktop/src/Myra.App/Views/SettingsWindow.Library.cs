@@ -15,6 +15,16 @@ public partial class SettingsWindow
         var page = Page(SettingsTab.Library);
         var settings = _settings;
 
+        var providers = new SettingsGroup("Providers", "Choose folders from one or more servers. Manage saved directories in Sources.");
+        var add = new Button { Name = "AddProviderButton", Content = "Add a Provider", Classes = { "accent" }, IsEnabled = _services is not null };
+        add.Click += async (_, _) =>
+        {
+            if (Owner?.DataContext is ViewModels.MainViewModel main)
+                await new ProviderWindow(main.AddProvider).ShowDialog(this);
+        };
+        providers.Add(new SettingsRow("Web directories", "Apache, h5ai or a page linking to directories", add));
+        page.Children.Add(providers);
+
         var index = new SettingsGroup("Library index",
             "Balanced scans two folders at a time. Low Impact scans one; playback also reduces concurrency. "
             + "Home loads your saved library first. Only due folders are checked automatically, using their daily, weekly, or manual schedule.");

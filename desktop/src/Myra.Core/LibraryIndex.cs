@@ -298,7 +298,6 @@ public sealed class LibraryIndex : IDisposable
                 var changed = obsolete.Count > 0 || roots.Any(root => Convert.ToInt64(Scalar(
                     "SELECT COUNT(*) FROM videos WHERE category=$a AND (root<>$b OR category_name<>$c)",
                     SourceKey(root.Id), root.Url.AbsoluteUri, root.Name)) > 0);
-                if (changed) BumpRevision();
                 foreach (var id in obsolete)
                 {
                     Execute("DELETE FROM videos WHERE category=$a", id);
@@ -312,9 +311,30 @@ public sealed class LibraryIndex : IDisposable
                     Execute("DELETE FROM videos WHERE category=$a AND root<>$b", id, root.Url.AbsoluteUri);
                     Execute("DELETE FROM source_scans WHERE category=$a AND root<>$b", id, root.Url.AbsoluteUri);
                     Execute("UPDATE videos SET category_name=$a WHERE category=$b AND category_name<>$a", root.Name, id);
+                    if (root.Exclusions.Count > 0 && RemoveExcluded(root)) changed = true;
                 }
+                if (changed) BumpRevision();
             });
         }
+    }
+
+    /// Removes the indexed files and folder snapshots inside a source's excluded folders. Playback
+    /// positions and personal records are separate tables and files, and stay.
+    private bool RemoveExcluded(GlobalSearchRoot root)
+    {
+        var removed = false;
+        foreach (var table in new[] { "videos", "folders" })
+        {
+            var urls = new List<string>();
+            using (var command = Command($"SELECT url FROM {table} WHERE category=$a", SourceKey(root.Id)))
+            using (var reader = command.ExecuteReader())
+                while (reader.Read())
+                    if (Uri.TryCreate(reader.GetString(0), UriKind.Absolute, out var url) && root.Excludes(url))
+                        urls.Add(reader.GetString(0));
+            foreach (var url in urls) Execute($"DELETE FROM {table} WHERE category=$a AND url=$b", SourceKey(root.Id), url);
+            removed |= urls.Count > 0 && table == "videos";
+        }
+        return removed;
     }
 
     /// True when any source has no completed scan, or its last scan is at least 24 hours old.

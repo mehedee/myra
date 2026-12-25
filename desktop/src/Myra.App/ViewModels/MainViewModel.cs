@@ -323,6 +323,7 @@ public sealed partial class MainViewModel : ObservableObject
         var validated = await ValidateSourceAsync(input);
         if (validated is null) return;
         category.Name = validated.Name;
+        if (category.RootUrlString != validated.RootUrlString) category.ExcludedDirectories = null;
         category.RootUrlString = validated.RootUrlString;
         SaveStore();
         if (SelectedCategory == category && category.RootUrl is { } root) await NavigateAsync(root);
@@ -984,8 +985,11 @@ public sealed partial class MainViewModel : ObservableObject
 
     public async Task OpenPersonalLibraryAsync(object? _ = null)
     {
+        var sources = SourceSignature();
         await WithOwner(owner => Dialogs.ShowPersonalLibraryAsync(owner));
         NotifySources();
+        // An import can remove sources or exclude folders: drop those records now, without scanning.
+        if (SourceSignature() != sources) RefreshIndex(manual: false, IndexRefreshMode.Selected, []);
         _ = Entertainment.ReloadAsync();
         if (SelectedCategory is null && Categories.FirstOrDefault() is { } first) SelectedCategory = first;
     }

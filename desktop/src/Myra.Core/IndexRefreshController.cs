@@ -226,6 +226,7 @@ public sealed class IndexRefreshController
                 IndexRefreshMode.Due => [.. DueScopes(FolderRows)],
                 _ => roots.Select(IndexScope.ForRoot).ToList(),
             };
+            selected.RemoveAll(s => roots.FirstOrDefault(r => r.Id == s.Root.Id)?.Excludes(s.Folder) == true);
             if (selected.Count == 0)
             {
                 if (manual) completion = "All scheduled folders are up to date.";

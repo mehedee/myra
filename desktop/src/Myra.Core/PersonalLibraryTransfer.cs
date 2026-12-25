@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace Myra.Core;
 
 /// A portable source reference. URLs carry no credentials, query or fragment.
-public sealed record EntertainmentSource(Guid Id, string Name, string Url);
+public sealed record EntertainmentSource(Guid Id, string Name, string Url, string? ExcludedDirectories = null);
 
 /// Portable, non-secret preferences. The download directory is shown for reconnection, never applied.
 public sealed record EntertainmentAppPreferences(
@@ -87,13 +87,18 @@ public sealed partial class PersonalLibraryTransfer(AppStore store, Entertainmen
         + "sources that rely on them need reconnecting after import.";
 
     public List<EntertainmentSource> PortableSources() => store.Categories
-        .Select(c => new EntertainmentSource(c.Id, c.Name, StripCredentials(c.RootUrlString)))
+        .Select(c => new EntertainmentSource(c.Id, c.Name, StripCredentials(c.RootUrlString), PortableExclusions(c.ExcludedDirectories)))
         .ToList();
 
     private static string StripCredentials(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var parsed)
             ? parsed.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped)
             : "";
+
+    private static string? PortableExclusions(string? text) =>
+        ProviderUrls.ParseExclusions(text) is { Count: > 0 } urls
+            ? string.Join('\n', urls.Select(u => StripCredentials(u.AbsoluteUri)))
+            : null;
 
     public EntertainmentAppPreferences PortablePreferences()
     {
@@ -126,7 +131,7 @@ public sealed partial class PersonalLibraryTransfer(AppStore store, Entertainmen
         var previousPersonal = entertainment.Personal.Clone();
         var previousPlayer = player().Clone();
         var existingPortable = PortableSources();
-        var categories = store.Categories.Select(c => (c, c.Name, c.RootUrlString)).ToList();
+        var categories = store.Categories.Select(c => (c, c.Name, c.RootUrlString, c.ExcludedDirectories)).ToList();
         var settings = store.Settings.Snapshot();
         var previousTheme = store.Settings.Theme;
 
@@ -148,10 +153,16 @@ public sealed partial class PersonalLibraryTransfer(AppStore store, Entertainmen
                     // A merge keeps a credential-bearing local URL when its portable form is unchanged.
                     var portable = existingPortable.FirstOrDefault(p => p.Id == category.Id)?.Url;
                     if (replace || portable != source.Url) category.RootUrlString = source.Url;
+                    // An archive from before exclusions keeps the local list unless the source moved.
+                    if (replace || portable != source.Url || source.ExcludedDirectories is not null)
+                        category.ExcludedDirectories = source.ExcludedDirectories;
                 }
                 else
                 {
-                    store.Categories.Add(new Category { Id = source.Id, Name = source.Name, RootUrlString = source.Url });
+                    store.Categories.Add(new Category
+                    {
+                        Id = source.Id, Name = source.Name, RootUrlString = source.Url, ExcludedDirectories = source.ExcludedDirectories,
+                    });
                 }
             }
             if (archive.AppPreferences is { } p)
@@ -182,10 +193,11 @@ public sealed partial class PersonalLibraryTransfer(AppStore store, Entertainmen
         {
             // Restore the previous state; the full backup file remains for manual recovery.
             foreach (var category in store.Categories.Where(c => categories.All(old => old.c.Id != c.Id)).ToList()) store.Categories.Remove(category);
-            foreach (var (category, name, url) in categories)
+            foreach (var (category, name, url, exclusions) in categories)
             {
                 category.Name = name;
                 category.RootUrlString = url;
+                category.ExcludedDirectories = exclusions;
                 if (!store.Categories.Contains(category)) store.Categories.Add(category);
             }
             store.Settings.Theme = previousTheme;
