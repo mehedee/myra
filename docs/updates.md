@@ -27,6 +27,8 @@ recovery; Myra does not rewrite profile data as part of an update.
 5. Inspect the appcast, archive signature, checksum, notes and architecture/OS
    requirements. Exercise old-to-new updates using disposable app copies before
    publishing; never replace the user's active installation as a test.
+   Run `zsh Scripts/check-upgrade-launch.sh PREVIOUS_APP NEW_APP`, which installs one
+   version over the other in an isolated profile and checks that one window opens.
 6. Only after explicit publication authorization: create the matching `vVERSION`
    GitHub release and attach `Myra.dmg`, `appcast.xml` and checksum. Keep each
    version's DMG available. Do not edit a signed feed after generation.
@@ -48,3 +50,15 @@ provide release authenticity but are not a replacement for Apple Developer ID /
 notarization and do not bypass Gatekeeper. Keep the signing Keychain safe: losing
 the only signing key can require a new manually installed bootstrap release.
 See the [official Sparkle setup](https://sparkle-project.org/documentation/).
+
+## Move a profile from before 3.0
+
+Quit the old app and Myra, then run this once before you first open Myra:
+
+```sh
+swift Scripts/migrate-profile.swift PREVIOUS_BUNDLE_IDENTIFIER PREVIOUS_APP_NAME
+```
+
+It copies the profile, preferences and Keychain entries, and keeps the originals for
+rollback. It refuses to overwrite an existing Myra profile. Never run both apps on the
+same data.
