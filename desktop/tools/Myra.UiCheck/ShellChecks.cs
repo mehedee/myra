@@ -168,9 +168,9 @@ internal static class ShellChecks
 
         // ---------- Pick Something: dismissed before the version chooser opens ----------
         var pickTask = vm.Home.PickSomethingCommand.ExecuteAsync(null);
-        await pump(() => Owned<PickWindow>() is not null, 5000);
-        var pickWindow = Owned<PickWindow>();
-        check(pickWindow is not null && vm.LastPick?.Details?.DisplayName.Contains("Arrival") == true, "Pick window shows a title matching the filters");
+        await pump(() => Owned<Myra.App.HomeUi.PickForMeWindow>() is not null, 5000);
+        var pickWindow = Owned<Myra.App.HomeUi.PickForMeWindow>();
+        check(pickWindow is not null && vm.LastPick?.Name.Contains("Arrival") == true, "Pick window shows a title matching the filters");
         if (pickWindow is not null) Save(pickWindow, "12-pick.png");
         // A movie with two releases starts the best one at once; the chooser is for episodes and Details.
         Myra.App.ViewModels.PlayerViewModel? started = null;
@@ -183,9 +183,9 @@ internal static class ShellChecks
             playerView.DataContext = null;
             player.VideoSurfaceReady();
         };
-        vm.LastPick?.Details?.PlayCommand.Execute(null);
+        vm.LastPick?.PlayCommand.Execute(null);
         await pump(() => started is not null, 5000);
-        check(started is not null && Owned<PickWindow>() is null && Owned<DetailChooserWindow>() is null,
+        check(started is not null && Owned<Myra.App.HomeUi.PickForMeWindow>() is null && Owned<DetailChooserWindow>() is null,
             "Play closes the Pick window and starts the movie without a chooser");
         check(arrival is not null && started?.Current?.Entry.Url == BestVersionPicker.Ranked(arrival.Title.Versions)[0].Media.Entry.Url,
             "Play starts the highest quality release: " + started?.Current?.Entry.Name);
@@ -195,14 +195,20 @@ internal static class ShellChecks
         await pump(() => !vm.IsPlayerVisible, 3000);
         playerView.Bind(Avalonia.StyledElement.DataContextProperty, new Avalonia.Data.Binding("Player"));
 
-        // Another Pick never repeats while another unwatched title exists; watched titles are excluded.
+        // Suggest Another never repeats a title until all were shown; watched titles are excluded.
         vm.Home.Query = "";
         await pump(() => !vm.Home.IsPreparing && vm.Home.Filtered.Count > 2, 5000);
-        using (var pick = new PickViewModel(vm, vm.Home.Filtered, vm.Home.Filter.Description))
+        Myra.App.HomeUi.PickForMeViewModel NewPick(Action? reset = null)
         {
-            for (var i = 0; i < 6; i++) pick.AnotherPickCommand.Execute(null);
+            var titles = vm.Home.Filtered.ToList();
+            return new(vm, () => Myra.App.HomeUi.PickForMeViewModel.Rank(
+                "your library", titles, services.Entertainment.Personal, null, services.Entertainment.Catalogue), reset);
+        }
+        {
+            var pick = NewPick();
+            for (var i = 0; i < 6; i++) pick.SuggestAnotherCommand.Execute(null);
             var repeats = pick.History.Zip(pick.History.Skip(1)).Count(p => p.First == p.Second);
-            check(repeats == 0 && pick.History.Count == 7, "Another Pick never repeats the current title");
+            check(repeats == 0 && pick.History.Count == 7, "Suggest Another never repeats the current title");
         }
         var watched = vm.Home.Filtered.Select(t => t.Id).ToList();
         foreach (var id in watched) services.Entertainment.ToggleWatched(id);
@@ -214,14 +220,14 @@ internal static class ShellChecks
         await pump(() => !vm.Home.IsPreparing, 5000);
         vm.Home.Query = "";
         await pump(() => !vm.Home.IsPreparing && vm.Home.Filtered.Count > 2, 5000);
-        using (var empty = new PickViewModel(vm, vm.Home.Filtered, vm.Home.Filter.Description, () => vm.Home.ResetCommand.Execute(null)))
         {
+            var empty = NewPick(() => vm.Home.ResetCommand.Execute(null));
             check(empty.IsEmpty && empty.CanResetFilters, "Pick shows the empty state with Reset Home Filters when every title is watched");
-            var emptyWindow = new PickWindow(empty);
+            var emptyWindow = new Myra.App.HomeUi.PickForMeWindow(empty);
             _ = emptyWindow.ShowDialog<EntertainmentTitle?>(window);
             await pump(() => emptyWindow.IsVisible, 2000);
             Save(emptyWindow, "13-pick-empty.png");
-            var resetButton = emptyWindow.FindControl<Button>("ResetFiltersButton");
+            var resetButton = emptyWindow.Find<Button>("ResetFiltersButton");
             check(resetButton is { IsVisible: true }, "the empty Pick window shows Reset Home Filters");
             vm.Home.Query = "arriv";
             await pump(() => !vm.Home.IsPreparing && vm.Home.Filtered.Count == 1, 5000);

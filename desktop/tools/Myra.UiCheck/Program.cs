@@ -76,6 +76,15 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
         return;
     }
 
+    // MYRA_EVENING_ONLY=1 runs only the Now plate, Tonight line, Pick for Me, automatic download and tray checks.
+    if (Environment.GetEnvironmentVariable("MYRA_EVENING_ONLY") == "1")
+    {
+        await vm.StartAsync();
+        await EveningChecks.RunAsync(window, vm, services, output, Check, Pump);
+        window.Close();
+        return;
+    }
+
     // Empty state.
     await vm.StartAsync();
     Save(window, "01-empty.png");
@@ -346,6 +355,7 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
     await DialogChecks.RunAsync(root, output, Check, Pump);
     await SubtitleIconChecks.RunAsync(root, output, Check, Pump);
     await HomeChecks.RunAsync(window, vm, services, output, Check, Pump);
+    await EveningChecks.RunAsync(window, vm, services, output, Check, Pump);
     var setup = new Myra.App.Safety.FirstRunSetupWindow(vm);
     _ = setup.ShowDialog(window);
     await SafetyChecks.FirstRunAsync(setup, vm, services, root, output, Check, Pump);
