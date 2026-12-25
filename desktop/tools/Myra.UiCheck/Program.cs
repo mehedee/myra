@@ -316,6 +316,9 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
         await Pump(() => player.Title.Contains("S01E10") && player.State == PlayerState.Playing, 5000);
         await Pump(() => closed > 0, 8000);
         Check(closed == 1, "last episode finishes and returns to the library");
+        // The finished episode raises the thumb question. Dismiss it, so later checks start without a card.
+        Check(vm.PostPlay is not null, "the last episode finishing in the player asks for a thumb");
+        vm.PostPlay?.DismissCommand.Execute(null);
 
         // English audio and subtitles are chosen over French defaults.
         await vm.NavigateAsync(new Uri(new Uri(root), "Tracks/"));
@@ -344,6 +347,10 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
         player.ResumeSavedPositionCommand.Execute(null);
         await Pump(() => player.Position >= 9, 5000);
         Check(player.Position >= 9 && player.ResumePosition is null, $"Resume jumps to the saved position ({player.Position:0.0}s)");
+        // The in-window player stays open while it plays, which hides the pages the later checks use.
+        Check(vm.IsPlayerVisible && !vm.ShowBrowserArea, "the in-window player covers the library while it plays");
+        player.BackToLibraryCommand.Execute(null);
+        Check(!vm.IsPlayerVisible && vm.ShowBrowserArea, "Back to Library shows the library again");
         // Command-line playback ("Myra.exe <url>") builds its queue from the URL's folder.
         // Command-line playback uses its own player window.
         vm.ShowPlayerWindow = p =>
