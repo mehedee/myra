@@ -89,6 +89,22 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
     Check(vm.IndexStatus.StartsWith("Index updated"), "index built: " + vm.IndexStatus);
     Save(window, "02-root.png");
 
+    // MYRA_PROVIDER_ONLY=1 runs only the Add a Provider checks.
+    if (Environment.GetEnvironmentVariable("MYRA_PROVIDER_ONLY") == "1")
+    {
+        await ProviderChecks.RunAsync(window, vm, services, output, Check, Pump);
+        window.Close();
+        return;
+    }
+
+    // MYRA_HEALTH_ONLY=1 runs only the source health checks.
+    if (Environment.GetEnvironmentVariable("MYRA_HEALTH_ONLY") == "1")
+    {
+        await HealthChecks.RunAsync(window, vm, services, output, Check, Pump);
+        window.Close();
+        return;
+    }
+
     // MYRA_HOME_ONLY=1 runs only the Home checks (a quick loop while working on Home).
     if (Environment.GetEnvironmentVariable("MYRA_HOME_ONLY") == "1")
     {
@@ -422,6 +438,8 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
     _ = setup.ShowDialog(window);
     await SafetyChecks.FirstRunAsync(setup, vm, services, root, output, Check, Pump);
     await SafetyChecks.DataTabAsync(services, output, Check, Pump);
+    await ProviderChecks.RunAsync(window, vm, services, output, Check, Pump);
+    await HealthChecks.RunAsync(window, vm, services, output, Check, Pump);
     window.Close();
 });
 

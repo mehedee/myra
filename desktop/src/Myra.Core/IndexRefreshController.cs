@@ -29,7 +29,7 @@ public sealed record IndexRefreshOutcome(
 /// Non-UI port of macOS LibraryController: serialized refreshes, due-folder selection, schedules,
 /// pause (between folder batches), cancellation and Index Management rows.
 /// Events fire on worker threads; the UI must marshal.
-public sealed class IndexRefreshController
+public sealed partial class IndexRefreshController
 {
     private readonly Func<LibraryIndex> _index;
     private readonly DirectoryService _directory;
@@ -151,6 +151,7 @@ public sealed class IndexRefreshController
         lock (_lock)
         {
             _current?.Cancel();
+            CancelRetry();
             IsPaused = false;
             _resume.TrySetResult();
         }
@@ -167,6 +168,7 @@ public sealed class IndexRefreshController
         lock (_lock)
         {
             _current?.Cancel();
+            CancelRetry();
             cancellation = _current = new CancellationTokenSource();
             previous = _previous;
             IsRefreshing = true;
@@ -220,12 +222,14 @@ public sealed class IndexRefreshController
             await Task.Run(() => index.SynchronizeSources(roots), token).ConfigureAwait(false);
             LastRefresh = await Task.Run(index.LastRefresh, token).ConfigureAwait(false);
             FolderRows = await Task.Run(() => index.FolderRows(roots), token).ConfigureAwait(false);
+            await LoadSourceStatusesAsync(index, roots).ConfigureAwait(false);
             var selected = mode switch
             {
                 IndexRefreshMode.Selected => IndexScope.Compact(scopes ?? []),
                 IndexRefreshMode.Due => [.. DueScopes(FolderRows)],
                 _ => roots.Select(IndexScope.ForRoot).ToList(),
             };
+            selected.RemoveAll(s => roots.FirstOrDefault(r => r.Id == s.Root.Id)?.Excludes(s.Folder) == true);
             if (selected.Count == 0)
             {
                 if (manual) completion = "All scheduled folders are up to date.";
@@ -233,7 +237,7 @@ public sealed class IndexRefreshController
                 return Finish(new IndexRefreshOutcome(changed, false, summary, [], Progress, null, completion), cancellation);
             }
             Failures = [];
-            indexer = new LibraryIndexer(_directory);
+            indexer = new LibraryIndexer(_directory) { RetryPolicy = RetryPolicy, TransientRetryDelay = TransientRetryDelay };
             var last = DateTimeOffset.MinValue;
             var snapshot = await indexer.RefreshAsync(
                 roots, index, Guid.NewGuid(),
@@ -254,6 +258,7 @@ public sealed class IndexRefreshController
                 policies: Policies,
                 automatic: mode == IndexRefreshMode.Due,
                 full: full,
+                sourceUpdate: update => ReceiveSourceUpdate(update, cancellation),
                 beforeBatch: async t =>
                 {
                     Task wait;
@@ -302,6 +307,8 @@ public sealed class IndexRefreshController
             {
             }
         }
+        // After a cancellation too: no source may stay "queued" or "indexing".
+        if (active is not null) await LoadSourceStatusesAsync(active, roots).ConfigureAwait(false);
         return Finish(new IndexRefreshOutcome(changed, cancelled, summary, Failures, Progress, error, completion), cancellation);
     }
 
@@ -318,6 +325,7 @@ public sealed class IndexRefreshController
                 IsRefreshing = false;
                 IsPaused = false;
                 _current = null;
+                if (!outcome.Cancelled) ScheduleRetry();
             }
         }
         cancellation.Dispose();

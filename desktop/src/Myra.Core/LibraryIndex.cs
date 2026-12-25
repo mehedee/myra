@@ -14,7 +14,7 @@ public sealed class LibraryIndexException(string message, Exception? inner = nul
 /// search_dirty queue). An older index is backed up with the SQLite backup API to "{path}.v{N}-backup"
 /// (written to ".tmp", verified, then renamed; an older backup moves to ".previous") before it is
 /// migrated in place in one transaction. The upgrade first checks for free space (RequiredUpgradeSpace).
-public sealed class LibraryIndex : IDisposable
+public sealed partial class LibraryIndex : IDisposable
 {
     public const int SchemaVersion = 4;
 
@@ -213,6 +213,7 @@ public sealed class LibraryIndex : IDisposable
             // v4: portable fuzzy search. Created in the same transaction as the version bump, so a
             // failure leaves the v3 index untouched. Every existing video is queued for indexing.
             if (searchable) CreateSearchSchema();
+            CreateHealthSchema();
             Execute($"PRAGMA user_version={SchemaVersion}");
         });
 
@@ -288,7 +289,7 @@ public sealed class LibraryIndex : IDisposable
         {
             var active = roots.Select(r => SourceKey(r.Id)).ToHashSet();
             var obsolete = new List<string>();
-            using (var command = Command("SELECT DISTINCT category FROM videos UNION SELECT category FROM source_scans"))
+            using (var command = Command("SELECT DISTINCT category FROM videos UNION SELECT category FROM source_scans UNION SELECT category FROM source_health"))
             using (var reader = command.ExecuteReader())
                 while (reader.Read())
                     if (!active.Contains(reader.GetString(0))) obsolete.Add(reader.GetString(0));
@@ -298,12 +299,12 @@ public sealed class LibraryIndex : IDisposable
                 var changed = obsolete.Count > 0 || roots.Any(root => Convert.ToInt64(Scalar(
                     "SELECT COUNT(*) FROM videos WHERE category=$a AND (root<>$b OR category_name<>$c)",
                     SourceKey(root.Id), root.Url.AbsoluteUri, root.Name)) > 0);
-                if (changed) BumpRevision();
                 foreach (var id in obsolete)
                 {
                     Execute("DELETE FROM videos WHERE category=$a", id);
                     Execute("DELETE FROM source_scans WHERE category=$a", id);
                     Execute("DELETE FROM folders WHERE category=$a", id);
+                    Execute("DELETE FROM source_health WHERE category=$a", id);
                 }
                 foreach (var root in roots)
                 {
@@ -312,9 +313,30 @@ public sealed class LibraryIndex : IDisposable
                     Execute("DELETE FROM videos WHERE category=$a AND root<>$b", id, root.Url.AbsoluteUri);
                     Execute("DELETE FROM source_scans WHERE category=$a AND root<>$b", id, root.Url.AbsoluteUri);
                     Execute("UPDATE videos SET category_name=$a WHERE category=$b AND category_name<>$a", root.Name, id);
+                    if (root.Exclusions.Count > 0 && RemoveExcluded(root)) changed = true;
                 }
+                if (changed) BumpRevision();
             });
         }
+    }
+
+    /// Removes the indexed files and folder snapshots inside a source's excluded folders. Playback
+    /// positions and personal records are separate tables and files, and stay.
+    private bool RemoveExcluded(GlobalSearchRoot root)
+    {
+        var removed = false;
+        foreach (var table in new[] { "videos", "folders" })
+        {
+            var urls = new List<string>();
+            using (var command = Command($"SELECT url FROM {table} WHERE category=$a", SourceKey(root.Id)))
+            using (var reader = command.ExecuteReader())
+                while (reader.Read())
+                    if (Uri.TryCreate(reader.GetString(0), UriKind.Absolute, out var url) && root.Excludes(url))
+                        urls.Add(reader.GetString(0));
+            foreach (var url in urls) Execute($"DELETE FROM {table} WHERE category=$a AND url=$b", SourceKey(root.Id), url);
+            removed |= urls.Count > 0 && table == "videos";
+        }
+        return removed;
     }
 
     /// True when any source has no completed scan, or its last scan is at least 24 hours old.
@@ -993,6 +1015,9 @@ public sealed class LibraryIndexer
     /// Added/changed/removed counts from publication, plus checked/unchanged folder counts.
     public IndexRefreshSummary Summary { get; private set; } = new();
 
+    public IndexRetryPolicy RetryPolicy { get; init; } = IndexRetryPolicy.Default;
+    public TimeSpan TransientRetryDelay { get; init; } = TimeSpan.FromMilliseconds(500);
+
     /// Directory for private staging databases. Defaults to the system temporary folder.
     public string? StagingDirectory { get; init; }
 
@@ -1028,6 +1053,124 @@ public sealed class LibraryIndexer
         return removed;
     }
 
+    /// Each source has its own pipeline; two run side by side at most (one in low impact mode), so one
+    /// source that is slow or down never holds the others back. Saves each finished source's health.
+    private async Task<GlobalSearchSnapshot> CrawlSourcesAsync(
+        GlobalSearchService service, IReadOnlyList<GlobalSearchRoot> sources, IReadOnlyList<IndexScope> scopes,
+        LibraryIndex index, IndexListingLoader? loader,
+        Func<GlobalSearchSnapshot, Task> update, Action<SourceRunUpdate>? sourceUpdate,
+        Func<List<GlobalSearchResult>, CancellationToken, Task> sink, Func<GlobalSearchRoot, Uri, string, Task> failed,
+        Func<int>? concurrencyLimit, Func<CancellationToken, Task>? beforeBatch, CancellationTokenSource cancellation)
+    {
+        var token = cancellation.Token;
+        var health = await Task.Run(index.SourceHealth, token).ConfigureAwait(false);
+        var progress = new Dictionary<Guid, GlobalSearchProgress>();
+        var failures = new Dictionary<Guid, GlobalSearchFailure>();
+        var state = new Lock();
+        using var publishing = new SemaphoreSlim(1);
+        var active = 0;
+
+        GlobalSearchSnapshot Total()
+        {
+            lock (state)
+                return new GlobalSearchSnapshot([], new GlobalSearchProgress
+                {
+                    SourcesTotal = sources.Count,
+                    SourcesCompleted = progress.Values.Sum(p => p.SourcesCompleted),
+                    FoldersVisited = progress.Values.Sum(p => p.FoldersVisited),
+                    MatchesFound = progress.Values.Sum(p => p.MatchesFound),
+                    FailedSources = failures.Count,
+                }, failures.Values.OrderBy(f => f.CategoryName, NaturalStringComparer.Instance).ToList());
+        }
+
+        async Task Publish()
+        {
+            await publishing.WaitAsync(token).ConfigureAwait(false);
+            try { await update(Total()).ConfigureAwait(false); }
+            finally { publishing.Release(); }
+        }
+
+        foreach (var root in sources) sourceUpdate?.Invoke(new(root.Id, SourceIndexState.Queued));
+        await Publish().ConfigureAwait(false);
+        var parallel = sources.Count > 1 && (concurrencyLimit?.Invoke() ?? _maximumConcurrentFolders) >= 2 ? 2 : 1;
+        using var slots = new SemaphoreSlim(parallel);
+
+        async Task Crawl(GlobalSearchRoot root)
+        {
+            try
+            {
+                Interlocked.Increment(ref active);
+                sourceUpdate?.Invoke(new(root.Id, SourceIndexState.Indexing));
+                var result = await service.SearchAsync(
+                    "", [root], async snapshot =>
+                    {
+                        lock (state)
+                        {
+                            progress[root.Id] = snapshot.Progress;
+                            if (snapshot.Failures.Count > 0) failures[root.Id] = snapshot.Failures[0];
+                        }
+                        sourceUpdate?.Invoke(new(root.Id, SourceIndexState.Indexing, snapshot.Progress.MatchesFound, snapshot.Progress.FoldersVisited));
+                        await Publish().ConfigureAwait(false);
+                    },
+                    matchAllVideos: true, batchSink: sink,
+                    // Sources share the folder budget: a lone source gets all of it.
+                    concurrencyLimit: () => Math.Max(1,
+                        Math.Min(concurrencyLimit?.Invoke() ?? _maximumConcurrentFolders, _maximumConcurrentFolders) / Math.Max(1, Volatile.Read(ref active))),
+                    cancellationToken: token, scopes: scopes.Where(s => s.Root.Id == root.Id).ToList(),
+                    beforeBatch: beforeBatch, batchSize: 500, failedFolderSink: failed).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+
+                var previous = health.GetValueOrDefault(root.Id) ?? new SourceHealthRecord();
+                var now = DateTimeOffset.Now;
+                var record = previous with { Latency = loader?.Latency(root.Id) ?? previous.Latency };
+                if (result.Failures.FirstOrDefault() is { } failure)
+                {
+                    var failuresInARow = previous.ConsecutiveFailures + 1;
+                    record = record with
+                    {
+                        LastProblem = now, LastError = failure.Message, ConsecutiveFailures = failuresInARow,
+                        NextRetry = now + RetryPolicy.Delay(failuresInARow),
+                    };
+                }
+                else
+                {
+                    record = record with { LastSuccess = now, LastError = null, ConsecutiveFailures = 0, NextRetry = null };
+                }
+                await Task.Run(() => index.SaveSourceHealth(root.Id, record), token).ConfigureAwait(false);
+                sourceUpdate?.Invoke(new(root.Id, result.Failures.Count > 0 ? SourceIndexState.Failed : SourceIndexState.Ok,
+                    result.Progress.MatchesFound, result.Progress.FoldersVisited, record));
+            }
+            catch
+            {
+                // Storage errors and cancellation stop every source.
+                cancellation.Cancel();
+                throw;
+            }
+            finally
+            {
+                Interlocked.Decrement(ref active);
+                slots.Release();
+            }
+        }
+
+        var running = new List<Task>();
+        try
+        {
+            foreach (var root in sources)
+            {
+                await slots.WaitAsync(token).ConfigureAwait(false);
+                running.Add(Crawl(root));
+            }
+        }
+        finally
+        {
+            // Nothing may still write when the staging database closes.
+            await Task.WhenAll(running).ContinueWith(_ => { }, TaskScheduler.Default).ConfigureAwait(false);
+        }
+        await Task.WhenAll(running).ConfigureAwait(false);
+        return Total();
+    }
+
     /// Refreshes the selected scopes (default: every source root). Roots must contain every configured
     /// source because they also drive source synchronization.
     public async Task<GlobalSearchSnapshot> RefreshAsync(
@@ -1041,7 +1184,8 @@ public sealed class LibraryIndexer
         IndexPolicies? policies = null,
         bool automatic = false,
         bool full = false,
-        Func<CancellationToken, Task>? beforeBatch = null)
+        Func<CancellationToken, Task>? beforeBatch = null,
+        Action<SourceRunUpdate>? sourceUpdate = null)
     {
         await Task.Run(() => index.SynchronizeSources(roots), cancellationToken).ConfigureAwait(false);
         var selected = IndexScope.Compact(scopes ?? roots.Select(IndexScope.ForRoot).ToList())
@@ -1087,7 +1231,8 @@ public sealed class LibraryIndexer
                 }
                 else
                 {
-                    loader = new IndexListingLoader(_directoryService!, index, staged, roots, policies ?? new IndexPolicies(), selected, automatic, full);
+                    loader = new IndexListingLoader(_directoryService!, index, staged, roots, policies ?? new IndexPolicies(), selected, automatic, full,
+                        TransientRetryDelay);
                     service = new GlobalSearchService(async (url, boundary, token) =>
                     {
                         try { return await loader.ListingAsync(url, boundary, token).ConfigureAwait(false); }
@@ -1104,44 +1249,42 @@ public sealed class LibraryIndexer
                     }, _maximumConcurrentFolders);
                 }
                 var selectedIds = selected.Select(s => s.Root.Id).ToHashSet();
+                Task Sink(List<GlobalSearchResult> batch, CancellationToken token) => Task.Run(() =>
+                {
+                    var valid = new List<GlobalSearchResult>();
+                    foreach (var record in batch)
+                    {
+                        try
+                        {
+                            if (!new UrlBoundary(record.CategoryRoot).Contains(record.Entry.Url) || record.RelativePath.Split('/').Contains(".."))
+                                throw new DirectoryException(DirectoryErrorKind.OutsideCategoryRoot);
+                        }
+                        catch (DirectoryException error)
+                        {
+                            Record(new(record.CategoryId, record.CategoryName, record.Entry.Url.AbsoluteUri, false, error.Message));
+                            continue;
+                        }
+                        valid.Add(record);
+                    }
+                    staged.Upsert(valid, generation, token);
+                    lock (pending)
+                        foreach (var record in valid)
+                        {
+                            pending.Add(record);
+                            if (pending.Count == 500) { Commit(pending); pending.Clear(); }
+                        }
+                }, token);
                 try
                 {
-                    snapshot = await service.SearchAsync(
-                        "", roots.Where(r => selectedIds.Contains(r.Id)).ToList(), update, matchAllVideos: true,
-                        batchSink: (batch, token) => Task.Run(() =>
-                        {
-                            var valid = new List<GlobalSearchResult>();
-                            foreach (var record in batch)
-                            {
-                                try
-                                {
-                                    if (!new UrlBoundary(record.CategoryRoot).Contains(record.Entry.Url) || record.RelativePath.Split('/').Contains(".."))
-                                        throw new DirectoryException(DirectoryErrorKind.OutsideCategoryRoot);
-                                }
-                                catch (DirectoryException error)
-                                {
-                                    Record(new(record.CategoryId, record.CategoryName, record.Entry.Url.AbsoluteUri, false, error.Message));
-                                    continue;
-                                }
-                                valid.Add(record);
-                            }
-                            staged.Upsert(valid, generation, token);
-                            foreach (var record in valid)
-                            {
-                                pending.Add(record);
-                                if (pending.Count == 500) { Commit(pending); pending.Clear(); }
-                            }
-                        }, token),
-                        concurrencyLimit: concurrencyLimit,
-                        cancellationToken: scanCancellation.Token,
-                        scopes: selected,
-                        beforeBatch: beforeBatch,
-                        batchSize: 500,
-                        failedFolderSink: (root, url, message) =>
+                    snapshot = await CrawlSourcesAsync(
+                        service, roots.Where(r => selectedIds.Contains(r.Id)).ToList(), selected, index, loader, update, sourceUpdate,
+                        Sink,
+                        (root, url, message) =>
                         {
                             Record(new(root.Id, root.Name, url.AbsoluteUri, true, message));
                             return Task.CompletedTask;
-                        }).ConfigureAwait(false);
+                        },
+                        concurrencyLimit, beforeBatch, scanCancellation).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (fatal is not null) { throw fatal; }
                 cancellationToken.ThrowIfCancellationRequested();

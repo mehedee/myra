@@ -29,7 +29,13 @@ public enum SearchScope
     Global,
 }
 
-public sealed record GlobalSearchRoot(Guid Id, string Name, Uri Url);
+public sealed record GlobalSearchRoot(Guid Id, string Name, Uri Url)
+{
+    /// Folders that indexing skips. Browsing is not restricted.
+    public IReadOnlyList<Uri> Exclusions { get; init; } = [];
+
+    public bool Excludes(Uri url) => Exclusions.Any(e => e.Covers(url));
+}
 
 public readonly record struct GlobalSearchResultId(Guid CategoryId, string Url);
 
@@ -198,11 +204,16 @@ public sealed partial class Category : ObservableObject
     [ObservableProperty] private string _name = "";
     [ObservableProperty] private string _rootUrlString = "";
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.Now;
+    /// Newline-separated folder addresses that indexing skips (same text as macOS). Null when there are none.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExcludedDirectories { get; set; }
 
     [JsonIgnore]
     public Uri? RootUrl => Uri.TryCreate(RootUrlString, UriKind.Absolute, out var url) ? url : null;
     [JsonIgnore]
-    public GlobalSearchRoot? SearchRoot => RootUrl is { } url ? new GlobalSearchRoot(Id, Name, url) : null;
+    public GlobalSearchRoot? SearchRoot => RootUrl is { } url
+        ? new GlobalSearchRoot(Id, Name, url) { Exclusions = ProviderUrls.ParseExclusions(ExcludedDirectories) }
+        : null;
 }
 
 public sealed partial class DownloadBatch : ObservableObject

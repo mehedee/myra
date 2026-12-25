@@ -51,7 +51,7 @@ public sealed class GlobalSearchService
             var relative = folderPath.Length > rootPath.Length
                 ? folderPath[rootPath.Length..].Split('/', StringSplitOptions.RemoveEmptyEntries)
                 : [];
-            if (!visited.Add((scope.Root.Id, start.AbsoluteUri))) continue;
+            if (scope.Root.Excludes(start) || !visited.Add((scope.Root.Id, start.AbsoluteUri))) continue;
             queue.Enqueue(new Folder(scope.Root, boundary, start, relative));
             outstanding[scope.Root.Id] = outstanding.GetValueOrDefault(scope.Root.Id) + 1;
         }
@@ -97,6 +97,7 @@ public sealed class GlobalSearchService
                     progress = progress with { FoldersVisited = progress.FoldersVisited + 1 };
                     foreach (var entry in listing.Entries)
                     {
+                        if (folder.Root.Excludes(entry.Url)) continue;
                         if (entry.Kind == EntryKind.Folder)
                         {
                             if (visited.Add((folder.Root.Id, entry.Url.AbsoluteUri)))

@@ -157,12 +157,13 @@ public partial class SourcesPage : UserControl
     private void RebuildCards(MainViewModel main, bool browsing)
     {
         var failures = main.IndexFailures.Select(f => f.CategoryName).ToHashSet();
-        var summaries = SourceSummaries.Make(main.Categories, main.Entertainment.Catalogue, failures, main.IsIndexing);
+        var summaries = SourceSummaries.Make(main.Categories, main.Entertainment.Catalogue, failures, main.IsIndexing,
+            main.Services.IndexRefresh.Sources);
         var progress = main.IndexProgress;
         var fraction = progress.SourcesTotal > 0 ? Math.Min(1, (double)progress.SourcesCompleted / progress.SourcesTotal) : 0;
         var since = SourceSummaries.ScanAge(main.Services.IndexRefresh.LastRefresh, DateTimeOffset.Now);
         var selected = browsing ? main.SelectedCategory?.Id : null;
-        var key = string.Join('|', summaries.Select(s => $"{s.Id}:{s.Name}:{s.Host}:{s.Status}:{s.TitleCount}:{s.MediaBytes}")) + $"|{selected}|{(int)(fraction * 100)}|{since}|{browsing}";
+        var key = string.Join('|', summaries.Select(s => $"{s.Id}:{s.Name}:{s.Host}:{s.Status}:{s.TitleCount}:{s.MediaBytes}:{s.HealthLine(DateTimeOffset.Now).Text}")) + $"|{selected}|{(int)(fraction * 100)}|{since}|{browsing}";
         if (key == _cardsKey) return;
         _cardsKey = key;
         var videos = summaries.Sum(s => s.MediaCount);

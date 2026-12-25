@@ -76,6 +76,21 @@ public sealed class SourceCard : Button
         if (summary.Status == SourceStatus.Indexing)
             body.Children.Add(new ProgressBar { Classes = { "slim" }, Minimum = 0, Maximum = 1, Value = Math.Clamp(indexingFraction, 0, 1), ShowProgressText = false });
         body.Children.Add(stats);
+        var (line, warning) = summary.HealthLine(DateTimeOffset.Now);
+        if (line.Length > 0)
+        {
+            var text = new TextBlock
+            {
+                Name = "SourceHealth", Text = line, FontSize = 11, Classes = { "muted" }, TextWrapping = TextWrapping.Wrap,
+                MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis,
+            };
+            if (warning) text.Bind(TextBlock.ForegroundProperty, text.GetResourceObservable("MyraWarnBrush"));
+            body.Children.Add(text);
+            var record = summary.Health!.Health;
+            ToolTip.SetTip(this, warning
+                ? $"{line}\nLast success: {SourceSummaries.Since(record.LastSuccess, DateTimeOffset.Now)}"
+                : "Browse " + summary.Name);
+        }
 
         var card = new Border { Classes = { "panel", "sourcecard" }, Padding = new Thickness(16), MinHeight = 150, Child = body };
         card.Classes.Set("selected", isSelected);

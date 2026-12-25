@@ -86,6 +86,7 @@ public sealed partial class MainViewModel : ObservableObject
         services.IndexRefresh.Mode = Store.Settings.IndexingMode;
         services.IndexRefresh.StateChanged += (_, _) => Dispatcher.UIThread.Post(UpdateIndexState);
         services.IndexRefresh.IndexChanged += (_, _) => Dispatcher.UIThread.Post(OnIndexChanged);
+        services.IndexRefresh.RetryDue += ids => Dispatcher.UIThread.Post(() => RetrySources(ids));
         services.Entertainment.NewEpisodesDetected += (_, e) => Dispatcher.UIThread.Post(() => OnNewEpisodes(e));
         services.IndexFailed += message => Dispatcher.UIThread.Post(() => IndexStatus = message);
         if (services.StartupErrors.Count > 0) ErrorMessage = string.Join(" ", services.StartupErrors);
@@ -324,6 +325,7 @@ public sealed partial class MainViewModel : ObservableObject
         var validated = await ValidateSourceAsync(input);
         if (validated is null) return;
         category.Name = validated.Name;
+        if (category.RootUrlString != validated.RootUrlString) category.ExcludedDirectories = null;
         category.RootUrlString = validated.RootUrlString;
         SaveStore();
         if (SelectedCategory == category && category.RootUrl is { } root) await NavigateAsync(root);
@@ -985,8 +987,11 @@ public sealed partial class MainViewModel : ObservableObject
 
     public async Task OpenPersonalLibraryAsync(object? _ = null)
     {
+        var sources = SourceSignature();
         await WithOwner(owner => Dialogs.ShowPersonalLibraryAsync(owner));
         NotifySources();
+        // An import can remove sources or exclude folders: drop those records now, without scanning.
+        if (SourceSignature() != sources) RefreshIndex(manual: false, IndexRefreshMode.Selected, []);
         _ = Entertainment.ReloadAsync();
         if (SelectedCategory is null && Categories.FirstOrDefault() is { } first) SelectedCategory = first;
     }
