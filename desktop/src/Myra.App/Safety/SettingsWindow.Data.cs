@@ -68,7 +68,7 @@ public partial class SettingsWindow
         {
             var rows = new List<Control>();
             if (records.Count == 0) rows.Add(new SettingsRow("No restore points yet", "The first daily backup runs shortly after launch."));
-            foreach (var record in records.Take(14))
+            foreach (var record in records)
             {
                 var restore = new Button { Name = "Restore", Content = "Restore…", IsEnabled = record.Manifest.HasPersonal && !backups.IsWorking };
                 var date = record.CreatedAt.ToLocalTime().ToString("g");

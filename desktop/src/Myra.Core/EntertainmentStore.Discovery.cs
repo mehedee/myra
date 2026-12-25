@@ -56,6 +56,8 @@ public sealed partial class EntertainmentStore
     /// Writes the sidecar, then the profile. liked and disliked stay in the profile for older versions.
     private void WriteProfile(EntertainmentPersonalData data)
     {
+        // A save must never land between the two halves of a restore. This throws while a file is still locked.
+        if (File.Exists(StoragePath + PendingRestoreSuffix)) CompletePendingRestore();
         var backup = StoragePath + OriginalBackupSuffix;
         if (_keepOriginal && File.Exists(StoragePath) && !File.Exists(backup)) File.Copy(StoragePath, backup);
         _keepOriginal = false;

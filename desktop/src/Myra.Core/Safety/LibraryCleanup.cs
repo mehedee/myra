@@ -49,7 +49,7 @@ public static class LibraryCleanup
             if (!Directory.Exists(parent)) return result;
             foreach (var folder in new DirectoryInfo(parent).EnumerateDirectories(pattern))
             {
-                if (folder.LinkTarget is not null) continue;
+                if (folder.LinkTarget is not null || StagingFolder.InUse(folder.FullName)) continue;
                 // A run in progress was written moments ago.
                 var newest = folder.EnumerateFiles("*", SearchOption.AllDirectories)
                     .Select(f => f.LastWriteTimeUtc).Append(folder.LastWriteTimeUtc).Max();
@@ -70,6 +70,7 @@ public static class LibraryCleanup
         {
             try
             {
+                if (candidate.Kind != CleanupKind.HomeCache && StagingFolder.InUse(candidate.Path)) continue;
                 if (candidate.Kind == CleanupKind.HomeCache) File.Delete(candidate.Path);
                 else Directory.Delete(candidate.Path, recursive: true);
                 removed.Add(candidate);

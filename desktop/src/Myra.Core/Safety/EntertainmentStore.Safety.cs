@@ -66,6 +66,8 @@ public sealed partial class EntertainmentStore
     {
         lock (_lock)
         {
+            // An earlier restore may still wait for a locked file. Finish it before its new files are reused.
+            CompletePendingRestore();
             if (CanWrite && !FlushPersonal()) throw new LibraryBackupException("Recent playback progress could not be saved: " + ErrorMessage);
             keepCurrent(CopyRawPersonalFiles);
             var updated = snapshot.Clone();
@@ -81,7 +83,6 @@ public sealed partial class EntertainmentStore
             _personalDirty = false;
             _lastWrite = Environment.TickCount64;
             CanWrite = true;
-            ErrorMessage = null;
         }
         RaiseChanged();
         _ = ReloadAsync();
@@ -103,8 +104,18 @@ public sealed partial class EntertainmentStore
             DeleteRestoreFiles();
             throw;
         }
-        CompletePendingRestore();
         _keepOriginal = false;
+        ErrorMessage = null;
+        try
+        {
+            CompletePendingRestore();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Another program holds a file. Both new files and the marker are on disk, so the restore is
+            // decided: the next save finishes it first (WriteProfile), or else the next start does.
+            ErrorMessage = "The restore finishes with the next save or the next start of Myra: " + error.Message;
+        }
     }
 
     private void CompletePendingRestore()

@@ -67,6 +67,8 @@ public sealed class SingleInstance : IDisposable
     }
 
     /// Delivers messages to the handler, including those that arrived before it was set.
+    internal const int MaximumWaiting = 32;
+
     public void Receive(Action<string> handler)
     {
         lock (_delivery)
@@ -76,12 +78,15 @@ public sealed class SingleInstance : IDisposable
         }
     }
 
-    private void Deliver(string message)
+    /// False when the message was dropped, so the sender never hears that it arrived.
+    private bool Deliver(string message)
     {
         lock (_delivery)
         {
             if (_handler is { } handler) handler(message);
-            else if (_waiting.Count < 32) _waiting.Enqueue(message);
+            else if (_waiting.Count < MaximumWaiting) _waiting.Enqueue(message);
+            else return false;
+            return true;
         }
     }
 
@@ -202,7 +207,7 @@ public sealed class SingleInstance : IDisposable
         if (length is < 0 or > MaximumMessageBytes) return;
         var bytes = new byte[length];
         await stream.ReadExactlyAsync(bytes, timeout.Token).ConfigureAwait(false);
-        Deliver(Encoding.UTF8.GetString(bytes));
+        if (!Deliver(Encoding.UTF8.GetString(bytes))) return;
         await stream.WriteAsync(new byte[] { 1 }, timeout.Token).ConfigureAwait(false);
         await stream.FlushAsync(timeout.Token).ConfigureAwait(false);
     }

@@ -325,7 +325,7 @@ public sealed partial class IndexRefreshController
                 IsRefreshing = false;
                 IsPaused = false;
                 _current = null;
-                if (!outcome.Cancelled) ScheduleRetry();
+                if (!outcome.Cancelled) ScheduleRetry(outcome.Error is null ? TimeSpan.Zero : RetryPolicy.Delay(1));
             }
         }
         cancellation.Dispose();

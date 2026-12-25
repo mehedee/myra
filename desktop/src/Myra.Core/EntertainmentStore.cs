@@ -63,7 +63,9 @@ public sealed partial class EntertainmentStore
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            // The marker stays, so a later start tries again.
+            // The marker stays, so a later start tries again. The two files may not match until then: do not save over them.
+            CanWrite = false;
+            ErrorMessage = "A restore could not be finished, so nothing is saved now. Restart Myra to try again: " + error.Message;
         }
         _keepOriginal = File.Exists(StoragePath) && !File.Exists(DiscoveryPath);
         try

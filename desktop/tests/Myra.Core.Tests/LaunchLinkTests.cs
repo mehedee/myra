@@ -59,7 +59,10 @@ public sealed class LaunchLinkTests : IDisposable
         Assert.Null(SingleInstance.AcquireOrSend(Data(), "magnet:?xt=early", TimeSpan.FromSeconds(5), out var sent));
         Assert.True(sent);
         var received = new List<string>();
-        first.Receive(message => { lock (received) received.Add(message); });
+        // The queue is full: a dropped message is never reported as delivered.
+        for (var i = 1; i < SingleInstance.MaximumWaiting; i++) Assert.True(SingleInstance.Send(Data(), "queued"));
+        Assert.False(SingleInstance.Send(Data(), "dropped"));
+        first.Receive(message => { lock (received) if (message != "queued") received.Add(message); });
         Assert.True(SingleInstance.Send(Data(), "https://example.org/ü.mkv"));
         Assert.True(SingleInstance.Send(Data(), ""));
         for (var i = 0; i < 200 && received.Count < 3; i++) await Task.Delay(10);

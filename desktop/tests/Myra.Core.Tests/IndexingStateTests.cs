@@ -155,6 +155,26 @@ public sealed class IndexingStateTests : IDisposable
     }
 
     [Fact]
+    public async Task AManualSourceIsNeverRetriedAutomatically()
+    {
+        var manual = Root("Manual");
+        var daily = Root("Daily");
+        _server.Offline(manual.Url);
+        _server.Offline(daily.Url);
+        using var index = Index();
+        var controller = Controller(index, new IndexRetryPolicy(TimeSpan.FromMilliseconds(100), 2, TimeSpan.FromSeconds(5)));
+        controller.SetSchedule(IndexScope.ForRoot(manual), IndexSchedule.Manual);
+        var due = new List<Guid>();
+        controller.RetryDue += ids => { lock (due) due.AddRange(ids); };
+        await controller.RefreshAsync([manual, daily], IndexRefreshMode.Selected, manual: true,
+            scopes: [IndexScope.ForRoot(manual), IndexScope.ForRoot(daily)]);
+
+        Assert.All([manual, daily], r => Assert.Equal(SourceIndexState.Failed, Status(controller, r).State));
+        await Until(() => { lock (due) return due.Count > 0; }, "the daily source is due");
+        Assert.Equal([daily.Id], due);
+    }
+
+    [Fact]
     public async Task AutomaticRetryRecoversASourceWithBackoff()
     {
         var flaky = Root("Flaky");

@@ -347,6 +347,54 @@ public class SafetyTests
     }
 
     [Fact]
+    public async Task ALockedFileDuringARestoreIsFinishedBeforeTheNextSave()
+    {
+        using var profile = new Profile();
+        var store = profile.Store;
+        store.ToggleWatchlist("movie|old|1999");
+        store.SetThumb("movie|old|1999", MyraThumb.Up);
+        var record = await profile.BackUp();
+        store.ToggleWatchlist("movie|new|2024");
+        var (data, staged) = profile.Backups.Store.Stage(record);
+
+        // A folder in place of the profile makes the second rename fail, as an open file does on Windows.
+        store.RestorePersonalBackup(data, _ =>
+        {
+            File.Delete(profile.Personal);
+            Directory.CreateDirectory(Path.Combine(profile.Personal, "held"));
+        });
+        LibraryBackupStore.TryDelete(staged);
+        Assert.NotNull(store.ErrorMessage);
+        store.ToggleWatched("movie|later|2001"); // still locked: refused, and the waiting restore stays complete
+        Assert.DoesNotContain("movie|later|2001", store.Personal.Watched);
+        Assert.False(profile.NewStore().CanWrite, "a start that cannot finish the restore does not save");
+
+        Directory.Delete(profile.Personal, recursive: true);
+        store.ToggleWatched("movie|later|2001");
+        var reread = profile.NewStore();
+        Assert.Equal(["movie|old|1999"], reread.Personal.Watchlist);
+        Assert.Contains("movie|later|2001", reread.Personal.Watched);
+        Assert.Equal("up", reread.Personal.Thumbs!["movie|old|1999"]);
+    }
+
+    [Fact]
+    public async Task AFailedRestoreKeepsTheEarlierUndoPoint()
+    {
+        using var profile = new Profile();
+        profile.Store.ToggleWatchlist("movie|old|1999");
+        var record = await profile.BackUp();
+        profile.Store.ToggleWatchlist("movie|new|2024");
+        Assert.True(await profile.Backups.RestoreAsync(record), profile.Backups.Message);
+        var undo = Assert.Single(Directory.GetDirectories(profile.Backups.Store.RollbackDirectory));
+
+        profile.Clock.Now = profile.Clock.Now.AddMinutes(1);
+        Directory.CreateDirectory(profile.Discovery + ".restore-tmp"); // the new files cannot be written
+        Directory.CreateDirectory(Path.Combine(profile.Discovery + ".restore-tmp", "held"));
+        Assert.False(await profile.Backups.RestoreAsync(record));
+        Assert.Equal(undo, Assert.Single(Directory.GetDirectories(profile.Backups.Store.RollbackDirectory)));
+    }
+
+    [Fact]
     public async Task UndoWithoutARestoreSaysSo()
     {
         using var profile = new Profile();
@@ -432,6 +480,18 @@ public class SafetyTests
         Write("Backups/stopped.partial/LibraryIndex.sqlite", 30, old: true);
         Write("Temp/Myra-staging-x/staging.sqlite", 20, old: true);
         var backups = new LibraryBackupStore(Path.Combine(temporary.Path, "Backups"));
+
+        // A paused scan can be older than an hour. Its folder is held, so neither the plan nor an old plan removes it.
+        var temp = Path.Combine(temporary.Path, "Temp");
+        using (StagingFolder.Lock(Path.Combine(temp, "Myra-staging-x")))
+        {
+            File.SetLastWriteTimeUtc(Path.Combine(temp, "Myra-staging-x", "owner.lock"), DateTime.UtcNow.AddDays(-1));
+            Assert.DoesNotContain(LibraryCleanup.Plan(index, backups, temp), c => c.Kind == CleanupKind.StagingFolder);
+            LibraryCleanup.Perform([new(Path.Combine(temp, "Myra-staging-x"), CleanupKind.StagingFolder, 20)]);
+            Assert.True(File.Exists(Path.Combine(temp, "Myra-staging-x", "staging.sqlite")));
+        }
+        File.Delete(Path.Combine(temp, "Myra-staging-x", "owner.lock"));
+        Directory.SetLastWriteTimeUtc(Path.Combine(temp, "Myra-staging-x"), DateTime.UtcNow.AddDays(-1));
 
         var plan = LibraryCleanup.Plan(index, backups, Path.Combine(temporary.Path, "Temp"));
         var summary = StorageSummary.Make(index, backups.Root, Path.Combine(temporary.Path, "Artwork"), plan);

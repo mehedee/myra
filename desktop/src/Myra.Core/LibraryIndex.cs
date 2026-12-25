@@ -1035,7 +1035,7 @@ public sealed class LibraryIndexer
                 try
                 {
                     var info = new DirectoryInfo(folder);
-                    if (info.LinkTarget is not null) continue;
+                    if (info.LinkTarget is not null || StagingFolder.InUse(folder)) continue;
                     var newest = info.EnumerateFiles("*", SearchOption.AllDirectories)
                         .Select(f => f.LastWriteTimeUtc).Append(info.LastWriteTimeUtc).Max();
                     if (newest > limit) continue;
@@ -1162,6 +1162,12 @@ public sealed class LibraryIndexer
                 running.Add(Crawl(root));
             }
         }
+        catch (OperationCanceledException)
+        {
+            // A source stopped the run with a storage error while this loop waited. Report that error, not a cancellation.
+            await Task.WhenAll(running).ConfigureAwait(false);
+            throw;
+        }
         finally
         {
             // Nothing may still write when the staging database closes.
@@ -1197,6 +1203,7 @@ public sealed class LibraryIndexer
         if (OperatingSystem.IsWindows()) Directory.CreateDirectory(folder);
         else Directory.CreateDirectory(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var stagingPath = Path.Combine(folder, "Index.sqlite");
+        var owner = StagingFolder.Lock(folder);
         try
         {
             GlobalSearchSnapshot snapshot;
@@ -1314,6 +1321,7 @@ public sealed class LibraryIndexer
         }
         finally
         {
+            owner.Dispose();
             try
             {
                 Directory.Delete(folder, recursive: true);

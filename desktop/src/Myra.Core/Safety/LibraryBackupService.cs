@@ -129,16 +129,23 @@ public sealed class LibraryBackupService
     private void Apply(LibraryBackupStore source, BackupRecord record)
     {
         var (data, staged) = source.Stage(record);
+        var rollbacks = Rollbacks;
+        BackupRecord? kept = null;
         try
         {
             _entertainment.RestorePersonalBackup(data, copyCurrent =>
             {
                 if (!File.Exists(_entertainment.StoragePath)) return;
                 // Keeps the state being replaced, so an undo can itself be undone. Unchecked: a damaged file is kept too.
-                var rollbacks = Rollbacks;
-                rollbacks.Create(BackupKind.Manual, _clock.GetUtcNow(), AppVersion, copyCurrent, null, verify: false);
-                rollbacks.Prune(Keep);
+                kept = rollbacks.Create(BackupKind.Manual, _clock.GetUtcNow(), AppVersion, copyCurrent, null, verify: false);
             });
+            rollbacks.Prune(Keep);
+        }
+        catch
+        {
+            // Nothing was replaced. Undo must keep pointing at the last restore that did happen.
+            if (kept is not null) LibraryBackupStore.TryDelete(rollbacks.FolderOf(kept));
+            throw;
         }
         finally
         {
