@@ -40,6 +40,7 @@ follow [Upgrade an existing desktop profile](#upgrade-an-existing-desktop-profil
 | Area | Status |
 |---|---|
 | Add a Provider (Settings → Library): portal discovery, folder selection, exclusions skipped by indexing (macOS 5.2) | Ported |
+| Source health on each Sources card: last check, latency, error, automatic retry with backoff (macOS 4.1) | Ported |
 | Sources (h5ai, Apache, nginx listings), boundary checks, breadcrumbs, sort by name/date | Ported |
 | Current-folder filter and Global search over a persistent SQLite index (24 h auto refresh) | Ported |
 | Folder downloads through aria2: hierarchy kept, pause/resume/cancel/retry, resume after restart | Ported |

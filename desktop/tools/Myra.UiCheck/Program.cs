@@ -89,6 +89,14 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
         return;
     }
 
+    // MYRA_HEALTH_ONLY=1 runs only the source health checks.
+    if (Environment.GetEnvironmentVariable("MYRA_HEALTH_ONLY") == "1")
+    {
+        await HealthChecks.RunAsync(window, vm, services, output, Check, Pump);
+        window.Close();
+        return;
+    }
+
     // MYRA_HOME_ONLY=1 runs only the Home checks (a quick loop while working on Home).
     if (Environment.GetEnvironmentVariable("MYRA_HOME_ONLY") == "1")
     {
@@ -419,6 +427,7 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
     await SubtitleIconChecks.RunAsync(root, output, Check, Pump);
     await HomeChecks.RunAsync(window, vm, services, output, Check, Pump);
     await ProviderChecks.RunAsync(window, vm, services, output, Check, Pump);
+    await HealthChecks.RunAsync(window, vm, services, output, Check, Pump);
     window.Close();
 });
 

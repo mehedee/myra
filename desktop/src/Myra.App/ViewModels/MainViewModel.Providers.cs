@@ -28,6 +28,14 @@ public sealed partial class MainViewModel
         ShowToast($"Added {additions.Count} {(additions.Count == 1 ? "source" : "sources")}.");
     }
 
+    /// The automatic retry of failing sources: a small run of its own, with the current source list.
+    private void RetrySources(IReadOnlyList<Guid> ids)
+    {
+        if (_services.IndexRefresh.IsRefreshing) return;
+        var scopes = SearchRoots().Where(r => ids.Contains(r.Id)).Select(IndexScope.ForRoot).ToList();
+        if (scopes.Count > 0) RefreshIndex(manual: false, IndexRefreshMode.Selected, scopes);
+    }
+
     private string SourceSignature() =>
         string.Join('\n', Categories.Select(c => $"{c.Id}|{c.RootUrlString}|{c.ExcludedDirectories}"));
 }
