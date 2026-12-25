@@ -260,6 +260,10 @@ public sealed class PlayerPersonalState
     /// Marker ranges keyed by PlayerMarkers.EpisodeKey (one file identity) or SeriesKey ("series|…").
     public Dictionary<string, PlayerSkipMarkers> Markers { get; set; } = [];
 
+    /// Subtitle timing in milliseconds per title. Absent in files written before this option existed.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, int>? SubtitleSync { get; set; }
+
     /// A missing file gives defaults. An unreadable or corrupt file is renamed to
     /// "{name}.corrupt-{timestamp}" first, so the next save cannot overwrite its skip markers.
     public static PlayerPersonalState Load(string? path = null)
@@ -309,6 +313,7 @@ public sealed class PlayerPersonalState
         Volume = Volume,
         AutomaticSkipping = AutomaticSkipping,
         Markers = new Dictionary<string, PlayerSkipMarkers>(Markers),
+        SubtitleSync = SubtitleSync is null ? null : new Dictionary<string, int>(SubtitleSync),
     };
 }
 

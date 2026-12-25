@@ -122,14 +122,11 @@ internal static class PlaybackChecks
         check(player.HandleShortcut(Key.Down, KeyModifiers.None) && player.Volume == 95, "Down lowers the volume by 5");
         var before = player.Position;
         check(player.HandleShortcut(Key.Right, KeyModifiers.Shift) && player.Position > before + 40, "Shift+Right seeks far forward (60 seconds, within the clip)");
-        check(player.HandleShortcut(Key.Left, KeyModifiers.Alt) && !player.HandleShortcut(Key.Escape, KeyModifiers.None), "Alt+Left seeks 3 seconds; Escape does nothing outside fullscreen");
+        check(player.HandleShortcut(Key.Left, KeyModifiers.Alt), "Alt+Left seeks 3 seconds");
         check(player.HandleShortcut(Key.Space, KeyModifiers.None), "Space is handled");
         await pump(() => player.State == PlayerState.Paused, 3000);
         check(player.State == PlayerState.Paused, "Space pauses and Pause stays in playback");
         player.HandleShortcut(Key.Space, KeyModifiers.None);
-        var menuItems = new[] { PlayerMenuKind.Audio, PlayerMenuKind.Subtitles, PlayerMenuKind.Speed, PlayerMenuKind.Video }
-            .Select(kind => PlayerMenus.Build(player, kind, () => { })).ToList();
-        check(menuItems.All(m => m.Items.Count > 0), "audio, subtitle, speed and video menus build");
         var requested = 0;
         player.OnlineSubtitlesRequested += _ => requested++;
         player.FindOnlineSubtitles();

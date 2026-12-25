@@ -63,7 +63,7 @@ public sealed partial class HomeViewModel
 
     public void OpenTrailer(EntertainmentTitle title)
     {
-        if (title.Metadata?.TrailerUrl is { } url) ShellLinks.Open(url);
+        if (title.Metadata?.TrailerUrl is { } url && TrailerLinks.IsAllowed(url)) DetailViewModel.OpenTrailerLink(url);
     }
 
     private void PublishDiscovery(

@@ -27,8 +27,10 @@ internal static class PlayerLayoutChecks
             check(new[] { "AudioMenuButton", "SubtitleMenuButton", "SpeedMenuButton", "VideoMenuButton" }
                 .All(name => view.FindControl<Button>(name) is { IsEffectivelyVisible: true } button && button.Bounds.Width > 0),
                 $"player {width}: all track and video menus remain reachable");
-            check(options.Children.OfType<Control>().Where(c => c.IsEffectivelyVisible).All(c =>
-                c.TranslatePoint(new Point(), host) is { } point && point.X >= 0 && point.X + c.Bounds.Width <= host.Bounds.Width),
+            // The controls live in the window over the video, which is as wide as the player.
+            var overlay = view.FindControl<Grid>("OverlayRoot")!;
+            check(overlay.Bounds.Width <= host.Bounds.Width && options.Children.OfType<Control>().Where(c => c.IsEffectivelyVisible).All(c =>
+                c.TranslatePoint(new Point(), overlay) is { } point && point.X >= 0 && point.X + c.Bounds.Width <= overlay.Bounds.Width),
                 $"player {width}: secondary actions stay within the window");
             host.CaptureRenderedFrame()?.Save(Path.Combine(output, $"40-player-{width}.png"));
         }

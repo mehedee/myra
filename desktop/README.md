@@ -57,6 +57,8 @@ only if you turn it on in Settings → General → Links.
 | Folder downloads through aria2: hierarchy kept, pause/resume/cancel/retry, resume after restart | Ported |
 | Embedded player (libVLC): resume, English audio/subtitle defaults, natural-order auto-next, repeat, speed, subtitle files, fullscreen, keyboard | Ported |
 | Show hidden fullscreen controls when the pointer moves over native video | Windows and Linux X11/XWayland |
+| Player panel (episodes, subtitles, audio, picture, chapters, markers, playback), chapters and Skip Intro, finish time | Ported. On X11 without a compositor the controls and panel sit beside the video instead of floating over it |
+| Picture in Picture (keeps playback), trailers in the default browser | Ported. Wayland may not keep the small window on top; Myra says so |
 | Open in external VLC, copy link, reveal in Explorer, light/dark theme | Ported |
 | `Myra.exe <url-or-file>` plays a video directly | New |
 | Home (shelves, filters, Pick Something), Details, Watchlist/Collections, followed shows | Ported |
@@ -161,8 +163,8 @@ MYRA_LINUX_NATIVE_ONLY=1 MYRA_VLC_ARGS='--aout=dummy' dotnet run --project tools
   downloads (pause, resume across an aria2 restart, content match), and real libVLC playback
   (auto-next, repeat, English tracks over French defaults, resume, command-line play).
 - `build/smoke-linux.sh [package] [screenshot-folder]`: installs the Linux package into a new, empty home on a
-  virtual X11 display. It checks file-manager addresses, playback, repeated fullscreen changes, a second launch, a
-  clean exit, the profile location and the uninstaller. It needs `xvfb`, `openbox`, `xdotool`, `ffmpeg`, libVLC and aria2.
+  virtual X11 display. It checks file-manager addresses, playback, repeated fullscreen changes, Picture in Picture and back, a second launch, a
+  clean exit, the profile location and the uninstaller. It needs `xvfb`, `openbox`, `xdotool`, `xwininfo`, `ffmpeg`, libVLC and aria2.
 - `build/smoke-windows.ps1`: on a Windows machine, launches the packaged `Myra.exe` with a video URL,
   checks that the main and player windows open and that the app exits cleanly, and saves a screenshot.
 

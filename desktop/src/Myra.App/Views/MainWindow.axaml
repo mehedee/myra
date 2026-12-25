@@ -72,13 +72,8 @@
     </DockPanel>
 
     <!-- ===== Embedded player (covers the sidebar and browser, which stay alive underneath) ===== -->
-    <Grid Grid.Column="0" Grid.ColumnSpan="2" Grid.Row="0" ColumnDefinitions="*,Auto" IsVisible="{Binding IsPlayerVisible}" x:Name="PlayerArea">
+    <Grid Grid.Column="0" Grid.ColumnSpan="2" Grid.Row="0" IsVisible="{Binding IsPlayerVisible}" x:Name="PlayerArea">
       <views:PlayerView x:Name="Player" DataContext="{Binding Player}" />
-      <Border Grid.Column="1" Width="380" IsVisible="{Binding Queue.IsOpen}"
-              Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
-              BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="1,0,0,0">
-        <views:QueuePanel DataContext="{Binding Queue}" />
-      </Border>
     </Grid>
 
     <StackPanel Grid.Row="1" Grid.ColumnSpan="2">

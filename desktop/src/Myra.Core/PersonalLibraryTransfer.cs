@@ -20,6 +20,8 @@ public sealed record ArchivePlayerState
     public bool Autoplay { get; init; } = true;
     public bool AutomaticSkipping { get; init; }
     public Dictionary<string, PlayerSkipMarkers> Markers { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, int>? SubtitleSync { get; init; }
 
     public static ArchivePlayerState From(PlayerPersonalState state) => new()
     {
@@ -29,6 +31,7 @@ public sealed record ArchivePlayerState
         Autoplay = state.Autoplay,
         AutomaticSkipping = state.AutomaticSkipping,
         Markers = new Dictionary<string, PlayerSkipMarkers>(state.Markers),
+        SubtitleSync = state.SubtitleSync is null ? null : new Dictionary<string, int>(state.SubtitleSync),
     };
 }
 
@@ -185,6 +188,9 @@ public sealed partial class PersonalLibraryTransfer(AppStore store, Entertainmen
                 state.Markers = replace
                     ? new Dictionary<string, PlayerSkipMarkers>(imported.Markers)
                     : state.Markers.Concat(imported.Markers).GroupBy(m => m.Key).ToDictionary(g => g.Key, g => g.Last().Value);
+                var sync = replace ? [] : new Dictionary<string, int>(state.SubtitleSync ?? []);
+                foreach (var (key, value) in imported.SubtitleSync ?? []) sync[key] = PlayerSubtitleSync.Clamped(value);
+                state.SubtitleSync = sync.Count == 0 ? null : sync;
                 savePlayer(state);
             }
             store.Save();

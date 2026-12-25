@@ -14,7 +14,7 @@ public sealed class QueueFileRow(GlobalSearchResult media, bool isCurrent, Actio
     public IRelayCommand PlayCommand { get; } = new RelayCommand(play);
 }
 
-/// Episodes / Files side panel beside the player. An indexed title shows all of its seasons;
+/// Episodes / Files list in the player's panel. An indexed title shows all of its seasons;
 /// otherwise the folder queue of the playing video is listed.
 public sealed partial class QueueViewModel(MainViewModel main) : ObservableObject
 {
@@ -25,10 +25,13 @@ public sealed partial class QueueViewModel(MainViewModel main) : ObservableObjec
     public bool HasEpisodes => Episodes is not null;
     public ObservableCollection<QueueFileRow> Files { get; } = [];
     public bool HasFiles => Files.Count > 0;
+    /// The player the list was built for.
+    public PlayerViewModel? Player { get; private set; }
 
     public void Open(PlayerViewModel player)
     {
         if (player.Current is not { } current) return;
+        Player = player;
         Files.Clear();
         Episodes = null;
         var title = main.Entertainment.TitleContaining(current);
@@ -84,6 +87,8 @@ public sealed class ShellPlayerHooks(MainViewModel main) : IPlayerPreferencesHoo
     {
         if (main.Windows?.OwnerWindow is { } owner) _ = main.Dialogs.ShowSkipMarkersAsync(owner, player);
     }
+
+    public QueueViewModel Queue => main.Queue;
 
     public void OpenQueue(PlayerViewModel player) => main.Queue.Open(player);
 

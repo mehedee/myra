@@ -26,7 +26,7 @@ public sealed class DiscoveryException(DiscoveryErrorKind kind) : Exception(kind
 
 /// TMDB discovery. Requests send only title/year or a TMDB ID, over HTTPS to api.themoviedb.org,
 /// at most one request per 0.3 s, with 3 MB response bodies. Results are cached in the index.
-public sealed class DiscoveryService
+public sealed partial class DiscoveryService
 {
     public const string Host = "api.themoviedb.org";
     public const int ResponseLimit = 3_000_000;

@@ -7,6 +7,7 @@
              x:DataType="vm:PlayerViewModel"
              Focusable="True">
   <UserControl.Resources>
+    <StreamGeometry x:Key="IconPictureInPicture">M19,11H11V17H19V11M23,19V5C23,3.88 22.1,3 21,3H3A2,2 0 0,0 1,5V19A2,2 0 0,0 3,21H21A2,2 0 0,0 23,19M21,19H3V4.97H21V19Z</StreamGeometry>
     <StreamGeometry x:Key="IconBack">M15.41,16.58L10.83,12L15.41,7.41L14,6L8,12L14,18L15.41,16.58Z</StreamGeometry>
     <StreamGeometry x:Key="IconMute">M12,4L9.91,6.09L12,8.18M4.27,3L3,4.27L7.73,9H3V15H7L12,20V13.27L16.25,17.53C15.58,18.04 14.83,18.46 14,18.7V20.77C15.38,20.45 16.63,19.82 17.68,18.96L19.73,21L21,19.73L12,10.73M19,12C19,12.94 18.8,13.82 18.46,14.64L19.97,16.15C20.62,14.91 21,13.5 21,12C21,7.72 18,4.14 14,3.23V5.29C16.89,6.15 19,8.83 19,12M16.5,12C16.5,10.23 15.5,8.71 14,7.97V10.18L16.45,12.63C16.5,12.43 16.5,12.21 16.5,12Z</StreamGeometry>
     <StreamGeometry x:Key="IconFullscreenExit">M14,14H19V16H16V19H14V14M5,14H10V19H8V16H5V14M8,5H10V10H5V8H8V5M19,8V10H14V5H16V8H19Z</StreamGeometry>
@@ -37,151 +38,137 @@
 
   <ThemeVariantScope RequestedThemeVariant="Dark">
   <Grid Background="Black">
-    <DockPanel>
-      <!-- Not fullscreen: header and controls sit around the video. Fullscreen: PlayerView moves them into the overlay. -->
-      <ContentControl x:Name="TopSlot" DockPanel.Dock="Top">
-        <ThemeVariantScope RequestedThemeVariant="Dark">
-        <Border x:Name="Header" Background="#F0181818" BorderBrush="#33FFFFFF" BorderThickness="0,0,0,1" Padding="12">
-          <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12">
-            <Button x:Name="BackButton" Command="{Binding BackToLibraryCommand}" VerticalAlignment="Center"
-                    ToolTip.Tip="Back to Library" AutomationProperties.Name="Back to Library">
-              <StackPanel Orientation="Horizontal" Spacing="6">
-                <PathIcon Data="{StaticResource IconBack}" Width="14" Height="14" />
-                <TextBlock Text="Back to Library" />
-              </StackPanel>
-            </Button>
-            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-              <TextBlock Text="{Binding HeaderTitle}" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis" Foreground="White" />
-              <TextBlock Text="{Binding FileName}" FontSize="12" Opacity="0.65" TextTrimming="CharacterEllipsis" Foreground="White"
-                         ToolTip.Tip="{Binding FileName}" />
-            </StackPanel>
-            <TextBlock Grid.Column="2" Text="{Binding StatusText}" FontSize="12" Opacity="0.65" VerticalAlignment="Center" Foreground="White" />
-            <Button Grid.Column="3" x:Name="FullscreenButton" Classes="icon" Command="{Binding ToggleFullscreenCommand}"
-                    ToolTip.Tip="Enter fullscreen (F or F11)" AutomationProperties.Name="Fullscreen">
-              <Panel>
-                <PathIcon Data="{StaticResource IconFullscreen}" IsVisible="{Binding !IsFullscreen}" />
-                <PathIcon Data="{StaticResource IconFullscreenExit}" IsVisible="{Binding IsFullscreen}" />
-              </Panel>
-            </Button>
-          </Grid>
-        </Border>
-        </ThemeVariantScope>
-      </ContentControl>
-
-      <ContentControl x:Name="BottomSlot" DockPanel.Dock="Bottom">
-        <ThemeVariantScope RequestedThemeVariant="Dark">
-        <Border x:Name="Controls" Background="#E61C1C1C" BorderBrush="#2EFFFFFF" BorderThickness="1" CornerRadius="16" Padding="24" Margin="24,12,24,24" MaxWidth="920">
-          <StackPanel Spacing="12">
-            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-              <TextBlock Text="{Binding TimeText}" MinWidth="60" TextAlignment="Right" Foreground="White" VerticalAlignment="Center" FontFeatures="tnum" />
-              <Button Grid.Column="2" Command="{Binding ToggleRemainingCommand}" Background="Transparent" Padding="4,2"
-                      ToolTip.Tip="Toggle duration / remaining time" AutomationProperties.Name="Toggle duration / remaining time">
-                <TextBlock Text="{Binding EndText}" MinWidth="60" Foreground="White" FontFeatures="tnum" />
-              </Button>
-            </Grid>
-              <views:PlayerSeekBar x:Name="SeekBar" Height="18" Value="{Binding PositionFraction}"
-                                   Duration="{Binding Duration}" IsEnabled="{Binding IsSeekable}"
-                                   AutomationProperties.Name="Video playback position" />
-
-            <!-- Wide: one row (options left, transport centre, volume right). Narrow: three centred rows. See ArrangeControls. -->
-            <Grid x:Name="ControlRow" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" RowSpacing="16" ColumnSpacing="24">
-              <WrapPanel x:Name="OptionsGroup" Orientation="Horizontal" ItemSpacing="4" LineSpacing="4" VerticalAlignment="Center">
-                <Button x:Name="AudioMenuButton" Classes="icon" ToolTip.Tip="Audio" AutomationProperties.Name="Audio">
-                  <PathIcon Data="{StaticResource IconAudio}" />
-                </Button>
-                <Button x:Name="SubtitleMenuButton" Classes="icon" ToolTip.Tip="Subtitles" AutomationProperties.Name="Subtitles">
-                  <PathIcon Data="{StaticResource IconSubtitles}" />
-                </Button>
-                <Button x:Name="SpeedMenuButton" Classes="icon" ToolTip.Tip="Speed" AutomationProperties.Name="Speed">
-                  <TextBlock Text="{Binding SpeedText}" MinWidth="30" TextAlignment="Center" FontFeatures="tnum" />
-                </Button>
-                <Button x:Name="VideoMenuButton" Classes="icon" ToolTip.Tip="Video" AutomationProperties.Name="Video">
-                  <PathIcon Data="{StaticResource IconVideo}" />
-                </Button>
-                <Button x:Name="ChapterMenuButton" Classes="icon" ToolTip.Tip="Chapters" AutomationProperties.Name="Chapters"
-                        IsVisible="{Binding HasChapters}">
-                  <PathIcon Data="{StaticResource IconList}" />
-                </Button>
-                <ToggleButton Classes="icon" IsChecked="{Binding Repeat}" ToolTip.Tip="Repeat this video" AutomationProperties.Name="Repeat this video">
-                  <PathIcon Data="{StaticResource IconRepeat}" />
-                </ToggleButton>
-                <ToggleButton Classes="icon" IsChecked="{Binding Autoplay}" IsVisible="{Binding ShowAutoplayToggle}"
-                              ToolTip.Tip="Play the next video when this one ends" AutomationProperties.Name="Autoplay">
-                  <PathIcon Data="{StaticResource IconAutoNext}" />
-                </ToggleButton>
-                <Button Classes="icon" Command="{Binding OpenQueueCommand}" IsVisible="{Binding HasEpisodeQueue}"
-                        ToolTip.Tip="Episodes / Files" AutomationProperties.Name="Episodes / Files">
-                  <PathIcon Data="{StaticResource IconPlaylist}" />
-                </Button>
-                <Button Classes="icon" Command="{Binding OpenPreferencesCommand}" IsVisible="{Binding HasPlaybackPreferences}"
-                        ToolTip.Tip="Playback preferences" AutomationProperties.Name="Playback preferences">
-                  <PathIcon Data="{StaticResource IconSettings}" />
-                </Button>
-                <Button Classes="icon" Command="{Binding EditMarkersCommand}" IsVisible="{Binding HasSkipMarkers}" IsEnabled="{Binding IsSeekable}"
-                        ToolTip.Tip="Intro / outro markers" AutomationProperties.Name="Intro / outro markers">
-                  <PathIcon Data="{StaticResource IconScissors}" />
-                </Button>
-              </WrapPanel>
-
-              <StackPanel x:Name="TransportGroup" Grid.Column="1" Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center">
-                <Button Classes="icon" ToolTip.Tip="Previous video (P)" AutomationProperties.Name="Previous video" Command="{Binding PreviousCommand}">
-                  <PathIcon Data="{StaticResource IconPrevious}" />
-                </Button>
-                <Button Classes="icon" ToolTip.Tip="Back 10 seconds (Left)" AutomationProperties.Name="Back 10 seconds"
-                        Command="{Binding JumpCommand}" CommandParameter="-10" IsEnabled="{Binding IsSeekable}">
-                  <StackPanel Orientation="Horizontal" Spacing="2">
-                    <PathIcon Data="{StaticResource IconRewind}" />
-                    <TextBlock Text="10" FontSize="10" VerticalAlignment="Center" />
-                  </StackPanel>
-                </Button>
-                <Button Classes="icon accent" ToolTip.Tip="Play / Pause (Space)" AutomationProperties.Name="Play or pause"
-                        Command="{Binding PlayPauseCommand}" MinWidth="48" MinHeight="48">
-                  <Panel>
-                    <PathIcon Data="{StaticResource IconPause}" IsVisible="{Binding IsPlaying}" />
-                    <PathIcon Data="{StaticResource IconPlay}" IsVisible="{Binding !IsPlaying}" />
-                  </Panel>
-                </Button>
-                <Button Classes="icon" ToolTip.Tip="Stop" AutomationProperties.Name="Stop" Command="{Binding StopCommand}">
-                  <PathIcon Data="{StaticResource IconStop}" />
-                </Button>
-                <Button Classes="icon" ToolTip.Tip="Forward 10 seconds (Right)" AutomationProperties.Name="Forward 10 seconds"
-                        Command="{Binding JumpCommand}" CommandParameter="10" IsEnabled="{Binding IsSeekable}">
-                  <StackPanel Orientation="Horizontal" Spacing="2">
-                    <TextBlock Text="10" FontSize="10" VerticalAlignment="Center" />
-                    <PathIcon Data="{StaticResource IconForward}" />
-                  </StackPanel>
-                </Button>
-                <Button Classes="icon" ToolTip.Tip="Next video (N)" AutomationProperties.Name="Next video" Command="{Binding NextCommand}">
-                  <PathIcon Data="{StaticResource IconNext}" />
-                </Button>
-              </StackPanel>
-
-              <StackPanel x:Name="VolumeGroup" Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
-                <Button Classes="icon" Command="{Binding ToggleMuteCommand}" ToolTip.Tip="Mute (M)" AutomationProperties.Name="Mute">
-                  <Panel>
-                    <PathIcon Data="{StaticResource IconVolume}" IsVisible="{Binding IsAudible}" />
-                    <PathIcon Data="{StaticResource IconMute}" IsVisible="{Binding IsMuted}" />
-                  </Panel>
-                </Button>
-                <Slider Width="100" Minimum="0" Maximum="100" Value="{Binding Volume}" VerticalAlignment="Center"
-                        ToolTip.Tip="Volume (Up / Down)" AutomationProperties.Name="Volume" />
-                <TextBlock Text="{Binding Volume, StringFormat={}{0}%}" Width="38" FontSize="12" Foreground="White" VerticalAlignment="Center" FontFeatures="tnum" />
-              </StackPanel>
-            </Grid>
-            <TextBlock Text="This source does not support seeking." FontSize="12" Opacity="0.65" Foreground="White" HorizontalAlignment="Center"
-                       IsVisible="{Binding SeekingUnsupported}" />
-          </StackPanel>
-        </Border>
-        </ThemeVariantScope>
-      </ContentControl>
-
-      <!-- The video surface is native, so everything drawn over it lives in Content, which libVLCSharp shows in an overlay. -->
-      <vlc:VideoView x:Name="Video">
+    <!-- The video fills the player, so the picture never changes size. It is a native surface, so everything drawn over
+         it, the header, controls and options panel included, lives in Content, which libVLCSharp shows in an overlay. -->
+    <vlc:VideoView x:Name="Video">
         <ThemeVariantScope RequestedThemeVariant="Dark">
         <Grid x:Name="OverlayRoot" Background="#01000000">
-          <Grid x:Name="FullscreenChrome" RowDefinitions="Auto,*,Auto" IsVisible="False">
-            <ContentControl x:Name="OverlayTop" />
-            <ContentControl x:Name="OverlayBottom" Grid.Row="2" />
+          <Grid x:Name="Chrome" RowDefinitions="Auto,*,Auto">
+            <Border x:Name="Header" Background="#F0181818" BorderBrush="#33FFFFFF" BorderThickness="0,0,0,1" Padding="12">
+              <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="12">
+                <Button x:Name="BackButton" Command="{Binding BackToLibraryCommand}" VerticalAlignment="Center"
+                        ToolTip.Tip="Back to Library" AutomationProperties.Name="Back to Library">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <PathIcon Data="{StaticResource IconBack}" Width="14" Height="14" />
+                    <TextBlock Text="Back to Library" />
+                  </StackPanel>
+                </Button>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                  <TextBlock Text="{Binding HeaderTitle}" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis" Foreground="White" />
+                  <TextBlock Text="{Binding FileName}" FontSize="12" Opacity="0.65" TextTrimming="CharacterEllipsis" Foreground="White"
+                             ToolTip.Tip="{Binding FileName}" />
+                </StackPanel>
+                <TextBlock Grid.Column="2" Text="{Binding StatusText}" FontSize="12" Opacity="0.65" VerticalAlignment="Center" Foreground="White" />
+                <Button Grid.Column="3" x:Name="PictureInPictureButton" Classes="icon" Command="{Binding TogglePictureInPictureCommand}"
+                        IsEnabled="{Binding !IsFullscreen}" ToolTip.Tip="Picture in Picture" AutomationProperties.Name="Picture in Picture">
+                  <PathIcon Data="{StaticResource IconPictureInPicture}" />
+                </Button>
+                <Button Grid.Column="4" x:Name="FullscreenButton" Classes="icon" Command="{Binding ToggleFullscreenCommand}"
+                        ToolTip.Tip="Enter fullscreen (F or F11)" AutomationProperties.Name="Fullscreen">
+                  <Panel>
+                    <PathIcon Data="{StaticResource IconFullscreen}" IsVisible="{Binding !IsFullscreen}" />
+                    <PathIcon Data="{StaticResource IconFullscreenExit}" IsVisible="{Binding IsFullscreen}" />
+                  </Panel>
+                </Button>
+              </Grid>
+            </Border>
+            <views:PlayerPanel x:Name="Panel" Grid.Row="1" HorizontalAlignment="Right" Margin="12" />
+            <Border x:Name="Controls" Grid.Row="2" Background="#E61C1C1C" BorderBrush="#2EFFFFFF" BorderThickness="1" CornerRadius="16" Padding="24" Margin="24,12,24,24" MaxWidth="920">
+              <StackPanel Spacing="12">
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
+                  <TextBlock Text="{Binding TimeText}" MinWidth="60" TextAlignment="Right" Foreground="White" VerticalAlignment="Center" FontFeatures="tnum" />
+                  <TextBlock Grid.Column="2" x:Name="FinishTime" Text="{Binding FinishText}" Opacity="0.75" Foreground="White" VerticalAlignment="Center" FontFeatures="tnum" />
+                  <Button Grid.Column="3" Command="{Binding ToggleRemainingCommand}" Background="Transparent" Padding="4,2"
+                          ToolTip.Tip="Toggle duration / remaining time" AutomationProperties.Name="Toggle duration / remaining time">
+                    <TextBlock Text="{Binding EndText}" MinWidth="60" Foreground="White" FontFeatures="tnum" />
+                  </Button>
+                </Grid>
+                  <views:PlayerSeekBar x:Name="SeekBar" Height="18" Value="{Binding PositionFraction}"
+                                       Duration="{Binding Duration}" IsEnabled="{Binding IsSeekable}" Breaks="{Binding ChapterBreaks}"
+                                       AutomationProperties.Name="Video playback position" />
+
+                <!-- Wide: one row (options left, transport centre, volume right). Narrow: three centred rows. See ArrangeControls. -->
+                <Grid x:Name="ControlRow" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" RowSpacing="16" ColumnSpacing="24">
+                  <WrapPanel x:Name="OptionsGroup" Orientation="Horizontal" ItemSpacing="4" LineSpacing="4" VerticalAlignment="Center">
+                    <Button x:Name="EpisodesButton" Classes="icon" Command="{Binding ShowTabCommand}" CommandParameter="{x:Static vm:PlayerTab.Episodes}" IsVisible="{Binding HasEpisodeQueue}"
+                            ToolTip.Tip="Episodes / Files" AutomationProperties.Name="Episodes / Files">
+                      <PathIcon Data="{StaticResource IconPlaylist}" />
+                    </Button>
+                    <Button x:Name="SubtitleMenuButton" Classes="icon" Command="{Binding ShowTabCommand}" CommandParameter="{x:Static vm:PlayerTab.Subtitles}"
+                            ToolTip.Tip="Subtitles" AutomationProperties.Name="Subtitles">
+                      <PathIcon Data="{StaticResource IconSubtitles}" />
+                    </Button>
+                    <Button x:Name="AudioMenuButton" Classes="icon" Command="{Binding ShowTabCommand}" CommandParameter="{x:Static vm:PlayerTab.Audio}"
+                            ToolTip.Tip="Audio" AutomationProperties.Name="Audio">
+                      <PathIcon Data="{StaticResource IconAudio}" />
+                    </Button>
+                    <Button x:Name="SpeedMenuButton" Classes="icon" Command="{Binding ShowTabCommand}" CommandParameter="{x:Static vm:PlayerTab.Playback}"
+                            ToolTip.Tip="Speed and playback" AutomationProperties.Name="Speed and playback">
+                      <TextBlock Text="{Binding SpeedText}" MinWidth="30" TextAlignment="Center" FontFeatures="tnum" />
+                    </Button>
+                    <Button x:Name="VideoMenuButton" Classes="icon" Command="{Binding ShowTabCommand}" CommandParameter="{x:Static vm:PlayerTab.Picture}"
+                            ToolTip.Tip="Picture" AutomationProperties.Name="Picture">
+                      <PathIcon Data="{StaticResource IconVideo}" />
+                    </Button>
+                    <Button x:Name="ChapterMenuButton" Classes="icon" Command="{Binding ShowTabCommand}" CommandParameter="{x:Static vm:PlayerTab.Chapters}" IsVisible="{Binding HasChapters}"
+                            ToolTip.Tip="Chapters" AutomationProperties.Name="Chapters">
+                      <PathIcon Data="{StaticResource IconList}" />
+                    </Button>
+                    <Button x:Name="MarkersButton" Classes="icon" Command="{Binding ShowTabCommand}" CommandParameter="{x:Static vm:PlayerTab.Markers}" IsEnabled="{Binding IsSeekable}"
+                            ToolTip.Tip="Intro / outro markers" AutomationProperties.Name="Intro / outro markers">
+                      <PathIcon Data="{StaticResource IconScissors}" />
+                    </Button>
+                  </WrapPanel>
+
+                  <StackPanel x:Name="TransportGroup" Grid.Column="1" Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center">
+                    <Button Classes="icon" x:Name="PreviousButton" ToolTip.Tip="{Binding PreviousLabel}" AutomationProperties.Name="{Binding PreviousLabel}" Command="{Binding PreviousCommand}" IsVisible="{Binding ShowNavigation}">
+                      <PathIcon Data="{StaticResource IconPrevious}" />
+                    </Button>
+                    <Button Classes="icon" ToolTip.Tip="Back 10 seconds (Left)" AutomationProperties.Name="Back 10 seconds"
+                            Command="{Binding JumpCommand}" CommandParameter="-10" IsEnabled="{Binding IsSeekable}">
+                      <StackPanel Orientation="Horizontal" Spacing="2">
+                        <PathIcon Data="{StaticResource IconRewind}" />
+                        <TextBlock Text="10" FontSize="10" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+                    <Button Classes="icon accent" ToolTip.Tip="Play / Pause (Space)" AutomationProperties.Name="Play or pause"
+                            Command="{Binding PlayPauseCommand}" MinWidth="48" MinHeight="48">
+                      <Panel>
+                        <PathIcon Data="{StaticResource IconPause}" IsVisible="{Binding IsPlaying}" />
+                        <PathIcon Data="{StaticResource IconPlay}" IsVisible="{Binding !IsPlaying}" />
+                      </Panel>
+                    </Button>
+                    <Button Classes="icon" ToolTip.Tip="Stop" AutomationProperties.Name="Stop" Command="{Binding StopCommand}">
+                      <PathIcon Data="{StaticResource IconStop}" />
+                    </Button>
+                    <Button Classes="icon" ToolTip.Tip="Forward 10 seconds (Right)" AutomationProperties.Name="Forward 10 seconds"
+                            Command="{Binding JumpCommand}" CommandParameter="10" IsEnabled="{Binding IsSeekable}">
+                      <StackPanel Orientation="Horizontal" Spacing="2">
+                        <TextBlock Text="10" FontSize="10" VerticalAlignment="Center" />
+                        <PathIcon Data="{StaticResource IconForward}" />
+                      </StackPanel>
+                    </Button>
+                    <Button Classes="icon" x:Name="NextButton" ToolTip.Tip="{Binding NextLabel}" AutomationProperties.Name="{Binding NextLabel}" Command="{Binding NextCommand}" IsVisible="{Binding ShowNavigation}">
+                      <PathIcon Data="{StaticResource IconNext}" />
+                    </Button>
+                  </StackPanel>
+
+                  <StackPanel x:Name="VolumeGroup" Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button Classes="icon" Command="{Binding ToggleMuteCommand}" ToolTip.Tip="Mute (M)" AutomationProperties.Name="Mute">
+                      <Panel>
+                        <PathIcon Data="{StaticResource IconVolume}" IsVisible="{Binding IsAudible}" />
+                        <PathIcon Data="{StaticResource IconMute}" IsVisible="{Binding IsMuted}" />
+                      </Panel>
+                    </Button>
+                    <Slider Width="100" Minimum="0" Maximum="100" Value="{Binding Volume}" VerticalAlignment="Center"
+                            ToolTip.Tip="Volume (Up / Down)" AutomationProperties.Name="Volume" />
+                    <TextBlock Text="{Binding Volume, StringFormat={}{0}%}" Width="38" FontSize="12" Foreground="White" VerticalAlignment="Center" FontFeatures="tnum" />
+                  </StackPanel>
+                </Grid>
+                <TextBlock Text="This source does not support seeking." FontSize="12" Opacity="0.65" Foreground="White" HorizontalAlignment="Center"
+                           IsVisible="{Binding SeekingUnsupported}" />
+              </StackPanel>
+            </Border>
           </Grid>
 
           <Border Background="#BF000000" CornerRadius="12" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -202,8 +189,8 @@
             </StackPanel>
           </Border>
 
-          <Button Content="{Binding ActiveSkip.Label}" Command="{Binding SkipCommand}" IsVisible="{Binding ShowSkip}"
-                  HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="16,16,16,110" />
+          <Button x:Name="SkipButton" Content="{Binding ActiveSkip.Label}" Command="{Binding SkipCommand}" IsVisible="{Binding ShowSkip}"
+                  HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="16" />
 
           <Border Background="#E6202020" CornerRadius="10" Padding="12" HorizontalAlignment="Center" VerticalAlignment="Top"
                   Margin="16,72,16,16" IsVisible="{Binding ShowResumePrompt}">
@@ -215,8 +202,7 @@
           </Border>
         </Grid>
         </ThemeVariantScope>
-      </vlc:VideoView>
-    </DockPanel>
+    </vlc:VideoView>
   </Grid>
   </ThemeVariantScope>
 </UserControl>

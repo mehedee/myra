@@ -1242,6 +1242,7 @@ public sealed partial class MainViewModel : ObservableObject
             Player = created;
         }
         var player = Player;
+        player.LeavePictureInPicture();
         Queue.IsOpen = false;
         IsPlayerVisible = true;
         ShowPlayer?.Invoke(player);
@@ -1250,6 +1251,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void OnPlayerChanged(object? sender, PropertyChangedEventArgs e)
     {
+        // Picture in Picture leaves the library usable; returning shows the player again.
+        if (e.PropertyName == nameof(PlayerViewModel.IsPictureInPicture) && sender is PlayerViewModel { Current: not null } floating)
+            IsPlayerVisible = !floating.IsPictureInPicture;
         if (e.PropertyName != nameof(PlayerViewModel.IsFullscreen)) return;
         OnPropertyChanged(nameof(IsPlayerFullscreen));
         OnPropertyChanged(nameof(ShowChrome));

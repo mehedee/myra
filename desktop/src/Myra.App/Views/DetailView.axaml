@@ -84,7 +84,7 @@
                 <TextBlock Text="{Binding PlayLabel}" />
               </StackPanel>
             </Button>
-            <Button x:Name="DetailTrailer" Content="Trailer" Command="{Binding PlayTrailerCommand}" IsVisible="{Binding HasTrailer}"
+            <Button x:Name="DetailTrailer" Content="{Binding TrailerLabel}" Command="{Binding PlayTrailerCommand}" IsEnabled="{Binding CanPlayTrailer}"
                     ToolTip.Tip="Open the trailer in your browser" />
             <home:ThumbBar x:Name="DetailThumbs" DataContext="{Binding Thumbs}" />
             <Button Content="{Binding WatchlistLabel}" Command="{Binding ToggleWatchlistCommand}" />
@@ -94,6 +94,10 @@
                     ToolTip.Tip="The release Play starts for this title" />
             <Button Content="Add to / remove from collection" x:Name="CollectionsButton" IsVisible="{Binding HasCollections}" />
           </WrapPanel>
+          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasTrailerMessage}">
+            <TextBlock x:Name="DetailTrailerMessage" Text="{Binding TrailerMessage}" Classes="caption" TextWrapping="Wrap" MaxWidth="420" VerticalAlignment="Center" />
+            <Button x:Name="DetailTrailerSearch" Classes="link" Content="Search YouTube" Command="{Binding SearchTrailerCommand}" IsVisible="{Binding CanSearchTrailer}" />
+          </StackPanel>
           <TextBlock Text="{Binding SourcesText}" Classes="caption" />
         </StackPanel>
       </Grid>
