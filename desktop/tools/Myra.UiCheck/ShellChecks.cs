@@ -175,10 +175,13 @@ internal static class ShellChecks
         // A movie with two releases starts the best one at once; the chooser is for episodes and Details.
         Myra.App.ViewModels.PlayerViewModel? started = null;
         var showPlayer = vm.ShowPlayer;
+        // As in PlaybackChecks, the player runs without the native view: a headless window has no video surface.
+        var playerView = window.FindControl<PlayerView>("Player")!;
         vm.ShowPlayer = player =>
         {
             started = player;
-            showPlayer?.Invoke(player);
+            playerView.DataContext = null;
+            player.VideoSurfaceReady();
         };
         vm.LastPick?.Details?.PlayCommand.Execute(null);
         await pump(() => started is not null, 5000);
@@ -190,6 +193,7 @@ internal static class ShellChecks
         started?.BackToLibraryCommand.Execute(null);
         vm.ShowPlayer = showPlayer;
         await pump(() => !vm.IsPlayerVisible, 3000);
+        playerView.Bind(Avalonia.StyledElement.DataContextProperty, new Avalonia.Data.Binding("Player"));
 
         // Another Pick never repeats while another unwatched title exists; watched titles are excluded.
         vm.Home.Query = "";
