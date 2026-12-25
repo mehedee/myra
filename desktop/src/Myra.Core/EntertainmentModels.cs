@@ -43,6 +43,10 @@ public sealed record EntertainmentMetadata
     public int? RuntimeMinutes { get; init; }
     /// "season|episode" → air date (yyyy-MM-dd), only for episodes present in the index.
     public Dictionary<string, string>? EpisodeReleaseDates { get; init; }
+    /// Series: season number → how many episodes TMDB lists. Null for records cached before this field.
+    public Dictionary<string, int>? SeasonCounts { get; init; }
+    /// Series: "season|episode" → name, length, still and air date, for the seasons in the library.
+    public Dictionary<string, EntertainmentEpisodeInfo>? Episodes { get; init; }
 
     // Discovery v2 fields. All are optional: payloads cached before them decode as absent or empty.
     public string? Tagline { get; init; }
@@ -79,6 +83,20 @@ public sealed record EntertainmentMetadata
             return null;
         }
     }
+}
+
+/// TMDB details of one episode. Key names match the macOS cache payload.
+public sealed record EntertainmentEpisodeInfo
+{
+    public string? Name { get; init; }
+    public int? Minutes { get; init; }
+    /// TMDB still path ("/abc.jpg").
+    public string? Still { get; init; }
+    public string? AirDate { get; init; }
+
+    [JsonIgnore]
+    public Uri? StillUrl => Still is { Length: > 1 } path && path[0] == '/'
+        && Uri.TryCreate("https://image.tmdb.org/t/p/w300" + path, UriKind.Absolute, out var url) ? url : null;
 }
 
 /// One indexed file (one release/encode) of a movie or episode.
