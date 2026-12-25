@@ -22,6 +22,7 @@ public partial class TonightBanner : UserControl
         var narrow = size.Width < 760;
         var width = Math.Round(size.Width * (narrow ? 0.5 : 0.61));
         Backdrop.Width = width;
+        Backdrop.Height = size.Height;
         var cut = new StreamGeometry();
         using (var path = cut.Open())
         {
@@ -32,7 +33,7 @@ public partial class TonightBanner : UserControl
             path.EndFigure(true);
         }
         Backdrop.Clip = cut;
-        PlateText.MaxWidth = Math.Max(240, size.Width - width + Slant - 30);
+        PlateText.MaxWidth = Math.Max(240, size.Width - width + Slant / 2 - 28);
         TitleText.FontSize = narrow ? 26 : 34;
     }
 

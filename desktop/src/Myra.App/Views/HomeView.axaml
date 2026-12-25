@@ -39,10 +39,10 @@
       <StackPanel x:Name="TonightSection" IsVisible="{Binding ShowTonight}">
         <home:TonightBanner x:Name="Banner" DataContext="{Binding Tonight}" Margin="0,22,0,0" />
         <home:TonightLineView x:Name="LineView" DataContext="{Binding Line}" IsVisible="{Binding $parent[views:HomeView].((vm:HomeViewModel)DataContext).ShowsTonightLine}" Margin="0,22,0,0" />
-        <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,18,0,0" x:Name="MoodRow">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Margin="0,18,0,0" x:Name="MoodRow">
           <TextBlock Text="In the mood for" FontSize="13" Foreground="{DynamicResource MyraText2Brush}" VerticalAlignment="Center" />
-          <Border x:Name="MoodHost" />
-        </StackPanel>
+          <Border Grid.Column="1" x:Name="MoodHost" />
+        </Grid>
         <Panel IsVisible="{Binding HasMoodShelf}">
           <views:HomeShelfView x:Name="MoodShelfView" DataContext="{Binding MoodShelf}" />
         </Panel>

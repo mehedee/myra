@@ -21,8 +21,7 @@ public sealed class PickForMeWindow : Window
         MinWidth = 560;
         MinHeight = 400;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        if (Application.Current?.TryGetResource("IconMovie", null, out _) == true)
-            Icon = new WindowIcon(Avalonia.Platform.AssetLoader.Open(new Uri("avares://Myra/Assets/Myra.ico")));
+        using (var icon = Avalonia.Platform.AssetLoader.Open(new Uri("avares://Myra/Assets/Myra.ico"))) Icon = new WindowIcon(icon);
         pick.PlayRequested += title => Close(title);
         pick.CloseRequested += () => Close(null);
         pick.DetailsRequested += title =>

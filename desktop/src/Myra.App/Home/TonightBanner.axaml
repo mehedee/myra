@@ -14,10 +14,12 @@
   <Border x:Name="BannerFrame" MinHeight="380" CornerRadius="18" ClipToBounds="True" Background="#15151B" IsVisible="{Binding HasPick}"
           ContextRequested="OnContextRequested">
     <Panel>
-      <home:ArtworkView Title="{Binding Name}" Candidates="{Binding Backdrop}" DecodeWidth="1100" ShowLabel="False"
-                        HorizontalAlignment="Right" x:Name="Backdrop" />
+      <!-- A Canvas asks for no room, so the picture never decides how tall the plate is. -->
+      <Canvas x:Name="ArtPlane">
+        <home:ArtworkView Title="{Binding Name}" Candidates="{Binding Backdrop}" DecodeWidth="1100" ShowLabel="False" Canvas.Right="0" x:Name="Backdrop" />
+      </Canvas>
       <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="28,22,28,24" Spacing="0" x:Name="PlateText">
-        <TextBlock Text="{Binding Eyebrow}" FontSize="11" FontWeight="SemiBold" LetterSpacing="0.9" Foreground="#D9FFFFFF" x:Name="Eyebrow" />
+        <TextBlock Text="{Binding Eyebrow}" TextWrapping="Wrap" FontSize="11" FontWeight="SemiBold" LetterSpacing="0.9" Foreground="#D9FFFFFF" x:Name="Eyebrow" />
         <TextBlock Text="{Binding Name}" FontSize="32" FontWeight="Bold" Foreground="White" MaxLines="2" TextTrimming="CharacterEllipsis"
                    TextWrapping="Wrap" Margin="0,6,0,4" x:Name="TitleText" />
         <TextBlock Text="{Binding EpisodeText}" FontSize="14" Foreground="#E6FFFFFF" IsVisible="{Binding HasEpisodeText}" x:Name="EpisodeText" Margin="0,0,0,6" />

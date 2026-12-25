@@ -43,7 +43,7 @@ public sealed class TonightLineViewModel(HomeViewModel home)
     public bool OffersMetadata => _finishBy is null && Plan.UnknownRuntime > 0;
 
     /// New data from Home. Keeps the chosen finish time.
-    internal void Update(
+    public void Update(
         IReadOnlyList<EntertainmentTitle> filtered, IReadOnlyList<EntertainmentTitle> library, EntertainmentPersonalData personal,
         EntertainmentTitle? resume)
     {
