@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # Installs the packaged Linux build into a new, empty home and checks that it works on a virtual X11 display:
-# a file:// address (what file managers pass) plays, F toggles fullscreen, SIGTERM ends the app cleanly,
+# a file:// address (what file managers pass) plays, F toggles fullscreen, Picture in Picture keeps the video
+# moving in its own window and gives it back, SIGTERM ends the app cleanly,
 # the profile is written to ~/.config/Myra, and the uninstaller keeps it.
 # Usage: build/smoke-linux.sh [package.tar.gz] [screenshot-folder]
-# Needs Xvfb, openbox, xdotool, ffmpeg, libVLC and aria2. Your own profile and display are not used.
+# Needs Xvfb, openbox, xdotool, xwininfo, ffmpeg, libVLC and aria2. Your own profile and display are not used.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 package="$(realpath "${1:-dist/Myra-linux-x64.tar.gz}")"
 shots="${2:-}"
 [ -z "$shots" ] || { mkdir -p "$shots"; shots="$(realpath "$shots")"; }
 
-for tool in xvfb-run openbox xdotool ffmpeg aria2c; do
+for tool in xvfb-run openbox xdotool xwininfo ffmpeg aria2c; do
   command -v "$tool" >/dev/null || { echo "$tool is needed for this check." >&2; exit 2; }
 done
 if [ -z "${MYRA_SMOKE_INNER:-}" ]; then
@@ -50,8 +51,17 @@ cd "$work/start"
 
 window() { xdotool search --onlyvisible --name "$1" 2>/dev/null | head -1; }
 has_window() { [ -n "$(window "$1")" ]; }
-frame() { ffmpeg -loglevel error -f x11grab -video_size 400x100 -i "$DISPLAY+400,150" -frames:v 1 -f md5 - 2>/dev/null; }
+# Most of the player: the test picture's colour bars stand still, only its counter and gradient move.
+frame() { ffmpeg -loglevel error -f x11grab -video_size 1000x450 -i "$DISPLAY+50,150" -frames:v 1 -f md5 - 2>/dev/null; }
 moving() { local first; first="$(frame)"; sleep 1; [ "$first" != "$(frame)" ]; }
+# xdotool counts the window frame twice under openbox, so positions come from xwininfo.
+geometry() { eval "$(xwininfo -id "$1" | awk '/Absolute upper-left X/ {print "X=" $4} /Absolute upper-left Y/ {print "Y=" $4}
+  /Width:/ {print "WIDTH=" $2} /Height:/ {print "HEIGHT=" $2}')"; }
+player_in_front() { [ "$(xdotool getactivewindow 2>/dev/null)" = "$(window '^Smoke Clip')" ] && has_window '^Smoke Clip'; }
+no_pip() { ! has_window '^Myra: Picture in Picture$'; }
+pip_frame() { ( geometry "$(window '^Myra: Picture in Picture$')"
+  ffmpeg -loglevel error -f x11grab -video_size "480x250" -i "$DISPLAY+$X,$Y" -frames:v 1 -f md5 - 2>/dev/null ); }
+pip_moving() { local first; first="$(pip_frame)"; sleep 1; [ "$first" != "$(pip_frame)" ]; }
 size() { xdotool getwindowgeometry "$(window '^Smoke Clip')" | awk '/Geometry/ {print $2}'; }
 is_fullscreen() { [ "$(size)" = 1280x800 ]; }
 is_windowed() { [ "$(size)" != 1280x800 ]; }
@@ -75,6 +85,38 @@ if has_window '^Smoke Clip'; then
   # The controls move between two windows on each change, so repeat it.
   for _ in 1 2 3 4 5 6; do xdotool key f; sleep 0.7; done
   check "repeated fullscreen changes keep the app running" kill -0 "$app"
+
+  # Picture in Picture moves libVLC's native window, which only a real display can show.
+  # A new profile also shows the welcome window, which can lie over the player.
+  welcome="$(window '^Welcome to Myra$' || true)"
+  if [ -n "$welcome" ]; then
+    # "Skip for now", at the bottom left. Escape would reach the player and close it.
+    xdotool windowactivate --sync "$welcome"
+    geometry "$welcome"
+    xdotool mousemove "$((X + 76))" "$((Y + HEIGHT - 41))" click 1
+    sleep 1
+  fi
+  player="$(window '^Smoke Clip')"
+  xdotool windowactivate --sync "$player"
+  sleep 1
+  geometry "$player"
+  xdotool mousemove "$((X + WIDTH / 2))" "$((Y + HEIGHT / 2))" mousemove "$((X + WIDTH - 71))" "$((Y + 29))"
+  sleep 0.5
+  shot linux-before-pip.png
+  xdotool click 1
+  check "Picture in Picture opens its window" wait_for 5 has_window '^Myra: Picture in Picture$'
+  if has_window '^Myra: Picture in Picture$'; then
+    sleep 1
+    check "the video plays in the small window" wait_for 10 pip_moving
+    shot linux-pip.png
+    geometry "$(window '^Myra: Picture in Picture$')"
+    xdotool mousemove "$((X + WIDTH - 74))" "$((Y + HEIGHT - 23))" click 1
+    check "Return closes the small window" wait_for 5 no_pip
+    check "the player window comes back in front" wait_for 5 player_in_front
+    check "the video plays in the player again" wait_for 10 moving
+    shot linux-pip-returned.png
+    check "Picture in Picture keeps the app running" kill -0 "$app"
+  fi
 fi
 
 code=0; timeout 30 "$HOME/.local/bin/myra" "file://$work/media/Smoke%20Clip.mp4" >"$work/second.log" 2>&1 || code=$?

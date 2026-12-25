@@ -113,6 +113,14 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
         return;
     }
 
+    // MYRA_PLAYER_ONLY=1 runs only the player panel, chapter, Picture in Picture and trailer checks.
+    if (Environment.GetEnvironmentVariable("MYRA_PLAYER_ONLY") == "1")
+    {
+        await PlayerFeatureChecks.RunAsync(window, vm, services, output, Check, Pump);
+        window.Close();
+        return;
+    }
+
     // MYRA_PLAYBACK_ONLY=1 runs only the libVLC playback checks. MYRA_PAGES_ONLY=1 runs everything that has no mode of its own.
     // Together with the other modes they cover the full run, so they can run side by side.
     var hasVlc = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MYRA_LIBVLC_DIR"));
@@ -328,6 +336,7 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
     await SafetyChecks.DataTabAsync(services, output, Check, Pump);
     await ProviderChecks.RunAsync(window, vm, services, output, Check, Pump);
     await HealthChecks.RunAsync(window, vm, services, output, Check, Pump);
+    await PlayerFeatureChecks.RunAsync(window, vm, services, output, Check, Pump);
     window.Close();
 });
 
