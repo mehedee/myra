@@ -6,6 +6,7 @@ public enum HomeCategoryKind
     EnglishMovies,
     HindiMovies,
     Anime,
+    OtherLanguages,
     TvSeries,
     KoreanSeries,
     Documentaries,
@@ -22,6 +23,7 @@ public static class HomeCategoryKinds
         HomeCategoryKind.EnglishMovies => "english-movies",
         HomeCategoryKind.HindiMovies => "hindi-movies",
         HomeCategoryKind.Anime => "anime",
+        HomeCategoryKind.OtherLanguages => "other-languages",
         HomeCategoryKind.TvSeries => "tv-series",
         HomeCategoryKind.KoreanSeries => "korean-series",
         HomeCategoryKind.Documentaries => "documentaries",
@@ -33,6 +35,7 @@ public static class HomeCategoryKinds
         HomeCategoryKind.EnglishMovies => "English Movies",
         HomeCategoryKind.HindiMovies => "Hindi Movies",
         HomeCategoryKind.Anime => "Anime",
+        HomeCategoryKind.OtherLanguages => "Other Languages",
         HomeCategoryKind.TvSeries => "TV Series",
         HomeCategoryKind.KoreanSeries => "Korean Series",
         HomeCategoryKind.Documentaries => "Documentaries",
@@ -48,6 +51,8 @@ public static class HomeCategoryKinds
             "Movies whose TMDB or OMDb language is Hindi, or that sit in a Hindi or Bollywood folder, or carry a Hindi tag in the file name.",
         HomeCategoryKind.Anime =>
             "Japanese animation by TMDB or OMDb, any title inside an Anime folder, or an Anime tag in the file name when nothing else is known.",
+        HomeCategoryKind.OtherLanguages =>
+            "Movies in a known language other than English or Hindi, by TMDB, OMDb or their folder. Movies with no known language are not listed here.",
         HomeCategoryKind.TvSeries => "Series that do not belong to Korean Series or Anime.",
         HomeCategoryKind.KoreanSeries =>
             "Series whose TMDB or OMDb language is Korean, or that sit in a Korean or K-Drama folder, or carry a Korean or K-Drama tag.",
@@ -66,6 +71,8 @@ public static class HomeCategoryRules
 {
     /// A category appears on Home only once it has at least this many titles.
     public const int MinimumTitleCount = 8;
+    /// From its first title a category has a Browse tile and a page.
+    public const int MinimumBrowseCount = 1;
 }
 
 /// An automatic shelf with its titles already ordered for display.

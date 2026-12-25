@@ -77,9 +77,9 @@ public class HomeCategoryTests
     [Fact]
     public void FolderIsNotConsultedWhenMetadataHasLanguage()
     {
-        // A Hindi folder with a Japanese live-action movie: TMDB says it is not Hindi, so no language shelf.
+        // A Hindi folder with a Japanese live-action movie: TMDB says it is not Hindi.
         var title = Make("Film", folder: "Hindi", metadata: Metadata("Film", "ja", ["Drama"]));
-        Assert.Null(HomeCategoryClassifier.Classify(title).Primary);
+        Assert.Equal(HomeCategoryKind.OtherLanguages, HomeCategoryClassifier.Classify(title).Primary);
     }
 
     // ---------- Anime ----------
@@ -134,8 +134,8 @@ public class HomeCategoryTests
             HomeCategoryClassifier.Classify(Make("Drama", EntertainmentKind.Series, metadata: Metadata("Drama", "ko", ["Drama"]))).Primary);
 
     [Fact]
-    public void KoreanFilmHasNoLanguageShelf() =>
-        Assert.Null(HomeCategoryClassifier.Classify(Make("Film", metadata: Metadata("Film", "ko", ["Drama"]))).Primary);
+    public void KoreanFilmIsListedUnderOtherLanguages() =>
+        Assert.Equal(HomeCategoryKind.OtherLanguages, HomeCategoryClassifier.Classify(Make("Film", metadata: Metadata("Film", "ko", ["Drama"]))).Primary);
 
     [Fact]
     public void KDramaFolderMakesKoreanSeries() =>
@@ -225,13 +225,13 @@ public class HomeCategoryTests
     public void CategoryIdsAreStableAndDocumented()
     {
         Assert.Equal(
-            ["english-movies", "hindi-movies", "anime", "tv-series", "korean-series", "documentaries", "kids-and-family"],
+            ["english-movies", "hindi-movies", "anime", "other-languages", "tv-series", "korean-series", "documentaries", "kids-and-family"],
             HomeCategoryKinds.All.Select(k => k.Id()));
-        Assert.Equal(7, HomeCategoryKinds.All.Select(k => k.DisplayName()).Count());
+        Assert.Equal(8, HomeCategoryKinds.All.Select(k => k.DisplayName()).Count());
         Assert.All(HomeCategoryKinds.All, k => Assert.NotEmpty(k.Rule()));
-        Assert.Equal(["English Movies", "Hindi Movies", "Anime", "TV Series", "Korean Series", "Documentaries", "Kids and Family"],
+        Assert.Equal(["English Movies", "Hindi Movies", "Anime", "Other Languages", "TV Series", "Korean Series", "Documentaries", "Kids and Family"],
             HomeCategoryKinds.All.Select(k => k.DisplayName()));
-        Assert.Equal(5, HomeCategoryKinds.All.Count(k => k.IsPrimaryShelf()));
+        Assert.Equal(6, HomeCategoryKinds.All.Count(k => k.IsPrimaryShelf()));
     }
 
     [Fact]

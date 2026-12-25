@@ -309,6 +309,8 @@ public sealed record HomeCatalogueProjection
     /// Automatic category shelves built from Filtered (so they respect Home filters), with the user's pins,
     /// order and hidden choices applied. Hidden shelves are dropped.
     public IReadOnlyList<HomeAutomaticShelf> AutomaticShelves { get; init; } = [];
+    /// Every category behind a Browse tile, including those too small for a shelf of their own.
+    public IReadOnlyList<HomeAutomaticShelf> Categories { get; init; } = [];
 }
 
 public enum HomeShelfKind
@@ -374,6 +376,7 @@ public static class HomeProjection
             if (title.LatestReleaseDate is not null) latest.Add(title);
             if (personal.Watchlist.Contains(title.Id)) watchlist.Add(title);
         }
+        var categories = HomeShelfBuilder.Browse(filtered, personal.HomeCategories ?? new HomeCategoryPreferences());
         return new HomeCatalogueProjection
         {
             Filtered = filtered,
@@ -386,7 +389,8 @@ public static class HomeProjection
             Languages = languages.Order(StringComparer.Ordinal).ToList(),
             Years = years.OrderDescending(StringComparer.Ordinal).ToList(),
             Sources = sources.Order(StringComparer.Ordinal).ToList(),
-            AutomaticShelves = HomeShelfBuilder.Shelves(filtered, personal.HomeCategories ?? new HomeCategoryPreferences()),
+            AutomaticShelves = categories.Where(HomeShelfBuilder.HasShelf).ToList(),
+            Categories = categories,
         };
     }
 

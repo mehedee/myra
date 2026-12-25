@@ -200,7 +200,7 @@ public sealed partial class EntertainmentStore
                 }
                 if (!again)
                 {
-                    var shelves = HomeCategoryBuilder.Categories(prepared.Titles);
+                    var shelves = HomeCategoryBuilder.Categories(prepared.Titles, minimum: HomeCategoryRules.MinimumBrowseCount);
                     lock (_lock) _homeShelves = shelves;
                     RaiseChanged();
                     SaveSearchAliases(prepared.Titles);
@@ -556,6 +556,10 @@ public sealed partial class EntertainmentStore
 
     /// Restores the default order, pins and visibility for every automatic shelf.
     public bool ResetHomeCategories() => Mutate(data => data.HomeCategories = new HomeCategoryPreferences());
+
+    public bool SetHomeSectionHidden(string id, bool isHidden) => MutateHomeCategories(p => p.SetSectionHidden(id, isHidden));
+
+    public bool MoveHomeSection(string id, int offset) => MutateHomeCategories(p => p.MoveSection(id, offset));
 
     private bool MutateHomeCategories(Action<HomeCategoryPreferences> change) => Mutate(data =>
     {

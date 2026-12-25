@@ -69,6 +69,7 @@ public static class HomeCategoryClassifier
         (_, EntertainmentKind.Series) => HomeCategoryKind.TvSeries,
         (Language.Hindi, EntertainmentKind.Movie) => HomeCategoryKind.HindiMovies,
         (Language.English, EntertainmentKind.Movie) => HomeCategoryKind.EnglishMovies,
+        (_, EntertainmentKind.Movie) => HomeCategoryKind.OtherLanguages,
         _ => null,
     };
 
