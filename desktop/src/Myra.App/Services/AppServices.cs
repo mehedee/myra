@@ -20,6 +20,7 @@ public sealed class AppServices
 
     public AppServices()
     {
+        IsNewProfile = SetupCheck.IsNewProfile(AppPaths.DataDirectory);
         Store = Create("Settings and sources", () => AppStore.Load(),
             () => AppStore.Load(Path.Combine(Path.GetTempPath(), "Myra-fallback-" + Environment.ProcessId, "Myra.json")));
         if (Store.LoadError is { } storeError) _startupErrors.Add(storeError);
@@ -67,6 +68,12 @@ public sealed class AppServices
     }
 
     public AppStore Store { get; }
+
+    /// True when the data folder held no profile at start, which allows the first-run setup.
+    public bool IsNewProfile { get; }
+    private LibraryBackupService? _backups;
+    /// Backups, restore and cleanup for this profile.
+    public LibraryBackupService Backups => _backups ??= new LibraryBackupService(Entertainment, () => Index.Path, AppPaths.DataDirectory, Views.AboutAttribution.Version);
     public DirectoryService Directory { get; }
     public Aria2Controller Aria2 { get; }
     public DownloadManager Downloads { get; }

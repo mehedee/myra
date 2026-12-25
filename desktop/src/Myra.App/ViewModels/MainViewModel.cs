@@ -248,6 +248,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         // Home first from the saved snapshot, then only due folders.
         RefreshIndex(manual: false, prepare: () => Entertainment.ReloadAsync());
+        SafetyTask = StartSafetyAsync();
     }
 
     // ---------- Navigation ----------
