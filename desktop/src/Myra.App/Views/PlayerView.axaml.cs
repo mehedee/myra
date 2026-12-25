@@ -26,7 +26,8 @@ public partial class PlayerView : UserControl
     private IDisposable? _windowStateSubscription;
     private WindowState _stateBeforeFullscreen = WindowState.Normal;
     private bool _windowIsFullscreen;
-    private ContextMenu? _activeMenu;
+    private PictureInPictureWindow? _pictureInPicture;
+    private bool _pickingFile;
     private bool? _wideControls;
     private bool _attachScheduled;
     private bool _attached;
@@ -37,11 +38,9 @@ public partial class PlayerView : UserControl
     public PlayerView()
     {
         InitializeComponent();
-        AudioMenuButton.Click += (_, _) => OpenMenu(AudioMenuButton, PlayerMenuKind.Audio);
-        SubtitleMenuButton.Click += (_, _) => OpenMenu(SubtitleMenuButton, PlayerMenuKind.Subtitles);
-        SpeedMenuButton.Click += (_, _) => OpenMenu(SpeedMenuButton, PlayerMenuKind.Speed);
-        VideoMenuButton.Click += (_, _) => OpenMenu(VideoMenuButton, PlayerMenuKind.Video);
-        ChapterMenuButton.Click += (_, _) => OpenMenu(ChapterMenuButton, PlayerMenuKind.Chapters);
+        Panel.LoadSubtitleFile = () => _ = LoadSubtitleFileAsync();
+        Controls.GetObservable(BoundsProperty).Subscribe(new AnonymousObserver<Rect>(_ => PlaceSkipButton()));
+        OverlayRoot.GetObservable(BoundsProperty).Subscribe(new AnonymousObserver<Rect>(bounds => PlacePanel(bounds.Height)));
 
         SeekBar.ScrubStarted += () =>
         {
@@ -67,23 +66,28 @@ public partial class PlayerView : UserControl
             surface.AddHandler(PointerPressedEvent, (_, _) => _vm?.NoteInteraction(), RoutingStrategies.Tunnel);
             surface.AddHandler(PointerWheelChangedEvent, (_, _) => _vm?.NoteInteraction(), RoutingStrategies.Tunnel);
         }
-        foreach (var chrome in new Control[] { Header, Controls })
+        foreach (var chrome in new Control[] { Header, Controls, Panel })
         {
             chrome.PointerEntered += (_, _) => _vm?.HoverControls(true);
             chrome.PointerExited += (_, _) => _vm?.HoverControls(false);
         }
-        // Double-clicking the video toggles fullscreen.
+        // A click on the video closes the panel; double-clicking it toggles fullscreen.
+        OverlayRoot.PointerPressed += (_, e) =>
+        {
+            if (e.Source == OverlayRoot && _vm is { OpenTab: not null } vm) vm.OpenTab = null;
+        };
         OverlayRoot.DoubleTapped += (_, e) =>
         {
             if (e.Source == OverlayRoot) _vm?.ToggleFullscreenCommand.Execute(null);
         };
         Video.DoubleTapped += (_, _) => _vm?.ToggleFullscreenCommand.Execute(null);
 
-        // The native video surface swallows pointer-move events, so in fullscreen watch the cursor directly.
+        // The native video surface swallows pointer-move events, so watch the cursor directly. In a window only
+        // movement over the player counts.
         _cursorWatch = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (_, _) =>
         {
-            if (_vm is not { IsFullscreen: true } vm || !TryGetCursor(out var cursor)) return;
-            if (cursor != _lastCursor && _lastCursor != default) vm.NoteInteraction();
+            if (_vm is not { Current: not null } vm || !IsEffectivelyVisible || !TryGetCursor(out var cursor)) return;
+            if (cursor != _lastCursor && _lastCursor != default && (vm.IsFullscreen || IsOverPlayer(cursor))) vm.NoteInteraction();
             _lastCursor = cursor;
         });
         ControlRow.GetObservable(BoundsProperty).Subscribe(new AnonymousObserver<Rect>(bounds => ArrangeControls(bounds.Width)));
@@ -105,7 +109,9 @@ public partial class PlayerView : UserControl
         {
             old.PropertyChanged -= OnViewModelChanged;
             old.FullscreenChangeRequested -= OnFullscreenRequested;
+            old.PictureInPictureRequested -= OnPictureInPictureRequested;
             old.CancelMenu = null;
+            LeavePictureInPicture(old);
         }
         _vm = DataContext as PlayerViewModel;
         // The overlay is a window of its own, so it does not inherit this control's DataContext.
@@ -113,12 +119,14 @@ public partial class PlayerView : UserControl
         // a local DataContext set here, while Avalonia is still passing the new value down the tree,
         // leaves their compiled bindings with a null source, so every control shows its default.
         OverlayRoot.DataContext = _vm;
+        Panel.Bind(_vm);
         if (_vm is not { } vm) return;
         vm.PropertyChanged += OnViewModelChanged;
         vm.FullscreenChangeRequested += OnFullscreenRequested;
-        vm.CancelMenu = () => _activeMenu?.Close();
+        vm.PictureInPictureRequested += OnPictureInPictureRequested;
         vm.WaitForVideoSurface();
-        ApplyFullscreenLayout(vm.IsFullscreen);
+        ApplyFullscreen(vm.IsFullscreen);
+        ApplyVisibility(vm.ControlsVisible);
         SyncVideoSurface();
     }
 
@@ -128,10 +136,14 @@ public partial class PlayerView : UserControl
         switch (e.PropertyName)
         {
             case nameof(PlayerViewModel.IsFullscreen):
-                ApplyFullscreenLayout(vm.IsFullscreen);
+                ApplyFullscreen(vm.IsFullscreen);
                 break;
             case nameof(PlayerViewModel.ControlsVisible):
-                FullscreenChrome.IsVisible = vm.IsFullscreen && vm.ControlsVisible;
+                ApplyVisibility(vm.ControlsVisible);
+                break;
+            case nameof(PlayerViewModel.OpenTab):
+                PlacePanel(OverlayRoot.Bounds.Height);
+                if (vm.OpenTab is null) Focus();
                 break;
         }
     }
@@ -143,6 +155,8 @@ public partial class PlayerView : UserControl
         _topLevel = TopLevel.GetTopLevel(this);
         _topLevel?.AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
         _window = _topLevel as Window;
+        if (!_docked && _topLevel?.TryGetPlatformHandle()?.HandleDescriptor == "XID" && NativeVideoSurface.LacksCompositor())
+            DockControls();
         if (_window is not null)
         {
             _windowIsFullscreen = _window.WindowState == WindowState.FullScreen;
@@ -221,6 +235,7 @@ public partial class PlayerView : UserControl
     /// the player is disposed: detaching makes a native call, which must not reach a disposed player.
     public void ReleaseVideo()
     {
+        if (_vm is { } playing) LeavePictureInPicture(playing);
         if (_vm is { IsClosed: false } vm) vm.WaitForVideoSurface();
         Video.MediaPlayer = null;
         _attachScheduled = false;
@@ -254,32 +269,135 @@ public partial class PlayerView : UserControl
         _vm?.NotifyFullscreenChanged(fullscreen);
     }
 
-    /// Fullscreen moves the header and controls over the video and hides them after two seconds of inactivity.
-    private void ApplyFullscreenLayout(bool fullscreen)
+    private void ApplyFullscreen(bool fullscreen) => SetTooltipsEnabled(!fullscreen);
+
+    /// Header, controls, panel and pointer hide together after a moment, in a window and in fullscreen.
+    private void ApplyVisibility(bool visible)
     {
-        SetTooltipsEnabled(!fullscreen);
-        if (fullscreen)
-        {
-            Move(TopSlot, OverlayTop);
-            Move(BottomSlot, OverlayBottom);
-        }
-        else
-        {
-            Move(OverlayTop, TopSlot);
-            Move(OverlayBottom, BottomSlot);
-        }
-        FullscreenChrome.IsVisible = fullscreen && (_vm?.ControlsVisible ?? true);
+        Chrome.IsVisible = visible;
+        OverlayRoot.Cursor = visible ? Cursor.Default : new Cursor(StandardCursorType.None);
+        PlaceSkipButton();
+        FitDockedVideo();
+        if (visible && !_docked && _window is { IsActive: true } && TopLevel.GetTopLevel(OverlayRoot) is Window overlay && overlay != _window)
+            NativeVideoSurface.Raise(overlay.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero);
     }
 
-    private static void Move(ContentControl from, ContentControl to)
+    // ---------- X11 without a compositor ----------
+
+    private bool _docked;
+
+    /// Moves header, controls and panel into the player's own window and gives the video the space between them.
+    /// Decided once, before the overlay window exists.
+    private void DockControls()
     {
-        if (from.Content is not Control content) return;
-        from.Content = null;
-        // The slots are in different windows: the overlay over the video has its own layout manager. Finish the old
-        // window's queued layout while the content is in neither, or that queue meets a control of the other window
-        // and Avalonia throws "wrong LayoutManager", which ends the app.
-        from.UpdateLayout();
-        to.Content = content;
+        _docked = true;
+        OverlayRoot.Children.Remove(Chrome);
+        ((Grid)Video.Parent!).Children.Add(Chrome);
+        // The overlay window no longer passes these on.
+        Chrome.AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
+        foreach (var control in new Control[] { Header, Controls, Panel })
+            control.GetObservable(BoundsProperty).Subscribe(new AnonymousObserver<Rect>(_ => FitDockedVideo()));
+        Panel.GetObservable(IsVisibleProperty).Subscribe(new AnonymousObserver<bool>(_ => FitDockedVideo()));
+    }
+
+    private void FitDockedVideo()
+    {
+        if (!_docked) return;
+        Video.Margin = !Chrome.IsVisible ? default : new Thickness(0, Header.Bounds.Height,
+            Panel.IsVisible ? Panel.Width + Panel.Margin.Left + Panel.Margin.Right : 0,
+            Controls.Bounds.Height + Controls.Margin.Top + Controls.Margin.Bottom);
+    }
+
+    private void PlaceSkipButton() =>
+        SkipButton.Margin = new Thickness(16, 16, 24, Chrome.IsVisible ? Controls.Bounds.Height + Controls.Margin.Bottom + 8 : 24);
+
+    /// The panel stays between the bars; in a low window it covers them so its list stays usable.
+    private void PlacePanel(double height)
+    {
+        var low = height < 640;
+        Grid.SetRow(Panel, low ? 0 : 1);
+        Grid.SetRowSpan(Panel, low ? 3 : 1);
+        Panel.ZIndex = 1;
+        // Skip Intro is drawn after the chrome, so it would lie on top of a panel that covers the bars.
+        SkipButton.ZIndex = low && _vm?.OpenTab is not null ? -1 : 0;
+    }
+
+    private bool IsOverPlayer(PixelPoint cursor)
+    {
+        if (_window is null || !_window.IsActive && !OverlayIsActive) return false;
+        var start = this.PointToScreen(default);
+        var end = this.PointToScreen(new Point(Bounds.Width, Bounds.Height));
+        return cursor.X >= start.X && cursor.X < end.X && cursor.Y >= start.Y && cursor.Y < end.Y;
+    }
+
+    private bool OverlayIsActive => TopLevel.GetTopLevel(OverlayRoot) is Window { IsActive: true };
+
+    // ---------- Picture in Picture ----------
+
+    private Window? _hiddenOverlay;
+
+    /// The floating window while Picture in Picture is on.
+    public PictureInPictureWindow? PictureInPicture => _pictureInPicture;
+
+    private void OnPictureInPictureRequested(bool enter)
+    {
+        if (_vm is not { } vm) return;
+        if (!enter)
+        {
+            LeavePictureInPicture(vm);
+            return;
+        }
+        if (_pictureInPicture is not null) return;
+        if (!NativeVideoSurface.Supported)
+        {
+            vm.RaiseNotice("Picture in Picture is not available on this system.");
+            return;
+        }
+        var surface = OperatingSystem.IsWindows() ? vm.MediaPlayer.Hwnd : (IntPtr)vm.MediaPlayer.XWindow;
+        var window = new PictureInPictureWindow(vm);
+        _pictureInPicture = window;
+        // Closing the floating window ends playback, the same as closing the player.
+        window.ClosedByUser += () =>
+        {
+            if (_pictureInPicture != window) return;
+            LeavePictureInPicture(vm);
+            vm.BackToLibraryCommand.Execute(null);
+        };
+        window.Show();
+        window.TakeSurface(surface, () =>
+        {
+            vm.RaiseNotice("Myra could not move the video into Picture in Picture.");
+            LeavePictureInPicture(vm);
+        });
+        // A separate player window would show an empty player behind the floating video. Its overlay window is
+        // hidden first and shown again by hand: hiding the owner alone loses it for good.
+        if (_window is PlayerWindow host)
+        {
+            _hiddenOverlay = TopLevel.GetTopLevel(OverlayRoot) is Window overlay && overlay != host ? overlay : null;
+            _hiddenOverlay?.Hide();
+            host.Hide();
+        }
+        vm.IsPictureInPicture = true;
+    }
+
+    private void LeavePictureInPicture(PlayerViewModel vm)
+    {
+        if (_pictureInPicture is not { } window) return;
+        _pictureInPicture = null;
+        window.ReturnSurface();
+        window.Close();
+        if (_window is PlayerWindow host)
+        {
+            host.Show();
+            _hiddenOverlay?.Show(host);
+            _hiddenOverlay = null;
+        }
+        vm.IsPictureInPicture = false;
+        if (!vm.IsClosed && vm.Current is not null)
+        {
+            _window?.Activate();
+            Focus();
+        }
     }
 
     /// Hover tooltips are off only in fullscreen; accessibility names stay (AutomationProperties.Name).
@@ -351,33 +469,18 @@ public partial class PlayerView : UserControl
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
-        // Text fields, open menus and dialogs keep their own keys.
-        if (e.Handled || _vm is not { } vm || !IsEffectivelyVisible || e.Source is TextBox || e.Source is MenuItem || _activeMenu is { IsOpen: true }) return;
+        if (e.Handled || _vm is not { } vm || !IsEffectivelyVisible || _pickingFile) return;
+        // Text fields, lists and menus keep their own keys; Escape still steps back.
+        if (e.Source is MenuItem or ComboBoxItem || e.Source is ComboBox { IsDropDownOpen: true }) return;
+        if (e.Key != Key.Escape && e.Source is TextBox or ComboBox) return;
         if (vm.HandleShortcut(e.Key, e.KeyModifiers)) e.Handled = true;
-    }
-
-    // ---------- Menus ----------
-
-    private void OpenMenu(Button button, PlayerMenuKind kind)
-    {
-        if (_vm is not { Current: not null } vm || _activeMenu is { IsOpen: true }) return;
-        var menu = PlayerMenus.Build(vm, kind, () => _ = LoadSubtitleFileAsync());
-        _activeMenu = menu;
-        vm.SetMenuTracking(true);
-        menu.Closed += (_, _) =>
-        {
-            if (_activeMenu == menu) _activeMenu = null;
-            vm.SetMenuTracking(false);
-            // Return focus to the player so shortcuts keep working after the menu closes.
-            Focus();
-        };
-        menu.Open(button);
     }
 
     private async Task LoadSubtitleFileAsync()
     {
         if (TopLevel.GetTopLevel(this) is not { } top || _vm is not { } vm) return;
         vm.SetMenuTracking(true);
+        _pickingFile = true;
         try
         {
             var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
@@ -389,6 +492,7 @@ public partial class PlayerView : UserControl
         }
         finally
         {
+            _pickingFile = false;
             vm.SetMenuTracking(false);
             Focus();
         }

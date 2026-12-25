@@ -35,20 +35,41 @@ The package includes `REVISION.txt`; verify the archive with its accompanying `.
 It also includes `migrate-profile.py` for an explicit upgrade from a differently named profile;
 follow [Upgrade an existing desktop profile](#upgrade-an-existing-desktop-profile) before first launch.
 
+## One running app and links
+
+Myra runs once per user and data folder. A second launch hands its argument to the running app, which comes to
+the front, and then exits. If the running app does not answer for 10 seconds, the second launch exits with code 1.
+The guard is a lock file next to the data folder (`Myra.lock`) and a local channel that only your user can open.
+
+Myra accepts a video file, a `file://` or `http(s)` address, a magnet link, a `.torrent` file and
+`myra://play?id=…`. A link can only open or play something. Torrents keep their confirmation step.
+The Linux menu entry registers `magnet:`, `myra:` and `.torrent` files. On Windows, `myra:` is registered
+only if you turn it on in Settings → General → Links.
+
 ## Features
 
 | Area | Status |
 |---|---|
+| Add a Provider (Settings → Library): portal discovery, folder selection, exclusions skipped by indexing (macOS 5.2) | Ported |
+| Source health on each Sources card: last check, latency, error, automatic retry with backoff (macOS 4.1) | Ported |
 | Sources (h5ai, Apache, nginx listings), boundary checks, breadcrumbs, sort by name/date | Ported |
 | Current-folder filter and Global search over a persistent SQLite index (24 h auto refresh) | Ported |
 | Folder downloads through aria2: hierarchy kept, pause/resume/cancel/retry, resume after restart | Ported |
 | Embedded player (libVLC): resume, English audio/subtitle defaults, natural-order auto-next, repeat, speed, subtitle files, fullscreen, keyboard | Ported |
 | Show hidden fullscreen controls when the pointer moves over native video | Windows and Linux X11/XWayland |
+| Player panel (episodes, subtitles, audio, picture, chapters, markers, playback), chapters and Skip Intro, finish time | Ported. On X11 without a compositor the controls and panel sit beside the video instead of floating over it |
+| Picture in Picture (keeps playback), trailers in the default browser | Ported. Wayland may not keep the small window on top; Myra says so |
 | Open in external VLC, copy link, reveal in Explorer, light/dark theme | Ported |
 | `Myra.exe <url-or-file>` plays a video directly | New |
-| Home (shelves, filters, Pick Something), Details, Watchlist/Collections, followed shows | Ported |
+| Home (Now plate, Tonight time line, movable sections, Browse tiles, filters), Pick for Me with Suggest Another (Ctrl+D) | Ported from macOS 5.0–5.3. The desktop keeps its Tonight mood row and recommendation rows |
+| Movies and TV Series pages with one filter row, title and series pages inside the window (season menu, missing episodes), Back and Forward (Alt+Left, Alt+Right), Open Quickly (Ctrl+K) | Ported from macOS 5.0–5.3 |
+| Automatic downloads of new episodes of followed series in off-peak hours (Downloads → Scheduled; off by default) | Ported from macOS 5.x. Myra must be open |
+| Tray icon: now playing, indexing, downloads, pause indexing, quit (Settings → General; off by default) | Ported. Some Linux desktops have no tray |
+| Details, Watchlist/Collections, followed shows | Ported |
 | Clear Continue Watching with confirmation; hide empty Home shelves during search and show no-results guidance | Ported from macOS 3.0.2 |
 | OMDb/TMDB metadata, Correct Match, OpenSubtitles search, release versions and chooser | Ported |
+| Insights, Needs Attention and Collections (smart and personal) pages; one best-version rule with "Always use" per title (macOS 4.1–5.2) | Ported |
+| Torrent search (Transfers → Search): Torznab indexers with Jackett and Prowlarr presets, Internet Archive, Blender films (macOS 5.x) | Ported |
 | Index Management (daily/weekly/manual schedules, staged refresh, full rescan), schema 4 index | Ported |
 | Fuzzy Global search (typos and reordered words, exact mode, provider-title aliases) | Ported |
 | Myra AI: the 16 on-demand experiences, reviewed actions with undo, daily limit, separate cloud/history/subtitle permissions | Ported with OpenAI and Claude (your own API key); Disabled by default |
@@ -56,10 +77,12 @@ follow [Upgrade an existing desktop profile](#upgrade-an-existing-desktop-profil
 | Shell and Settings from macOS 4.0.0: unified toolbar, grouped sidebar, Light/Dark tokens, six Settings tabs | Ported; see [Shell and Settings](docs/shell-and-settings-4.0.md) |
 | Myra icon families and variants (Settings → General) | Ported for window, taskbar and sidebar icons; the executable icon stays the same |
 | Free-first subtitles: files next to local media, remembered cache per title, manual file, OpenSubtitles.org web search | Ported |
+| Daily and manual backups, restore with Undo, storage totals and cleanup (Settings → Data), first-run setup | Ported from macOS 4.1 |
 | Offline Library, Personal Library export/import (macOS-compatible JSON), playback preferences, intro/outro markers | Ported |
 | API keys (TMDB, OMDb, OpenSubtitles, OpenAI, Claude) | Stored with DPAPI on Windows (Keychain on macOS), 0600 file on Linux |
 | Followed-show notifications | In-app toast on Windows, `notify-send` on Linux |
 | "Play on Sam Online" (Apple Shortcuts) | Dropped (macOS only) |
+| Widget, Siri and Shortcuts, Spotlight, Dock badge | Dropped (macOS only) |
 
 ## Layout
 
@@ -145,8 +168,8 @@ MYRA_LINUX_NATIVE_ONLY=1 MYRA_VLC_ARGS='--aout=dummy' dotnet run --project tools
   downloads (pause, resume across an aria2 restart, content match), and real libVLC playback
   (auto-next, repeat, English tracks over French defaults, resume, command-line play).
 - `build/smoke-linux.sh [package] [screenshot-folder]`: installs the Linux package into a new, empty home on a
-  virtual X11 display. It checks file-manager addresses, playback, repeated fullscreen changes, a clean exit, the
-  profile location and the uninstaller. It needs `xvfb`, `openbox`, `xdotool`, `ffmpeg`, libVLC and aria2.
+  virtual X11 display. It checks file-manager addresses, playback, repeated fullscreen changes, Picture in Picture and back, a second launch, a
+  clean exit, the profile location and the uninstaller. It needs `xvfb`, `openbox`, `xdotool`, `xwininfo`, `ffmpeg`, libVLC and aria2.
 - `build/smoke-windows.ps1`: on a Windows machine, launches the packaged `Myra.exe` with a video URL,
   checks that the main and player windows open and that the app exits cleanly, and saves a screenshot.
 
@@ -158,7 +181,9 @@ MYRA_LINUX_NATIVE_ONLY=1 MYRA_VLC_ARGS='--aout=dummy' dotnet run --project tools
 | Search index, resume points | `%APPDATA%\Myra\LibraryIndex.sqlite` | `~/.config/Myra/LibraryIndex.sqlite` |
 | Player preferences | `%APPDATA%\Myra\PlayerPreferences.json` | `~/.config/Myra/PlayerPreferences.json` |
 | Personal library, folder schedules | `%APPDATA%\Myra\EntertainmentPersonal.json`, `IndexPolicies.json` | `~/.config/Myra/` |
+| Automatic download list | `%APPDATA%\Myra\AutomaticDownloads.json` | `~/.config/Myra/AutomaticDownloads.json` |
 | Thumbs, ratings and notes (the one-time `EntertainmentPersonal.json.pre-discovery-v2.bak` sits beside them) | `%APPDATA%\Myra\DiscoveryPersonal.json` | `~/.config/Myra/DiscoveryPersonal.json` |
+| Backups (index copy and personal files; never API keys) and their settings | `%APPDATA%\Myra\Backups\`, `BackupSettings.json` | `~/.config/Myra/` |
 | API keys | `%APPDATA%\Myra\Secrets\` | `~/.config/Myra/Secrets/` |
 | AI settings (provider, model, permissions, limits; never API keys) | `%APPDATA%\Myra\MyraAI.json` | `~/.config/Myra/MyraAI.json` |
 | AI requests counted today | `%APPDATA%\Myra\MyraAIUsage.json` | `~/.config/Myra/MyraAIUsage.json` |

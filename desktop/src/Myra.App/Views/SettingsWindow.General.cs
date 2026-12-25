@@ -79,6 +79,14 @@ public partial class SettingsWindow
         notify.IsEnabled = _services is not null;
         notifications.Add(notify);
         page.Children.Add(notifications);
+        page.Children.Add(new SettingsGroup("Tray",
+            OperatingSystem.IsWindows() ? null : "Some Linux desktops have no tray. Myra may not appear there.",
+            new SettingsToggleRow("Tray icon", _settings.TrayIcon, on =>
+            {
+                _settings.TrayIcon = on;
+                SaveQuietly();
+            }, "Now playing, indexing and downloads")));
+        if (OperatingSystem.IsWindows()) page.Children.Add(BuildLinks());
 
         // About
         var about = new SettingsGroup("About Myra " + AboutAttribution.Version);
@@ -87,6 +95,29 @@ public partial class SettingsWindow
         foreach (var notice in AboutAttribution.Notices()) notices.Children.Add(notice);
         about.Add(notices);
         page.Children.Add(about);
+    }
+
+    /// Off until the user turns it on: the portable app writes nothing to the registry by itself.
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static SettingsGroup BuildLinks()
+    {
+        var group = new SettingsGroup("Links");
+        var failure = SettingsInlineMessage.Create("Windows did not allow this change.", warning: true);
+        failure.IsVisible = false;
+        group.Add(new SettingsToggleRow("Open myra: links with this copy of Myra", ProtocolRegistration.IsEnabled, on =>
+        {
+            try
+            {
+                ProtocolRegistration.SetEnabled(on);
+                failure.IsVisible = false;
+            }
+            catch (Exception error) when (error is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+            {
+                failure.IsVisible = true;
+            }
+        }, "Adds the link type for your Windows account. Turn it off to remove it."));
+        group.Add(failure);
+        return group;
     }
 
     private void SaveQuietly()

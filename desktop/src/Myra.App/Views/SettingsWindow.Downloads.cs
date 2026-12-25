@@ -89,5 +89,45 @@ public partial class SettingsWindow
         performance.Add(new SettingsRow("Speed limit", "Per file", SettingsSelect.Create("Speed limit",
             SpeedLimits.Select(s => new SettingsOption<string>(s.Value, s.Label)).ToList(), settings.SpeedLimit, value => settings.SpeedLimit = value)));
         page.Children.Add(performance);
+        page.Children.Add(BuildNewEpisodes());
+    }
+
+    private SettingsGroup BuildNewEpisodes()
+    {
+        var settings = _settings;
+        var group = new SettingsGroup("New episodes", "Myra must be open for these downloads to start.");
+        var hours = Enumerable.Range(0, 24).Select(h => new SettingsOption<int>(h * 60, OffPeakWindow.ClockText(h * 60))).ToList();
+        var problem = SettingsInlineMessage.Create("Choose two different times.");
+        ComboBox? start = null, end = null;
+        void Refresh()
+        {
+            start!.IsEnabled = end!.IsEnabled = settings.AutomaticDownloads;
+            problem.IsVisible = settings.OffPeakStartMinute == settings.OffPeakEndMinute;
+            SaveQuietly();
+        }
+        start = SettingsSelect.Create("Start of the download hours", hours, settings.OffPeakStartMinute, value =>
+        {
+            settings.OffPeakStartMinute = value;
+            Refresh();
+        });
+        end = SettingsSelect.Create("End of the download hours", hours, settings.OffPeakEndMinute, value =>
+        {
+            settings.OffPeakEndMinute = value;
+            Refresh();
+        });
+        group.Add(new SettingsToggleRow("Download new episodes of series you follow", settings.AutomaticDownloads, on =>
+        {
+            settings.AutomaticDownloads = on;
+            Refresh();
+        }, "Found during indexing, then started between the hours below"));
+        var times = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8 };
+        times.Children.Add(start);
+        times.Children.Add(new TextBlock { Text = "and", VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+        times.Children.Add(end);
+        group.Add(new SettingsRow("Only between", null, times));
+        group.Children.Add(problem);
+        start.IsEnabled = end.IsEnabled = settings.AutomaticDownloads;
+        problem.IsVisible = settings.OffPeakStartMinute == settings.OffPeakEndMinute;
+        return group;
     }
 }

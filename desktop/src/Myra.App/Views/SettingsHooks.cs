@@ -16,8 +16,8 @@ public static class SettingsHooks
     /// control is one row. When null, the group shows the version and a "not available yet" note.
     public static Func<AppServices, Control>? CreateUpdatesSettings { get; set; } = Myra.App.Updates.UpdatesSettingsView.Create;
 
-    /// The Torrents tab. Return a <see cref="SettingsRowList"/> of the groups of the tab (Privacy, Streaming, Discovery
-    /// Sources): each becomes a group of the page. Any other control is added to the page as it is. When null, the tab shows a "not available yet" note.
+    /// The Torrents tab. Return a <see cref="SettingsRowList"/> of the groups of the tab (Privacy, Streaming, Search
+    /// indexers): each becomes a group of the page. Any other control is added to the page as it is. When null, the tab shows a "not available yet" note.
     public static Func<AppServices, Control>? CreateTorrentSettings { get; set; } = Myra.App.Torrents.TorrentSettingsView.Create;
 }
 

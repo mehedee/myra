@@ -91,6 +91,7 @@ public sealed class PersonalLibraryDialog : AppDialog
         state.Autoplay = imported.Autoplay;
         state.AutomaticSkipping = imported.AutomaticSkipping;
         state.Markers = new Dictionary<string, PlayerSkipMarkers>(imported.Markers);
+        state.SubtitleSync = imported.SubtitleSync;
         state.Save();
     }
 

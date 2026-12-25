@@ -909,7 +909,7 @@ public sealed class TorrentService : IAsyncDisposable
     {
         if (Interlocked.Exchange(ref _shutdown, 1) != 0) return;
         CancelImport();
-        Discovery.Cancel();
+        Discovery.Search.Cancel();
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {

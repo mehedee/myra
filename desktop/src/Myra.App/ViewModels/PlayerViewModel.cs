@@ -69,7 +69,11 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         _volume = Math.Clamp(_preferences.Volume, 0, 100);
         _speed = _preferences.Speed is >= 0.25f and <= 4 ? _preferences.Speed : 1;
         _autoplay = _preferences.Autoplay;
-        Chapters.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasChapters));
+        Chapters.CollectionChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(HasChapters));
+            OnPropertyChanged(nameof(ChapterBreaks));
+        };
         VersionChoices.CollectionChanged += (_, _) =>
         {
             PreviousCommand.NotifyCanExecuteChanged();
@@ -152,7 +156,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _fileName = "";
     [ObservableProperty] private string _subtitle = "";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsPlaying), nameof(StatusText))] private PlayerState _state = PlayerState.Idle;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(DurationText), nameof(RemainingText), nameof(PositionFraction), nameof(EndText))] private double _duration;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(DurationText), nameof(RemainingText), nameof(PositionFraction), nameof(EndText), nameof(ChapterBreaks))] private double _duration;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(TimeText), nameof(RemainingText), nameof(PositionFraction), nameof(EndText))] private double _position;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(TimeText))] private bool _isScrubbing;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(TimeText))] private double _scrubPosition;
@@ -176,7 +180,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     [ObservableProperty] private int _selectedChapter = -1;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasResumePrompt), nameof(ResumePromptText), nameof(ShowResumePrompt))] private double? _resumePosition;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowSkip))] private PlayerSkipPrompt? _activeSkip;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowResumePrompt))] private bool _isFullscreen;
+    [ObservableProperty] private bool _isFullscreen;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowResumePrompt))] private bool _controlsVisible = true;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(EndText))] private bool _showRemaining;
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(PreviousCommand))] private bool _hasPrevious;
@@ -188,7 +192,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     public bool ShowBuffering => IsBuffering && ErrorMessage is null;
     public bool SeekingUnsupported => !IsSeekable && State == PlayerState.Playing;
     public bool HasResumePrompt => ResumePosition is not null;
-    public bool ShowResumePrompt => HasResumePrompt && IsSeekable && (!IsFullscreen || ControlsVisible);
+    public bool ShowResumePrompt => HasResumePrompt && IsSeekable && ControlsVisible;
     public bool ShowSkip => ActiveSkip is not null && IsSeekable;
     public string EndText => ShowRemaining ? RemainingText : DurationText;
     public string ResumePromptText => ResumePosition is { } seconds ? $"Resume from {PlayerTime.Format(seconds)}?" : "";
@@ -255,6 +259,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         }
         CancelMenu?.Invoke();
         if (!_detached) SavePosition(persist: true);
+        if (!automatic) LeavePictureInPicture();
         _detached = false;
         var load = ++_loadGeneration;
         _isClosingPlayer = false;
@@ -293,8 +298,10 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         {
             Speed = _preferences.Speed is >= 0.25f and <= 4 ? _preferences.Speed : 1;
             AudioDelay = 0;
-            SubtitleDelay = 0;
         }
+        // Subtitle timing belongs to the title, so it applies to every episode and version.
+        SubtitleDelay = PlayerSubtitleSync.Stored(PlayerSubtitleSync.TitleKey(result.Entry.Name), _preferences) / 1000.0;
+        ResetExtras();
         _stall.Reset(Now);
         NoteInteraction();
 
@@ -315,6 +322,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         // A fresh engine on macOS starts with default picture settings; do the same here.
         MediaPlayer.AspectRatio = null;
         MediaPlayer.CropGeometry = "";
+        MediaPlayer.SetDeinterlace(null);
         MediaPlayer.Play(_media);
         old?.Dispose();
         MediaPlayer.SetRate(Speed);
@@ -322,6 +330,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         ApplyDelays();
         _services.IsPlaying = true;
         SetState(PlayerState.Opening);
+        // An open episode list follows the file that is now playing.
+        if (OpenTab == PlayerTab.Episodes) EpisodeQueue?.OpenQueue(this);
         // The saved resume point is read off the UI thread (the index may be busy or unavailable).
         // The prompt appears after the new state is set so it is not cleared by it.
         if (resumeSeconds is null && resume) _ = ShowSavedResumePointAsync(result.Entry.Url, load);
@@ -393,13 +403,18 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         if (Duration <= 0 && MediaPlayer.Length > 0) Duration = MediaPlayer.Length / 1000.0;
         IsSeekable = MediaPlayer.IsSeekable;
         IsBuffering = _stall.Update(State, time, now, IsScrubbing);
+        UpdateFinishText();
+        // Subtitle timing is applied once the input exists, as the track choices are.
+        if (State is PlayerState.Playing or PlayerState.Paused && MediaPlayer.SpuDelay != PlayerSubtitleSync.Microseconds(SubtitleMilliseconds))
+            ApplyDelays();
+        _controls.Playing = State == PlayerState.Playing && Position > 0 && ErrorMessage is null && !IsBuffering && !HasVersionChoices;
         var visible = _controls.IsVisible(now, IsScrubbing);
         if (ControlsVisible != visible) ControlsVisible = visible;
 
-        if (SkipMarkers is { } markers && Current is not null && IsSeekable && Duration > 0)
+        if (Current is not null && IsSeekable && Duration > 0)
         {
-            ActiveSkip = markers.ActiveSkip(Current, time, Duration);
-            if (markers.AutomaticSkipping && ActiveSkip is { } skip) SeekTo(skip.End);
+            ActiveSkip = CurrentSkip(time);
+            if (_preferences.AutomaticSkipping && !IsScrubbing && ActiveSkip is { } skip) SeekTo(skip.End);
         }
         else if (ActiveSkip is not null)
         {
@@ -485,7 +500,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
             SelectedSubtitle = SubtitleTracks.FirstOrDefault(t => t.Id == MediaPlayer.Spu) ?? SubtitleTracks.FirstOrDefault();
 
             var chapters = MediaPlayer.Title >= 0 ? MediaPlayer.FullChapterDescriptions(MediaPlayer.Title) : [];
-            var described = chapters.Select((c, index) => new PlayerChapter(index, string.IsNullOrWhiteSpace(c.Name) ? $"Chapter {index + 1}" : c.Name!)).ToList();
+            var described = chapters.Select((c, index) => new PlayerChapter(index, string.IsNullOrWhiteSpace(c.Name) ? $"Chapter {index + 1}" : c.Name!.Trim(),
+                c.TimeOffset / 1000.0, c.Duration > 0 ? c.Duration / 1000.0 : null)).ToList();
             if (!Chapters.SequenceEqual(described))
             {
                 Chapters.Clear();
@@ -536,7 +552,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     /// Loads a subtitle file into the playing video. forMedia guards against a late download for another video.
     public bool LoadSubtitleFile(string path, GlobalSearchResultId? forMedia = null)
     {
-        if (Current is null || _isClosingPlayer || (forMedia is { } id && Current.Id != id)) return false;
+        if (IsClosed || Current is null || _isClosingPlayer || (forMedia is { } id && Current.Id != id)) return false;
         if (!File.Exists(path)) return false;
         if (MediaPlayer.AddSlave(MediaSlaveType.Subtitle, new Uri(path).AbsoluteUri, true))
         {
@@ -562,11 +578,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         ApplyDelays();
     }
 
-    public void ShiftSubtitleDelay(double seconds)
-    {
-        SubtitleDelay = Math.Round(SubtitleDelay + seconds, 1);
-        ApplyDelays();
-    }
+    public void ShiftSubtitleDelay(double seconds) =>
+        SetSubtitleSync(PlayerSubtitleSync.Adjusted(SubtitleMilliseconds, (int)Math.Round(seconds * 1000)));
 
     public void ResetAudioDelay()
     {
@@ -574,26 +587,31 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         ApplyDelays();
     }
 
-    public void ResetSubtitleDelay()
-    {
-        SubtitleDelay = 0;
-        ApplyDelays();
-    }
+    public void ResetSubtitleDelay() => SetSubtitleSync(0);
 
     private void ApplyDelays()
     {
         MediaPlayer.SetAudioDelay((long)(AudioDelay * 1_000_000));
-        MediaPlayer.SetSpuDelay((long)(SubtitleDelay * 1_000_000));
+        MediaPlayer.SetSpuDelay(PlayerSubtitleSync.Microseconds(SubtitleMilliseconds));
     }
 
-    public void SetAspect(string? ratio) => MediaPlayer.AspectRatio = ratio;
+    public void SetAspect(string? ratio)
+    {
+        Aspect = ratio;
+        MediaPlayer.AspectRatio = ratio;
+    }
 
-    public void SetCrop(string? ratio) => MediaPlayer.CropGeometry = ratio ?? "";
+    public void SetCrop(string? ratio)
+    {
+        Crop = ratio;
+        MediaPlayer.CropGeometry = ratio ?? "";
+    }
 
     public void SetDeinterlace(PlayerDeinterlace mode)
     {
         // libVLC 3's API has no "automatic" state; Automatic is the filter off, which is also libVLC's behaviour
         // for progressive video. Interlaced sources need On.
+        Deinterlace = mode;
         MediaPlayer.SetDeinterlace(mode == PlayerDeinterlace.On ? "yadif" : null);
     }
 
@@ -629,13 +647,14 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
 
     public void ChooseVersion(GlobalSearchResult choice)
     {
-        if (_sequence is null || !VersionChoices.Any(v => v.Id == choice.Id)) return;
+        if (IsClosed || _isClosingPlayer || _sequence is null || !VersionChoices.Any(v => v.Id == choice.Id)) return;
         VersionChoices.Clear();
         Load(choice, _sequence);
     }
 
     public void CancelVersionChoice()
     {
+        if (IsClosed) return;
         VersionChoices.Clear();
         NoteInteraction();
     }
@@ -738,6 +757,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     {
         MediaPlayer.SetRate(value);
         _preferences.Speed = value;
+        UpdateFinishText();
     }
 
     partial void OnAutoplayChanged(bool value) => _preferences.Autoplay = value;
@@ -779,6 +799,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     private void ToggleFullscreen()
     {
         if (Current is null) return;
+        LeavePictureInPicture();
         if (IsFullscreen)
         {
             ExitFullscreen();
@@ -827,7 +848,6 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     private void UpdateFullscreen(bool value)
     {
         IsFullscreen = value;
-        _controls.Fullscreen = value;
         _controls.Hovering = false;
         _controls.MenuTracking = false;
         NoteInteraction();
@@ -900,8 +920,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
                 ToggleFullscreen();
                 break;
             case Key.Escape:
-                if (!IsFullscreen && !_fullscreenTransition) return false;
-                ExitFullscreen();
+                Back();
                 break;
             default:
                 return false;
@@ -919,6 +938,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         if (_isClosingPlayer || _detached) return;
         _isClosingPlayer = true;
         CancelMenu?.Invoke();
+        LeavePictureInPicture();
+        OpenTab = null;
         SavePosition(persist: true);
         StopPlayback();
         if (_fullscreenTransition || IsFullscreen)
@@ -956,6 +977,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         AudioTracks.Clear();
         SubtitleTracks.Clear();
         Chapters.Clear();
+        ResetExtras();
         _completion.Reset();
         _services.IsPlaying = false;
         UpdateFullscreen(false);
@@ -968,6 +990,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         if (IsClosed) return;
         // Synchronous, bounded: the app may close the index right after this.
         if (!_detached) SavePosition(persist: true, wait: TimeSpan.FromSeconds(2));
+        LeavePictureInPicture();
+        WatchQueue(null);
         IsClosed = true;
         _detached = true;
         _fullscreenTimeout?.Stop();

@@ -15,6 +15,16 @@ using Myra.Core.Torrents;
 /// stub that serves fixtures and counts requests.
 internal static class PageCheckSupport
 {
+    /// An address that refuses connections at once. A fixed low port such as 9 can time out instead (WSL).
+    public static string ClosedAddress { get; } = FindClosedAddress();
+
+    private static string FindClosedAddress()
+    {
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        return $"http://127.0.0.1:{((System.Net.IPEndPoint)listener.LocalEndpoint).Port}/";
+    }
+
     public static T? Named<T>(Visual root, string name) where T : Control =>
         root.GetVisualDescendants().OfType<T>().FirstOrDefault(c => c.Name == name);
 
@@ -61,7 +71,7 @@ internal static class PageCheckSupport
 
     public static string Magnet(char digit, string name) => $"magnet:?xt=urn:btih:{new string(digit, 40)}&dn={Uri.EscapeDataString(name)}";
 
-    /// Stands in for the network. It serves a fixed torrent file and a fixed Internet Archive page, fails every other
+    /// Stands in for the network. It serves a fixed torrent file, a fixed Internet Archive page and one Torznab indexer, fails every other
     /// address with 500 and records each request, so a check can prove that nothing was fetched.
     public sealed class FixtureHandler : HttpMessageHandler
     {
@@ -80,7 +90,25 @@ internal static class PageCheckSupport
                     $"{{\"identifier\":\"fixture-film-{i}\",\"title\":\"Fixture Film {i}\",\"licenseurl\":\"https://creativecommons.org/licenses/by/4.0/\"}}"));
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"response\":{\"docs\":[" + docs + "]}}") });
             }
+            // A Torznab indexer: capabilities, two results, or a hundred for the query "many".
+            if (url.Host == "index.example")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Torznab(url.Query)) });
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
+        }
+
+        private static string Torznab(string query)
+        {
+            if (query.Contains("t=caps")) return "<caps><searching><search available=\"yes\"/><movie-search available=\"yes\"/></searching></caps>";
+            static string Item(string title, char hash, int seeders, long size, string link = "") =>
+                $"<item><title>{title}</title>{link}<torznab:attr name=\"infohash\" value=\"{new string(hash, 40)}\"/>"
+                + $"<torznab:attr name=\"seeders\" value=\"{seeders}\"/><torznab:attr name=\"size\" value=\"{size}\"/></item>";
+            var items = query.Contains("q=many")
+                ? string.Concat(Enumerable.Range(1, 100).Select(i =>
+                    $"<item><title>Many {i} 1080p</title><torznab:attr name=\"infohash\" value=\"{i:x40}\"/><torznab:attr name=\"seeders\" value=\"{i}\"/></item>"))
+                : Item("Sintel 2010 1080p BluRay", 'e', 40, 1_500_000_000,
+                    "<enclosure url=\"https://index.example/dl?id=1&amp;passkey=SECRETPASS\" length=\"0\" type=\"application/x-bittorrent\"/>")
+                  + Item("Sintel 2010 720p WEB with a long release name that needs a second line in a narrow window", 'f', 8, 700_000_000);
+            return "<rss version=\"2.0\" xmlns:torznab=\"http://torznab.com/schemas/2015/feed\"><channel>" + items + "</channel></rss>";
         }
     }
 

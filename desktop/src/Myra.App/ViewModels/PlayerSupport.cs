@@ -24,21 +24,21 @@ public sealed class PlayerStallDetector
     }
 }
 
-/// Fullscreen controls show on interaction and hide after two seconds of inactivity.
+/// Header and controls show on interaction and hide after two seconds of inactivity while a video plays,
+/// in the window and in fullscreen (macOS PlayerControlsVisibilityState).
 public sealed class PlayerControlsVisibility
 {
-    public bool Fullscreen { get; set; }
+    public bool Playing { get; set; } = true;
     public bool Hovering { get; set; }
     public bool MenuTracking { get; set; }
+    public bool PanelOpen { get; set; }
     public double LastInteraction { get; private set; } = double.NegativeInfinity;
 
     public void Interact(double now) => LastInteraction = now;
 
     public bool IsVisible(double now, bool scrubbing) =>
-        !Fullscreen || Hovering || MenuTracking || scrubbing || now - LastInteraction < 2;
+        !Playing || Hovering || MenuTracking || PanelOpen || scrubbing || now - LastInteraction < 2;
 }
-
-public sealed record PlayerChapter(int Id, string Name);
 
 public enum PlayerDeinterlace
 {

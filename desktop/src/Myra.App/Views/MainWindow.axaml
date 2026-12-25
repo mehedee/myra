@@ -47,12 +47,21 @@
       </Border>
 
       <Panel>
+        <!-- A title page covers the page it was opened from, which stays alive with its scroll position. -->
+        <Panel x:Name="BasePages" IsEnabled="{Binding IsTitleHidden}" Opacity="1">
         <!-- Pages. Each is a UserControl in Pages/ with the MainViewModel as DataContext. -->
         <pages:HomePage x:Name="HomePageHost" IsVisible="{Binding IsHome}" />
         <views:HomePersonalView x:Name="PersonalPage" DataContext="{Binding Home}" IsVisible="{ReflectionBinding #Root.DataContext.IsPersonal}" />
         <pages:SourcesPage x:Name="SourcesPageHost" IsVisible="{Binding IsSources}" />
         <pages:DownloadsPage x:Name="DownloadsPageHost" IsVisible="{Binding IsDownloads}" />
         <pages:TransfersPage x:Name="TransfersPageHost" IsVisible="{Binding IsTransfers}" />
+        <pages:CollectionsPage x:Name="CollectionsPageHost" IsVisible="{Binding IsCollections}" />
+        <pages:AttentionPage x:Name="AttentionPageHost" IsVisible="{Binding IsAttention}" />
+        <pages:InsightsPage x:Name="InsightsPageHost" IsVisible="{Binding IsInsights}" />
+        <pages:CataloguePage x:Name="MoviesPageHost" Kind="Movie" IsVisible="{Binding IsMoviesPage}" />
+        <pages:CataloguePage x:Name="SeriesPageHost" Kind="Series" IsVisible="{Binding IsSeriesPage}" />
+        </Panel>
+        <pages:TitlePageHost x:Name="TitleHost" />
 
         <!-- Toast (macOS: top right capsule) -->
         <Border IsVisible="{Binding ToastMessage, Converter={x:Static ObjectConverters.IsNotNull}}"
@@ -69,14 +78,11 @@
     </DockPanel>
 
     <!-- ===== Embedded player (covers the sidebar and browser, which stay alive underneath) ===== -->
-    <Grid Grid.Column="0" Grid.ColumnSpan="2" Grid.Row="0" ColumnDefinitions="*,Auto" IsVisible="{Binding IsPlayerVisible}" x:Name="PlayerArea">
+    <Grid Grid.Column="0" Grid.ColumnSpan="2" Grid.Row="0" IsVisible="{Binding IsPlayerVisible}" x:Name="PlayerArea">
       <views:PlayerView x:Name="Player" DataContext="{Binding Player}" />
-      <Border Grid.Column="1" Width="380" IsVisible="{Binding Queue.IsOpen}"
-              Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
-              BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" BorderThickness="1,0,0,0">
-        <views:QueuePanel DataContext="{Binding Queue}" />
-      </Border>
     </Grid>
+
+    <chrome:OpenQuickly x:Name="Palette" Grid.ColumnSpan="2" Grid.RowSpan="2" />
 
     <StackPanel Grid.Row="1" Grid.ColumnSpan="2">
     <!-- Post-play: its own row, so the native video surface never covers it. -->

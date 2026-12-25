@@ -43,6 +43,10 @@ public sealed record EntertainmentMetadata
     public int? RuntimeMinutes { get; init; }
     /// "season|episode" → air date (yyyy-MM-dd), only for episodes present in the index.
     public Dictionary<string, string>? EpisodeReleaseDates { get; init; }
+    /// Series: season number → how many episodes TMDB lists. Null for records cached before this field.
+    public Dictionary<string, int>? SeasonCounts { get; init; }
+    /// Series: "season|episode" → name, length, still and air date, for the seasons in the library.
+    public Dictionary<string, EntertainmentEpisodeInfo>? Episodes { get; init; }
 
     // Discovery v2 fields. All are optional: payloads cached before them decode as absent or empty.
     public string? Tagline { get; init; }
@@ -79,6 +83,20 @@ public sealed record EntertainmentMetadata
             return null;
         }
     }
+}
+
+/// TMDB details of one episode. Key names match the macOS cache payload.
+public sealed record EntertainmentEpisodeInfo
+{
+    public string? Name { get; init; }
+    public int? Minutes { get; init; }
+    /// TMDB still path ("/abc.jpg").
+    public string? Still { get; init; }
+    public string? AirDate { get; init; }
+
+    [JsonIgnore]
+    public Uri? StillUrl => Still is { Length: > 1 } path && path[0] == '/'
+        && Uri.TryCreate("https://image.tmdb.org/t/p/w300" + path, UriKind.Absolute, out var url) ? url : null;
 }
 
 /// One indexed file (one release/encode) of a movie or episode.
@@ -159,6 +177,10 @@ public sealed class EntertainmentPreferences
 {
     /// Opt-in desktop notifications for followed-series episodes (shown by the UI layer).
     public bool Notifications { get; set; }
+    /// The release quality to play when a title has several ("1080p"). Null means the highest.
+    [JsonConverter(typeof(LenientStringConverter))] public string? PreferredQuality { get; set; }
+    /// Keys this version does not know are written back unchanged.
+    [JsonExtensionData] public Dictionary<string, JsonElement>? OtherData { get; set; }
 }
 
 /// A user's correction of a file's identity. Applies to one version (file URL).
@@ -187,6 +209,10 @@ public sealed class EntertainmentPersonalData
     /// Star ratings (1 to 5) and notes written by other Myra editions. Read, and kept as they are.
     public Dictionary<string, double>? Ratings { get; set; }
     public Dictionary<string, JsonElement>? Notes { get; set; }
+    /// Smart collections. Null means the built-in ones; the first change writes the whole list.
+    [JsonConverter(typeof(LenientSmartCollectionsConverter))] public List<SmartCollection>? SmartCollections { get; set; }
+    /// "Always use" quality per title ID.
+    [JsonConverter(typeof(LenientStringMapConverter))] public Dictionary<string, string>? TitleQualities { get; set; }
     /// Keys this version does not know are written back unchanged.
     [JsonExtensionData] public Dictionary<string, JsonElement>? OtherData { get; set; }
 
@@ -199,7 +225,14 @@ public sealed class EntertainmentPersonalData
         Followed = [.. Followed],
         KnownEpisodeIds = [.. KnownEpisodeIds],
         MatchCorrections = new Dictionary<string, EntertainmentMatchCorrection>(MatchCorrections),
-        Preferences = new EntertainmentPreferences { Notifications = Preferences.Notifications },
+        Preferences = new EntertainmentPreferences
+        {
+            Notifications = Preferences.Notifications,
+            PreferredQuality = Preferences.PreferredQuality,
+            OtherData = Preferences.OtherData is null ? null : new Dictionary<string, JsonElement>(Preferences.OtherData),
+        },
+        SmartCollections = SmartCollections?.Select(c => c.Clone()).ToList(),
+        TitleQualities = TitleQualities is null ? null : new Dictionary<string, string>(TitleQualities),
         History = new Dictionary<string, EntertainmentPlaybackRecord>(History),
         RecommendationFeedback = RecommendationFeedback?.Clone(),
         HomeCategories = HomeCategories?.Clone(),
@@ -224,6 +257,10 @@ public sealed class EntertainmentPersonalData
             && MatchCorrections.Values.All(c => c is not null && c.Title is { Length: > 0 and <= 300 } && (c.ProviderId is null || c.ProviderId > 0))
             && (Thumbs is null || (Thumbs.Count <= 100_000 && Thumbs.Values.All(v => v is not null)))
             && (Ratings is null || Ratings.Values.All(double.IsFinite))
+            // Rule contents are not judged here: an unreadable rule matches nothing and must not block the library.
+            && (SmartCollections is null || (SmartCollections.Count <= SmartCollectionRules.MaximumCollections
+                && SmartCollections.All(c => c is not null && c.Name is { Length: <= 200 } && c.Rules is not null && c.Rules.All(r => r is not null))))
+            && (TitleQualities is null || (TitleQualities.Count <= 100_000 && TitleQualities.Values.All(v => v is not null)))
             && (RecommendationFeedback is null
                 || (NoNulls(RecommendationFeedback.Liked) && NoNulls(RecommendationFeedback.Disliked)
                     && RecommendationFeedback.Dismissed is not null && RecommendationFeedback.Dismissed.Keys.All(k => k is not null)));

@@ -12,6 +12,7 @@ namespace Myra.App.Torrents;
 public enum TransfersTab
 {
     Transfers,
+    /// The Search tab.
     Discover,
 }
 
@@ -48,6 +49,7 @@ public sealed partial class TransfersViewModel : ObservableObject
         Service = service;
         service.Changed += (_, _) => RequestRefresh();
         service.Discovery.Changed += (_, _) => RequestRefresh();
+        service.Discovery.Search.Changed += (_, _) => RequestRefresh();
         PlayHandler = main.PlayTorrentAsync;
         PickTorrentFile = PickTorrentFileFromWindowAsync;
     }
@@ -287,7 +289,7 @@ public sealed partial class TransfersViewModel : ObservableObject
     [RelayCommand]
     private void DismissNotice() => Service.ClearNotice();
 
-    // ---------- Tabs and discovery ----------
+    // ---------- Tabs and search ----------
 
     [RelayCommand]
     private void ShowTab(TransfersTab tab) => Tab = tab;
@@ -301,63 +303,28 @@ public sealed partial class TransfersViewModel : ObservableObject
     }
 
     public TorrentDiscovery Discovery => Service.Discovery;
+    public TorrentSearchSession Search => Discovery.Search;
+    public IReadOnlyList<TorrentIndexer> Indexers => Discovery.Indexers;
 
-    public string DiscoveryQuery
+    /// The text of the search box. It is sent only by StartSearch.
+    public string SearchQuery { get; set; } = "";
+
+    public TorrentSearchFilter SearchFilter { get; set; } = new();
+
+    public void StartSearch() => _ = Search.Search(SearchQuery);
+
+    public void ToggleIndexer(Guid id)
     {
-        get => Discovery.Query;
-        set
+        if (Indexers.FirstOrDefault(i => i.Id == id) is not { } indexer) return;
+        try
         {
-            if (Discovery.Query == value) return;
-            Discovery.Query = value ?? "";
-            OnPropertyChanged();
+            Discovery.SetEnabled(id, !indexer.Enabled);
         }
-    }
-
-    public string SelectedProvider => Discovery.SelectedProvider;
-    public IReadOnlyList<TorrentDiscoveryItem> DiscoveryResults => Discovery.Results;
-    public IReadOnlyList<string> DiscoveryFailures => Discovery.Failures;
-    public bool DiscoverySearching => Discovery.Searching;
-    public bool DiscoveryHasMore => Discovery.HasMore;
-    public string? DiscoveryError => Discovery.Error;
-    public bool HasDiscoveryError => DiscoveryError is { Length: > 0 };
-    public bool DiscoveryEmpty => DiscoveryResults.Count == 0 && !DiscoverySearching;
-
-    /// Provider chips: the two built-in sources, then "All Sources" and each Torznab source once one is added.
-    public IReadOnlyList<(string Id, string Title)> Providers
-    {
-        get
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            List<(string, string)> items = [(TorrentDiscovery.OpenProvider, "Open Movies"), (TorrentDiscovery.ArchiveProvider, "Internet Archive")];
-            var sources = Discovery.Sources;
-            if (sources.Count > 0)
-            {
-                items.Add((TorrentDiscovery.AllProviders, "All Sources"));
-                items.AddRange(sources.Select(s => (s.Id.ToString(), s.Name)));
-            }
-            return items;
+            _localError = "Could not save the indexer choice: " + error.Message;
+            Refresh();
         }
-    }
-
-    [RelayCommand]
-    private Task SearchAsync() => Discovery.Search();
-
-    [RelayCommand]
-    private Task LoadMoreAsync() => Discovery.Search(more: true);
-
-    [RelayCommand]
-    private void CancelSearch()
-    {
-        Discovery.Cancel();
-        Refresh();
-    }
-
-    [RelayCommand]
-    private Task SelectProviderAsync(string provider)
-    {
-        if (provider == Discovery.SelectedProvider) return Task.CompletedTask;
-        Discovery.SelectedProvider = provider;
-        Discovery.Cancel();
-        return Discovery.Search();
     }
 
     [RelayCommand]

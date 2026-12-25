@@ -17,9 +17,10 @@ public enum SettingsTab
     Playback,
     Discovery,
     Torrents,
+    Data,
 }
 
-/// Settings window: six tabs of grouped rows and one shared Save Settings action.
+/// Settings window: seven tabs of grouped rows and one shared Save Settings action.
 /// Changes to values apply as they are made, as on macOS. Save Settings also stores typed credentials and
 /// writes everything to disk; Close does the same, so closing never loses an edit.
 public partial class SettingsWindow : Window
@@ -32,6 +33,7 @@ public partial class SettingsWindow : Window
         (SettingsTab.Playback, "Playback", "IconPlay"),
         (SettingsTab.Discovery, "Discovery", "IconSparkles"),
         (SettingsTab.Torrents, "Torrents", "IconTransfers"),
+        (SettingsTab.Data, "Data", "IconShield"),
     ];
 
     private readonly AppSettings _settings;
@@ -89,7 +91,9 @@ public partial class SettingsWindow : Window
         BuildPlayback();
         BuildDiscovery();
         BuildTorrents();
-        SelectTab(SettingsTab.General);
+        BuildData();
+        SelectTab(NextTab);
+        NextTab = SettingsTab.General;
 
         SaveButton.Click += (_, _) => Save();
         CloseButton.Click += (_, _) => Close();
@@ -104,6 +108,9 @@ public partial class SettingsWindow : Window
     }
 
     private bool _closeSaveFailed;
+
+    /// The tab the next Settings window opens on (a page's "Manage…" link).
+    public static SettingsTab NextTab { get; set; } = SettingsTab.General;
 
     /// The tab on screen.
     public SettingsTab SelectedTab { get; private set; }

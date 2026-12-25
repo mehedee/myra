@@ -74,7 +74,7 @@ internal static class ShellRedesignChecks
         var lists = groupsPanel.Children.OfType<ListBox>().ToList();
         var rows = lists.Select(l => l.Items.OfType<ShellNavItem>().Select(i => i.Label).ToList()).ToList();
         check(titles.SequenceEqual(["Watch Now", "Library", "Torrents", "Myra"]), "sidebar groups: " + string.Join(", ", titles));
-        check(rows.Count == 4 && rows[0].SequenceEqual(["Home"]) && rows[1].SequenceEqual(["Sources", "Downloaded"])
+        check(rows.Count == 4 && rows[0].SequenceEqual(["Home", "Movies", "TV Series", "Collections"]) && rows[1].SequenceEqual(["Sources", "Downloaded", "Needs Attention", "Insights"])
             && rows[2].SequenceEqual(["Transfers"]) && rows[3].SequenceEqual(["Settings"]),
             "sidebar rows: " + string.Join(" | ", rows.Select(r => string.Join(", ", r))));
         check(lists[0].SelectedItem is ShellNavItem { Label: "Home" } && lists.Skip(1).All(l => l.SelectedItem is null), "Home is selected in the sidebar at start");
@@ -83,6 +83,8 @@ internal static class ShellRedesignChecks
         {
             (ShellSection.Home, "HomePageHost"), (ShellSection.Sources, "SourcesPageHost"),
             (ShellSection.Downloads, "DownloadsPageHost"), (ShellSection.Transfers, "TransfersPageHost"),
+            (ShellSection.Collections, "CollectionsPageHost"), (ShellSection.Attention, "AttentionPageHost"),
+            (ShellSection.Insights, "InsightsPageHost"),
         };
         foreach (var (section, name) in pages)
         {
@@ -333,7 +335,7 @@ internal static class ShellRedesignChecks
         Capture(window, output, "35-footer-cancelled.png");
 
         // Partial: an unreachable source keeps the saved library and lists the issue.
-        services.Store.Categories.Add(new Category { Name = "Broken", RootUrlString = "http://127.0.0.1:9/nothing/" });
+        services.Store.Categories.Add(new Category { Name = "Broken", RootUrlString = PageCheckSupport.ClosedAddress + "nothing/" });
         vm.RefreshIndexNowCommand.Execute(null);
         await vm.IndexTask;
         await pump(() => Footer("IndexFooterTitle") == "Refresh completed with issues", 5000);
@@ -364,11 +366,11 @@ internal static class ShellRedesignChecks
         window.Show();
         await pump(() => false, 300);
 
-        check(window.Tabs.SequenceEqual([SettingsTab.General, SettingsTab.Library, SettingsTab.Downloads, SettingsTab.Playback, SettingsTab.Discovery, SettingsTab.Torrents]),
-            "Settings has six tabs in order: " + string.Join(", ", window.Tabs));
+        check(window.Tabs.SequenceEqual([SettingsTab.General, SettingsTab.Library, SettingsTab.Downloads, SettingsTab.Playback, SettingsTab.Discovery, SettingsTab.Torrents, SettingsTab.Data]),
+            "Settings has seven tabs in order: " + string.Join(", ", window.Tabs));
         var tabButtons = window.GetVisualDescendants().OfType<RadioButton>().Where(b => b.Name?.StartsWith("Tab_") == true).ToList();
-        check(tabButtons.Count == 6 && tabButtons.Select(b => AutomationProperties.GetName(b)).SequenceEqual(["General", "Library", "Downloads", "Playback", "Discovery", "Torrents"]),
-            "the tab strip shows General, Library, Downloads, Playback, Discovery, Torrents");
+        check(tabButtons.Count == 7 && tabButtons.Select(b => AutomationProperties.GetName(b)).SequenceEqual(["General", "Library", "Downloads", "Playback", "Discovery", "Torrents", "Data"]),
+            "the tab strip shows General, Library, Downloads, Playback, Discovery, Torrents, Data");
         var saveButton = Named<Button>(window, "SaveButton")!;
         check(saveButton.Content as string == "Save Settings" && window.GetVisualDescendants().OfType<Button>().Count(b => b.Content as string == "Save Settings") == 1,
             "one shared Save Settings action");
@@ -405,7 +407,7 @@ internal static class ShellRedesignChecks
         check(window.GetVisualDescendants().OfType<TextBox>().Any(t => t.Watermark == "OMDb API Key (optional)" && t.IsEffectivelyVisible)
             && window.GetVisualDescendants().OfType<TextBox>().Any(t => t.Watermark == "TMDB API Read Access Token" && t.IsEffectivelyVisible),
             "Discovery tab keeps the OMDb and TMDB credential fields");
-        check(window.GroupTitles(SettingsTab.Downloads).SequenceEqual(["Location", "Performance"]) && window.GroupTitles(SettingsTab.Playback).First() == "Player",
+        check(window.GroupTitles(SettingsTab.Downloads).SequenceEqual(["Location", "Performance", "New episodes"]) && window.GroupTitles(SettingsTab.Playback).First() == "Player",
             "settings are grouped rows: " + string.Join(", ", window.GroupTitles(SettingsTab.Playback)));
 
         // Placeholders and their hooks.

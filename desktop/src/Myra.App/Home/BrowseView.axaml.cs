@@ -8,6 +8,8 @@ namespace Myra.App.HomeUi;
 public partial class BrowseView : UserControl
 {
     private BrowseViewModel? _browse;
+    /// Unhooks the check boxes from options that Back and Forward keep alive.
+    private readonly List<Action> _release = [];
 
     public BrowseView()
     {
@@ -32,6 +34,8 @@ public partial class BrowseView : UserControl
     {
         if (_browse is not null) _browse.FacetsChanged -= OnFacetsChanged;
         _browse = browse;
+        foreach (var release in _release) release();
+        _release.Clear();
         FacetButtons.Children.Clear();
         if (browse is null) return;
         browse.FacetsChanged += OnFacetsChanged;
@@ -42,7 +46,9 @@ public partial class BrowseView : UserControl
             {
                 var box = new CheckBox { Content = option.Label, IsChecked = option.IsChecked, MinHeight = 0 };
                 box.IsCheckedChanged += (_, _) => option.IsChecked = box.IsChecked == true;
-                option.PropertyChanged += (_, _) => box.IsChecked = option.IsChecked;
+                System.ComponentModel.PropertyChangedEventHandler follow = (_, _) => box.IsChecked = option.IsChecked;
+                option.PropertyChanged += follow;
+                _release.Add(() => option.PropertyChanged -= follow);
                 list.Children.Add(box);
             }
             var button = new Button

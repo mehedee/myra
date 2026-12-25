@@ -21,6 +21,11 @@ public enum ShellSection
     Downloads,
     Transfers,
     Personal,
+    Collections,
+    Attention,
+    Insights,
+    Movies,
+    Series,
 }
 
 /// One selectable sidebar row. <see cref="Section"/> is null for Settings, which opens a window instead of a page.
@@ -78,6 +83,7 @@ public sealed partial class MainViewModel : ObservableObject
             RefreshDownloadOverview();
         };
         InitializeShell();
+        InitializeNavigation();
         InitializeTorrents();
         Store.Items.CollectionChanged += (_, _) =>
         {
@@ -86,7 +92,9 @@ public sealed partial class MainViewModel : ObservableObject
         services.IndexRefresh.Mode = Store.Settings.IndexingMode;
         services.IndexRefresh.StateChanged += (_, _) => Dispatcher.UIThread.Post(UpdateIndexState);
         services.IndexRefresh.IndexChanged += (_, _) => Dispatcher.UIThread.Post(OnIndexChanged);
+        services.IndexRefresh.RetryDue += ids => Dispatcher.UIThread.Post(() => RetrySources(ids));
         services.Entertainment.NewEpisodesDetected += (_, e) => Dispatcher.UIThread.Post(() => OnNewEpisodes(e));
+        InitializeAutomation();
         services.IndexFailed += message => Dispatcher.UIThread.Post(() => IndexStatus = message);
         if (services.StartupErrors.Count > 0) ErrorMessage = string.Join(" ", services.StartupErrors);
     }
@@ -125,17 +133,22 @@ public sealed partial class MainViewModel : ObservableObject
     public IReadOnlyList<ShellNavItem> NavItems { get; } =
     [
         new(ShellSection.Home, "Home", "IconHome", "Watch Now", startsGroup: true),
+        new(ShellSection.Movies, "Movies", "IconMovie", "Watch Now"),
+        new(ShellSection.Series, "TV Series", "IconTv", "Watch Now"),
+        new(ShellSection.Collections, "Collections", "IconStack", "Watch Now"),
         new(ShellSection.Sources, "Sources", "IconServer", "Library", startsGroup: true),
         new(ShellSection.Downloads, "Downloaded", "IconDownload", "Library"),
+        new(ShellSection.Attention, "Needs Attention", "IconWarning", "Library"),
+        new(ShellSection.Insights, "Insights", "IconChart", "Library"),
         new(ShellSection.Transfers, "Transfers", "IconTransfers", "Torrents", startsGroup: true),
         new(null, "Settings", "IconSettings", "Myra", startsGroup: true),
     ];
 
     /// The Pick Something window state last opened (for checks).
-    public PickViewModel? LastPick { get; set; }
+    public Myra.App.HomeUi.PickForMeViewModel? LastPick { get; set; }
 
     [ObservableProperty] private ShellNavItem? _selectedNav;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsHome), nameof(IsSources), nameof(IsDownloads), nameof(IsTransfers), nameof(IsPersonal), nameof(SectionTitle), nameof(ShowInspector),
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsHome), nameof(IsSources), nameof(IsDownloads), nameof(IsTransfers), nameof(IsPersonal), nameof(IsCollections), nameof(IsAttention), nameof(IsInsights), nameof(SectionTitle), nameof(ShowInspector),
         nameof(SearchPrompt), nameof(ToolbarSearchText), nameof(ShowHomeActions), nameof(ShowAskMyraRow))]
     private ShellSection _section = ShellSection.Home;
     [ObservableProperty] private Category? _selectedCategory;
@@ -192,6 +205,11 @@ public sealed partial class MainViewModel : ObservableObject
         ShellSection.Downloads => "Downloaded",
         ShellSection.Transfers => "Transfers",
         ShellSection.Personal => "Watchlist & Collections",
+        ShellSection.Collections => "Collections",
+        ShellSection.Attention => "Needs Attention",
+        ShellSection.Insights => "Insights",
+        ShellSection.Movies => "Movies",
+        ShellSection.Series => "TV Series",
         _ => "Home",
     };
 
@@ -237,6 +255,7 @@ public sealed partial class MainViewModel : ObservableObject
             if (e.PropertyName == nameof(InspectorViewModel.IsOpen)) OnPropertyChanged(nameof(ShowInspector));
         };
         await Downloads.RecoverAsync();
+        StartAutomation();
         // Opens the torrent storage so saved transfers, the badge and the popover are ready. No peer is contacted.
         _ = Transfers.EnsureLoadedAsync();
         if (Categories.FirstOrDefault() is { } first)
@@ -248,6 +267,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         // Home first from the saved snapshot, then only due folders.
         RefreshIndex(manual: false, prepare: () => Entertainment.ReloadAsync());
+        SafetyTask = StartSafetyAsync();
     }
 
     // ---------- Navigation ----------
@@ -323,6 +343,7 @@ public sealed partial class MainViewModel : ObservableObject
         var validated = await ValidateSourceAsync(input);
         if (validated is null) return;
         category.Name = validated.Name;
+        if (category.RootUrlString != validated.RootUrlString) category.ExcludedDirectories = null;
         category.RootUrlString = validated.RootUrlString;
         SaveStore();
         if (SelectedCategory == category && category.RootUrl is { } root) await NavigateAsync(root);
@@ -895,16 +916,11 @@ public sealed partial class MainViewModel : ObservableObject
 
     // ---------- Home titles ----------
 
-    public async Task ShowDetailsAsync(EntertainmentTitle title)
+    /// Opens the title page inside the window.
+    public Task ShowDetailsAsync(EntertainmentTitle title)
     {
-        if (Windows is null) return;
-        using var details = new DetailViewModel(this, title) { CanAskAi = true };
-        AiFeature? ai = null;
-        details.AiRequested += feature => ai = feature;
-        var chosen = await Windows.ShowDetailsAsync(details);
-        if (chosen is not null) await StartTitleAsync(chosen);
-        // macOS closes Details first, then opens the AI workspace for the title.
-        else if (ai is { } feature) await OpenAiAsync(feature, details.Title);
+        Navigator.Open(ShellRoute.Title(title.Id) with { Payload = title });
+        return Task.CompletedTask;
     }
 
     // ---------- Myra AI ----------
@@ -946,7 +962,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (ShowAiSettings is not null) await ShowAiSettings();
     }
 
-    /// macOS HomeView.start: resume the latest unfinished file, play a single file, or choose an episode/version.
+    /// macOS HomeView.start: resume the latest unfinished file, play a movie's best release, or choose an episode.
     /// Callers close Details or Pick before this runs, so the chooser never stacks on them.
     public async Task StartTitleAsync(EntertainmentTitle title, bool resume = true)
     {
@@ -956,9 +972,11 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
         if (title.Versions.Count == 0) return;
-        if (title.Versions.Count == 1)
+        // A movie starts its best release at once; every other release stays one click away in Details.
+        if (title.Versions.Count == 1 || title.Kind == EntertainmentKind.Movie)
         {
-            await StartChosenAsync(title.Versions[0].Media);
+            // 0 starts at the beginning without offering the saved position again.
+            await StartChosenAsync(Entertainment.BestVersion(title.Id, title.Versions)!.Version.Media, resume ? null : 0);
             return;
         }
         if (Windows is null) return;
@@ -984,8 +1002,11 @@ public sealed partial class MainViewModel : ObservableObject
 
     public async Task OpenPersonalLibraryAsync(object? _ = null)
     {
+        var sources = SourceSignature();
         await WithOwner(owner => Dialogs.ShowPersonalLibraryAsync(owner));
         NotifySources();
+        // An import can remove sources or exclude folders: drop those records now, without scanning.
+        if (SourceSignature() != sources) RefreshIndex(manual: false, IndexRefreshMode.Selected, []);
         _ = Entertainment.ReloadAsync();
         if (SelectedCategory is null && Categories.FirstOrDefault() is { } first) SelectedCategory = first;
     }
@@ -1019,7 +1040,7 @@ public sealed partial class MainViewModel : ObservableObject
     private Task PlayResultItemAsync(GlobalResultViewModel? item) => item is null ? Task.CompletedTask : PlayResultAsync(item.Result);
 
     /// macOS AppCoordinator.play: alternate releases from the catalogue, else from the folder listing;
-    /// several releases open the version chooser.
+    /// several releases open the version chooser, unless the title has an "Always use" quality one of them meets.
     public async Task PlayResultAsync(GlobalSearchResult result)
     {
         _playChoice?.Cancel();
@@ -1040,6 +1061,12 @@ public sealed partial class MainViewModel : ObservableObject
         if (choice.IsCancellationRequested) return;
         if (PlaybackChoices.For(versions, result) is { } choices)
         {
+            if (Entertainment.TitleContaining(result) is { } known && Entertainment.TitleQuality(known.Id) is not null
+                && Entertainment.BestVersion(known.Id, choices.Versions) is { FollowsTitlePreference: true } always)
+            {
+                await StartChosenAsync(always.Version.Media);
+                return;
+            }
             var media = choices.Versions.Select(v => v.Media).ToList();
             // Highlighted release first: the most recently played, else the requested file.
             var preferred = media.FindIndex(m => m.Entry.Url == choices.PreferredUrl);
@@ -1220,6 +1247,7 @@ public sealed partial class MainViewModel : ObservableObject
             Player = created;
         }
         var player = Player;
+        player.LeavePictureInPicture();
         Queue.IsOpen = false;
         IsPlayerVisible = true;
         ShowPlayer?.Invoke(player);
@@ -1228,6 +1256,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void OnPlayerChanged(object? sender, PropertyChangedEventArgs e)
     {
+        // Picture in Picture leaves the library usable; returning shows the player again.
+        if (e.PropertyName == nameof(PlayerViewModel.IsPictureInPicture) && sender is PlayerViewModel { Current: not null } floating)
+            IsPlayerVisible = !floating.IsPictureInPicture;
         if (e.PropertyName != nameof(PlayerViewModel.IsFullscreen)) return;
         OnPropertyChanged(nameof(IsPlayerFullscreen));
         OnPropertyChanged(nameof(ShowChrome));

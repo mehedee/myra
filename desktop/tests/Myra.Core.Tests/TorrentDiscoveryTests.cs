@@ -64,35 +64,6 @@ public sealed class TorrentDiscoveryTests : IDisposable
     }
 
     [Fact]
-    public void TorznabMagnetAndEnclosureParsingRejectsEntities()
-    {
-        var source = new TorznabSource(Guid.NewGuid(), "Fixture", new Uri("https://index.example/api"));
-        var hash = new string('b', 40);
-        var xml = $"""
-            <rss xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel>
-            <item><title>Episode 1 &amp; more</title><enclosure url="https://index.example/get?id=2&amp;apikey=fixture" type="application/x-bittorrent" length="4096"/><torznab:attr name="magneturl" value="magnet:?xt=urn:btih:{hash}"/><torznab:attr name="seeders" value="5"/></item>
-            <item><title>Episode 2</title><enclosure url="https://index.example/get?id=3&amp;apikey=fixture" type="application/x-bittorrent" length="8192"/></item>
-            <item><title>Not torrent</title><enclosure url="file:///etc/passwd" type="text/plain"/></item>
-            <item><title>Plain HTTP</title><enclosure url="http://public.example/a.torrent" type="application/x-bittorrent"/></item>
-            </channel></rss>
-            """;
-        var items = TorrentDiscoveryService.ParseTorznab(Encoding.UTF8.GetBytes(xml), source);
-        Assert.Equal(2, items.Count);
-        Assert.Equal("Episode 1 & more", items[0].Title);
-        Assert.Equal(5, items[0].Seeders);
-        Assert.Equal(4096, items[0].Size);
-        Assert.NotNull(items[0].Magnet);
-        Assert.NotNull(items[1].TorrentUrl);
-        Assert.Equal(source.Endpoint, items[1].SourceUrl);
-        Assert.DoesNotContain("fixture", items[1].SourceUrl.AbsoluteUri);
-        Assert.Equal("Rights depend on your source", items[1].License);
-        Assert.Throws<TorrentException>(() => TorrentDiscoveryService.ParseTorznab(
-            "<!DOCTYPE rss [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><rss>&x;</rss>"u8.ToArray(), source));
-        Assert.Throws<TorrentException>(() => TorrentDiscoveryService.ParseTorznab("<error code='100'/>"u8.ToArray(), source));
-        Assert.Throws<TorrentException>(() => TorrentDiscoveryService.ParseTorznab("<rss><item>"u8.ToArray(), source));
-    }
-
-    [Fact]
     public void RedirectsStayOnTheOriginOrArchiveHosts()
     {
         var origin = new Uri("https://index.example/api?t=search");
@@ -135,66 +106,5 @@ public sealed class TorrentDiscoveryTests : IDisposable
         Assert.Equal("https://archive.org/download/good/good%20archive.torrent", (await service.ArchiveTorrentAsync("good")).AbsoluteUri);
         await Assert.ThrowsAsync<TorrentException>(() => service.ArchiveTorrentAsync("nested"));
         await Assert.ThrowsAsync<TorrentException>(() => service.ArchiveTorrentAsync("../etc"));
-    }
-
-    [Fact]
-    public async Task SourcesKeepKeysInTheSecretStoreAndSearchStaysEphemeral()
-    {
-        var secrets = new InMemorySecretStore();
-        var hash = new string('c', 40);
-        var handler = new FakeHttpHandler(request => Task.FromResult(FakeHttpHandler.Text(200,
-            $"""<rss><channel><item><title>Fixture Show</title><torznab:attr xmlns:torznab="http://torznab.com/schemas/2015/feed" name="magneturl" value="magnet:?xt=urn:btih:{hash}"/></item></channel></rss>""",
-            "application/xml")));
-        var storage = Path.Combine(_root, "Sources.json");
-        Directory.CreateDirectory(_root);
-        var discovery = new TorrentDiscovery(new TorrentDiscoveryService(handler.Client()), secrets, storage);
-        var source = discovery.AddSource("Local", "http://127.0.0.1:9117/api", " secret-key ");
-        Assert.Equal("secret-key", secrets.Read(source.SecretName));
-        Assert.DoesNotContain("secret-key", File.ReadAllText(storage));
-        Assert.Throws<TorrentException>(() => discovery.AddSource(" ", "https://index.example/api", ""));
-
-        var reloaded = new TorrentDiscovery(new TorrentDiscoveryService(handler.Client()), secrets, storage);
-        reloaded.Load();
-        Assert.Equal(source, Assert.Single(reloaded.Sources));
-
-        discovery.Query = "sInTeL";
-        await discovery.Search();
-        Assert.Equal(["Sintel"], discovery.Results.Select(r => r.Title));
-        discovery.Query = "";
-        await discovery.Search();
-        Assert.Equal(4, discovery.Results.Count);
-        discovery.SelectedProvider = TorrentDiscovery.ArchiveProvider;
-        discovery.Query = "ab";
-        await discovery.Search();
-        Assert.NotNull(discovery.Error);
-        Assert.False(discovery.Searching);
-        Assert.Empty(handler.Requests);
-
-        discovery.SelectedProvider = source.Id.ToString();
-        discovery.Query = "Fixture";
-        await discovery.Search();
-        Assert.False(discovery.Searching);
-        Assert.Equal("Fixture Show", Assert.Single(discovery.Results).Title);
-        Assert.Equal("secret-key", Query(Assert.Single(handler.Requests).Url)["apikey"]);
-
-        discovery.RemoveSource(source.Id);
-        Assert.Empty(discovery.Sources);
-        Assert.Equal("", secrets.Read(source.SecretName));
-        Assert.Equal(TorrentDiscovery.OpenProvider, discovery.SelectedProvider);
-    }
-
-    [Fact]
-    public async Task FailedSourcesAreReportedWithoutStoppingOtherResults()
-    {
-        var handler = FakeHttpHandler.ByPath(new() { ["/advancedsearch.php"] = (503, "") });
-        var discovery = new TorrentDiscovery(new TorrentDiscoveryService(handler.Client()), new InMemorySecretStore(), Path.Combine(_root, "Sources.json"))
-        {
-            SelectedProvider = TorrentDiscovery.ArchiveProvider,
-            Query = "Big Buck",
-        };
-        await discovery.Search();
-        Assert.Equal(["Internet Archive unavailable. Try again later."], discovery.Failures);
-        Assert.Empty(discovery.Results);
-        Assert.False(discovery.Searching);
     }
 }

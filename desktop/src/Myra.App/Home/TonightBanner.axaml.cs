@@ -11,6 +11,30 @@ public partial class TonightBanner : UserControl
     public TonightBanner()
     {
         InitializeComponent();
+        BannerFrame.SizeChanged += (_, e) => Shape(e.NewSize);
+    }
+
+    private const double Slant = 78;
+
+    /// The artwork takes 61% of the plate (half when narrow) and is cut on a slant; the text stays beside it.
+    private void Shape(Size size)
+    {
+        var narrow = size.Width < 760;
+        var width = Math.Round(size.Width * (narrow ? 0.5 : 0.61));
+        Backdrop.Width = width;
+        Backdrop.Height = size.Height;
+        var cut = new StreamGeometry();
+        using (var path = cut.Open())
+        {
+            path.BeginFigure(new Point(Slant, 0), true);
+            path.LineTo(new Point(width, 0));
+            path.LineTo(new Point(width, size.Height));
+            path.LineTo(new Point(0, size.Height));
+            path.EndFigure(true);
+        }
+        Backdrop.Clip = cut;
+        PlateText.MaxWidth = Math.Max(240, size.Width - width + Slant / 2 - 28);
+        TitleText.FontSize = narrow ? 26 : 34;
     }
 
     private TonightViewModel? Tonight => DataContext as TonightViewModel;

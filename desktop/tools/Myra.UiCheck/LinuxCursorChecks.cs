@@ -54,11 +54,11 @@ static class LinuxCursorChecks
             MovePointer(100, 300);
             player.NotifyFullscreenChanged(true);
             await pump(() => !player.ControlsVisible, 4000);
-            check(!player.ControlsVisible && !view.FindControl<Grid>("FullscreenChrome")!.IsVisible,
+            check(!player.ControlsVisible && !view.FindControl<Grid>("Chrome")!.IsVisible,
                 "Linux fullscreen controls hide while the X11 pointer is still");
             MovePointer(300, 350);
             await pump(() => player.ControlsVisible, 1500);
-            check(player.ControlsVisible && view.FindControl<Grid>("FullscreenChrome")!.IsVisible,
+            check(player.ControlsVisible && view.FindControl<Grid>("Chrome")!.IsVisible,
                 "Linux X11 pointer movement over native video restores fullscreen controls");
 
         }

@@ -9,6 +9,9 @@ namespace Myra.Core.Torrents;
 /// A user-configured Torznab endpoint. The API key is kept in the secret store, never in this record.
 public sealed record TorznabSource(Guid Id, string Name, Uri Endpoint)
 {
+    /// Set when the user turns the indexer off. Older editions ignore it.
+    public bool? Disabled { get; init; }
+
     [JsonIgnore]
     public string SecretName => "torznab." + Id.ToString("N");
 
@@ -155,7 +158,7 @@ public sealed partial class TorrentDiscoveryService(HttpClient? client = null)
 
     /// Replaces search parameters and keeps the endpoint's own parameters. The key is only in this URL,
     /// which is never shown or saved.
-    public static Uri TorznabUrl(TorznabSource source, string key, string query, int page)
+    public static Uri TorznabUrl(TorznabSource source, string key, string query, int page, int limit = PageSize)
     {
         TorznabSource.ValidatedEndpoint(source.Endpoint.AbsoluteUri);
         string[] replaced = ["t", "q", "apikey", "offset", "limit", "extended"];
@@ -163,99 +166,17 @@ public sealed partial class TorrentDiscoveryService(HttpClient? client = null)
         var builder = new UriBuilder(source.Endpoint)
         {
             Query = Query([.. kept,
-                ("t", "search"), ("q", query), ("offset", ((Math.Max(1, page) - 1) * PageSize).ToString()),
-                ("limit", PageSize.ToString()), ("extended", "1"), ("apikey", key)]),
+                ("t", "search"), ("q", query), ("offset", ((Math.Max(1, page) - 1) * limit).ToString()),
+                ("limit", limit.ToString()), ("extended", "1"), ("apikey", key)]),
         };
         return builder.Uri;
     }
 
-    /// Torznab RSS. DTDs and entities are rejected; provider errors throw. Links that may contain
-    /// passkeys are kept only as TorrentUrl for the import and never shown or saved.
-    public static List<TorrentDiscoveryItem> ParseTorznab(byte[] data, TorznabSource source)
+    /// The capabilities request of Test connection.
+    public static Uri TorznabCapabilitiesUrl(Uri endpoint, string key)
     {
-        if (data.Length > ResponseLimit) throw new TorrentException(TorrentErrorKind.UnsafePath);
-        var text = Encoding.UTF8.GetString(data);
-        if (text.Contains("<!DOCTYPE", StringComparison.OrdinalIgnoreCase) || text.Contains("<!ENTITY", StringComparison.OrdinalIgnoreCase))
-            throw new TorrentException(TorrentErrorKind.UnsafePath);
-        var items = new List<TorrentDiscoveryItem>();
-        var settings = new XmlReaderSettings
-        {
-            DtdProcessing = DtdProcessing.Prohibit,
-            XmlResolver = null,
-            MaxCharactersFromEntities = 0,
-            MaxCharactersInDocument = ResponseLimit,
-            IgnoreComments = true,
-        };
-        try
-        {
-            using var reader = XmlReader.Create(new MemoryStream(data), settings);
-            var inItem = false;
-            string title = "", magnet = "", enclosure = "";
-            long? size = null;
-            int? seeders = null;
-            var advanced = false;
-            // ReadElementContentAsString moves past the title, so the loop reads again only when needed.
-            for (var more = reader.Read(); more; more = advanced ? !reader.EOF : reader.Read())
-            {
-                advanced = false;
-                if (reader.NodeType == XmlNodeType.Element)
-                {
-                    var name = reader.LocalName;
-                    if (name == "error") throw TorrentException.Database("Torznab source returned an invalid response or rejected the request.");
-                    if (name == "item")
-                    {
-                        inItem = true;
-                        (title, magnet, enclosure, size, seeders) = ("", "", "", null, null);
-                        continue;
-                    }
-                    if (!inItem) continue;
-                    if (name == "title" && !reader.IsEmptyElement)
-                    {
-                        title += reader.ReadElementContentAsString();
-                        advanced = true;
-                    }
-                    else if (name == "enclosure" && reader.GetAttribute("type")?.StartsWith("application/x-bittorrent", StringComparison.Ordinal) == true)
-                    {
-                        enclosure = reader.GetAttribute("url") ?? "";
-                        size = long.TryParse(reader.GetAttribute("length"), out var length) ? length : null;
-                    }
-                    else if (name == "attr")
-                    {
-                        var value = reader.GetAttribute("value");
-                        switch (reader.GetAttribute("name"))
-                        {
-                            case "magneturl": magnet = value ?? ""; break;
-                            case "size": size = long.TryParse(value, out var bytes) ? bytes : null; break;
-                            case "seeders": seeders = int.TryParse(value, out var count) ? count : null; break;
-                        }
-                    }
-                }
-                else if (reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "item" && inItem)
-                {
-                    inItem = false;
-                    if (magnet.Length == 0 && enclosure.StartsWith("magnet:", StringComparison.OrdinalIgnoreCase)) magnet = enclosure;
-                    string? validMagnet = null;
-                    try
-                    {
-                        TorrentIdentity.FromMagnet(magnet);
-                        validMagnet = magnet;
-                    }
-                    catch (TorrentException)
-                    {
-                    }
-                    Uri? validUrl = Uri.TryCreate(enclosure, UriKind.Absolute, out var url) && IsAllowedTransport(url) ? url : null;
-                    title = title.Trim();
-                    if (items.Count >= PageSize || title.Length == 0 || validMagnet is null && validUrl is null) continue;
-                    items.Add(new TorrentDiscoveryItem(source.Id.ToString().ToUpperInvariant() + ":" + items.Count + ":" + title, title,
-                        source.Name, source.Endpoint, "Rights depend on your source", validUrl, validMagnet, Size: size, Seeders: seeders));
-                }
-            }
-        }
-        catch (XmlException error)
-        {
-            throw TorrentException.Database("Torznab source returned an invalid response or rejected the request.", error);
-        }
-        return items;
+        var kept = QueryPairs(endpoint).Where(p => !new[] { "t", "q", "apikey" }.Contains(p.Name.ToLowerInvariant()));
+        return new UriBuilder(endpoint) { Query = Query([.. kept, ("t", "caps"), ("apikey", key)]) }.Uri;
     }
 
     internal static IEnumerable<string> QueryNames(Uri url) => QueryPairs(url).Select(p => p.Name);
@@ -282,61 +203,61 @@ public sealed partial class TorrentDiscoveryService(HttpClient? client = null)
     private static partial Regex SafeIdentifier();
 }
 
-/// Discovery search state for the Transfers page: provider choice ("open", "archive", "all" or a
-/// source id), query, paged results and per-source failures. Changed is raised on a worker thread.
+/// The indexers the user can search: the two built-in sources and their own Torznab endpoints.
+/// sources.json keeps the endpoints in the format older editions read; the built-in on/off choices are in a
+/// second file beside it. API keys are only in the secret store.
 public sealed class TorrentDiscovery
 {
-    public const string OpenProvider = "open";
-    public const string ArchiveProvider = "archive";
-    public const string AllProviders = "all";
     public const int MaximumSources = 10;
 
     private readonly TorrentDiscoveryService _service;
     private readonly ISecretStore _secrets;
     private readonly string _storagePath;
     private readonly Lock _lock = new();
-    private CancellationTokenSource? _search;
-    private int _generation;
     private List<TorznabSource> _sources = [];
-    private List<TorrentDiscoveryItem> _results = [.. TorrentDiscoveryService.OpenMovies];
-    private List<string> _failures = [];
+    private HashSet<Guid> _builtInsOff = [];
 
     public TorrentDiscovery(TorrentDiscoveryService service, ISecretStore secrets, string storagePath)
     {
         _service = service;
         _secrets = secrets;
         _storagePath = storagePath;
+        Search = new TorrentSearchSession(new TorrentSearchEngine(service, secrets), () => Indexers);
     }
 
+    /// The indexer list changed.
     public event EventHandler? Changed;
 
     public TorrentDiscoveryService Service => _service;
+
+    public TorrentSearchSession Search { get; }
 
     public IReadOnlyList<TorznabSource> Sources
     {
         get { lock (_lock) return [.. _sources]; }
     }
 
-    public IReadOnlyList<TorrentDiscoveryItem> Results
+    /// Built-ins first, then the user's endpoints.
+    public IReadOnlyList<TorrentIndexer> Indexers
     {
-        get { lock (_lock) return [.. _results]; }
+        get
+        {
+            lock (_lock)
+                return
+                [
+                    new(TorrentIndexer.InternetArchiveId, "Internet Archive", TorrentIndexerKind.InternetArchive, null, !_builtInsOff.Contains(TorrentIndexer.InternetArchiveId)),
+                    new(TorrentIndexer.BlenderId, "Blender Open Movies", TorrentIndexerKind.BlenderOpenMovies, null, !_builtInsOff.Contains(TorrentIndexer.BlenderId)),
+                    .. _sources.Select(s => new TorrentIndexer(s.Id, s.Name, TorrentIndexerKind.Torznab, s.Endpoint, s.Disabled != true)),
+                ];
+        }
     }
 
-    public IReadOnlyList<string> Failures
-    {
-        get { lock (_lock) return [.. _failures]; }
-    }
-
-    public bool Searching { get; private set; }
-    public string? Error { get; private set; }
-    public int Page { get; private set; } = 1;
-    public bool HasMore { get; private set; }
-    public string SelectedProvider { get; set; } = OpenProvider;
-    public string Query { get; set; } = "";
+    private string BuiltInPath => Path.Combine(Path.GetDirectoryName(_storagePath)!, "BuiltInIndexers.json");
 
     /// Reads sources.json (under 1 MB) and revalidates every endpoint.
     public void Load()
     {
+        LoadBuiltIns();
         if (!File.Exists(_storagePath)) return;
         var data = File.ReadAllBytes(_storagePath);
         if (data.Length >= 1024 * 1024) throw new TorrentException(TorrentErrorKind.InvalidSettings);
@@ -353,19 +274,93 @@ public sealed class TorrentDiscovery
         lock (_lock) _sources = [.. sources.Take(MaximumSources)];
     }
 
-    public TorznabSource AddSource(string name, string endpoint, string key)
+    /// An unreadable choice file leaves the built-ins on; it holds nothing else.
+    private void LoadBuiltIns()
+    {
+        try
+        {
+            var info = new FileInfo(BuiltInPath);
+            if (!info.Exists || info.Length >= 64 * 1024) return;
+            var off = JsonSerializer.Deserialize<HashSet<Guid>>(File.ReadAllBytes(BuiltInPath), SwiftJson.Options) ?? [];
+            lock (_lock) _builtInsOff = off;
+        }
+        catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// Turns an indexer on or off. The choice is applied only when it could be saved.
+    public void SetEnabled(Guid id, bool enabled)
     {
         lock (_lock)
         {
-            if (_sources.Count >= MaximumSources || string.IsNullOrWhiteSpace(name)) throw new TorrentException(TorrentErrorKind.InvalidSettings);
+            var index = _sources.FindIndex(s => s.Id == id);
+            if (index >= 0)
+            {
+                var previous = _sources[index];
+                _sources[index] = previous with { Disabled = enabled ? null : true };
+                try
+                {
+                    Persist();
+                }
+                catch
+                {
+                    _sources[index] = previous;
+                    throw;
+                }
+            }
+            else if (id == TorrentIndexer.InternetArchiveId || id == TorrentIndexer.BlenderId)
+            {
+                var off = new HashSet<Guid>(_builtInsOff);
+                if (enabled) off.Remove(id);
+                else off.Add(id);
+                AtomicFile.WriteAllBytes(BuiltInPath, JsonSerializer.SerializeToUtf8Bytes(off, SwiftJson.Options));
+                _builtInsOff = off;
+            }
         }
-        var trimmed = name.Trim();
-        var source = new TorznabSource(Guid.NewGuid(), trimmed.Length > 100 ? trimmed[..100] : trimmed, TorznabSource.ValidatedEndpoint(endpoint));
-        _secrets.Save(source.SecretName, key.Trim());
-        lock (_lock) _sources.Add(source);
+        Raise();
+    }
+
+    /// Why this name and address cannot be added, or null. The wording is shown to the user.
+    public string? Problem(string name, string endpoint)
+    {
+        var trimmed = Trimmed(name);
+        if (trimmed.Length == 0) return "Give the indexer a name.";
+        Uri url;
         try
         {
-            Persist();
+            url = TorznabSource.ValidatedEndpoint(endpoint);
+        }
+        catch (TorrentException)
+        {
+            return "Use an HTTPS address, or http://localhost for your own Jackett or Prowlarr. Enter the API key in its own field, not in the address.";
+        }
+        lock (_lock)
+        {
+            if (_sources.Count >= MaximumSources) return $"You can add up to {MaximumSources} indexers. Remove one first.";
+        }
+        return Indexers.Any(i => i.Name.Equals(trimmed, StringComparison.OrdinalIgnoreCase) || i.Url == url)
+            ? "An indexer with this name or address already exists." : null;
+    }
+
+    private static string Trimmed(string name)
+    {
+        var trimmed = name.Trim();
+        return trimmed.Length > 100 ? trimmed[..100] : trimmed;
+    }
+
+    public TorznabSource AddSource(string name, string endpoint, string key)
+    {
+        if (Problem(name, endpoint) is { } problem) throw TorrentException.Database(problem);
+        var source = new TorznabSource(Guid.NewGuid(), Trimmed(name), TorznabSource.ValidatedEndpoint(endpoint));
+        _secrets.Save(source.SecretName, key.Trim());
+        try
+        {
+            lock (_lock)
+            {
+                _sources.Add(source);
+                Persist();
+            }
         }
         catch
         {
@@ -379,158 +374,31 @@ public sealed class TorrentDiscovery
 
     public void RemoveSource(Guid id)
     {
-        Cancel();
-        TorznabSource? source;
-        lock (_lock) source = _sources.FirstOrDefault(s => s.Id == id);
-        if (source is null) return;
+        TorznabSource source;
+        lock (_lock)
+        {
+            var index = _sources.FindIndex(s => s.Id == id);
+            if (index < 0) return;
+            source = _sources[index];
+            _sources.RemoveAt(index);
+            try
+            {
+                Persist();
+            }
+            catch
+            {
+                // Still configured on disk, so it keeps its place and its key.
+                _sources.Insert(index, source);
+                throw;
+            }
+        }
+        Search.Forget(id);
+        Raise();
         _secrets.Save(source.SecretName, "");
-        lock (_lock) _sources.RemoveAll(s => s.Id == id);
-        Persist();
-        if (SelectedProvider == id.ToString().ToUpperInvariant() || SelectedProvider == id.ToString())
-        {
-            SelectedProvider = OpenProvider;
-            _ = Search();
-        }
-        Raise();
     }
 
-    private void Persist()
-    {
-        List<TorznabSource> sources;
-        lock (_lock) sources = [.. _sources];
-        AtomicFile.WriteAllBytes(_storagePath, JsonSerializer.SerializeToUtf8Bytes(sources, SwiftJson.Options));
-    }
-
-    public void Cancel()
-    {
-        lock (_lock)
-        {
-            _generation++;
-            _search?.Cancel();
-            _search = null;
-        }
-        Searching = false;
-    }
-
-    /// Open Movies filter locally and finish at once. Other providers need three characters; network
-    /// sources run in the background and append results. The returned task completes with the search.
-    public Task Search(bool more = false)
-    {
-        Cancel();
-        Error = null;
-        var text = Query.Trim();
-        if (text.Length > 200)
-        {
-            Error = "Keep the query under 200 characters.";
-            Raise();
-            return Task.CompletedTask;
-        }
-        lock (_lock)
-        {
-            if (!more)
-            {
-                Page = 1;
-                _results = [];
-                _failures = [];
-            }
-            else Page++;
-        }
-        HasMore = false;
-        if (SelectedProvider == OpenProvider)
-        {
-            lock (_lock)
-                _results = TorrentDiscoveryService.OpenMovies
-                    .Where(m => text.Length == 0 || m.Title.Contains(text, StringComparison.OrdinalIgnoreCase)).ToList();
-            Raise();
-            return Task.CompletedTask;
-        }
-        if (text.Length < 3)
-        {
-            Error = "Enter at least three characters and press Return.";
-            Raise();
-            return Task.CompletedTask;
-        }
-        int generation;
-        CancellationTokenSource search;
-        List<TorznabSource> chosen;
-        lock (_lock)
-        {
-            generation = _generation;
-            search = _search = new CancellationTokenSource();
-            var provider = SelectedProvider;
-            chosen = _sources.Where(s => provider == AllProviders || provider.Equals(s.Id.ToString(), StringComparison.OrdinalIgnoreCase)).ToList();
-        }
-        var page = Page;
-        var archive = SelectedProvider is ArchiveProvider or AllProviders;
-        Searching = true;
-        Raise();
-        return Task.Run(async () =>
-        {
-            if (archive)
-            {
-                try
-                {
-                    var items = TorrentDiscoveryService.ParseArchive(await _service.FetchAsync(TorrentDiscoveryService.ArchiveUrl(text, page),
-                        cancellationToken: search.Token));
-                    if (!Append(generation, items)) return;
-                    HasMore = items.Count == TorrentDiscoveryService.PageSize;
-                }
-                catch (Exception) when (!search.IsCancellationRequested)
-                {
-                    Fail(generation, "Internet Archive unavailable. Try again later.");
-                }
-                catch (Exception)
-                {
-                    return;
-                }
-            }
-            foreach (var source in chosen)
-            {
-                try
-                {
-                    var url = TorrentDiscoveryService.TorznabUrl(source, _secrets.Read(source.SecretName), text, page);
-                    var items = TorrentDiscoveryService.ParseTorznab(await _service.FetchAsync(url, cancellationToken: search.Token), source);
-                    if (!Append(generation, items)) return;
-                    HasMore |= items.Count == TorrentDiscoveryService.PageSize;
-                }
-                catch (Exception) when (!search.IsCancellationRequested)
-                {
-                    Fail(generation, source.Name + " unavailable. Check its endpoint and API key in Settings.");
-                }
-                catch (Exception)
-                {
-                    return;
-                }
-            }
-            lock (_lock)
-            {
-                if (generation != _generation) return;
-            }
-            Searching = false;
-            Raise();
-        });
-    }
-
-    private bool Append(int generation, IEnumerable<TorrentDiscoveryItem> items)
-    {
-        lock (_lock)
-        {
-            if (generation != _generation) return false;
-            _results.AddRange(items.Where(item => !_results.Any(r => r.Id == item.Id)));
-        }
-        Raise();
-        return true;
-    }
-
-    private void Fail(int generation, string message)
-    {
-        lock (_lock)
-        {
-            if (generation != _generation) return;
-            _failures.Add(message);
-        }
-        Raise();
-    }
+    /// Called with the lock held, so two changes cannot write an older list over a newer one.
+    private void Persist() => AtomicFile.WriteAllBytes(_storagePath, JsonSerializer.SerializeToUtf8Bytes(_sources, SwiftJson.Options));
 
     private void Raise() => Changed?.Invoke(this, EventArgs.Empty);
 }

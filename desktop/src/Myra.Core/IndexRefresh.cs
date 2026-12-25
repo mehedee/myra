@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -213,13 +215,24 @@ internal sealed class IndexListingLoader(
     IndexPolicies policies,
     IReadOnlyList<IndexScope> selected,
     bool automatic,
-    bool full)
+    bool full,
+    TimeSpan retryDelay)
 {
+    /// After this many consecutive failed folders a source is skipped for the rest of the run, so an
+    /// unreachable server cannot hold the crawl while every folder waits for its own timeout.
+    internal const int BreakerThreshold = 3;
+    private readonly ConcurrentDictionary<Guid, int> _failureStreak = new();
+    private readonly ConcurrentDictionary<Guid, (int Count, double Seconds)> _latency = new();
+
     private int _checked;
     private int _unchanged;
 
     public int CheckedFolders => _checked;
     public int UnchangedFolders => _unchanged;
+
+    /// Mean successful round trip for a source in this run.
+    public TimeSpan? Latency(Guid source) =>
+        _latency.TryGetValue(source, out var sample) ? TimeSpan.FromSeconds(sample.Seconds / sample.Count) : null;
 
     public async Task<DirectoryListing> ListingAsync(Uri url, UrlBoundary boundary, CancellationToken cancellationToken)
     {
@@ -238,7 +251,8 @@ internal sealed class IndexListingLoader(
         }
         else
         {
-            value = await service.ConditionalListingAsync(url, boundary, full ? null : old, cancellationToken).ConfigureAwait(false);
+            if (_failureStreak.GetValueOrDefault(root.Id) >= BreakerThreshold) throw new SourceUnavailableException();
+            value = await FetchAsync(root.Id, url, boundary, full ? null : old, cancellationToken).ConfigureAwait(false);
             Interlocked.Increment(ref _checked);
             if (old is not null && IndexedFolder.SameContent(old.Listing, value.Listing)) Interlocked.Increment(ref _unchanged);
         }
@@ -263,6 +277,40 @@ internal sealed class IndexListingLoader(
         }
         return value.Listing;
     }
+
+    /// One conditional listing with a single retry for transient failures, timing the round trip.
+    private async Task<IndexedFolder> FetchAsync(
+        Guid source, Uri url, UrlBoundary boundary, IndexedFolder? cached, CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var started = Stopwatch.GetTimestamp();
+            try
+            {
+                var value = await service.ConditionalListingAsync(url, boundary, cached, cancellationToken).ConfigureAwait(false);
+                var seconds = Stopwatch.GetElapsedTime(started).TotalSeconds;
+                _latency.AddOrUpdate(source, (1, seconds), (_, sum) => (sum.Count + 1, sum.Seconds + seconds));
+                _failureStreak[source] = 0;
+                return value;
+            }
+            catch (Exception error) when (!cancellationToken.IsCancellationRequested)
+            {
+                if (attempt >= 2 || !IsTransient(error))
+                {
+                    // A folder that answers 403 or 404 shows that the server is up, so it never counts towards the breaker
+                    // (macOS counts it, and three dead folders in a row then skip the whole source).
+                    if (IsTransient(error)) _failureStreak.AddOrUpdate(source, 1, (_, streak) => streak + 1);
+                    else _failureStreak[source] = 0;
+                    throw;
+                }
+            }
+            await Task.Delay(retryDelay, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// Connection failures, timeouts and "try again" statuses. A wrong page is not retried.
+    internal static bool IsTransient(Exception error) => error is HttpRequestException or TaskCanceledException
+        || error is DirectoryException { Kind: DirectoryErrorKind.BadResponse, StatusCode: 429 or >= 500 };
 
     private bool IsManualBlocked(IndexScope scope)
     {

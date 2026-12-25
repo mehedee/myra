@@ -57,6 +57,16 @@ public sealed partial class EntertainmentStore
         _discovery = discovery ?? new DiscoveryService();
         _automaticEnrichment = automaticEnrichment;
         _isIndexing = isIndexing ?? (() => false);
+        try
+        {
+            CompletePendingRestore();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // The marker stays, so a later start tries again. The two files may not match until then: do not save over them.
+            CanWrite = false;
+            ErrorMessage = "A restore could not be finished, so nothing is saved now. Restart Myra to try again: " + error.Message;
+        }
         _keepOriginal = File.Exists(StoragePath) && !File.Exists(DiscoveryPath);
         try
         {
@@ -190,7 +200,7 @@ public sealed partial class EntertainmentStore
                 }
                 if (!again)
                 {
-                    var shelves = HomeCategoryBuilder.Categories(prepared.Titles);
+                    var shelves = HomeCategoryBuilder.Categories(prepared.Titles, minimum: HomeCategoryRules.MinimumBrowseCount);
                     lock (_lock) _homeShelves = shelves;
                     RaiseChanged();
                     SaveSearchAliases(prepared.Titles);
@@ -212,7 +222,7 @@ public sealed partial class EntertainmentStore
 
         bool enrich;
         lock (_lock) enrich = _automaticEnrichment && _enrichmentIds.Count > 0;
-        if (enrich && HasTmdbToken()) _ = EnrichCoreAsync(_stopping.Token);
+        if (enrich && HasTmdbToken()) _ = EnrichCoreAsync(null, _stopping.Token);
     }
 
     /// Lets Global search find provider and corrected titles ("Amelie" for a French file name). Runs once
@@ -385,9 +395,13 @@ public sealed partial class EntertainmentStore
     /// Enriches up to 50 titles that lack fresh TMDB data. Pauses while indexing runs. Ambiguous titles
     /// are remembered for 7 days and reported so the user can Correct Match.
     /// Runs on a worker thread: it opens the index and reads the token before its first await.
-    public Task EnrichAsync(CancellationToken cancellationToken = default) => Task.Run(() => EnrichCoreAsync(cancellationToken));
+    public Task EnrichAsync(CancellationToken cancellationToken = default) => Task.Run(() => EnrichCoreAsync(null, cancellationToken));
 
-    private async Task EnrichCoreAsync(CancellationToken cancellationToken)
+    /// Looks up one title the user asked for, also when its details are still fresh.
+    public Task EnrichTitleAsync(string titleId, CancellationToken cancellationToken = default) =>
+        Task.Run(() => EnrichCoreAsync(titleId, cancellationToken));
+
+    private async Task EnrichCoreAsync(string? titleId, CancellationToken cancellationToken)
     {
         if (!cancellationToken.CanBeCanceled) cancellationToken = _stopping.Token;
         if (cancellationToken.IsCancellationRequested || _isIndexing() || Interlocked.CompareExchange(ref _enriching, 1, 0) != 0) return;
@@ -398,12 +412,15 @@ public sealed partial class EntertainmentStore
             if (token.Length == 0) throw new DiscoveryException(DiscoveryErrorKind.MissingToken);
             var index = _index();
             // Recomputed each run, so a failed title returns once its retry interval has passed.
-            var eligible = EntertainmentCatalogue.Eligible(index, Catalogue, Personal, DateTimeOffset.Now);
-            lock (_lock) _enrichmentIds = eligible;
+            if (titleId is null)
+            {
+                var eligible = EntertainmentCatalogue.Eligible(index, Catalogue, Personal, DateTimeOffset.Now);
+                lock (_lock) _enrichmentIds = eligible;
+            }
             List<EntertainmentTitle> targets;
             // Titles without any metadata go first, so an upgrade's stale records never hold up new titles.
             lock (_lock)
-                targets = _catalogue.Where(t => _enrichmentIds.Contains(t.Id)).OrderBy(t => t.Metadata is null ? 0 : 1)
+                targets = _catalogue.Where(t => titleId is null ? _enrichmentIds.Contains(t.Id) : t.Id == titleId).OrderBy(t => t.Metadata is null ? 0 : 1)
                     .Take(EnrichmentBatch).ToList();
             var uncertain = 0;
             foreach (var target in targets)
@@ -512,6 +529,9 @@ public sealed partial class EntertainmentStore
     /// Sets or clears (null) the thumb and mirrors it into liked and disliked for older versions.
     public bool SetThumb(string titleId, MyraThumb? thumb) => Mutate(data => MyraThumbs.Write(data, titleId, thumb));
 
+    /// Ends every "Not Tonight" at once.
+    public bool BringBackNotTonight() => Mutate(data => data.RecommendationFeedback?.Dismissed.Clear());
+
     // ---------- Home categories (Customise Home) ----------
 
     /// The saved choices, or the defaults when none were saved.
@@ -539,6 +559,10 @@ public sealed partial class EntertainmentStore
 
     /// Restores the default order, pins and visibility for every automatic shelf.
     public bool ResetHomeCategories() => Mutate(data => data.HomeCategories = new HomeCategoryPreferences());
+
+    public bool SetHomeSectionHidden(string id, bool isHidden) => MutateHomeCategories(p => p.SetSectionHidden(id, isHidden));
+
+    public bool MoveHomeSection(string id, int offset) => MutateHomeCategories(p => p.MoveSection(id, offset));
 
     private bool MutateHomeCategories(Action<HomeCategoryPreferences> change) => Mutate(data =>
     {
@@ -586,8 +610,7 @@ public sealed partial class EntertainmentStore
     /// Opt-in flag for followed-show notifications. Asking the OS for permission is the UI's job.
     public bool SetNotifications(bool enabled) => Mutate(data => data.Preferences.Notifications = enabled);
 
-    /// Corrects one or more files' identity. Watchlist, watched, follow and collection membership move
-    /// from the old title ID to the new one. Reloads the catalogue. Returns false for invalid input.
+    /// Corrects one or more files' identity. Everything saved for a title moves with it once all its files are corrected. Reloads the catalogue. Returns false for invalid input.
     public async Task<bool> CorrectMatchAsync(
         IReadOnlyList<string> versionIds, string title, string? year, EntertainmentKind kind, int? providerId = null,
         CancellationToken cancellationToken = default)
@@ -605,17 +628,13 @@ public sealed partial class EntertainmentStore
         var nextId = EntertainmentGrouping.TitleId(kind, name, year);
         var changed = Mutate(data =>
         {
-            foreach (var versionId in versionIds)
-            {
-                var previousId = catalogue.FirstOrDefault(t => t.Versions.Any(v => v.Id == versionId))?.Id;
+            var corrected = versionIds.ToHashSet(StringComparer.Ordinal);
+            foreach (var versionId in corrected)
                 data.MatchCorrections[versionId] = new EntertainmentMatchCorrection(name, year, kind, providerId);
-                if (previousId is null || previousId == nextId) continue;
-                if (data.Watchlist.Remove(previousId)) data.Watchlist.Add(nextId);
-                if (data.Watched.Remove(previousId)) data.Watched.Add(nextId);
-                if (data.Followed.Remove(previousId)) data.Followed.Add(nextId);
-                foreach (var collection in data.Collections)
-                    if (collection.TitleIds.Remove(previousId)) collection.TitleIds.Add(nextId);
-            }
+            // A title that keeps some of its files also keeps what the user saved for it.
+            foreach (var title in catalogue)
+                if (title.Id != nextId && title.Versions.Count > 0 && title.Versions.All(v => corrected.Contains(v.Id)))
+                    MoveTitle(data, title.Id, nextId);
         });
         if (changed) await ReloadAsync(cancellationToken).ConfigureAwait(false);
         return changed;
@@ -767,10 +786,13 @@ public sealed partial class EntertainmentStore
             feedback.Dismissed = dismissed;
         }
         cleaned.Thumbs = PortableAdvisory(cleaned.Thumbs);
+        cleaned.TitleQualities = PortableAdvisory(cleaned.TitleQualities);
         cleaned.Ratings = PortableAdvisory(cleaned.Ratings);
         cleaned.Notes = PortableAdvisory(cleaned.Notes);
         // Unknown keys can hold library references that cannot be cleaned, so they stay on this computer.
         cleaned.OtherData = null;
+        cleaned.Preferences.OtherData = null;
+        foreach (var collection in cleaned.SmartCollections ?? []) collection.OtherData = null;
         ArchivePlayerState? player = playerState is null ? null : ArchivePlayerState.From(playerState) with
         {
             Markers = PortableDictionary(playerState.Markers),
@@ -884,6 +906,9 @@ public sealed partial class EntertainmentStore
         MyraThumbs.Mirror(result);
         foreach (var (id, stars) in incoming.Ratings ?? []) (result.Ratings ??= []).TryAdd(id, stars);
         foreach (var (id, note) in incoming.Notes ?? []) (result.Notes ??= []).TryAdd(id, note);
+        MergeSmartCollections(result, incoming);
+        foreach (var (id, quality) in incoming.TitleQualities ?? []) (result.TitleQualities ??= []).TryAdd(id, quality);
+        result.Preferences.PreferredQuality ??= incoming.Preferences.PreferredQuality;
         return result;
     }
 

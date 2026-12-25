@@ -13,12 +13,11 @@ public sealed partial class DetailViewModel : ObservableObject, IDisposable
     private readonly MainViewModel _main;
     private string _titleId;
 
-    public DetailViewModel(MainViewModel main, EntertainmentTitle title, string? pickFilters = null)
+    public DetailViewModel(MainViewModel main, EntertainmentTitle title)
     {
         _main = main;
         _titleId = title.Id;
         _title = main.Entertainment.Catalogue.FirstOrDefault(t => t.Id == title.Id) ?? title;
-        PickFilters = pickFilters;
         Episodes = BuildEpisodes();
         Thumbs = new ThumbsViewModel(() => MyraThumbs.Effective(Personal, _titleId), thumb => main.Entertainment.SetThumb(_titleId, thumb));
         main.Entertainment.Changed += OnStoreChanged;
@@ -59,6 +58,7 @@ public sealed partial class DetailViewModel : ObservableObject, IDisposable
     private void ShowSimilar(SimilarTitle similar)
     {
         _titleId = similar.Title.Id;
+        ResetTrailer();
         Episodes = null;
         Title = similar.Title;
         MatchText = ReasonText = "";
@@ -108,10 +108,6 @@ public sealed partial class DetailViewModel : ObservableObject, IDisposable
     [ObservableProperty] private DetailEpisodeListViewModel? _episodes;
     [ObservableProperty] private string? _message;
 
-    public string? PickFilters { get; }
-    public bool IsPick => PickFilters is not null;
-    public string PickText => $"An unwatched title matching {PickFilters}.";
-    public string CloseLabel => IsPick ? "Close" : "Done";
 
     private EntertainmentPersonalData Personal => _main.Entertainment.Personal;
     private EntertainmentMetadata? Metadata => Title.Metadata;
@@ -136,6 +132,30 @@ public sealed partial class DetailViewModel : ObservableObject, IDisposable
     public bool HasCollections => Personal.Collections.Count > 0;
     public string VersionsHeading => IsSeries ? "Available Episodes" : "Available Versions";
     public string SourcesText => string.Join(", ", Title.Versions.Select(v => v.Media.CategoryName).Distinct().Order(StringComparer.CurrentCulture));
+
+    // ---------- "Always use" ----------
+
+    /// Offered when the title has releases at two or more resolutions, or already has a choice.
+    public bool HasQualityChoice => Personal.TitleQualities?.ContainsKey(Title.Id) == true
+        || Title.Versions.Select(BestVersionPicker.Height).Where(h => h > 0).Distinct().Count() > 1;
+
+    public string AlwaysUseLabel => Personal.TitleQualities?.GetValueOrDefault(Title.Id) is { } quality
+        ? "Always " + quality : "Highest resolution, then smallest";
+
+    public IReadOnlyList<(string Quality, string Label)> QualityChoices
+    {
+        get
+        {
+            var current = Personal.TitleQualities?.GetValueOrDefault(Title.Id);
+            var found = Title.Versions.Select(BestVersionPicker.Height).Where(h => h > 0).Distinct().OrderDescending().Select(h => h + "p").ToList();
+            if (current is not null && !found.Contains(current)) found.Add(current);
+            var choices = new List<(string, string)> { (BestVersionPicker.Highest, (current is null ? "✓ " : "") + "Highest resolution, then smallest") };
+            choices.AddRange(found.Select(q => (q, (q == current ? "✓ " : "") + "Always " + q)));
+            return choices;
+        }
+    }
+
+    [RelayCommand] private void AlwaysUse(string quality) => _main.Entertainment.SetTitleQuality(Title.Id, quality);
 
     /// Collection names with a check mark for membership, for the collections menu.
     public IReadOnlyList<(Guid Id, string Label)> CollectionChoices => Personal.Collections
@@ -174,13 +194,6 @@ public sealed partial class DetailViewModel : ObservableObject, IDisposable
     [RelayCommand] private void ToggleFollow() => _main.Entertainment.ToggleFollow(Title.Id);
     [RelayCommand] private void ToggleCollection(Guid id) => _main.Entertainment.ToggleCollection(Title.Id, id);
 
-    /// Opens the trailer in the system browser. Runs only on a user action.
-    [RelayCommand]
-    private void PlayTrailer()
-    {
-        if (Metadata?.TrailerUrl is { } url) ShellLinks.Open(url);
-    }
-
     [RelayCommand]
     private void OpenTmdb()
     {
@@ -194,83 +207,17 @@ public sealed partial class DetailViewModel : ObservableObject, IDisposable
         if (await _main.Dialogs.ShowCorrectMatchAsync(owner, Title)) Message = null;
     }
 
-    public void Dispose() => _main.Entertainment.Changed -= OnStoreChanged;
+    public void Dispose()
+    {
+        _trailerSearch?.Cancel();
+        _main.Entertainment.Changed -= OnStoreChanged;
+    }
 }
 
 public sealed record SimilarTitle(EntertainmentTitle Title)
 {
     public string DisplayName => Title.DisplayName;
     public IReadOnlyList<ArtworkCandidate> PosterCandidates => ArtworkResolver.PosterCandidates(Title);
-}
-
-/// Pick Something window state: the current pick (or none) and Another Pick.
-public sealed partial class PickViewModel : ObservableObject, IDisposable
-{
-    private readonly MainViewModel _main;
-    private readonly IReadOnlyList<EntertainmentTitle> _candidates;
-
-    private readonly Action? _resetFilters;
-
-    public PickViewModel(MainViewModel main, IReadOnlyList<EntertainmentTitle> candidates, string filters, Action? resetFilters = null)
-    {
-        _main = main;
-        _candidates = candidates;
-        _resetFilters = resetFilters;
-        Filters = filters;
-        AnotherPick();
-    }
-
-    public event Action<EntertainmentTitle>? PlayRequested;
-    public event Action? CloseRequested;
-
-    public string Filters { get; }
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsEmpty), nameof(HasPick))] private DetailViewModel? _details;
-    public bool IsEmpty => Details is null;
-    public bool HasPick => Details is not null;
-
-    /// The empty state offers Reset Home Filters when the caller can reset them.
-    public bool CanResetFilters => _resetFilters is not null;
-
-    /// IDs shown so far, newest last (for checks).
-    public List<string> History { get; } = [];
-
-    [RelayCommand]
-    private void AnotherPick()
-    {
-        var previous = Details?.Title.Id;
-        var watched = _main.Entertainment.Personal.Watched;
-        var next = EntertainmentPick.Select(_candidates, watched, previous);
-        if (Details is { } old)
-        {
-            old.PlayRequested -= OnPlay;
-            old.CloseRequested -= OnClose;
-            old.Dispose();
-        }
-        if (next is null)
-        {
-            Details = null;
-            return;
-        }
-        History.Add(next.Id);
-        var details = new DetailViewModel(_main, next, Filters);
-        details.PlayRequested += OnPlay;
-        details.CloseRequested += OnClose;
-        Details = details;
-    }
-
-    [RelayCommand] private void Close() => CloseRequested?.Invoke();
-
-    [RelayCommand]
-    private void ResetFilters()
-    {
-        CloseRequested?.Invoke();
-        _resetFilters?.Invoke();
-    }
-
-    private void OnPlay(EntertainmentTitle title) => PlayRequested?.Invoke(title);
-    private void OnClose() => CloseRequested?.Invoke();
-
-    public void Dispose() => Details?.Dispose();
 }
 
 /// "Choose an episode" / "Choose a version" for a Home title (macOS EntertainmentVersionChooser).
@@ -310,14 +257,14 @@ public sealed class DetailEpisodeListViewModel
                 season, open,
                 season.Episodes.Select(episode => new DetailEpisodeViewModel(
                     episode, episode.Versions.Any(v => v.Id == currentId), episode.Versions.Any(v => v.Id == lastPlayedId),
-                    episode.Versions.Select(Row).ToList())).ToList())).ToList();
+                    BestVersionPicker.Ranked(episode.Versions).Select(Row).ToList())).ToList())).ToList();
             Versions = [];
         }
         else
         {
             ExpandedSeasons = expanded ?? new HashSet<string>();
             Seasons = [];
-            Versions = versions.Select(Row).ToList();
+            Versions = BestVersionPicker.Ranked(versions).Select(Row).ToList();
         }
     }
 

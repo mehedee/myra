@@ -63,7 +63,7 @@ Exec="$desktop_target/Myra" %u
 Icon=myra
 Terminal=false
 Categories=AudioVideo;Video;Player;
-MimeType=video/mp4;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;video/mp2t;
+MimeType=video/mp4;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;video/mp2t;application/x-bittorrent;x-scheme-handler/magnet;x-scheme-handler/myra;
 StartupWMClass=Myra
 DESKTOP
 command -v update-desktop-database >/dev/null && update-desktop-database "$data/applications" >/dev/null 2>&1 || true

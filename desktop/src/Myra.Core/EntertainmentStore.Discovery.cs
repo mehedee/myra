@@ -22,6 +22,9 @@ public sealed partial class EntertainmentStore
     /// True while the profile on disk is still the one an older version wrote.
     private bool _keepOriginal;
 
+    /// The sidecar this run wrote last. Playback progress leaves it unchanged, and then only the profile is written.
+    private string? _writtenDiscovery;
+
     private void LoadDiscovery(EntertainmentPersonalData data)
     {
         if (!File.Exists(DiscoveryPath)) return;
@@ -36,7 +39,11 @@ public sealed partial class EntertainmentStore
             File.Copy(DiscoveryPath, DiscoveryPath + ".corrupt-" + Guid.NewGuid().ToString("N"));
             return;
         }
-        if (saved is null) return;
+        if (saved is not null) MergeDiscovery(data, saved);
+    }
+
+    private static void MergeDiscovery(EntertainmentPersonalData data, DiscoveryData saved)
+    {
         foreach (var (id, thumb) in saved.Thumbs ?? [])
         {
             // A thumb in the profile was written by another edition after this file. A thumb that no longer
@@ -49,17 +56,27 @@ public sealed partial class EntertainmentStore
         data.Notes ??= saved.Notes;
     }
 
-    /// Writes the sidecar, then the profile. liked and disliked stay in the profile for older versions.
+    /// liked and disliked stay in the profile for older versions.
     private void WriteProfile(EntertainmentPersonalData data)
     {
+        // A save must never land between the two halves of a restore. This throws while a file is still locked.
+        if (File.Exists(StoragePath + PendingRestoreSuffix)) CompletePendingRestore();
         var backup = StoragePath + OriginalBackupSuffix;
         if (_keepOriginal && File.Exists(StoragePath) && !File.Exists(backup)) File.Copy(StoragePath, backup);
         _keepOriginal = false;
+        var (discovery, saved) = Documents(data);
+        // Thumbs in the sidecar must match liked and disliked in the profile, so a change to both is one unit.
+        if (discovery == _writtenDiscovery && File.Exists(DiscoveryPath)) AtomicFile.WriteAllText(StoragePath, saved);
+        else SaveBothFiles(discovery, saved);
+    }
+
+    private static (string Discovery, string Profile) Documents(EntertainmentPersonalData data)
+    {
         var profile = data.Clone();
         MyraThumbs.Mirror(profile);
-        AtomicFile.WriteAllText(DiscoveryPath, JsonSerializer.Serialize(
-            new DiscoveryData { Thumbs = profile.Thumbs, Ratings = profile.Ratings, Notes = profile.Notes }, SwiftJson.Options));
+        var discovery = JsonSerializer.Serialize(
+            new DiscoveryData { Thumbs = profile.Thumbs, Ratings = profile.Ratings, Notes = profile.Notes }, SwiftJson.Options);
         profile.Thumbs = null;
-        AtomicFile.WriteAllText(StoragePath, JsonSerializer.Serialize(profile, SwiftJson.Options));
+        return (discovery, JsonSerializer.Serialize(profile, SwiftJson.Options));
     }
 }

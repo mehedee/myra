@@ -26,7 +26,7 @@ public sealed class DiscoveryException(DiscoveryErrorKind kind) : Exception(kind
 
 /// TMDB discovery. Requests send only title/year or a TMDB ID, over HTTPS to api.themoviedb.org,
 /// at most one request per 0.3 s, with 3 MB response bodies. Results are cached in the index.
-public sealed class DiscoveryService
+public sealed partial class DiscoveryService
 {
     public const string Host = "api.themoviedb.org";
     public const int ResponseLimit = 3_000_000;
@@ -58,6 +58,15 @@ public sealed class DiscoveryService
         [JsonPropertyName("episode_number")] public int EpisodeNumber { get; set; }
         [JsonPropertyName("season_number")] public int SeasonNumber { get; set; }
         [JsonPropertyName("air_date")] public string? AirDate { get; set; }
+        [JsonPropertyName("name")] public string? Name { get; set; }
+        [JsonPropertyName("runtime")] public int? Runtime { get; set; }
+        [JsonPropertyName("still_path")] public string? StillPath { get; set; }
+    }
+
+    private sealed class SeasonSummary
+    {
+        [JsonPropertyName("season_number")] public int SeasonNumber { get; set; }
+        [JsonPropertyName("episode_count")] public int? EpisodeCount { get; set; }
     }
 
     private sealed class GenreReply
@@ -82,6 +91,7 @@ public sealed class DiscoveryService
         [JsonPropertyName("runtime")] public int? Runtime { get; set; }
         [JsonPropertyName("episode_run_time")] public List<int>? EpisodeRunTime { get; set; }
         // Appended to the details request (append_to_response).
+        [JsonPropertyName("seasons")] public List<SeasonSummary?>? Seasons { get; set; }
         [JsonPropertyName("tagline")] public string? Tagline { get; set; }
         [JsonPropertyName("created_by")] public List<PersonReply?>? CreatedBy { get; set; }
         [JsonPropertyName("credits")] public CreditsReply? Credits { get; set; }
@@ -227,10 +237,10 @@ public sealed class DiscoveryService
     /// (and year) match is required; otherwise DiscoveryErrorKind.Ambiguous asks for Correct Match.
     public async Task<EntertainmentMetadata> LookupAsync(
         EntertainmentTitle title, EntertainmentMatchCorrection? correction, string token, LibraryIndex index,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, bool refresh = false)
     {
         var cacheKey = title.MetadataCacheKey(correction?.ProviderId);
-        if (index.CachedMetadata(cacheKey) is { } cached && EntertainmentMetadata.Decode(cached) is { } hit
+        if (!refresh && index.CachedMetadata(cacheKey) is { } cached && EntertainmentMetadata.Decode(cached) is { } hit
             && hit.IsDiscoveryFresh(DateTimeOffset.UtcNow)) return hit;
         if (string.IsNullOrWhiteSpace(token)) throw new DiscoveryException(DiscoveryErrorKind.MissingToken);
         token = token.Trim();
@@ -261,12 +271,23 @@ public sealed class DiscoveryService
         var append = title.Kind == EntertainmentKind.Movie ? MovieAppend : SeriesAppend;
         var item = await RequestAsync<Item>($"{category}/{id}", [("append_to_response", append)], token, cancellationToken).ConfigureAwait(false);
         Dictionary<string, string>? dates = null;
+        Dictionary<string, int>? seasonCounts = null;
+        Dictionary<string, EntertainmentEpisodeInfo>? episodeInfo = null;
         if (title.Kind == EntertainmentKind.Series)
         {
             dates = [];
+            episodeInfo = [];
+            seasonCounts = [];
+            foreach (var summary in item.Seasons ?? [])
+                if (summary is { SeasonNumber: > 0, EpisodeCount: > 0 })
+                    seasonCounts[summary.SeasonNumber.ToString(System.Globalization.CultureInfo.InvariantCulture)] = summary.EpisodeCount.Value;
+            var listed = item.Seasons?.Where(s => s is { EpisodeCount: > 0 }).Select(s => s!.SeasonNumber).ToHashSet();
             foreach (var season in title.Versions.Where(v => v.Season is not null).Select(v => v.Season!.Value).Distinct().Order().Take(50))
             {
-                var seasonKey = $"tmdb-season|{id}|{season}";
+                // TMDB answers 404 for a season it does not list, which would fail the whole lookup.
+                if (listed is { Count: > 0 } && !listed.Contains(season)) continue;
+                // "season2" records also keep episode names, lengths and stills.
+                var seasonKey = $"tmdb-season2|{id}|{season}";
                 SeasonReply? payload = null;
                 if (index.CachedMetadata(seasonKey) is { } seasonCache)
                 {
@@ -284,6 +305,14 @@ public sealed class DiscoveryService
                     index.SaveMetadata(seasonKey, JsonSerializer.Serialize(payload));
                 }
                 var available = title.Versions.Where(v => v.Season == season && v.Episode is not null).Select(v => v.Episode!.Value).ToHashSet();
+                foreach (var episode in payload.Episodes)
+                    episodeInfo[$"{season}|{episode.EpisodeNumber}"] = new EntertainmentEpisodeInfo
+                    {
+                        Name = string.IsNullOrWhiteSpace(episode.Name) ? null : episode.Name,
+                        Minutes = episode.Runtime is > 0 ? episode.Runtime : null,
+                        Still = string.IsNullOrEmpty(episode.StillPath) ? null : episode.StillPath,
+                        AirDate = string.IsNullOrEmpty(episode.AirDate) ? null : episode.AirDate,
+                    };
                 foreach (var episode in payload.Episodes)
                     if (available.Contains(episode.EpisodeNumber) && !string.IsNullOrEmpty(episode.AirDate))
                         dates[$"{season}|{episode.EpisodeNumber}"] = episode.AirDate;
@@ -303,6 +332,8 @@ public sealed class DiscoveryService
             Language = item.OriginalLanguage ?? "",
             RuntimeMinutes = RuntimeMinutes(item.Runtime, item.EpisodeRunTime),
             EpisodeReleaseDates = dates,
+            SeasonCounts = seasonCounts,
+            Episodes = episodeInfo,
             Tagline = string.IsNullOrWhiteSpace(item.Tagline) ? null : item.Tagline,
             Certification = Certification(item, title.Kind),
             Keywords = Present(item.Keywords?.Keywords ?? item.Keywords?.Results)

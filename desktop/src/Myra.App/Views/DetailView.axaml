@@ -6,25 +6,12 @@
              xmlns:home="using:Myra.App.HomeUi"
              x:Class="Myra.App.Views.DetailView"
              x:DataType="vm:DetailViewModel">
-  <!-- Title Details (macOS EntertainmentDetailView). Pick Something shows it with a pick header. -->
+  <!-- Title Details (macOS EntertainmentDetailView). The AI workspace shows it. -->
   <ScrollViewer HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="28,20,28,28" Spacing="24">
-      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-        <StackPanel Spacing="6">
-          <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsPick}">
-            <PathIcon Data="{StaticResource IconDice}" Width="16" Height="16" Opacity="0.7" />
-            <TextBlock Text="Your pick" FontWeight="SemiBold" Opacity="0.7" />
-          </StackPanel>
-          <TextBlock Text="{Binding PickText}" Classes="caption" IsVisible="{Binding IsPick}" TextWrapping="Wrap" />
-          <SelectableTextBlock Text="{Binding DisplayName}" FontSize="26" FontWeight="Bold" TextWrapping="Wrap" x:Name="TitleText" />
-        </StackPanel>
-        <Button Grid.Column="1" x:Name="AnotherPickButton" IsVisible="{Binding IsPick}" VerticalAlignment="Top">
-          <StackPanel Orientation="Horizontal" Spacing="6">
-            <PathIcon Data="{StaticResource IconDice}" Width="14" Height="14" />
-            <TextBlock Text="Another Pick" />
-          </StackPanel>
-        </Button>
-        <Button Grid.Column="2" Content="{Binding CloseLabel}" Command="{Binding CloseCommand}" VerticalAlignment="Top" />
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <SelectableTextBlock Text="{Binding DisplayName}" FontSize="26" FontWeight="Bold" TextWrapping="Wrap" x:Name="TitleText" />
+        <Button Grid.Column="1" Content="Done" Command="{Binding CloseCommand}" VerticalAlignment="Top" />
       </Grid>
 
       <TextBlock Text="{Binding Message}" Foreground="Orange" TextWrapping="Wrap"
@@ -84,14 +71,20 @@
                 <TextBlock Text="{Binding PlayLabel}" />
               </StackPanel>
             </Button>
-            <Button x:Name="DetailTrailer" Content="Trailer" Command="{Binding PlayTrailerCommand}" IsVisible="{Binding HasTrailer}"
+            <Button x:Name="DetailTrailer" Content="{Binding TrailerLabel}" Command="{Binding PlayTrailerCommand}" IsEnabled="{Binding CanPlayTrailer}"
                     ToolTip.Tip="Open the trailer in your browser" />
             <home:ThumbBar x:Name="DetailThumbs" DataContext="{Binding Thumbs}" />
             <Button Content="{Binding WatchlistLabel}" Command="{Binding ToggleWatchlistCommand}" />
             <Button Content="{Binding WatchedLabel}" Command="{Binding ToggleWatchedCommand}" />
             <Button Content="{Binding FollowLabel}" Command="{Binding ToggleFollowCommand}" IsVisible="{Binding IsSeries}" />
+            <Button x:Name="AlwaysUseButton" Content="{Binding AlwaysUseLabel}" IsVisible="{Binding HasQualityChoice}"
+                    ToolTip.Tip="The release Play starts for this title" />
             <Button Content="Add to / remove from collection" x:Name="CollectionsButton" IsVisible="{Binding HasCollections}" />
           </WrapPanel>
+          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasTrailerMessage}">
+            <TextBlock x:Name="DetailTrailerMessage" Text="{Binding TrailerMessage}" Classes="caption" TextWrapping="Wrap" MaxWidth="420" VerticalAlignment="Center" />
+            <Button x:Name="DetailTrailerSearch" Classes="link" Content="Search YouTube" Command="{Binding SearchTrailerCommand}" IsVisible="{Binding CanSearchTrailer}" />
+          </StackPanel>
           <TextBlock Text="{Binding SourcesText}" Classes="caption" />
         </StackPanel>
       </Grid>
