@@ -1,0 +1,170 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Myra.App.ViewModels"
+             xmlns:views="using:Myra.App.Views"
+             xmlns:core="using:Myra.Core"
+             xmlns:home="using:Myra.App.HomeUi"
+             x:Class="Myra.App.Pages.TitlePageView"
+             x:DataType="vm:TitlePageViewModel">
+  <!--
+    A movie or series page (macOS Titles/TitlePage). The parts below are arranged in code: a movie scrolls as
+    one page; a series keeps its summary beside the episodes, and only the episodes scroll.
+  -->
+  <Panel x:Name="Root">
+    <Panel x:Name="Host" />
+    <Panel x:Name="Parts" IsVisible="False">
+      <Border x:Name="Art" Width="220" Height="330" CornerRadius="10" ClipToBounds="True" VerticalAlignment="Top"
+              HorizontalAlignment="Left" Background="{DynamicResource MyraFill2Brush}">
+        <Panel>
+          <PathIcon Data="{StaticResource IconMovie}" Width="56" Height="56" Opacity="0.5" />
+          <Image views:ShellImage.Url="{Binding Details.PosterUrl}" Stretch="UniformToFill" />
+        </Panel>
+      </Border>
+
+      <StackPanel x:Name="Summary" Spacing="12">
+        <SelectableTextBlock x:Name="TitleText" Text="{Binding Details.DisplayName}" FontSize="28" FontWeight="Bold" TextWrapping="Wrap" />
+        <WrapPanel ItemSpacing="10">
+          <Border BorderBrush="{DynamicResource MyraText3Brush}" BorderThickness="1" CornerRadius="3" Padding="5,0"
+                  IsVisible="{Binding Details.HasCertification}">
+            <TextBlock Text="{Binding Details.Certification}" FontSize="11" />
+          </Border>
+          <TextBlock x:Name="TitleFactsLine" FontSize="13" Foreground="{DynamicResource MyraText2Brush}" TextWrapping="Wrap" />
+          <TextBlock x:Name="DetailMatch" Text="{Binding Details.MatchText}" FontWeight="Bold" Foreground="{DynamicResource MyraMatchBrush}" />
+          <TextBlock x:Name="DetailReason" Text="{Binding Details.ReasonText}" FontStyle="Italic" Foreground="{DynamicResource MyraText2Brush}" />
+        </WrapPanel>
+        <TextBlock x:Name="TitleMessage" Text="{Binding Details.Message}" Foreground="{DynamicResource MyraWarnBrush}" TextWrapping="Wrap"
+                   IsVisible="{Binding Details.Message, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        <TextBlock x:Name="TitleMissing" Text="This title is no longer in your library." IsVisible="False" FontWeight="SemiBold"
+                   Foreground="{DynamicResource MyraWarnBrush}" />
+        <TextBlock x:Name="DetailTagline" Text="{Binding Details.Tagline}" FontStyle="Italic" FontSize="14" TextWrapping="Wrap"
+                   IsVisible="{Binding Details.HasTagline}" />
+        <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding Details.HasMetadata}">
+          <PathIcon Data="{StaticResource IconStar}" Width="14" Height="14" Foreground="#E8B500" />
+          <TextBlock Text="{Binding Details.Ratings}" x:Name="DetailRatings" />
+          <TextBlock Text="{Binding Details.VotesText}" FontSize="11" Foreground="{DynamicResource MyraText3Brush}" VerticalAlignment="Center" />
+        </StackPanel>
+        <SelectableTextBlock x:Name="TitleOverview" Text="{Binding Details.Overview}" TextWrapping="Wrap" FontSize="13" LineHeight="19" MaxWidth="720"
+                             HorizontalAlignment="Left" IsVisible="{Binding Details.HasMetadata}" />
+        <Button x:Name="ReadMoreButton" Classes="link" Content="Read more" IsVisible="False" Padding="0" />
+        <TextBlock IsVisible="{Binding Details.LacksMetadata}" Opacity="0.7" TextWrapping="Wrap"
+                   Text="Metadata has not been matched yet. Add a TMDB API key in Settings and update metadata, or correct the filename match." />
+        <ItemsControl ItemsSource="{Binding Details.Genres}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel ItemSpacing="6" LineSpacing="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="x:String">
+              <Border Background="{DynamicResource MyraFill2Brush}" CornerRadius="4" Padding="6,1">
+                <TextBlock Text="{Binding}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MyraText2Brush}" />
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <WrapPanel x:Name="DetailActions" ItemSpacing="8" LineSpacing="8">
+          <Button Classes="accent" x:Name="PlayButton">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <PathIcon Data="{StaticResource IconPlay}" Width="12" Height="12" />
+              <TextBlock x:Name="PlayButtonLabel" />
+            </StackPanel>
+          </Button>
+          <Button x:Name="StartOverButton" Content="Start over" ToolTip.Tip="Play the selected version from the beginning" />
+          <Button x:Name="DownloadButton">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <PathIcon Data="{StaticResource IconDownload}" Width="12" Height="12" />
+              <TextBlock Text="Download" />
+            </StackPanel>
+          </Button>
+          <Button x:Name="DetailTrailer" Content="{Binding Details.TrailerLabel}" Command="{Binding Details.PlayTrailerCommand}"
+                  IsEnabled="{Binding Details.CanPlayTrailer}" ToolTip.Tip="Open the trailer in your browser" />
+          <home:ThumbBar x:Name="DetailThumbs" DataContext="{Binding Details.Thumbs}" />
+          <Button Content="{Binding Details.WatchlistLabel}" Command="{Binding Details.ToggleWatchlistCommand}" x:Name="PageWatchlist" />
+          <Button Content="{Binding Details.WatchedLabel}" Command="{Binding Details.ToggleWatchedCommand}" x:Name="PageWatched" />
+          <Button Content="{Binding Details.FollowLabel}" Command="{Binding Details.ToggleFollowCommand}" IsVisible="{Binding IsSeries}" />
+          <Button Content="Add to / remove from collection" x:Name="CollectionsButton" IsVisible="{Binding Details.HasCollections}" />
+        </WrapPanel>
+        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding Details.HasTrailerMessage}">
+          <TextBlock x:Name="DetailTrailerMessage" Text="{Binding Details.TrailerMessage}" Classes="caption" TextWrapping="Wrap" MaxWidth="420" VerticalAlignment="Center" />
+          <Button x:Name="DetailTrailerSearch" Classes="link" Content="Search YouTube" Command="{Binding Details.SearchTrailerCommand}"
+                  IsVisible="{Binding Details.CanSearchTrailer}" />
+        </StackPanel>
+      </StackPanel>
+
+      <!-- Movie: the selected release once, with Change to compare releases. -->
+      <Border x:Name="ReleaseCard" Classes="group" Padding="14,10" MaxWidth="720" HorizontalAlignment="Stretch">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+          <StackPanel Spacing="2">
+            <TextBlock x:Name="ReleaseCardHeading" Classes="caption" />
+            <TextBlock x:Name="ReleaseCardVersion" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock x:Name="ReleaseCardDetail" Classes="caption" TextWrapping="Wrap" />
+          </StackPanel>
+          <Button Grid.Column="1" x:Name="AlwaysUseButton" Content="{Binding Details.AlwaysUseLabel}" IsVisible="{Binding Details.HasQualityChoice}"
+                  VerticalAlignment="Center" ToolTip.Tip="The release Play starts for this title" />
+          <Button Grid.Column="2" x:Name="ChangeReleaseButton" Content="Change" VerticalAlignment="Center" />
+        </Grid>
+      </Border>
+
+      <!-- Credits, release facts, sources, AI tools and match correction. -->
+      <StackPanel x:Name="Info" Spacing="10">
+        <TextBlock Text="Details" Classes="sectionTitle" />
+        <StackPanel Spacing="6" IsVisible="{Binding Details.HasMetadata}">
+          <TextBlock x:Name="DetailDirectors" Text="{Binding Details.DirectorsText}" TextWrapping="Wrap" IsVisible="{Binding Details.HasDirectors}" />
+          <TextBlock x:Name="DetailCast" Text="{Binding Details.CastText}" TextWrapping="Wrap" IsVisible="{Binding Details.HasCast}" />
+          <TextBlock Text="{Binding Details.ReleaseText}" IsVisible="{Binding Details.HasRelease}" />
+          <TextBlock Text="{Binding Details.LanguageText}" Opacity="0.7" />
+          <Button Classes="link" Content="View on TMDB" Command="{Binding Details.OpenTmdbCommand}" Padding="0" />
+        </StackPanel>
+        <TextBlock x:Name="DetailSources" Text="{Binding Details.SourcesText}" Classes="caption" TextWrapping="Wrap" />
+        <Grid ColumnDefinitions="Auto,Auto,Auto" ColumnSpacing="8" IsVisible="{Binding Details.CanAskAi}" x:Name="AiRow" HorizontalAlignment="Left">
+          <PathIcon Data="{StaticResource IconSparkles}" Width="15" Height="15" />
+          <TextBlock Grid.Column="1" Text="Explore with Myra" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <Button Grid.Column="2" Content="AI tools" x:Name="AiToolsButton">
+            <Button.Flyout>
+              <MenuFlyout>
+                <MenuItem Header="Ask AI for similar" Command="{Binding Details.AskAiCommand}" CommandParameter="{x:Static core:AiFeature.Similar}" />
+                <MenuItem Header="Compare Titles" Command="{Binding Details.AskAiCommand}" CommandParameter="{x:Static core:AiFeature.Compare}" />
+                <MenuItem Header="Short Summary" Command="{Binding Details.AskAiCommand}" CommandParameter="{x:Static core:AiFeature.Summary}" />
+                <MenuItem Header="Why This Title?" Command="{Binding Details.AskAiCommand}" CommandParameter="{x:Static core:AiFeature.Explain}" />
+                <MenuItem Header="Suggest Mood Tags" Command="{Binding Details.AskAiCommand}" CommandParameter="{x:Static core:AiFeature.MoodTags}" />
+                <MenuItem Header="Translate Description" Command="{Binding Details.AskAiCommand}" CommandParameter="{x:Static core:AiFeature.Translate}" />
+                <MenuItem Header="Episode Recap" Command="{Binding Details.AskAiCommand}" CommandParameter="{x:Static core:AiFeature.Recap}"
+                          IsEnabled="{Binding IsSeries}" />
+                <MenuItem Header="Suggest Match Corrections" Command="{Binding Details.AskAiCommand}" CommandParameter="{x:Static core:AiFeature.Cleanup}" />
+              </MenuFlyout>
+            </Button.Flyout>
+          </Button>
+        </Grid>
+        <Expander Header="Correct Match / Grouping" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MaxWidth="720">
+          <StackPanel Spacing="10">
+            <TextBlock Text="A shared folder is not proof of identity. Correct the title, year or TMDB ID to fix grouping. Original media files are never renamed."
+                       Classes="groupNote" />
+            <Button x:Name="CorrectMatchButton" Content="Correct Match…" Command="{Binding Details.CorrectMatchCommand}" HorizontalAlignment="Left" />
+          </StackPanel>
+        </Expander>
+      </StackPanel>
+
+      <StackPanel x:Name="SimilarSection" Spacing="10">
+        <StackPanel Spacing="10" IsVisible="{Binding Details.HasSimilar}">
+          <TextBlock Text="More Like This" Classes="sectionTitle" />
+          <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Padding="0,0,0,8">
+            <ItemsControl ItemsSource="{Binding Details.Similar}" x:Name="SimilarList">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="12" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:SimilarTitle">
+                  <Button Padding="0" Background="Transparent" Width="100" VerticalContentAlignment="Top" Click="OnSimilarClick"
+                          ToolTip.Tip="{Binding DisplayName}" AutomationProperties.Name="{Binding DisplayName}">
+                    <StackPanel Spacing="5">
+                      <Border Width="100" Height="150" CornerRadius="8" ClipToBounds="True" Background="{DynamicResource MyraFill2Brush}">
+                        <home:ArtworkView Title="{Binding DisplayName}" Candidates="{Binding PosterCandidates}" DecodeWidth="200" />
+                      </Border>
+                      <TextBlock Text="{Binding DisplayName}" FontSize="12" MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </StackPanel>
+        <TextBlock Text="Metadata provided by TMDB. Myra is not endorsed or certified by TMDB." Classes="caption" TextWrapping="Wrap" />
+      </StackPanel>
+    </Panel>
+  </Panel>
+</UserControl>

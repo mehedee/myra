@@ -64,11 +64,15 @@ public partial class ShellToolbar : UserControl
 
         // Go to: Home, Sources, Downloaded, Transfers (Ctrl+1 to Ctrl+4).
         var goTo = new MenuItem { Header = "Go to" };
-        foreach (var command in new[] { MyraCommand.ShowHome, MyraCommand.ShowSources, MyraCommand.ShowDownloads, MyraCommand.ShowTransfers })
+        foreach (var command in new[] { MyraCommand.ShowHome, MyraCommand.ShowMovies, MyraCommand.ShowSeries, MyraCommand.ShowSources, MyraCommand.ShowDownloads, MyraCommand.ShowTransfers })
             goTo.Items.Add(Command(command));
         goTo.Items.Add(new Separator());
         goTo.Items.Add(Action("Watchlist & Collections", () => vm.Section = ShellSection.Personal));
+        goTo.Items.Add(new Separator());
+        goTo.Items.Add(Command(MyraCommand.GoBack));
+        goTo.Items.Add(Command(MyraCommand.GoForward));
         menu.Items.Add(goTo);
+        menu.Items.Add(Command(MyraCommand.OpenQuickly));
         menu.Items.Add(new Separator());
 
         // Library
@@ -125,6 +129,9 @@ public partial class ShellToolbar : UserControl
         MyraCommand.RefreshLibrary => new KeyGesture(Key.R, KeyModifiers.Control),
         MyraCommand.Find => new KeyGesture(Key.F, KeyModifiers.Control),
         MyraCommand.ClearCompletedDownloads => new KeyGesture(Key.K, KeyModifiers.Control | KeyModifiers.Shift),
+        MyraCommand.OpenQuickly => new KeyGesture(Key.K, KeyModifiers.Control),
+        MyraCommand.GoBack => new KeyGesture(Key.Left, KeyModifiers.Alt),
+        MyraCommand.GoForward => new KeyGesture(Key.Right, KeyModifiers.Alt),
         MyraCommand.ShowSettings => new KeyGesture(Key.OemComma, KeyModifiers.Control),
         _ => null,
     };

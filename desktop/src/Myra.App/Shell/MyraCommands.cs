@@ -29,6 +29,12 @@ public enum MyraCommand
     ShowInsights,
     NewSmartCollection,
     AcceptConfidentMatches,
+    ShowMovies,
+    ShowSeries,
+    GoBack,
+    GoForward,
+    /// The window shows the Open Quickly panel.
+    OpenQuickly,
 }
 
 /// Live state the menus need to decide which items can act right now.
@@ -43,6 +49,8 @@ public sealed record MyraCommandContext
     public bool TorrentsAvailable { get; init; }
     public ShellSection CurrentSection { get; init; } = ShellSection.Home;
     public bool HasConfidentMatches { get; init; }
+    public bool CanGoBack { get; init; }
+    public bool CanGoForward { get; init; }
 }
 
 public readonly record struct MyraCommandAvailability(bool IsEnabled, string? Reason = null)
@@ -58,7 +66,7 @@ public static class MyraCommands
         MyraCommand.AddSource => context.CurrentSection == ShellSection.Sources
             ? MyraCommandAvailability.Enabled : MyraCommandAvailability.Disabled("Open Sources to add a source."),
         MyraCommand.Find => context.CurrentSection is ShellSection.Home or ShellSection.Sources or ShellSection.Downloads or ShellSection.Transfers or ShellSection.Personal
-            or ShellSection.Collections or ShellSection.Attention or ShellSection.Insights
+            or ShellSection.Collections or ShellSection.Attention or ShellSection.Insights or ShellSection.Movies or ShellSection.Series
             ? MyraCommandAvailability.Enabled : MyraCommandAvailability.Disabled("Find is available on Home, Sources and Downloaded."),
         MyraCommand.RefreshLibrary => context.HasSources
             ? MyraCommandAvailability.Enabled : MyraCommandAvailability.Disabled("Add a source to build your library."),
@@ -76,6 +84,12 @@ public static class MyraCommands
             ? MyraCommandAvailability.Enabled : MyraCommandAvailability.Disabled("Open Collections to add one."),
         MyraCommand.AcceptConfidentMatches => context is { CurrentSection: ShellSection.Attention, HasConfidentMatches: true }
             ? MyraCommandAvailability.Enabled : MyraCommandAvailability.Disabled("No confident matches to accept."),
+        MyraCommand.GoBack => context is { CanGoBack: true, IsPlayingMedia: false }
+            ? MyraCommandAvailability.Enabled : MyraCommandAvailability.Disabled("There is no page to go back to."),
+        MyraCommand.GoForward => context is { CanGoForward: true, IsPlayingMedia: false }
+            ? MyraCommandAvailability.Enabled : MyraCommandAvailability.Disabled("There is no page to go forward to."),
+        MyraCommand.OpenQuickly => context.IsPlayingMedia
+            ? MyraCommandAvailability.Disabled("Close the player first.") : MyraCommandAvailability.Enabled,
         _ => MyraCommandAvailability.Enabled,
     };
 
@@ -98,8 +112,13 @@ public static class MyraCommands
                 Key.R => MyraCommand.RefreshLibrary,
                 Key.F => MyraCommand.Find,
                 Key.OemComma => MyraCommand.ShowSettings,
+                Key.K => MyraCommand.OpenQuickly,
+                Key.OemOpenBrackets => MyraCommand.GoBack,
+                Key.OemCloseBrackets => MyraCommand.GoForward,
                 _ => null,
             };
+        if (modifiers == KeyModifiers.Alt && key == Key.Left) return MyraCommand.GoBack;
+        if (modifiers == KeyModifiers.Alt && key == Key.Right) return MyraCommand.GoForward;
         if (modifiers == (KeyModifiers.Control | KeyModifiers.Shift) && key == Key.K) return MyraCommand.ClearCompletedDownloads;
         return null;
     }
@@ -125,6 +144,11 @@ public static class MyraCommands
         MyraCommand.ClearCompletedDownloads => "Clear Completed",
         MyraCommand.PickSomething => "Pick Something",
         MyraCommand.AskMyra => "Ask Myra…",
+        MyraCommand.ShowMovies => "Movies",
+        MyraCommand.ShowSeries => "TV Series",
+        MyraCommand.GoBack => "Back",
+        MyraCommand.GoForward => "Forward",
+        MyraCommand.OpenQuickly => "Open Quickly…",
         _ => "Settings…",
     };
 

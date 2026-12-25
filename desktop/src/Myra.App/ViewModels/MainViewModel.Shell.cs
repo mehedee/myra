@@ -67,6 +67,8 @@ public sealed partial class MainViewModel
         TorrentsAvailable = OpenTorrentLinkHandler is not null,
         CurrentSection = Section,
         HasConfidentMatches = ConfidentMatchCount > 0,
+        CanGoBack = Navigator.CanGoBack,
+        CanGoForward = Navigator.CanGoForward,
     };
 
     public MyraCommandAvailability Availability(MyraCommand command) => MyraCommands.Availability(command, CommandContext);
@@ -77,20 +79,20 @@ public sealed partial class MainViewModel
         if (!Availability(command).IsEnabled) return;
         switch (command)
         {
-            case MyraCommand.ShowHome: Section = ShellSection.Home; break;
-            case MyraCommand.ShowSources: Section = ShellSection.Sources; break;
-            case MyraCommand.ShowDownloads: Section = ShellSection.Downloads; break;
-            case MyraCommand.ShowTransfers: Section = ShellSection.Transfers; break;
-            case MyraCommand.ShowCollections: Section = ShellSection.Collections; break;
-            case MyraCommand.ShowAttention: Section = ShellSection.Attention; break;
-            case MyraCommand.ShowInsights: Section = ShellSection.Insights; break;
+            case MyraCommand.ShowHome: GoToSection(ShellSection.Home); break;
+            case MyraCommand.ShowSources: GoToSection(ShellSection.Sources); break;
+            case MyraCommand.ShowDownloads: GoToSection(ShellSection.Downloads); break;
+            case MyraCommand.ShowTransfers: GoToSection(ShellSection.Transfers); break;
+            case MyraCommand.ShowCollections: GoToSection(ShellSection.Collections); break;
+            case MyraCommand.ShowAttention: GoToSection(ShellSection.Attention); break;
+            case MyraCommand.ShowInsights: GoToSection(ShellSection.Insights); break;
             case MyraCommand.AddSource: AddSourceCommand.Execute(null); break;
             case MyraCommand.OpenTorrentLink:
-                Section = ShellSection.Transfers;
+                GoToSection(ShellSection.Transfers);
                 OpenTorrentLinkHandler?.Invoke();
                 break;
             case MyraCommand.ImportTorrentFile:
-                Section = ShellSection.Transfers;
+                GoToSection(ShellSection.Transfers);
                 ImportTorrentFileHandler?.Invoke();
                 break;
             case MyraCommand.RefreshLibrary: RefreshIndexNowCommand.Execute(null); break;
@@ -103,11 +105,15 @@ public sealed partial class MainViewModel
                 break;
             case MyraCommand.ClearCompletedDownloads: Downloads.ClearCompleted(); break;
             case MyraCommand.PickSomething:
-                Section = ShellSection.Home;
+                GoToSection(ShellSection.Home);
                 _ = Home.PickSomethingCommand.ExecuteAsync(null);
                 break;
             case MyraCommand.AskMyra: _ = OpenAiAsync(AiFeature.Assistant); break;
             case MyraCommand.ShowSettings: _ = OpenSettingsAsync(); break;
+            case MyraCommand.ShowMovies: GoToSection(ShellSection.Movies); break;
+            case MyraCommand.ShowSeries: GoToSection(ShellSection.Series); break;
+            case MyraCommand.GoBack: Navigator.Back(); break;
+            case MyraCommand.GoForward: Navigator.Forward(); break;
         }
         CommandPosted?.Invoke(command);
     }
@@ -241,11 +247,14 @@ public sealed partial class MainViewModel
             ShellSection.Collections => CollectionsQuery,
             ShellSection.Attention => AttentionQuery,
             ShellSection.Insights => InsightsQuery,
+            ShellSection.Movies => Movies.Query,
+            ShellSection.Series => Series.Query,
             _ => TransfersSearchText,
         };
         set
         {
             value ??= "";
+            if (value.Length > 0 && value != ToolbarSearchText) LeaveTitleForSearch();
             switch (Section)
             {
                 case ShellSection.Home or ShellSection.Personal: Home.Query = value; break;
@@ -254,6 +263,8 @@ public sealed partial class MainViewModel
                 case ShellSection.Collections: CollectionsQuery = value; break;
                 case ShellSection.Attention: AttentionQuery = value; break;
                 case ShellSection.Insights: InsightsQuery = value; break;
+                case ShellSection.Movies: Movies.Query = value; NotifySearch(); break;
+                case ShellSection.Series: Series.Query = value; NotifySearch(); break;
                 default: TransfersSearchText = value; break;
             }
         }
@@ -270,6 +281,8 @@ public sealed partial class MainViewModel
         ShellSection.Collections => "Search collections",
         ShellSection.Attention => "Search unmatched files",
         ShellSection.Insights => "Search titles",
+        ShellSection.Movies => "Search movies",
+        ShellSection.Series => "Search TV series",
         _ => "Search or ask Myra",
     };
 

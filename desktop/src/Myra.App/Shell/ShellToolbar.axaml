@@ -12,7 +12,19 @@
   -->
   <Border Classes="toolbar" Padding="14,8">
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-      <TextBlock Text="{Binding SectionTitle}" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center" Margin="2,0" TextTrimming="CharacterEllipsis" />
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+        <StackPanel Orientation="Horizontal" Spacing="2">
+          <Button x:Name="BackNavButton" Classes="toolbar" Command="{Binding GoBackCommand}" IsEnabled="{Binding CanGoBack}"
+                  ToolTip.Tip="Back (Alt+Left or Ctrl+[)" AutomationProperties.Name="Back">
+            <PathIcon Data="{StaticResource IconBack}" Width="13" Height="13" />
+          </Button>
+          <Button x:Name="ForwardNavButton" Classes="toolbar" Command="{Binding GoForwardCommand}" IsEnabled="{Binding CanGoForward}"
+                  ToolTip.Tip="Forward (Alt+Right or Ctrl+])" AutomationProperties.Name="Forward">
+            <PathIcon Data="{StaticResource IconChevronRight}" Width="13" Height="13" />
+          </Button>
+        </StackPanel>
+        <TextBlock Grid.Column="1" x:Name="PageTitle" Text="{Binding SectionTitle}" IsVisible="{Binding ShowPageTitle}" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+      </Grid>
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
         <TextBox x:Name="SearchBox" Classes="search" Width="280" Text="{Binding ToolbarSearchText}" Watermark="{Binding SearchPrompt}"
                  AutomationProperties.Name="{Binding SearchPrompt}">

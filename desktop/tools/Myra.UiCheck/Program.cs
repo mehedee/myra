@@ -121,6 +121,15 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
         return;
     }
 
+    // MYRA_LIBRARY_ONLY=1 runs only the Movies, TV Series, title page, Open Quickly and Back and Forward checks.
+    if (Environment.GetEnvironmentVariable("MYRA_LIBRARY_ONLY") == "1")
+    {
+        await LibraryPageChecks.RunAsync(window, vm, services, output, Check, Pump);
+        await LibraryPageChecks.LargeAsync(window, vm, services, output, Check, Pump);
+        window.Close();
+        return;
+    }
+
     // MYRA_SEARCH_ONLY=1 runs only the torrent search and indexer checks.
     if (Environment.GetEnvironmentVariable("MYRA_SEARCH_ONLY") == "1")
     {
@@ -355,7 +364,10 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
     await HealthChecks.RunAsync(window, vm, services, output, Check, Pump);
     await PlayerFeatureChecks.RunAsync(window, vm, services, output, Check, Pump);
     // Last: it adds a library of over 23,000 titles.
+    await LibraryPageChecks.RunAsync(window, vm, services, output, Check, Pump);
     await QualityChecks.RunAsync(window, vm, services, output, Check, Pump);
+    // Quality just added a large library; the catalogue pages use it.
+    await LibraryPageChecks.LargeAsync(window, vm, services, output, Check, Pump);
     window.Close();
 });
 
