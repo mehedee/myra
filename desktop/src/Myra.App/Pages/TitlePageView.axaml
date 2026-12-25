@@ -132,7 +132,7 @@
             </Button.Flyout>
           </Button>
         </Grid>
-        <Expander Header="Correct Match / Grouping" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MaxWidth="720">
+        <Expander Header="Correct Match / Grouping" HorizontalAlignment="Left" HorizontalContentAlignment="Stretch" MinWidth="420" MaxWidth="720">
           <StackPanel Spacing="10">
             <TextBlock Text="A shared folder is not proof of identity. Correct the title, year or TMDB ID to fix grouping. Original media files are never renamed."
                        Classes="groupNote" />

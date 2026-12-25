@@ -111,6 +111,8 @@ internal static class LibraryPageChecks
             "one filter row with a single Hide Watched filter");
         check(vm.Movies.Options("Genre").Any(o => o.Value == "Drama" && o.Count == 1) && vm.Movies.Options("Quality").Any(o => o.Label == "4K")
             && vm.Movies.Options("Language").All(o => o.Label != ""), "filters count the titles of this page");
+        var counts = vm.Movies.Options("Year").Select(o => o.Count).ToList();
+        check(counts.Count > 1 && counts.SequenceEqual(counts.OrderDescending()), "filter options that cover the most titles come first");
         await ShotsAsync(window, output, "70-movies", pump);
 
         async Task Settle(CatalogueViewModel model) => await pump(() => model.Loading.IsCompleted, 8000);

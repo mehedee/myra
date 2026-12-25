@@ -74,7 +74,7 @@ internal static class ShellRedesignChecks
         var lists = groupsPanel.Children.OfType<ListBox>().ToList();
         var rows = lists.Select(l => l.Items.OfType<ShellNavItem>().Select(i => i.Label).ToList()).ToList();
         check(titles.SequenceEqual(["Watch Now", "Library", "Torrents", "Myra"]), "sidebar groups: " + string.Join(", ", titles));
-        check(rows.Count == 4 && rows[0].SequenceEqual(["Home", "Collections"]) && rows[1].SequenceEqual(["Sources", "Downloaded", "Needs Attention", "Insights"])
+        check(rows.Count == 4 && rows[0].SequenceEqual(["Home", "Movies", "TV Series", "Collections"]) && rows[1].SequenceEqual(["Sources", "Downloaded", "Needs Attention", "Insights"])
             && rows[2].SequenceEqual(["Transfers"]) && rows[3].SequenceEqual(["Settings"]),
             "sidebar rows: " + string.Join(" | ", rows.Select(r => string.Join(", ", r))));
         check(lists[0].SelectedItem is ShellNavItem { Label: "Home" } && lists.Skip(1).All(l => l.SelectedItem is null), "Home is selected in the sidebar at start");

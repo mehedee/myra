@@ -23,7 +23,7 @@ public sealed class CataloguePage : LibraryPage
     private readonly ToggleButton _watched = new() { Classes = { "chip" } };
     private readonly Button _more = new() { Content = "More" };
     private readonly Button _clear = new() { Classes = { "link" }, VerticalAlignment = VerticalAlignment.Center };
-    private readonly ComboBox _sort = new() { MinWidth = 160 };
+    private readonly ComboBox _sort = new() { MinWidth = 140 };
     private readonly Button _direction = new();
     private readonly TitleGrid _grid = new();
     private readonly ContentControl _empty = new() { IsVisible = false, VerticalAlignment = VerticalAlignment.Top };
@@ -42,7 +42,7 @@ public sealed class CataloguePage : LibraryPage
         _count.Name = "CatalogueCount";
         var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { heading, _count } };
 
-        var filters = new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Name = "CatalogueFilters" };
+        var filters = new WrapPanel { ItemSpacing = 5, LineSpacing = 8, Name = "CatalogueFilters" };
         _category.Name = "CategoryFilter";
         _category.Click += (_, _) => ShowCategories();
         filters.Children.Add(_category);
@@ -83,7 +83,7 @@ public sealed class CataloguePage : LibraryPage
             VerticalAlignment = VerticalAlignment.Top, Children = { _sort, _direction },
         };
 
-        var row = new Avalonia.Controls.Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12 };
+        var row = new Avalonia.Controls.Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
         Avalonia.Controls.Grid.SetColumn(sorting, 1);
         row.Children.Add(filters);
         row.Children.Add(sorting);

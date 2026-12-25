@@ -248,13 +248,14 @@ public sealed partial class CatalogueViewModel : ObservableObject
         var chips = HomeCategoryKinds.All.Where(k => categories.ContainsKey(k.Id()))
             .Select(k => new CatalogueChip(k.Id(), k.DisplayName(), categories[k.Id()].Count)).ToList();
         if (categories.TryGetValue(UnknownLanguage, out var unknown)) chips.Add(new CatalogueChip(UnknownLanguage, "Language unknown", unknown.Count));
+        // As on macOS: the options that cover the most titles come first.
         static List<(string, string, int)> Named(Dictionary<string, int> counts, Func<string, string>? name = null) =>
             counts.Select(c => (Value: c.Key, Label: name?.Invoke(c.Key) ?? c.Key, c.Value))
-                .OrderBy(c => c.Label, StringComparer.CurrentCulture).ToList();
+                .OrderByDescending(c => c.Value).ThenBy(c => c.Label, StringComparer.CurrentCulture).ToList();
         return new Data(library, titles, engine, categories, chips,
         [
             Named(genres), Named(languages, LanguageName),
-            Named(years).OrderByDescending(y => y.Item1, StringComparer.Ordinal).ToList(),
+            Named(years),
             Named(qualities, q => q == "2160p" ? "4K" : q), Named(sources),
         ]);
     }
