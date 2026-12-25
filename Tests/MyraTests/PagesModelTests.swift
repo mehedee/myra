@@ -64,9 +64,9 @@ final class PagesModelTests: XCTestCase {
   func testSettingsTabsKeepTheApprovedOrder() {
     XCTAssertEqual(
       MyraSettingsTab.allCases.map(\.title),
-      ["General", "Library", "Downloads", "Playback", "AI", "Data", "Advanced"])
+      ["General", "Appearance", "Library", "Playback", "Downloads", "Accounts", "AI", "Data"])
     XCTAssertEqual(MyraSettingsTab.defaultTab, .general)
-    XCTAssertEqual(Set(MyraSettingsTab.allCases.map(\.symbol)).count, 7)
+    XCTAssertEqual(Set(MyraSettingsTab.allCases.map(\.symbol)).count, 8)
   }
 
   func testSpeedLimitAcceptsAria2Forms() {

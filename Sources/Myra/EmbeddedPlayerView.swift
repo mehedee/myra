@@ -253,6 +253,18 @@ struct EmbeddedPlayerView: View {
           .padding(.bottom, 130)
         }
       }
+      if let left = player.nextCountdown {
+        HStack(spacing: 10) {
+          Text(left == 1 ? "Next video in 1 second" : "Next video in \(left) seconds")
+            .monospacedDigit()
+          Button("Play Now") { player.playNextNow() }
+          Button("Close") { player.close() }
+        }
+        .foregroundStyle(.white)
+        .padding(14)
+        .playerGlass(radius: 12)
+        .accessibilityIdentifier("player.countdown")
+      }
       if let resume = player.resumePosition, player.isSeekable,
         player.controlsVisible
       {
@@ -332,6 +344,8 @@ struct EmbeddedPlayerView: View {
     }
   }
 
+  private var skip: Int { MyraOptions.skipSeconds() }
+
   private var transport: some View {
     HStack(spacing: 6) {
       if player.isPlayingEpisode {
@@ -346,12 +360,12 @@ struct EmbeddedPlayerView: View {
         .accessibilityLabel("Previous episode")
       }
       Button {
-        player.jump(seconds: -10)
+        player.jump(seconds: -Double(skip))
       } label: {
-        Image(systemName: "gobackward.10")
+        Image(systemName: "gobackward.\(skip)")
       }
       .buttonStyle(PlayerGlyphStyle(size: 36)).disabled(!player.isSeekable)
-      .help("Back 10 seconds (←)").accessibilityLabel("Back 10 seconds")
+      .help("Back \(skip) seconds (←)").accessibilityLabel("Back \(skip) seconds")
       Button {
         player.togglePlayback()
       } label: {
@@ -365,12 +379,12 @@ struct EmbeddedPlayerView: View {
       .accessibilityIdentifier("player.play")
       .padding(.horizontal, 6)
       Button {
-        player.jump(seconds: 10)
+        player.jump(seconds: Double(skip))
       } label: {
-        Image(systemName: "goforward.10")
+        Image(systemName: "goforward.\(skip)")
       }
       .buttonStyle(PlayerGlyphStyle(size: 36)).disabled(!player.isSeekable)
-      .help("Forward 10 seconds (→)").accessibilityLabel("Forward 10 seconds")
+      .help("Forward \(skip) seconds (→)").accessibilityLabel("Forward \(skip) seconds")
       if player.isPlayingEpisode {
         Button {
           player.navigate(offset: 1)

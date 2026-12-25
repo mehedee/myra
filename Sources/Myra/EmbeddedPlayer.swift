@@ -168,6 +168,8 @@ final class EmbeddedPlayerModel: ObservableObject {
   /// Where the last seek is heading. VLC reports the old time until the seek lands.
   private var pendingSeek: (seconds: Double, expires: Double)?
   private var endTask: Task<Void, Never>?
+  /// Seconds left before the next video starts by itself, while the user can still stop it.
+  @Published private(set) var nextCountdown: Int?
   private var playbackObserver: NSObjectProtocol?
   private weak var activeMenu: NSMenu?
   @Published var subtitleSearch: OnlineSubtitleSearchModel?
@@ -376,6 +378,7 @@ final class EmbeddedPlayerModel: ObservableObject {
       return
     }
     activeMenu?.cancelTracking()
+    cancelCountdown()
     persistPosition()
     pollTask?.cancel()
     removePlaybackObserver()
@@ -430,6 +433,7 @@ final class EmbeddedPlayerModel: ObservableObject {
         "--sub-language="
           + (personalState.subtitleLanguage == "en" ? "eng,en" : personalState.subtitleLanguage))
     }
+    options += SubtitleLook.current().engineOptions
     let engine = VLCMediaPlayer(options: options)
     let source = VLCMedia(url: media.entry.url)
     source.addOptions(["network-caching": 1500])
@@ -461,7 +465,12 @@ final class EmbeddedPlayerModel: ObservableObject {
           let saved = try? await index.playbackPosition(url: media.entry.url)
         else { return }
         guard let self, self.loadID == id else { return }
-        self.resumePosition = saved
+        switch ResumeBehaviour.current() {
+        case .ask: self.resumePosition = saved
+        // The user may have moved on already while this was read.
+        case .resume: if self.pendingSeek == nil { self.automaticResumeSeconds = saved }
+        case .restart: break
+        }
       }
     }
     pollTask = Task { [weak self] in
@@ -748,7 +757,7 @@ final class EmbeddedPlayerModel: ObservableObject {
       let distance: Double =
         event.modifierFlags.contains(.shift)
         ? 60
-        : event.modifierFlags.contains(.option) ? 3 : 10
+        : event.modifierFlags.contains(.option) ? 3 : Double(MyraOptions.skipSeconds())
       jump(seconds: event.keyCode == 123 ? -distance : distance)
     case 126: setVolume(volume + 5)
     case 125: setVolume(volume - 5)
@@ -810,6 +819,7 @@ final class EmbeddedPlayerModel: ObservableObject {
     engine = nil
     media = nil
     episode = nil
+    nextCountdown = nil
     onPlayerClosed?()
     isPlaying = false
     resumePosition = nil
@@ -1114,7 +1124,7 @@ final class EmbeddedPlayerModel: ObservableObject {
       if repeatEnabled, let media {
         openMedia(media, automatically: true)
       } else if personalState.autoplay {
-        advanceAfterCompletion()
+        advanceAfterCountdown()
       } else {
         close()
       }
@@ -1127,6 +1137,36 @@ final class EmbeddedPlayerModel: ObservableObject {
   private func removePlaybackObserver() {
     if let playbackObserver { NotificationCenter.default.removeObserver(playbackObserver) }
     playbackObserver = nil
+  }
+
+  /// Gives the user the chosen time to stop the next video. With no wait it starts at once.
+  private func advanceAfterCountdown() {
+    let wait = MyraOptions.countdown()
+    guard wait > 0, canGoNext, endTask == nil else { return advanceAfterCompletion() }
+    let id = loadID
+    nextCountdown = wait
+    showControls()
+    endTask = Task { [weak self] in
+      for left in (0..<wait).reversed() {
+        try? await Task.sleep(for: .seconds(1))
+        guard let self, !Task.isCancelled, self.loadID == id, !self.isClosing else { return }
+        self.nextCountdown = left
+      }
+      self?.playNextNow()
+    }
+  }
+
+  func playNextNow() {
+    guard nextCountdown != nil else { return }
+    cancelCountdown()
+    advanceAfterCompletion()
+  }
+
+  private func cancelCountdown() {
+    guard nextCountdown != nil else { return }
+    nextCountdown = nil
+    endTask?.cancel()
+    endTask = nil
   }
 
   private func advanceAfterCompletion() {

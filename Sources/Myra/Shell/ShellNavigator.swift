@@ -13,9 +13,12 @@ enum ShellRoute: Hashable, Sendable {
 /// Back and Forward for the whole window, as in a browser: opening a page drops the forward list.
 @MainActor
 final class ShellNavigator: ObservableObject {
-  @Published private(set) var history: [ShellRoute] = [.section(.home)]
+  @Published private(set) var history: [ShellRoute]
   @Published private(set) var position = 0
   static let limit = 60
+
+  init(start: AppSection = .home) { history = [.section(start)] }
+
   /// Runs when the page under the title pages changes, before anything redraws.
   var onBaseChange: () -> Void = {}
 

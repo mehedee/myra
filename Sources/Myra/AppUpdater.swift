@@ -95,33 +95,3 @@ struct UpdateCheckButton: View {
       .disabled(!updater.canCheckForUpdates)
   }
 }
-
-struct UpdateSettingsSection: View {
-  @ObservedObject var updater: AppUpdater
-  var body: some View {
-    Section("Updates") {
-      LabeledContent(
-        "Installed version",
-        value:
-          "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Development") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"))"
-      )
-      Toggle(
-        "Automatically check for updates",
-        isOn: Binding(get: { updater.automaticallyChecks }, set: updater.setAutomaticChecks)
-      )
-      .disabled(updater.configurationProblem != nil)
-      Text(
-        "Checks quietly when Myra is open, at most once a day. Installation always requires your confirmation."
-      )
-      .font(.ui(size: 10)).foregroundStyle(.secondary)
-      UpdateCheckButton(updater: updater)
-      if let date = updater.lastCheck { LabeledContent("Last checked", value: date.formatted()) }
-      Text(updater.configurationProblem ?? updater.status).font(.ui(size: 10)).foregroundStyle(
-        .secondary)
-      Text(
-        "Personal ad-hoc-signed build; not notarized. Update archives and feeds must carry the trusted release signature. Keep the previous DMG for recovery."
-      )
-      .font(.ui(size: 10)).foregroundStyle(.secondary)
-    }
-  }
-}

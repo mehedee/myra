@@ -10,15 +10,14 @@ final class SettingsLayoutTests: XCTestCase {
     XCTAssertEqual(
       MyraSettingsTab.allCases.map(\.symbol),
       [
-        "gearshape", "books.vertical", "arrow.down.circle", "play.rectangle", "sparkles",
-        "externaldrive",
-        "bolt",
+        "gearshape", "circle.lefthalf.filled", "books.vertical", "play.rectangle",
+        "arrow.down.circle", "key", "sparkles", "externaldrive",
       ])
   }
 
   func testTabBarMeasurementsMatchThePreview() {
-    XCTAssertEqual(SettingsMetrics.windowWidth, 680)
-    XCTAssertEqual(SettingsMetrics.tabMinWidth, 70)
+    XCTAssertEqual(SettingsMetrics.windowWidth, 720)
+    XCTAssertEqual(SettingsMetrics.tabMinWidth, 62)
     XCTAssertEqual(SettingsMetrics.tabRadius, 8)
     XCTAssertEqual(SettingsMetrics.tabIconSize, 20)
     XCTAssertEqual(SettingsMetrics.tabLabelSize, 11)
@@ -30,7 +29,6 @@ final class SettingsLayoutTests: XCTestCase {
     XCTAssertEqual(SettingsMetrics.rowHorizontalPadding, 12)
     XCTAssertEqual(SettingsMetrics.rowVerticalPadding, 9)
     XCTAssertEqual(SettingsMetrics.rowSpacing, 16)
-    XCTAssertEqual(SettingsMetrics.selectRadius, 6)
   }
 
   func testSwitchMeasurementsMatchThePreview() {
@@ -39,8 +37,19 @@ final class SettingsLayoutTests: XCTestCase {
     XCTAssertEqual(SettingsMetrics.knobDiameter, 16)
   }
 
-  func testFooterSaysSettingsSaveAutomatically() {
-    XCTAssertEqual(SettingsMetrics.footerText, "Settings save automatically")
+  /// The off track must be visible on the settings background: 3:1 is the rule for controls.
+  func testASwitchThatIsOffStandsOutFromTheBackground() {
+    func luminance(_ hex: UInt32) -> Double {
+      let channels = [16, 8, 0].map { Double((hex >> $0) & 0xFF) / 255 }
+        .map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+      return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+    }
+    for (track, background) in [
+      (SettingsStyle.switchOffLight, UInt32(0xF9F9FA)), (SettingsStyle.switchOffDark, 0x121314),
+    ] {
+      let pair = [luminance(track), luminance(background)].sorted()
+      XCTAssertGreaterThanOrEqual((pair[1] + 0.05) / (pair[0] + 0.05), 3)
+    }
   }
 
   func testThemeChoicesAreOfferedInOrder() {

@@ -325,101 +325,33 @@ struct OnlineSubtitleSearchView: View {
   }
 }
 
+/// Settings > Playback > Online subtitle search.
 struct SubtitleSettingsSection: View {
-  @State private var credentials = SubtitleCredentials()
+  @ObservedObject var accounts: AccountsModel
   @AppStorage("subtitlePreferredLanguage") private var preferredLanguage = "en"
   @AppStorage("subtitleFallbackLanguage") private var fallbackLanguage = ""
-  @State private var status: String?
-  @State private var isSigningIn = false
 
   var body: some View {
     SettingsGroup(
-      title: "Subtitles",
+      title: "Online subtitle search",
       note:
-        "Myra needs no paid subscription. Embedded tracks, nearby files, cached downloads and manual import work without an account. Online search needs a consumer API key; your provider account sets the allowance. Nothing downloads automatically."
+        "Subtitles inside the video or beside a download work without an account. Nothing downloads by itself."
     ) {
-      SettingsRow(title: "Preferred language") {
+      SettingsRow(title: "Search language") {
         SettingsSelect(
-          title: "Preferred language", selection: $preferredLanguage,
-          options: [
-            SettingsOption(value: "en", title: "English"),
-            SettingsOption(value: "bn", title: "Bengali"),
-            SettingsOption(value: "hi", title: "Hindi"),
-            SettingsOption(value: "", title: "All languages"),
-          ])
+          title: "Search language", selection: $preferredLanguage,
+          options: SettingsChoices.strings(
+            [("en", "English"), ("bn", "Bengali"), ("hi", "Hindi"), ("", "All languages")],
+            current: preferredLanguage))
       }
-      SettingsRow(title: "Fallback language") {
+      SettingsRow(title: "If nothing is found") {
         SettingsSelect(
-          title: "Fallback language", selection: $fallbackLanguage,
-          options: [
-            SettingsOption(value: "", title: "None"),
-            SettingsOption(value: "en", title: "English"),
-            SettingsOption(value: "bn", title: "Bengali"),
-            SettingsOption(value: "hi", title: "Hindi"),
-          ])
+          title: "If nothing is found", selection: $fallbackLanguage,
+          options: SettingsChoices.strings(
+            [("", "None"), ("en", "English"), ("bn", "Bengali"), ("hi", "Hindi")],
+            current: fallbackLanguage))
       }
-    }
-    SettingsGroup(
-      title: "OpenSubtitles Account",
-      note: "Optional. Credentials are saved in Keychain and used only when you search online."
-    ) {
-      SettingsRow(title: "API key") {
-        SecureField("API key", text: $credentials.apiKey)
-          .textFieldStyle(.roundedBorder).labelsHidden().frame(width: 220)
-      }
-      SettingsRow(title: "Username", detail: "Optional") {
-        TextField("Username", text: $credentials.username)
-          .textFieldStyle(.roundedBorder).labelsHidden().frame(width: 220)
-      }
-      SettingsRow(title: "Password", detail: "Optional") {
-        SecureField("Password", text: $credentials.password)
-          .textFieldStyle(.roundedBorder).labelsHidden().frame(width: 220)
-      }
-      SettingsRow(title: "Account") {
-        HStack(spacing: 6) {
-          if isSigningIn { ProgressView().controlSize(.small) }
-          Link(
-            "Get an API key",
-            destination: URL(string: "https://www.opensubtitles.com/en/consumers")!)
-          Button("Save") {
-            do {
-              try SubtitleCredentialStore.save(credentials)
-              Task { await OpenSubtitlesService.shared.resetSession() }
-              status = "Subtitle credentials saved in Keychain."
-            } catch { status = error.localizedDescription }
-          }
-          .buttonStyle(MyraButtonStyle())
-          Button("Save & Sign In") {
-            isSigningIn = true
-            status = nil
-            let submitted = credentials
-            Task {
-              defer { isSigningIn = false }
-              do {
-                try SubtitleCredentialStore.save(submitted)
-                let allowance = try await OpenSubtitlesService.shared.signIn(submitted)
-                status =
-                  allowance.map { "Signed in. Provider account allowance: \($0) downloads." }
-                  ?? "Signed in."
-              } catch { status = error.localizedDescription }
-            }
-          }
-          .buttonStyle(MyraButtonStyle(prominent: true))
-          .disabled(
-            isSigningIn || credentials.apiKey.isEmpty || credentials.username.isEmpty
-              || credentials.password.isEmpty)
-        }
-      }
-      if let status { SettingsInlineMessage(text: status) }
-    }
-    .task {
-      do {
-        credentials = try await Task.detached(priority: .userInitiated) {
-          try SubtitleCredentialStore.read()
-        }.value
-      } catch {
-        status = error.localizedDescription
-      }
+      AccountRow(account: .subtitles, accounts: accounts, showsDetail: false)
     }
   }
 }

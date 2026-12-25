@@ -105,7 +105,6 @@
 		F20000000000000000000002 = {isa = PBXBuildFile; fileRef = F20000000000000000000001; };
 		8E77B861CEB69F248A9495D6 = {isa = PBXBuildFile; fileRef = D91ED2837EF8F9EC87BC8845; };
 		F32000000000000000000001 = {isa = PBXBuildFile; fileRef = F31000000000000000000001; };
-		F32000000000000000000002 = {isa = PBXBuildFile; fileRef = F31000000000000000000002; };
 		F42000000000000000000001 = {isa = PBXBuildFile; fileRef = F41000000000000000000001; };
 		F42000000000000000000002 = {isa = PBXBuildFile; fileRef = F41000000000000000000002; };
 		F42000000000000000000003 = {isa = PBXBuildFile; fileRef = F41000000000000000000003; };
@@ -173,6 +172,11 @@
 		F3BB6CA427F836C0B6A334EA /* MyraCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDCE6F9B1D3B11440C2EBF4E /* MyraCommands.swift */; };
 		653192EF4F58F98E939617A9 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FDC256E3C373839A82D19FB /* RootView.swift */; };
 		B872EEDD9BD583A0D4854D42 /* SettingsRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36D7D6DF67AEF8514FBA1AF9 /* SettingsRows.swift */; };
+		218321D2D91BAC5D68F50BFC /* SettingsTabBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ECAF727766E077AF6D1754B /* SettingsTabBar.swift */; };
+		FB09E9C4787BADA9D4171E76 /* AccountsSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 908AB238789B50970753DC58 /* AccountsSettings.swift */; };
+		B695649B637E1A497C3FBB85 /* MyraOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D29BD0C855908540A2CBF69 /* MyraOptions.swift */; };
+		B979A9DDAB9B45F96C9017B3 /* ManageLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E027B93F7AAD9DF5B349C428 /* ManageLibraryView.swift */; };
+		C9D4FD6AEF737DFD1255424A /* ManageLibraryModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE4415A585F5F9EEAC287ACD /* ManageLibraryModel.swift */; };
 		3FC1B21E34EBDFB641834ACD /* DownloadsPopover.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2D0BA3C055AD766DF64A3AD /* DownloadsPopover.swift */; };
 		F6230DC7251467450574210B /* AIPanelCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D730A0F5A0E3071F63F90C5 /* AIPanelCards.swift */; };
 		90F2D00508E831176340587C /* PlayerOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 467B383BAE96DC0E3070099E /* PlayerOverlay.swift */; };
@@ -187,6 +191,7 @@
 		1CF711F9C1CC4F83A27E0DFD /* LibraryBackupService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21422145157C4583A9B54B02 /* LibraryBackupService.swift */; };
 		451E758C5E254853BC1339F2 /* FirstRunSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24B2BA46A13F4AC188128923 /* FirstRunSetupView.swift */; };
 		31F07A0D0998450BB1535A91 /* DataSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C67FB5623D149129B37EDB4 /* DataSettingsSection.swift */; };
+		24378D566478E6E0169F3C28 /* DataActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EFB926ABEDDB89208BBEE40 /* DataActions.swift */; };
 		A301B41BA6A04A0C9840F732 /* LibraryQualityFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE7719509FBA4A5193708363 /* LibraryQualityFixtures.swift */; };
 		73309D49BF3F413E8F2F34CE /* LibraryQualityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42B16DF1FD1B43588C6D8124 /* LibraryQualityTests.swift */; };
 		06D31019C4344354A374096F /* SafetyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB290CC4DB24814B140B5C0 /* SafetyTests.swift */; };
@@ -308,7 +313,6 @@
 		F20000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = image.png; path = Sources/Myra/Resources/TMDB.png; sourceTree = SOURCE_ROOT; };
 		D91ED2837EF8F9EC87BC8845 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntertainmentUISnapshotTests.swift; sourceTree = "<group>"; };
 		F31000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndexRefresh.swift; sourceTree = "<group>"; };
-		F31000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndexManagementView.swift; sourceTree = "<group>"; };
 		F41000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyraAIModels.swift; sourceTree = "<group>"; };
 		F41000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyraAIProviders.swift; sourceTree = "<group>"; };
 		F41000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyraAIStore.swift; sourceTree = "<group>"; };
@@ -376,6 +380,11 @@
 		DDCE6F9B1D3B11440C2EBF4E /* MyraCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shell/MyraCommands.swift; sourceTree = "<group>"; };
 		1FDC256E3C373839A82D19FB /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shell/RootView.swift; sourceTree = "<group>"; };
 		36D7D6DF67AEF8514FBA1AF9 /* SettingsRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pages/SettingsRows.swift; sourceTree = "<group>"; };
+		9ECAF727766E077AF6D1754B /* SettingsTabBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pages/SettingsTabBar.swift; sourceTree = "<group>"; };
+		908AB238789B50970753DC58 /* AccountsSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pages/AccountsSettings.swift; sourceTree = "<group>"; };
+		2D29BD0C855908540A2CBF69 /* MyraOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyraOptions.swift; sourceTree = "<group>"; };
+		E027B93F7AAD9DF5B349C428 /* ManageLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManageLibraryView.swift; sourceTree = "<group>"; };
+		EE4415A585F5F9EEAC287ACD /* ManageLibraryModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManageLibraryModel.swift; sourceTree = "<group>"; };
 		D2D0BA3C055AD766DF64A3AD /* DownloadsPopover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shell/DownloadsPopover.swift; sourceTree = "<group>"; };
 		0D730A0F5A0E3071F63F90C5 /* AIPanelCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pages/AIPanelCards.swift; sourceTree = "<group>"; };
 		467B383BAE96DC0E3070099E /* PlayerOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pages/PlayerOverlay.swift; sourceTree = "<group>"; };
@@ -390,6 +399,7 @@
 		21422145157C4583A9B54B02 /* LibraryBackupService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Safety/LibraryBackupService.swift; sourceTree = "<group>"; };
 		24B2BA46A13F4AC188128923 /* FirstRunSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Safety/FirstRunSetupView.swift; sourceTree = "<group>"; };
 		2C67FB5623D149129B37EDB4 /* DataSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Safety/DataSettingsSection.swift; sourceTree = "<group>"; };
+		8EFB926ABEDDB89208BBEE40 /* DataActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Safety/DataActions.swift; sourceTree = "<group>"; };
 		AE7719509FBA4A5193708363 /* LibraryQualityFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryQualityFixtures.swift; sourceTree = "<group>"; };
 		42B16DF1FD1B43588C6D8124 /* LibraryQualityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryQualityTests.swift; sourceTree = "<group>"; };
 		2BB290CC4DB24814B140B5C0 /* SafetyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafetyTests.swift; sourceTree = "<group>"; };
@@ -465,6 +475,7 @@
 				21422145157C4583A9B54B02 /* LibraryBackupService.swift */,
 				24B2BA46A13F4AC188128923 /* FirstRunSetupView.swift */,
 				2C67FB5623D149129B37EDB4 /* DataSettingsSection.swift */,
+				8EFB926ABEDDB89208BBEE40 /* DataActions.swift */,
 				404400CF4D7270A6AD62C650 /* LibraryCleanup.swift */,
 				617B515607CB6966B4BBD0DF /* HomeCatalogueEngine.swift */,
 				39A0147278A9FB5973B2A364 /* EntertainmentCatalogue.swift */,
@@ -484,6 +495,11 @@
 				0D730A0F5A0E3071F63F90C5 /* AIPanelCards.swift */,
 				467B383BAE96DC0E3070099E /* PlayerOverlay.swift */,
 				36D7D6DF67AEF8514FBA1AF9 /* SettingsRows.swift */,
+				9ECAF727766E077AF6D1754B /* SettingsTabBar.swift */,
+				908AB238789B50970753DC58 /* AccountsSettings.swift */,
+				2D29BD0C855908540A2CBF69 /* MyraOptions.swift */,
+				E027B93F7AAD9DF5B349C428 /* ManageLibraryView.swift */,
+				EE4415A585F5F9EEAC287ACD /* ManageLibraryModel.swift */,
 				D2D0BA3C055AD766DF64A3AD /* DownloadsPopover.swift */,
 				08A837A345609DEA69ED1FC6 /* ArtworkDiskCache.swift */,
 				2BDEA59275F1A5B503DAAA68 /* ArtworkLoader.swift */,
@@ -554,7 +570,6 @@
 				F41000000000000000000004,
 				F41000000000000000000005,
 				F41000000000000000000006,
-				F31000000000000000000002,
 				F31000000000000000000001,
 				B00100000000000000000005,
 				B00100000000000000000004,
@@ -754,6 +769,7 @@ F44000000000000000000001, F44000000000000000000002,
 				1CF711F9C1CC4F83A27E0DFD /* LibraryBackupService.swift in Sources */,
 				451E758C5E254853BC1339F2 /* FirstRunSetupView.swift in Sources */,
 				31F07A0D0998450BB1535A91 /* DataSettingsSection.swift in Sources */,
+				24378D566478E6E0169F3C28 /* DataActions.swift in Sources */,
 				29FCB07C2C7205DA392F18E4 /* LibraryCleanup.swift in Sources */,
 				6E15CF2B49490F82C6C7D338 /* HomeCatalogueEngine.swift in Sources */,
 				BDD6A3CC7B188326083B83D1 /* EntertainmentCatalogue.swift in Sources */,
@@ -773,6 +789,11 @@ F44000000000000000000001, F44000000000000000000002,
 				F6230DC7251467450574210B /* AIPanelCards.swift in Sources */,
 				90F2D00508E831176340587C /* PlayerOverlay.swift in Sources */,
 				B872EEDD9BD583A0D4854D42 /* SettingsRows.swift in Sources */,
+				218321D2D91BAC5D68F50BFC /* SettingsTabBar.swift in Sources */,
+				FB09E9C4787BADA9D4171E76 /* AccountsSettings.swift in Sources */,
+				B695649B637E1A497C3FBB85 /* MyraOptions.swift in Sources */,
+				B979A9DDAB9B45F96C9017B3 /* ManageLibraryView.swift in Sources */,
+				C9D4FD6AEF737DFD1255424A /* ManageLibraryModel.swift in Sources */,
 				3FC1B21E34EBDFB641834ACD /* DownloadsPopover.swift in Sources */,
 				18FC2194CEE7BA06D02129A6 /* ArtworkDiskCache.swift in Sources */,
 				094AAE005AB70B6498839116 /* ArtworkLoader.swift in Sources */,
@@ -838,7 +859,6 @@ F44000000000000000000001, F44000000000000000000002,
 				F42000000000000000000004,
 				F42000000000000000000005,
 				F42000000000000000000006,
-				F32000000000000000000002,
 				F32000000000000000000001,
 				A00100000000000000000005,
 				A00100000000000000000004,
@@ -955,12 +975,12 @@ F44000000000000000000001, F44000000000000000000002,
 			SWIFT_VERSION = 6.0;
 		}; name = Release; };
 		F00000000000000000000001 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {
-			CURRENT_PROJECT_VERSION = 22;
-			MARKETING_VERSION = 5.3.0;
+			CURRENT_PROJECT_VERSION = 23;
+			MARKETING_VERSION = 5.3.1;
 			ARCHS = arm64; CLANG_ENABLE_MODULES = YES; MACOSX_DEPLOYMENT_TARGET = 14.0; ONLY_ACTIVE_ARCH = YES; SDKROOT = macosx; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)"; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
 		F00000000000000000000002 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {
-			CURRENT_PROJECT_VERSION = 22;
-			MARKETING_VERSION = 5.3.0;
+			CURRENT_PROJECT_VERSION = 23;
+			MARKETING_VERSION = 5.3.1;
 			ARCHS = arm64; CLANG_ENABLE_MODULES = YES; MACOSX_DEPLOYMENT_TARGET = 14.0; ONLY_ACTIVE_ARCH = YES; SDKROOT = macosx; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; }; name = Release; };
 		F00100000000000000000001 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {
 			ASSETCATALOG_COMPILER_APPICON_NAME = aperture;

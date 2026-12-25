@@ -39,22 +39,46 @@ enum PlayerScrubLayout {
   }
 }
 
-/// The 16pt translucent glass used by the bottom bar and the buffering label.
-extension View {
-  func playerGlass(radius: CGFloat) -> some View {
-    background {
-      RoundedRectangle(cornerRadius: radius, style: .continuous)
-        .fill(.ultraThinMaterial)
-        .overlay {
-          RoundedRectangle(cornerRadius: radius, style: .continuous)
-            .fill(Color(red: 30 / 255, green: 30 / 255, blue: 36 / 255).opacity(0.55))
+/// The glass used by the bottom bar and the buffering label. It follows Settings > Appearance, and
+/// stays dark enough for white text over a bright picture.
+private struct PlayerGlass: ViewModifier {
+  let radius: CGFloat
+  @AppStorage(MyraGlass.playerKey) private var enabled = true
+  @AppStorage(MyraGlass.styleKey) private var style = ""
+  @AppStorage(MyraGlass.transparencyKey) private var transparency = -1.0
+  @AppStorage(MyraGlass.simplerKey) private var simpler = true
+  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+  @Environment(\.colorSchemeContrast) private var contrast
+
+  func body(content: Content) -> some View {
+    _ = (style, transparency)
+    let glass =
+      enabled
+      ? MyraGlass.load().resolved(
+        reduceTransparency: reduceTransparency, increaseContrast: contrast == .increased,
+        simpler: simpler) : .off
+    let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+    let dark = Color(red: 30 / 255, green: 30 / 255, blue: 36 / 255)
+    return
+      content
+      .background {
+        switch glass.style {
+        case .off: shape.fill(dark)
+        case .frosted:
+          shape.fill(.ultraThinMaterial).overlay { shape.fill(dark.opacity(glass.playerTint)) }
+        case .liquid:
+          if #available(macOS 26, *) {
+            Color.clear.glassEffect(.regular, in: shape)
+              .overlay { shape.fill(dark.opacity(glass.playerTint)) }
+          }
         }
-    }
-    .overlay {
-      RoundedRectangle(cornerRadius: radius, style: .continuous)
-        .stroke(.white.opacity(0.12), lineWidth: 1)
-    }
+      }
+      .overlay { shape.stroke(.white.opacity(0.12), lineWidth: 1) }
   }
+}
+
+extension View {
+  func playerGlass(radius: CGFloat) -> some View { modifier(PlayerGlass(radius: radius)) }
 }
 
 /// A 32pt white glyph button with a 15% white fill on hover, on press and while its tab is open.

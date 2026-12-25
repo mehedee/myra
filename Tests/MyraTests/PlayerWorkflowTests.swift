@@ -762,6 +762,61 @@ final class PlayerWorkflowTests: XCTestCase {
   }
 
   @MainActor
+  func testCountdownHoldsTheNextVideoUntilTheUserDecides() async throws {
+    guard let text = ProcessInfo.processInfo.environment["MYRA_WORKFLOW_MEDIA_ROOT"],
+      let root = URL(string: text)
+    else { throw XCTSkip("Local synthetic-video HTTP fixture is required") }
+    let defaults = UserDefaults.standard
+    defaults.set(5, forKey: MyraOptions.countdownKey)
+    // A look with every option also proves the engine accepts them: a refused one plays nothing.
+    defaults.set(150, forKey: MyraOptions.subtitleSizeKey)
+    defaults.set("yellow", forKey: MyraOptions.subtitleColourKey)
+    defaults.set(true, forKey: MyraOptions.subtitleShadedKey)
+    defer {
+      for key in [
+        MyraOptions.countdownKey, MyraOptions.subtitleSizeKey, MyraOptions.subtitleColourKey,
+        MyraOptions.subtitleShadedKey,
+      ] { defaults.removeObject(forKey: key) }
+    }
+    func episode(_ number: Int) -> GlobalSearchResult {
+      GlobalSearchResult(
+        categoryID: UUID(), categoryName: "Synthetic TV", categoryRoot: root,
+        entry: DirectoryEntry(
+          name: "Episode\(number).mkv", url: root.appending(path: "Series/Episode\(number).mkv"),
+          kind: .file), relativePath: "Series/Episode\(number).mkv", artworkURL: nil)
+    }
+    let player = EmbeddedPlayerModel()
+    let window = NSWindow(
+      contentRect: NSRect(x: 120, y: 120, width: 320, height: 200),
+      styleMask: [.titled], backing: .buffered, defer: false)
+    let video = VLCVideoView(frame: window.contentView!.bounds)
+    window.contentView?.addSubview(video)
+    player.setWindow(window)
+    player.attach(view: video)
+    window.makeKeyAndOrderFront(nil)
+    defer {
+      player.stop()
+      player.setWindow(nil)
+      window.orderOut(nil)
+    }
+    let first = episode(1)
+    let sequence = try PlaybackSequence(
+      playing: first, entries: [first.entry, episode(2).entry], artworkURL: nil)
+    player.start(first, library: try library(), sequence: sequence)
+    try await waitFor { player.nextCountdown != nil }
+    XCTAssertEqual(player.media?.entry.name, "Episode1.mkv")
+    try await Task.sleep(for: .milliseconds(1300))
+    XCTAssertLessThan(try XCTUnwrap(player.nextCountdown), 5)
+    XCTAssertEqual(player.media?.entry.name, "Episode1.mkv", "Still waiting")
+    player.playNextNow()
+    XCTAssertNil(player.nextCountdown)
+    try await waitFor { player.media?.entry.name == "Episode2.mkv" && player.isPlaying }
+    // Nothing follows the last one, so there is no countdown and the player closes.
+    try await waitFor { player.media == nil }
+    XCTAssertNil(player.nextCountdown)
+  }
+
+  @MainActor
   func testActualVLCAdvancesEpisodesAndReturnsAfterLast() async throws {
     guard let text = ProcessInfo.processInfo.environment["MYRA_WORKFLOW_MEDIA_ROOT"],
       let root = URL(string: text)

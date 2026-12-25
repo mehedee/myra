@@ -108,7 +108,8 @@ enum DownloadsModel {
     _ batches: [DownloadBatch], now: Date = .now, calendar: Calendar = .current
   ) -> [DownloadBatch] {
     batches.filter { batch in
-      batch.status == .completed && calendar.isDate(batch.completedAt ?? batch.createdAt, inSameDayAs: now)
+      batch.status == .completed
+        && calendar.isDate(batch.completedAt ?? batch.createdAt, inSameDayAs: now)
     }
   }
 
@@ -246,13 +247,15 @@ struct DownloadsInProgressView: View {
       meta = [batch.errorMessage ?? "Source unreachable"]
     } else {
       meta.append(
-        "\(DownloadFormat.bytes(batch.completedBytes)) of \(DownloadFormat.bytes(batch.totalBytes))")
+        "\(DownloadFormat.bytes(batch.completedBytes)) of \(DownloadFormat.bytes(batch.totalBytes))"
+      )
       if batch.downloadSpeed > 0 {
         meta.append("\(DownloadFormat.bytes(batch.downloadSpeed))/s")
       }
       if let eta = batch.estimatedSecondsRemaining {
         meta.append(DownloadFormat.remaining(eta))
       }
+      if batch.status == .paused, let reason = batch.errorMessage { meta.append(reason) }
     }
     return RowCardItem(
       id: batch.id.uuidString, title: batch.title,
@@ -290,7 +293,8 @@ struct DownloadsInProgressView: View {
       .map { URL(fileURLWithPath: $0.destinationPath) }
       .first { url in
         FileManager.default.fileExists(atPath: url.path)
-          && MediaFileType.isVideo(DirectoryEntry(name: url.lastPathComponent, url: url, kind: .file))
+          && MediaFileType.isVideo(
+            DirectoryEntry(name: url.lastPathComponent, url: url, kind: .file))
       }
   }
 

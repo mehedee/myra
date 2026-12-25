@@ -261,6 +261,7 @@ actor LibraryIndex {
         try execute("DELETE FROM source_scans WHERE category=?", [id])
         try execute("DELETE FROM folders WHERE category=?", [id])
         try execute("DELETE FROM source_health WHERE category=?", [id])
+        try execute("DELETE FROM scan_failures WHERE category=?", [id])
       }
       for root in roots {
         try execute(
@@ -520,6 +521,33 @@ actor LibraryIndex {
       ])
   }
 
+  /// Folders of one source that the last check could not read, as addresses ending in a slash.
+  func failedFolders(source: UUID) throws -> Set<String> {
+    let statement = try prepare(
+      "SELECT url_prefix FROM scan_failures WHERE category=? AND is_directory=1")
+    defer { sqlite3_finalize(statement) }
+    bind(source.uuidString, to: statement, at: 1)
+    var result: Set<String> = []
+    while sqlite3_step(statement) == SQLITE_ROW { result.insert(string(statement, 0)) }
+    return result
+  }
+
+  /// Forgets everything saved for these folders and what is inside them.
+  func removeFolders(_ scopes: [IndexScope]) throws {
+    try transaction {
+      for scope in IndexScope.compact(scopes) {
+        let values = [scope.root.id.uuidString, String(scope.prefix.count), scope.prefix]
+        try execute("DELETE FROM videos WHERE category=? AND substr(url,1,?)=?", values)
+        try execute(
+          "DELETE FROM folders WHERE category=? AND (substr(url,1,?)=? OR url=?)",
+          values + [scope.folder.absoluteString])
+        try execute(
+          "DELETE FROM scan_failures WHERE category=? AND substr(url_prefix,1,?)=?", values)
+      }
+      try execute("UPDATE index_state SET revision=revision+1 WHERE id=1")
+    }
+  }
+
   func folderRows(roots: [GlobalSearchRoot]) throws -> [IndexFolderRow] {
     var rows: [IndexFolderRow] = []
     for root in roots {
@@ -693,6 +721,13 @@ actor LibraryIndex {
         try execute(
           "INSERT OR REPLACE INTO main.folders SELECT * FROM incoming.folders WHERE \(folderSelected)",
           folderValues)
+        // Kept so Manage Library can show which folders could not be read.
+        let prefix = [scope.root.id.uuidString, String(scope.prefix.count), scope.prefix]
+        try execute(
+          "DELETE FROM main.scan_failures WHERE category=? AND substr(url_prefix,1,?)=?", prefix)
+        try execute(
+          "INSERT OR IGNORE INTO main.scan_failures SELECT * FROM incoming.scan_failures WHERE is_directory=1 AND category=? AND substr(url_prefix,1,?)=?",
+          prefix)
       }
 
       for root in completedRoots {
@@ -992,6 +1027,41 @@ actor LibraryIndex {
     let duration = sqlite3_column_double(statement, 1)
     guard seconds >= 5, duration > seconds + 10 else { return nil }
     return seconds
+  }
+
+  func clearAllPlayback() throws {
+    try transaction {
+      try execute("DELETE FROM playback")
+      try execute("UPDATE index_state SET revision=revision+1 WHERE id=1")
+    }
+  }
+
+  /// Forgets every video, folder and scan record in one step. Film details and playback positions
+  /// stay. Triggers are set aside while the tables empty, then put back exactly as they were:
+  /// running them for each of a few hundred thousand rows would take minutes.
+  func clearIndex() throws {
+    try transaction {
+      var triggers: [(name: String, sql: String)] = []
+      let statement = try prepare(
+        "SELECT name,sql FROM sqlite_master WHERE type='trigger' AND tbl_name IN ('videos','search_documents')"
+      )
+      while sqlite3_step(statement) == SQLITE_ROW {
+        triggers.append((string(statement, 0), string(statement, 1)))
+      }
+      sqlite3_finalize(statement)
+      for trigger in triggers { try execute("DROP TRIGGER \(trigger.name)") }
+      for table in [
+        "videos", "source_scans", "folders", "scan_failures", "source_health", "search_documents",
+        "search_dirty", "catalogue_state", "catalogue_titles", "catalogue_versions",
+        "catalogue_dirty",
+      ] { try execute("DELETE FROM \(table)") }
+      try execute("INSERT INTO search_document_fts(search_document_fts) VALUES('delete-all')")
+      if hasTrigram { try execute("INSERT INTO video_fts(video_fts) VALUES('delete-all')") }
+      for trigger in triggers { try execute(trigger.sql) }
+      try execute("UPDATE index_state SET revision=revision+1 WHERE id=1")
+    }
+    // Gives the space back. The index is already clear if this cannot run.
+    try? execute("VACUUM")
   }
 
   func clearPlaybackPositions(ids: Set<String>) throws {

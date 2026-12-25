@@ -13,11 +13,16 @@ struct IndexRunOutcome: Equatable, Sendable {
 final class LibraryController: ObservableObject {
   @Published private(set) var isRefreshing = false
   @Published var isPaused = false
+  /// Asks the main window to open Manage Library.
   @Published var showIndexManagement = false
-  /// Every indexed folder. A large library has tens of thousands, so they are held only while the
-  /// Index Management sheet is open.
+  /// The source Manage Library is showing. Nil while that window is closed.
+  private(set) var managedSource: UUID?
+  /// Folders of that source the last check could not read.
+  private(set) var failedFolders: Set<String> = []
+  /// Every indexed folder of it. A large library has tens of thousands, so they are held only while
+  /// the window is open.
   @Published private(set) var folderRows: [IndexFolderRow] = []
-  /// The same rows by parent folder, so the sheet does not search all of them for each row it draws.
+  /// The same rows by parent folder, so the window does not search all of them for each row it draws.
   private(set) var folderChildren: [String: [IndexFolderRow]] = [:]
   @Published var policies: IndexPolicies = {
     guard let data = UserDefaults.standard.data(forKey: "indexFolderPolicies"),
@@ -55,6 +60,7 @@ final class LibraryController: ObservableObject {
   var hasIssues: Bool { refreshState == .partial || refreshState == .failed }
   var statusDetail: String {
     switch refreshState {
+    case .refreshing where waitsForVideo: return "Waiting until the video stops."
     case .refreshing, .paused:
       return
         "\(progress.foldersVisited.formatted()) folders · \(progress.matchesFound.formatted()) videos"
@@ -87,16 +93,29 @@ final class LibraryController: ObservableObject {
   func pause() { if isRefreshing { isPaused = true } }
   func resume() { isPaused = false }
 
+  func manage(_ source: UUID?) async {
+    managedSource = source
+    guard source != nil else { return releaseFolderRows() }
+    await loadFolderRows()
+  }
+
   func loadFolderRows() async {
+    let source = managedSource
     do {
-      let rows = try await database().folderRows(roots: roots)
+      let index = try await database()
+      let rows = try await index.folderRows(
+        roots: roots.filter { source == nil || $0.id == source })
+      var failed: Set<String> = []
+      if let source { failed = try await index.failedFolders(source: source) }
+      guard source == managedSource else { return }
+      failedFolders = failed
       folderChildren = await Task.detached(priority: .userInitiated) {
         Dictionary(grouping: rows.filter { $0.scope.folder != $0.scope.root.url }) {
           Self.folderKey(root: $0.scope.root, folder: $0.scope.folder.deletingLastPathComponent())
         }
       }.value
-      // The sheet may have closed while they were read.
-      guard !Task.isCancelled else { return releaseFolderRows() }
+      // The window may have closed, or moved to another source, while they were read.
+      guard source == managedSource else { return }
       folderRows = rows
     } catch {
       errorMessage = error.localizedDescription
@@ -105,6 +124,7 @@ final class LibraryController: ObservableObject {
   func releaseFolderRows() {
     folderChildren = [:]
     folderRows = []
+    failedFolders = []
   }
   nonisolated static func folderKey(root: GlobalSearchRoot, folder: URL) -> String {
     root.id.uuidString + "|" + folder.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -112,12 +132,75 @@ final class LibraryController: ObservableObject {
   func setSchedule(_ schedule: IndexSchedule?, scope: IndexScope) {
     policies.overrides[scope.id] = schedule
   }
+  /// The schedule chosen in Settings for folders added from now on. Existing ones never change.
+  func applyNewFolderSchedule(to roots: [GlobalSearchRoot]) {
+    guard
+      let schedule = IndexSchedule(
+        rawValue: defaults.string(forKey: MyraOptions.newFolderScheduleKey) ?? ""),
+      schedule != .daily
+    else { return }
+    for root in roots { setSchedule(schedule, scope: IndexScope(root: root, folder: root.url)) }
+  }
   func refreshSelected(_ scopes: [IndexScope], full: Bool = false) {
+    isCleared = false
     refresh(roots: roots, manual: true, scopes: scopes, full: full)
   }
   /// Scheduled refresh: only folders whose Daily or Weekly schedule is due.
   func refreshDue() { refresh(roots: roots, manual: true, onlyIfDue: true) }
 
+  /// The index was cleared and the user has not asked for a refresh since. Nothing is checked
+  /// automatically until then, also after a restart.
+  static let clearedKey = "myraIndexCleared"
+  private(set) var isCleared: Bool {
+    get { defaults.bool(forKey: Self.clearedKey) }
+    set { if isCleared != newValue { defaults.set(newValue, forKey: Self.clearedKey) } }
+  }
+
+  /// Empties the index after any running scan has stopped. Sources, schedules, exclusions, film
+  /// details and playback positions are kept.
+  func clearIndex() async throws {
+    isCleared = true
+    await stopRefreshing()
+    let index = try await database()
+    try await index.clearIndex()
+    // The retired 4.0 Home cache holds the same titles.
+    for url in [LegacyHomeCache.url(for: index), LegacyHomeCache.retiredURL(for: index)] {
+      try? FileManager.default.removeItem(at: url)
+    }
+    failures = []
+    errorMessage = nil
+    lastRefresh = nil
+    lastOutcome = .notScanned
+    await loadSourceStatuses()
+    didUpdate?()
+  }
+
+  /// Takes folders out of the saved library. Their source must already exclude them.
+  func removeFolders(_ scopes: [IndexScope]) async throws {
+    await stopRefreshing()
+    try await database().removeFolders(scopes)
+    await loadSourceStatuses()
+    if managedSource != nil { await loadFolderRows() }
+    didUpdate?()
+  }
+
+  /// A scan writes its last chunk before it stops, so anything that deletes waits for that.
+  private func stopRefreshing() async {
+    cancel()
+    retryTask?.cancel()
+    retryTask = nil
+    while let running = refreshTask {
+      await running.value
+      if refreshTask == running { break }
+    }
+  }
+
+  /// Indexing waits while a video plays, if the user chose that.
+  var waitsForVideo: Bool {
+    isPlaying?() == true && defaults.bool(forKey: MyraOptions.pauseIndexingKey)
+  }
+
+  private let defaults: UserDefaults
   private(set) var index: LibraryIndex?
   private let directoryService: DirectoryService
   private let retryPolicy: IndexRetryPolicy
@@ -187,8 +270,9 @@ final class LibraryController: ObservableObject {
   init(
     index: LibraryIndex? = nil, directoryService: DirectoryService = DirectoryService(),
     retryPolicy: IndexRetryPolicy = IndexRetryPolicy(), retryDelay: Duration = .milliseconds(500),
-    automaticRetry: Bool = true
+    automaticRetry: Bool = true, defaults: UserDefaults = .standard
   ) {
+    self.defaults = defaults
     self.index = index
     self.directoryService = directoryService
     self.retryPolicy = retryPolicy
@@ -332,6 +416,8 @@ final class LibraryController: ObservableObject {
     scopes: [IndexScope]? = nil, full: Bool = false, prepare: (@MainActor () async -> Void)? = nil
   ) {
     self.roots = roots
+    if manual, scopes == nil { isCleared = false }
+    let holds = isCleared && !manual && scopes == nil
     isPaused = false
     retryTask?.cancel()
     retryTask = nil
@@ -373,7 +459,9 @@ final class LibraryController: ObservableObject {
         try Task.checkCancellation()
         guard refreshID == id else { return }
         let selected: [IndexScope]
-        if let scopes {
+        if holds {
+          selected = []
+        } else if let scopes {
           selected = IndexScope.compact(scopes)
         } else if onlyIfDue {
           selected = IndexScope.compact(
@@ -384,7 +472,9 @@ final class LibraryController: ObservableObject {
         if selected.isEmpty {
           isRefreshing = false
           refreshTask = nil
-          lastOutcome = roots.isEmpty ? .noSources : (failures.isEmpty ? .completed : .partial)
+          lastOutcome =
+            roots.isEmpty
+            ? .noSources : holds ? .notScanned : failures.isEmpty ? .completed : .partial
           indexing = IndexingProgress()
           if manual {
             completionMessage =
@@ -416,7 +506,9 @@ final class LibraryController: ObservableObject {
           roots: roots, index: index, generation: id, scopes: selected, policies: policies,
           automatic: onlyIfDue, full: full,
           concurrencyLimit: { [weak self] in
-            while await MainActor.run(body: { self?.isPaused == true }) {
+            while await MainActor.run(body: {
+              self?.isPaused == true || self?.waitsForVideo == true
+            }) {
               if Task.isCancelled { return 1 }
               try? await Task.sleep(for: .milliseconds(200))
             }
@@ -485,7 +577,7 @@ final class LibraryController: ObservableObject {
           IndexRunOutcome(changed: changed, failureSummaries: failures.map(\.summary)))
       }
       indexing = IndexingProgress()
-      if showIndexManagement { await loadFolderRows() }
+      if managedSource != nil { await loadFolderRows() }
       await loadSourceStatuses()
       if lastOutcome == .completed, sources.contains(where: { $0.state == .failed }) {
         lastOutcome = .partial
@@ -513,7 +605,7 @@ final class LibraryController: ObservableObject {
       await previous?.value
       guard let self, self.refreshID == id else { return }
       self.refreshTask = nil
-      if self.showIndexManagement { await self.loadFolderRows() }
+      if self.managedSource != nil { await self.loadFolderRows() }
       await self.loadSourceStatuses()
       // Committed chunks already scheduled their reload; the scan is over, so bring it forward.
       if self.pendingIndexNotification != nil { self.notifyIndexUpdated() }
@@ -527,7 +619,7 @@ final class LibraryController: ObservableObject {
   private func scheduleRetries() {
     retryTask?.cancel()
     retryTask = nil
-    guard automaticRetry, !roots.isEmpty else { return }
+    guard automaticRetry, !roots.isEmpty, !isCleared else { return }
     let due = sources.filter { $0.state == .failed }.compactMap(\.nextRetry)
     guard let earliest = due.min() else { return }
     let wait = max(0, earliest.timeIntervalSinceNow)

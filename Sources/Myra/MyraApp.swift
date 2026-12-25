@@ -140,6 +140,7 @@ enum AppPersistence {
 /// is ignored for that reason, and the window has a fixed name that survives updates.
 enum MyraWindowRestoration {
   static let mainWindowID = "main"
+  static let manageLibraryWindowID = "manage-library"
   static let ignoreStateKey = "ApplePersistenceIgnoreState"
 
   /// Must run before AppKit finishes launching, which is when it reads the key.
@@ -150,15 +151,18 @@ enum MyraWindowRestoration {
 
 final class MyraAppDelegate: NSObject, NSApplicationDelegate {
   var terminationHandler: (() -> Void)?
+  var hasRunningDownloads: (() -> Bool)?
 
-  func applicationDidFinishLaunching(_ notification: Notification) {
-    DispatchQueue.main.async {
-      for window in NSApplication.shared.windows {
-        window.titlebarAppearsTransparent = true
-        window.backgroundColor = .clear
-        window.isOpaque = false
-      }
-    }
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    guard MyraOptions.bool(MyraOptions.confirmQuitKey, default: true),
+      hasRunningDownloads?() == true
+    else { return .terminateNow }
+    let alert = NSAlert()
+    alert.messageText = "Quit while downloads are running?"
+    alert.informativeText = "They stop now. You can resume them the next time Myra is open."
+    alert.addButton(withTitle: "Quit")
+    alert.addButton(withTitle: "Cancel")
+    return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
   }
 
   func applicationWillTerminate(_ notification: Notification) {
@@ -174,6 +178,7 @@ struct MyraApp: App {
 
   init() {
     MyraWindowRestoration.disable()
+    SidebarHideStyle.settle()
     do {
       let isTesting = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
       container =
@@ -207,6 +212,7 @@ struct MyraApp: App {
           MyraAppearance.apply()
           coordinator.updater.start()
           appDelegate.terminationHandler = { coordinator.terminateImmediately() }
+          appDelegate.hasRunningDownloads = { coordinator.hasRunningDownloads }
         }
     }
     .defaultSize(width: 1_240, height: 800)
@@ -215,11 +221,18 @@ struct MyraApp: App {
     .commands {
       MyraCommands(coordinator: coordinator, player: coordinator.player)
     }
+    Window("Manage Library", id: MyraWindowRestoration.manageLibraryWindowID) {
+      ManageLibraryView(coordinator: coordinator, library: coordinator.library)
+        .frame(minWidth: 820, minHeight: 520)
+    }
+    .defaultSize(width: 980, height: 680)
+    // A widget or Spotlight link belongs in the main window.
+    .handlesExternalEvents(matching: [])
     Settings {
       if let settings = coordinator.settings {
         SettingsView(coordinator: coordinator, settings: settings)
           .modelContainer(container)
-          .frame(minWidth: 760, minHeight: 600)
+          .frame(minWidth: 760, idealWidth: 780, minHeight: 600, idealHeight: 720)
       } else {
         ProgressView().frame(width: 400, height: 260)
       }

@@ -128,6 +128,32 @@ final class EntertainmentStore: ObservableObject {
       errorMessage = "Continue Watching could not be cleared: \(error.localizedDescription)"
     }
   }
+
+  /// Forgets what was watched and where each video stopped. Ratings, notes, the watchlist and
+  /// collections stay.
+  func clearWatchHistory() async throws {
+    guard canWrite, let url else {
+      throw DiscoveryError.invalidImport("Personal data is read-only.")
+    }
+    let index = try await library.database()
+    var updated = personal
+    updated.watched = []
+    updated.history = [:]
+    // A video that is open would otherwise save its place again a few seconds later.
+    let ids = Set(personal.history.keys)
+    try DiscoveryPersonalFile.write(updated, profile: url)
+    let before = personal
+    personal = updated
+    clearedPlaybackIDs.formUnion(ids)
+    do { try await index.clearAllPlayback() } catch {
+      try DiscoveryPersonalFile.write(before, profile: url)
+      personal = before
+      clearedPlaybackIDs.subtract(ids)
+      throw error
+    }
+    newEpisodeIDs = []
+    await reload()
+  }
   private static func isUnfinished(seconds: Double, duration: Double) -> Bool {
     seconds >= 5 && (duration == 0 || duration > seconds + 10)
   }
@@ -761,6 +787,23 @@ final class EntertainmentStore: ObservableObject {
       changed[slot.title].versions[slot.version].lastPlayed = record.updated
     }
     catalogue = changed
+  }
+
+  /// Saves the position while a video plays. Past the point chosen in Settings the video counts as
+  /// watched: a film gets its mark, an episode is saved as finished.
+  func notePlayback(
+    media: GlobalSearchResult, seconds: Double, duration: Double,
+    watchedPercent: Int = WatchedPoint.percent()
+  ) {
+    guard WatchedPoint.reached(seconds: seconds, duration: duration, percent: watchedPercent),
+      shouldRecordPlayback(media)
+    else { return recordPlayback(media: media, seconds: seconds, duration: duration) }
+    recordPlayback(media: media, seconds: duration, duration: duration)
+    guard
+      let title = catalogue.first(where: { $0.versions.contains { $0.media.id == media.id } }),
+      title.kind == .movie, !personal.watched.contains(title.id)
+    else { return }
+    mutate { $0.watched.insert(title.id) }
   }
 
   func markPlaybackEnded(media: GlobalSearchResult) {

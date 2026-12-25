@@ -76,14 +76,39 @@ enum ShellFooterText {
   }
 }
 
-/// The collapsible sidebar's measurements and stored state. Expanded is 232 pt, collapsed is the
-/// 78 pt icon rail, and the choice is remembered between launches.
+/// What Hide Sidebar leaves behind: nothing, or the icons.
+enum SidebarHideStyle: String, CaseIterable, Identifiable, Sendable {
+  case hidden, icons
+
+  static let key = "myraSidebarHideStyle"
+  var id: String { rawValue }
+  var title: String { self == .hidden ? "Hide completely" : "Keep icons" }
+
+  /// Written once, at the first launch of 5.3.1: a sidebar already collapsed to icons keeps them.
+  static func settle(_ defaults: UserDefaults = .standard) {
+    guard defaults.string(forKey: key) == nil else { return }
+    let style: SidebarHideStyle =
+      defaults.bool(forKey: SidebarState.collapsedKey) ? .icons : .hidden
+    defaults.set(style.rawValue, forKey: key)
+  }
+}
+
+/// The sidebar's measurements and stored state. Shown it is 232 pt wide; hidden it is gone, or a
+/// 78 pt rail of icons. The choice is remembered between launches.
 enum SidebarState {
   static let collapsedKey = "myraSidebarCollapsed"
   static let expandedWidth: CGFloat = 232
   static let railWidth: CGFloat = 78
 
-  static func width(collapsed: Bool) -> CGFloat { collapsed ? railWidth : expandedWidth }
+  static func width(collapsed: Bool, style: SidebarHideStyle) -> CGFloat {
+    guard collapsed else { return expandedWidth }
+    return style == .icons ? railWidth : 0
+  }
+
+  /// The header starts after the window buttons when no sidebar holds them.
+  static func headerInset(collapsed: Bool, style: SidebarHideStyle) -> CGFloat {
+    width(collapsed: collapsed, style: style) == 0 ? railWidth + 4 : 12
+  }
 }
 
 struct RootView: View {
@@ -92,14 +117,16 @@ struct RootView: View {
   @Environment(\.modelContext) private var modelContext
   @AppStorage(MyraAccent.defaultsKey) private var accentRaw = MyraAccent.default.rawValue
   @AppStorage(SidebarState.collapsedKey) private var sidebarCollapsed = false
-  @AppStorage(MyraTranslucency.defaultsKey) private var translucencyRaw = MyraTranslucency
-    .default.rawValue
+  @AppStorage(SidebarHideStyle.key) private var hideStyle = SidebarHideStyle.hidden
   /// Part of the pages' identity: a new size rebuilds them with the new fonts.
   @AppStorage(MyraTextSize.defaultsKey) private var textSize = MyraTextSize.standard.rawValue
-  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+  @AppStorage(MyraOptions.badgeQualityKey) private var qualityBadge = false
+  @AppStorage(MyraOptions.badgeRatingKey) private var ratingBadge = true
+  @AppStorage(MyraOptions.badgeWatchedKey) private var watchedBadge = true
   @ObservedObject private var navigator: ShellNavigator
   @ObservedObject private var trailers: TrailerController
   @Environment(\.openSettings) private var openSettings
+  @Environment(\.openWindow) private var openWindow
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var posterOrigin: PosterTap?
   @State private var showingPalette = false
@@ -125,10 +152,6 @@ struct RootView: View {
 
   private var accent: MyraAccent { MyraAccent(rawValue: accentRaw) ?? .default }
 
-  private var translucency: MyraTranslucency {
-    MyraTranslucency(storedValue: translucencyRaw).resolved(reduceTransparency: reduceTransparency)
-  }
-
   private func toggleSidebar() {
     withAnimation(MyraMotion.animation(MyraMotion.standard, reduceMotion: reduceMotion)) {
       sidebarCollapsed.toggle()
@@ -147,6 +170,11 @@ struct RootView: View {
   private var pageShowsItsName: Bool {
     openTitleID == nil
       && (request != nil || [.movies, .series, .watchlist].contains(section))
+  }
+
+  private func openAccounts() {
+    MyraSettingsTab.accounts.remember()
+    openSettings()
   }
 
   private func show(_ target: AppSection) { navigator.open(.section(target)) }
@@ -168,11 +196,6 @@ struct RootView: View {
 
   var body: some View {
     ZStack {
-      // A real blur of what is behind the window, then the window colour at the chosen level.
-      TranslucentWindowBackground(level: translucency)
-        .ignoresSafeArea()
-      TranslucentSurface(role: .window)
-        .ignoresSafeArea()
       shell
         .opacity(player.showsPlayerInWindow ? 0 : 1)
         .allowsHitTesting(!player.showsPlayerInWindow)
@@ -187,7 +210,7 @@ struct RootView: View {
       if player.showsPlayerInWindow {
         EmbeddedPlayerView(coordinator: coordinator, player: player)
       }
-      TrailerOverlay(controller: trailers, openSettings: { openSettings() })
+      TrailerOverlay(controller: trailers, openSettings: { openAccounts() })
     }
     // The header sits in the top row with the window buttons, so the shell runs under the hidden
     // title bar.
@@ -244,7 +267,21 @@ struct RootView: View {
     .foregroundStyle(MyraColor.text)
     .environment(\.defaultMinListRowHeight, 42)
     .environment(\.myraAccent, accent)
-    .environment(\.myraTranslucency, translucency)
+    // One sheet of glass behind the whole window. Nothing shows through a video, so it stops there.
+    .environment(
+      \.posterBadges,
+      PosterBadges(quality: qualityBadge, rating: ratingBadge, watched: watchedBadge)
+    )
+    .glassWindow(MyraGlass.windowKey, isCovered: player.showsPlayerInWindow)
+    .onChange(of: player.media != nil, initial: true) { _, playing in
+      GlassConditions.shared.hasVideo = playing
+    }
+    .onReceive(coordinator.library.$showIndexManagement) { show in
+      guard show else { return }
+      openWindow(id: MyraWindowRestoration.manageLibraryWindowID)
+      DispatchQueue.main.async { coordinator.library.showIndexManagement = false }
+    }
+    .background(IndexCompletionAlert(library: coordinator.library))
     .tint(accent.color)
     .preferredColorScheme(preferredColorScheme)
     .environment(\.openTitle) { navigator.open(.title($0.id)) }
@@ -253,6 +290,7 @@ struct RootView: View {
       trailers.close()
       showingPalette = false
       coordinator.currentSection = navigator.section
+      UserDefaults.standard.set(navigator.section.rawValue, forKey: MyraOptions.lastPageKey)
       coordinator.canGoBack = navigator.canGoBack
       coordinator.canGoForward = navigator.canGoForward
     }
@@ -272,14 +310,17 @@ struct RootView: View {
   /// Sidebar, header and the active page, laid out as the approved preview window.
   private var shell: some View {
     HStack(spacing: 0) {
-      ShellSidebar(
-        section: Binding(get: { section }, set: { show($0) }),
-        collapsed: sidebarCollapsed,
-        coordinator: coordinator,
-        library: coordinator.library,
-        entertainment: coordinator.entertainment
-      )
-      .id(textSize)
+      if SidebarState.width(collapsed: sidebarCollapsed, style: hideStyle) > 0 {
+        ShellSidebar(
+          section: Binding(get: { section }, set: { show($0) }),
+          collapsed: sidebarCollapsed,
+          coordinator: coordinator,
+          library: coordinator.library,
+          entertainment: coordinator.entertainment
+        )
+        .id(textSize)
+        .transition(reduceMotion ? .opacity : .move(edge: .leading))
+      }
       VStack(spacing: 0) {
         header.id(textSize)
         GeometryReader { page in
@@ -289,7 +330,6 @@ struct RootView: View {
             .coordinateSpace(name: "MyraPage")
             .environment(\.posterTap, $posterOrigin)
         }
-        .background(TranslucentSurface(role: .content))
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -315,6 +355,16 @@ struct RootView: View {
       Button("OK") { coordinator.errorMessage = nil }
     } message: {
       Text(coordinator.errorMessage ?? "Unknown error")
+    }
+    .alert(
+      "Your Mac goes to sleep in a minute",
+      isPresented: Binding(
+        get: { coordinator.isAboutToSleep }, set: { if !$0 { coordinator.cancelSleep() } })
+    ) {
+      Button("Stay Awake", role: .cancel) { coordinator.cancelSleep() }
+      Button("Sleep Now") { coordinator.sleepNow() }
+    } message: {
+      Text("All downloads are finished. You can change this in Settings, Downloads.")
     }
   }
 
@@ -406,7 +456,7 @@ struct RootView: View {
     HStack(spacing: 8) {
       IconButton(
         systemName: "sidebar.left",
-        help: sidebarCollapsed ? "Show sidebar (⌃⌘S)" : "Collapse sidebar (⌃⌘S)",
+        help: sidebarCollapsed ? "Show sidebar (⌃⌘S)" : "Hide sidebar (⌃⌘S)",
         action: toggleSidebar
       )
       .accessibilityIdentifier("sidebar.toggle")
@@ -443,14 +493,9 @@ struct RootView: View {
         }
       }
     }
-    .padding(.leading, 12)
+    .padding(.leading, SidebarState.headerInset(collapsed: sidebarCollapsed, style: hideStyle))
     .padding(.trailing, 14)
     .frame(height: 52)
-    .background {
-      Rectangle().fill(MyraColor.windowBase.opacity(min(1, translucency.contentAlpha)))
-        .allowsHitTesting(false)
-    }
-    .overlay(alignment: .bottom) { Rectangle().fill(MyraColor.line).frame(height: 1) }
     .background(WindowDragArea())
   }
 
@@ -533,10 +578,10 @@ struct RootView: View {
       player.togglePlayback()
     case .skipBack:
       guard player.media != nil else { return }
-      player.jump(seconds: -10)
+      player.jump(seconds: -Double(MyraOptions.skipSeconds()))
     case .skipForward:
       guard player.media != nil else { return }
-      player.jump(seconds: 10)
+      player.jump(seconds: Double(MyraOptions.skipSeconds()))
     case .previousEpisode:
       guard player.media != nil else { return }
       player.navigate(offset: -1)

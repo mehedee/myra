@@ -19,6 +19,8 @@ struct BackupManifest: Codable, Equatable, Sendable {
   var appVersion: String
   var hasDatabase: Bool
   var hasPersonal: Bool
+  /// Never removed automatically. Missing in backups made before 5.3.1.
+  var kept: Bool? = nil
 }
 
 struct BackupRecord: Identifiable, Equatable, Sendable {
@@ -27,6 +29,7 @@ struct BackupRecord: Identifiable, Equatable, Sendable {
   let bytes: Int64
 
   var createdAt: Date { manifest.createdAt }
+  var isKept: Bool { manifest.kept == true }
 }
 
 /// Backup retention and the daily schedule. Pure, so the rules are tested without a disk.
@@ -39,6 +42,12 @@ enum BackupRetention {
   static func isDailyDue(newest: Date?, now: Date) -> Bool {
     guard let newest else { return true }
     return now.timeIntervalSince(newest) >= dailyInterval
+  }
+
+  /// Backups older than `days` that the user did not choose to keep.
+  static func olderThan(days: Int, _ records: [BackupRecord], now: Date = .now) -> [BackupRecord] {
+    let limit = now.addingTimeInterval(-Double(days) * dailyInterval)
+    return records.filter { !$0.isKept && $0.createdAt < limit }
   }
 
   /// Entries to remove so that only the newest `keep` remain. Input order does not matter.
@@ -67,13 +76,12 @@ struct LibraryBackupStore {
   func records(fileManager: FileManager = .default) -> [BackupRecord] {
     let names = (try? fileManager.contentsOfDirectory(atPath: root.path)) ?? []
     return names.compactMap { name -> BackupRecord? in
-      guard !name.hasSuffix(Self.partialSuffix) else { return nil }
-      let folder = root.appending(path: name, directoryHint: .isDirectory)
-      guard let data = try? Data(contentsOf: folder.appending(path: Self.manifestName)),
-        let manifest = try? Self.decoder.decode(BackupManifest.self, from: data)
-      else { return nil }
+      guard let (folder, manifest) = try? finished(name, fileManager: fileManager) else {
+        return nil
+      }
       return BackupRecord(
-        id: name, manifest: manifest, bytes: DirectorySize.bytes(of: folder, fileManager: fileManager))
+        id: name, manifest: manifest,
+        bytes: DirectorySize.bytes(of: folder, fileManager: fileManager))
     }
     .sorted { $0.createdAt > $1.createdAt }
   }
@@ -117,12 +125,38 @@ struct LibraryBackupStore {
     }
   }
 
-  /// Removes the oldest backups beyond `keep`. Returns the removed folder names.
+  /// The folder of one finished backup. Anything else is refused: a name with a path in it, the
+  /// undo copies, a link, or a folder without a readable manifest.
+  private func finished(_ id: String, fileManager: FileManager) throws -> (
+    folder: URL, manifest: BackupManifest
+  ) {
+    let folder = root.appending(path: id, directoryHint: .isDirectory)
+    guard !id.isEmpty, !id.contains("/"), !id.hasPrefix("."), !id.hasSuffix(Self.partialSuffix),
+      try folder.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true,
+      let data = try? Data(contentsOf: folder.appending(path: Self.manifestName)),
+      let manifest = try? Self.decoder.decode(BackupManifest.self, from: data)
+    else { throw LibraryBackupError.notABackup }
+    return (folder, manifest)
+  }
+
+  func delete(_ id: String, fileManager: FileManager = .default) throws {
+    try fileManager.removeItem(at: finished(id, fileManager: fileManager).folder)
+  }
+
+  func setKept(_ kept: Bool, id: String, fileManager: FileManager = .default) throws {
+    var (folder, manifest) = try finished(id, fileManager: fileManager)
+    manifest.kept = kept ? true : nil
+    try Self.encoder.encode(manifest).write(
+      to: folder.appending(path: Self.manifestName), options: .atomic)
+  }
+
+  /// Removes the oldest backups beyond `keep`, not counting the ones the user chose to keep.
+  /// Returns the removed folder names.
   @discardableResult
   func prune(keep: Int, fileManager: FileManager = .default) throws -> [String] {
-    let removals = BackupRetention.removals(records(fileManager: fileManager), keep: keep) {
-      $0.createdAt
-    }
+    let removals = BackupRetention.removals(
+      records(fileManager: fileManager).filter { !$0.isKept }, keep: keep
+    ) { $0.createdAt }
     for record in removals {
       try fileManager.removeItem(at: root.appending(path: record.id, directoryHint: .isDirectory))
     }
@@ -217,11 +251,14 @@ struct LibraryBackupStore {
 enum LibraryBackupError: LocalizedError, Equatable {
   case noPersonalData
   case unsupportedSchema
+  case notABackup
 
   var errorDescription: String? {
     switch self {
     case .noPersonalData: "This backup has no watched or preferences data to restore."
-    case .unsupportedSchema: "This backup was written by a newer version of Myra and cannot be read."
+    case .unsupportedSchema:
+      "This backup was written by a newer version of Myra and cannot be read."
+    case .notABackup: "This is not a finished backup, so it was not changed."
     }
   }
 }

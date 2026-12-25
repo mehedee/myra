@@ -828,19 +828,23 @@ struct ToastView: View {
   }
 }
 
-private struct CategoryEditorSheet: View {
+struct CategoryEditorSheet: View {
   let title: String
-  let save: (String, String) async -> Bool
+  let note: String?
+  /// False when the caller has already shown what went wrong. A thrown error is shown here.
+  let save: (String, String) async throws -> Bool
+  @State private var problem: String?
   @State private var name: String
   @State private var url: String
   @State private var isSaving = false
   @Environment(\.dismiss) private var dismiss
 
   init(
-    title: String, initialName: String, initialURL: String,
-    save: @escaping (String, String) async -> Bool
+    title: String, initialName: String, initialURL: String, note: String? = nil,
+    save: @escaping (String, String) async throws -> Bool
   ) {
     self.title = title
+    self.note = note
     self.save = save
     _name = State(initialValue: initialName)
     _url = State(initialValue: initialURL)
@@ -853,13 +857,20 @@ private struct CategoryEditorSheet: View {
         TextField("Name", text: $name, prompt: Text("Movies"))
         TextField("Directory URL", text: $url, prompt: Text("http://server/path/"))
       }
+      if let text = problem ?? note {
+        Text(text).font(.ui(size: 12)).foregroundStyle(problem == nil ? .secondary : .primary)
+          .fixedSize(horizontal: false, vertical: true)
+      }
       HStack {
         Spacer()
         Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
         Button("Validate & Save") {
           isSaving = true
           Task {
-            if await save(name, url) { dismiss() }
+            problem = nil
+            do { if try await save(name, url) { dismiss() } } catch {
+              problem = error.localizedDescription
+            }
             isSaving = false
           }
         }

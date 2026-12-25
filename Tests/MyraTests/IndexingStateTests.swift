@@ -27,11 +27,11 @@ final class IndexingStateTests: XCTestCase {
 
   private func controller(
     index: LibraryIndex, server: FixtureDirectoryServer, retry: IndexRetryPolicy = .init(),
-    automaticRetry: Bool = false
+    automaticRetry: Bool = false, defaults: UserDefaults = .standard
   ) -> LibraryController {
     LibraryController(
       index: index, directoryService: DirectoryService(session: server.session()),
-      retryPolicy: retry, retryDelay: .zero, automaticRetry: automaticRetry)
+      retryPolicy: retry, retryDelay: .zero, automaticRetry: automaticRetry, defaults: defaults)
   }
 
   private func wait(
@@ -170,6 +170,127 @@ final class IndexingStateTests: XCTestCase {
     XCTAssertEqual(names(movies.url.appending(path: "A/")), ["B"])
     library.releaseFolderRows()
     XCTAssertTrue(library.folderRows.isEmpty && library.folderChildren.isEmpty)
+  }
+
+  // MARK: - Clearing the index and leaving folders out
+
+  private func ownDefaults() throws -> UserDefaults {
+    let name = "myra-index-\(UUID().uuidString)"
+    addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+    return try XCTUnwrap(UserDefaults(suiteName: name))
+  }
+
+  func testClearingDuringAScanStaysClearUntilTheUserChecksAgain() async throws {
+    let server = FixtureDirectoryServer()
+    let movies = source(server, "Movies")
+    server.publish(root: movies.url, files: (0..<20).map { "F\($0)/Film.\($0).2020.mkv" })
+    server.setLatency(0.02)
+    let index = try makeIndex()
+    let film = movies.url.appending(path: "F0/Film.0.2020.mkv")
+    try await index.savePlaybackPosition(url: film, seconds: 600, duration: 3600)
+    let defaults = try ownDefaults()
+    let library = controller(index: index, server: server, defaults: defaults)
+    library.refresh(roots: [movies], manual: true)
+    try await wait("some requests") { server.requestCount >= 5 }
+    try await library.clearIndex()
+    XCTAssertFalse(library.isRefreshing)
+    var left = try await index.folderRows(roots: [movies])
+    XCTAssertEqual(left.map(\.files), [0], "Only the source itself is left, without videos")
+    let saved = try await index.playbackPosition(url: film)
+    XCTAssertEqual(saved, 600, "Playback positions are not part of the index")
+
+    // Also after a restart: an automatic check must not quietly bring everything back.
+    let next = controller(index: index, server: server, defaults: defaults)
+    let requests = server.requestCount
+    next.refresh(roots: [movies], onlyIfDue: true)
+    try await Task.sleep(for: .milliseconds(300))
+    XCTAssertEqual(server.requestCount, requests)
+    next.refresh(roots: [movies], manual: true)
+    try await wait("manual check") { !next.isRefreshing }
+    XCTAssertFalse(next.isCleared)
+    left = try await index.folderRows(roots: [movies])
+    XCTAssertEqual(left.reduce(0) { max($0, $1.files) }, 20)
+  }
+
+  func testALeftOutFolderLosesItsTitlesAndStaysOutAfterACheck() async throws {
+    let server = FixtureDirectoryServer()
+    var movies = source(server, "Movies")
+    server.publish(
+      root: movies.url, files: ["Keep/One.2020.mkv", "Out/Two.2021.mkv", "Out/Deep/Three.2022.mkv"])
+    let index = try makeIndex()
+    let library = controller(index: index, server: server, defaults: try ownDefaults())
+    library.refresh(roots: [movies], manual: true)
+    try await wait("scan") { !library.isRefreshing }
+    let out = movies.url.appending(path: "Out/", directoryHint: .isDirectory)
+    let scope = IndexScope(root: movies, folder: out)
+    movies.exclusions = [out]
+    let changed = movies
+    library.setRoots([movies])
+    try await library.removeFolders([scope])
+    func folders() async throws -> Set<String> {
+      Set(try await index.folderRows(roots: [changed]).map(\.scope.folder.lastPathComponent))
+    }
+    var names = try await folders()
+    XCTAssertEqual(names, ["Movies", "Keep"])
+    library.refresh(roots: [movies], manual: true)
+    try await wait("second scan") { !library.isRefreshing }
+    names = try await folders()
+    XCTAssertEqual(names, ["Movies", "Keep"])
+    XCTAssertEqual(library.libraryTotal, 1)
+  }
+
+  func testAFolderThatCannotBeReadIsListedAndKeepsItsTitles() async throws {
+    let server = FixtureDirectoryServer()
+    let movies = source(server, "Movies")
+    server.publish(root: movies.url, files: ["Good/One.2020.mkv", "Bad/Two.2021.mkv"])
+    let index = try makeIndex()
+    let library = controller(index: index, server: server, defaults: try ownDefaults())
+    library.refresh(roots: [movies], manual: true)
+    try await wait("scan") { !library.isRefreshing }
+    let bad = movies.url.appending(path: "Bad/", directoryHint: .isDirectory)
+    server.setFault(.status(500), forPrefix: bad)
+    library.refresh(roots: [movies], manual: true)
+    try await wait("second scan") { !library.isRefreshing }
+    await library.manage(movies.id)
+    XCTAssertEqual(library.failedFolders, [bad.absoluteString])
+    XCTAssertEqual(library.libraryTotal, 2)
+    server.setFault(nil, forPrefix: bad)
+    library.refresh(roots: [movies], manual: true)
+    try await wait("third scan") { !library.isRefreshing }
+    try await wait("the problem is gone") { library.failedFolders.isEmpty }
+  }
+
+  func testIndexingWaitsForAVideoOnlyWhenChosen() async throws {
+    let server = FixtureDirectoryServer()
+    let movies = source(server, "Movies")
+    server.publish(root: movies.url, files: (0..<10).map { "F\($0)/Film.\($0).2020.mkv" })
+    let defaults = try ownDefaults()
+    defaults.set(true, forKey: MyraOptions.pauseIndexingKey)
+    let library = controller(index: try makeIndex(), server: server, defaults: defaults)
+    var playing = true
+    library.isPlaying = { playing }
+    library.refresh(roots: [movies], manual: true)
+    try await Task.sleep(for: .milliseconds(500))
+    XCTAssertTrue(library.isRefreshing)
+    XCTAssertTrue(library.statusDetail.contains("video"))
+    playing = false
+    try await wait("runs after the video") { !library.isRefreshing }
+    XCTAssertEqual(library.libraryTotal, 10)
+  }
+
+  func testANewSourceSetToManualStillGetsItsFirstCheck() async throws {
+    let server = FixtureDirectoryServer()
+    let movies = source(server, "Movies")
+    server.publish(root: movies.url, files: ["A/One.2020.mkv"])
+    let defaults = try ownDefaults()
+    defaults.set(IndexSchedule.manual.rawValue, forKey: MyraOptions.newFolderScheduleKey)
+    let library = controller(index: try makeIndex(), server: server, defaults: defaults)
+    let root = IndexScope(root: movies, folder: movies.url)
+    library.applyNewFolderSchedule(to: [movies])
+    XCTAssertEqual(library.policies.schedule(for: root), .manual)
+    library.refresh(roots: [movies], manual: true, scopes: [root])
+    try await wait("first check") { !library.isRefreshing }
+    XCTAssertEqual(library.libraryTotal, 1)
   }
 
   // MARK: - Failure isolation, health, retry

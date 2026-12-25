@@ -21,9 +21,9 @@ final class AppCoordinator: ObservableObject {
   @Published var currentCategory: Category?
   @Published var currentURL: URL?
   /// The sidebar section RootView is showing. Menu availability depends on it.
-  @Published var currentSection: AppSection = .home
+  @Published var currentSection = StartPage.section()
   /// Back and Forward for the window. The two flags mirror it for the menu bar.
-  let navigator = ShellNavigator()
+  let navigator = ShellNavigator(start: StartPage.section())
   @Published var canGoBack = false
   @Published var canGoForward = false
   /// Text in the shell's toolbar search field. Pages filter their content with it.
@@ -57,6 +57,16 @@ final class AppCoordinator: ObservableObject {
   private var postPlayCandidate: PostPlayPrompt?
   private var postPlayMediaID: GlobalSearchResultID?
   @Published var settings: AppSettings?
+  @Published private(set) var isAboutToSleep = false
+  private var sleepTask: Task<Void, Never>?
+  private var diskCheckedAt = Date.distantPast
+  /// Replaced in tests, so that no test can put the Mac to sleep.
+  var putToSleep: () -> Void = {
+    let sleep = Process()
+    sleep.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+    sleep.arguments = ["sleepnow"]
+    try? sleep.run()
+  }
   @Published var hasMoreGlobalResults = false
   let library: LibraryController
   let inspector = MediaInspectorModel()
@@ -154,7 +164,7 @@ final class AppCoordinator: ObservableObject {
         }
       }
       player.onPositionChanged = { [weak self] media, seconds, duration in
-        self?.entertainment.recordPlayback(media: media, seconds: seconds, duration: duration)
+        self?.entertainment.notePlayback(media: media, seconds: seconds, duration: duration)
         if PostPlayPrompt.qualifies(seconds: seconds, duration: duration, ended: false) {
           self?.notePostPlay(media)
         }
@@ -201,8 +211,9 @@ final class AppCoordinator: ObservableObject {
       $0.name.localizedStandardCompare($1.name) == .orderedAscending
     }
     let roots = searchRoots
+    let ids = Set(additions.map(\.id))
+    library.applyNewFolderSchedule(to: roots.filter { ids.contains($0.id) })
     if indexNow {
-      let ids = Set(additions.map(\.id))
       library.refresh(
         roots: roots, manual: true,
         scopes: roots.filter { ids.contains($0.id) }.map { IndexScope(root: $0, folder: $0.url) })
@@ -230,6 +241,7 @@ final class AppCoordinator: ObservableObject {
       categories.append(category)
       categories.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
       await selectCategory(category)
+      library.applyNewFolderSchedule(to: searchRoots.filter { $0.id == category.id })
       library.refresh(
         roots: searchRoots,
         scopes: searchRoots.filter { $0.id == category.id }.map {
@@ -243,28 +255,67 @@ final class AppCoordinator: ObservableObject {
   }
 
   func updateCategory(_ category: Category, name: String, urlText: String) async -> Bool {
-    guard let url = normalizedHTTPURL(urlText) else {
-      errorMessage = DirectoryError.invalidURL.localizedDescription
-      return false
-    }
     do {
-      _ = try await directoryService.validate(rootURL: url)
-      clearGlobalSearch()
-      category.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-      if category.rootURL != url { category.excludedDirectories = nil }
-      category.rootURLString = url.absoluteString
-      try modelContext?.save()
-      categories.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-      if currentCategory?.id == category.id { await selectCategory(category) }
-      library.refresh(
-        roots: searchRoots,
-        scopes: searchRoots.filter { $0.id == category.id }.map {
-          IndexScope(root: $0, folder: $0.url)
-        })
+      try await changeCategory(category, name: name, urlText: urlText)
       return true
     } catch {
       errorMessage = error.localizedDescription
       return false
+    }
+  }
+
+  /// The same change for a window that shows its own errors.
+  func changeCategory(_ category: Category, name: String, urlText: String) async throws {
+    guard let url = normalizedHTTPURL(urlText) else { throw DirectoryError.invalidURL }
+    _ = try await directoryService.validate(rootURL: url)
+    clearGlobalSearch()
+    category.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    if category.rootURL != url { category.excludedDirectories = nil }
+    category.rootURLString = url.absoluteString
+    try modelContext?.save()
+    categories.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    if currentCategory?.id == category.id { await selectCategory(category) }
+    library.refresh(
+      roots: searchRoots,
+      scopes: searchRoots.filter { $0.id == category.id }.map {
+        IndexScope(root: $0, folder: $0.url)
+      })
+  }
+
+  /// Reads the source's first page once, to see whether it answers.
+  func testSource(_ root: GlobalSearchRoot) async throws {
+    _ = try await directoryService.validate(rootURL: root.url)
+  }
+
+  /// Leaves folders out of a source and forgets their titles, or lets one back in. If the library
+  /// cannot be changed, the source is put back as it was.
+  func setExcluded(_ excluded: Bool, folders: [URL], source: UUID) async throws {
+    guard let category = categories.first(where: { $0.id == source }), let root = category.rootURL,
+      !folders.isEmpty
+    else { return }
+    // A source cannot leave out its own top folder; it is removed instead.
+    guard !folders.contains(where: { $0.covers(root) }) else {
+      throw DirectoryError.outsideCategoryRoot
+    }
+    let before = category.excludedDirectories
+    var list = SourceExclusions.parse(before)
+    for folder in folders {
+      list =
+        excluded
+        ? SourceExclusions.adding(folder, to: list) : SourceExclusions.removing(folder, from: list)
+    }
+    func store(_ value: String?) throws {
+      category.excludedDirectories = value
+      try modelContext?.save()
+      library.setRoots(searchRoots)
+    }
+    try store(SourceExclusions.text(list))
+    guard excluded, let target = searchRoots.first(where: { $0.id == source }) else { return }
+    do {
+      try await library.removeFolders(folders.map { IndexScope(root: target, folder: $0) })
+    } catch {
+      try store(before)
+      throw error
     }
   }
 
@@ -333,9 +384,7 @@ final class AppCoordinator: ObservableObject {
       guard let url = category.rootURL else { return nil }
       return GlobalSearchRoot(
         id: category.id, name: category.name, url: url,
-        exclusions: category.excludedDirectories?.split(separator: "\n").compactMap {
-          URL(string: String($0))
-        })
+        exclusions: category.excludedDirectories.map(SourceExclusions.parse))
     }
   }
 
@@ -857,7 +906,7 @@ final class AppCoordinator: ObservableObject {
   }
 
   func pause(_ batch: DownloadBatch) async {
-    for item in itemsForBatch(batch) where item.status == .active {
+    for item in itemsForBatch(batch) where [.active, .queued].contains(item.status) {
       if let gid = item.ariaGID { try? await aria2.pause(gid: gid) }
       item.status = .paused
     }
@@ -1053,7 +1102,12 @@ final class AppCoordinator: ObservableObject {
     item.status = .active
   }
 
+  /// Batches that would be cut off if Myra quit now.
+  var hasRunningDownloads: Bool { batches.contains { [.active, .queued].contains($0.status) } }
+
   private func startPolling() {
+    cancelSleep()
+    diskCheckedAt = .distantPast
     guard pollTask == nil else { return }
     pollTask = Task { [weak self] in
       while !Task.isCancelled {
@@ -1063,7 +1117,68 @@ final class AppCoordinator: ObservableObject {
     }
   }
 
+  /// Pauses everything when the download disk is nearly full. Checked every ten seconds, and at
+  /// once after a download starts or resumes.
+  private func pauseIfDiskIsLow() async -> Bool {
+    let limit = MyraOptions.lowDiskGB()
+    guard limit > 0, let folder = settings?.downloadDirectory,
+      Date.now.timeIntervalSince(diskCheckedAt) >= 10
+    else { return false }
+    diskCheckedAt = .now
+    let free = await Task.detached { LowDiskRule.freeBytes(at: folder) }.value
+    guard LowDiskRule.shouldPause(freeBytes: free, limitGB: limit) else { return false }
+    let running = batches.filter { [.active, .queued].contains($0.status) }
+    guard !running.isEmpty else { return false }
+    for batch in running {
+      await pause(batch)
+      batch.errorMessage = "Paused: less than \(limit) GB free"
+    }
+    try? modelContext?.save()
+    errorMessage =
+      "Downloads are paused, because less than \(limit) GB is free on the download disk. Free some space, or change the limit in Settings, Downloads."
+    return true
+  }
+
+  // MARK: - When all downloads finish
+
+  private func downloadsFinished(last: DownloadBatch) {
+    guard !hasRunningDownloads else { return }
+    switch WhenDownloadsFinish.current() {
+    case .nothing: break
+    case .showInFinder: reveal(last)
+    case .sleep:
+      guard !player.isPlaying, sleepTask == nil else { return }
+      isAboutToSleep = true
+      NSApp.requestUserAttention(.criticalRequest)
+      sleepTask = Task { [weak self] in
+        for _ in 0..<60 {
+          try? await Task.sleep(for: .seconds(1))
+          guard let self, !Task.isCancelled else { return }
+          // Anything the user starts in the meantime keeps the Mac awake.
+          if self.player.isPlaying || self.hasRunningDownloads
+            || WhenDownloadsFinish.current() != .sleep
+          {
+            return self.cancelSleep()
+          }
+        }
+        self?.sleepNow()
+      }
+    }
+  }
+
+  func cancelSleep() {
+    sleepTask?.cancel()
+    sleepTask = nil
+    if isAboutToSleep { isAboutToSleep = false }
+  }
+
+  func sleepNow() {
+    cancelSleep()
+    putToSleep()
+  }
+
   private func pollDownloads() async {
+    if await pauseIfDiskIsLow() { return }
     let active = items.filter { $0.status == .active && $0.ariaGID != nil }
     if active.isEmpty {
       pollTask?.cancel()
@@ -1108,6 +1223,7 @@ final class AppCoordinator: ObservableObject {
     for batch in batches where statusesBefore[batch.id] != .completed && batch.status == .completed
     {
       system.deliver(.downloadFinished(title: batch.title))
+      downloadsFinished(last: batch)
     }
     automaticQueue.reconcile(batches: batches)
     system.downloadsChanged()

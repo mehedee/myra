@@ -89,7 +89,7 @@ final class EntertainmentUISnapshotTests: XCTestCase {
       width: 1200, height: 850, name: "home-search-empty.png")
     coordinator.searchText = ""
     try await renderHosted(
-      UpdateSettingsSection(updater: coordinator.updater), width: 620, height: 400,
+      ScrollView { SettingsUpdatesGroup(updater: coordinator.updater) }, width: 620, height: 400,
       name: "update-settings.png")
     coordinator.pick = PickSession(
       scope: "your library",
@@ -184,23 +184,43 @@ final class EntertainmentUISnapshotTests: XCTestCase {
     defer { try? FileManager.default.removeItem(at: directory) }
     let index = try LibraryIndex(url: directory.appending(path: "Index.sqlite"))
     let library = LibraryController(index: index)
+    let container = try AppPersistence.makeContainer(inMemory: true)
+    let category = Category(name: "Movies", rootURLString: "https://media.example/Movies/")
+    category.excludedDirectories = "https://media.example/Movies/Samples/"
+    container.mainContext.insert(category)
+    try container.mainContext.save()
     let root = GlobalSearchRoot(
-      id: UUID(), name: "Movies", url: URL(string: "https://media.example/Movies/")!)
+      id: category.id, name: "Movies", url: URL(string: "https://media.example/Movies/")!)
     library.setRoots([root])
     let scope = IndexScope(root: root, folder: root.url)
+    for name in ["Action", "Drama", "World Cinema"] {
+      let url = root.url.appending(path: name, directoryHint: .isDirectory)
+      try await index.saveFolder(
+        IndexedFolder(
+          listing: DirectoryListing(url: url, entries: [], artworkURL: nil),
+          checked: .now.addingTimeInterval(name == "Drama" ? -86_400 * 9 : 0)),
+        scope: IndexScope(root: root, folder: url))
+    }
     try await index.saveFolder(
       IndexedFolder(
         listing: DirectoryListing(url: root.url, entries: [], artworkURL: nil), checked: .now),
       scope: scope)
     library.setSchedule(.weekly, scope: scope)
-    await library.loadFolderRows()
-    XCTAssertEqual(library.folderRows.count, 1)
+    let coordinator = AppCoordinator(
+      library: library, personalStorageURL: directory.appending(path: "Personal.json"),
+      automaticEnrichment: false)
+    coordinator.configure(modelContext: container.mainContext)
+    library.cancel()
+    await library.manage(root.id)
+    XCTAssertEqual(library.folderRows.count, 4)
     try await renderHosted(
-      IndexManagementView(library: library), width: 900, height: 620, name: "index-management.png")
+      ManageLibraryView(coordinator: coordinator, library: library), width: 900, height: 620,
+      name: "manage-library.png")
+    await coordinator.shutdown()
   }
 
   @MainActor
-  func testSettingsUsesSevenNativeTabsAndPreservesSaveBehavior() async throws {
+  func testSettingsHasEightTabsAndPreservesSaveBehavior() async throws {
     _ = NSApplication.shared
     let directory = FileManager.default.temporaryDirectory.appending(
       path: "Myra-settings-tabs-\(UUID())")
@@ -232,8 +252,8 @@ final class EntertainmentUISnapshotTests: XCTestCase {
     try await Task.sleep(for: .milliseconds(300))
     host.layoutSubtreeIfNeeded()
     // The Settings tab bar is the preview's icon-over-label bar (SettingsTabBar), not a native
-    // segmented control, so its six tabs are checked in SettingsLayoutTests instead.
-    XCTAssertEqual(MyraSettingsTab.allCases.count, 7)
+    // segmented control, so its tabs are checked in SettingsLayoutTests instead.
+    XCTAssertEqual(MyraSettingsTab.allCases.count, 8)
     settings.connectionsPerFile = 13
     host.layoutSubtreeIfNeeded()
     XCTAssertEqual(settings.connectionsPerFile, 13)
@@ -242,6 +262,40 @@ final class EntertainmentUISnapshotTests: XCTestCase {
     coordinator.saveSettings()
     let savedSettings = try container.mainContext.fetch(FetchDescriptor<AppSettings>()).first
     XCTAssertEqual(savedSettings?.concurrentDownloads, 20)
+    await coordinator.shutdown()
+  }
+
+  @MainActor
+  func testEverySettingsTabRendersInLightAndDark() async throws {
+    _ = NSApplication.shared
+    let directory = FileManager.default.temporaryDirectory.appending(
+      path: "Myra-settings-render-\(UUID())")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let previous = UserDefaults.standard.string(forKey: MyraSettingsTab.key)
+    defer {
+      UserDefaults.standard.set(previous, forKey: MyraSettingsTab.key)
+      try? FileManager.default.removeItem(at: directory)
+    }
+    let library = LibraryController(
+      index: try LibraryIndex(url: directory.appending(path: "LibraryIndex.sqlite")))
+    let coordinator = AppCoordinator(
+      library: library, personalStorageURL: directory.appending(path: "Personal.json"),
+      automaticEnrichment: false)
+    let container = try AppPersistence.makeContainer(inMemory: true)
+    coordinator.configure(modelContext: container.mainContext)
+    library.cancel()
+    let settings = try XCTUnwrap(coordinator.settings)
+    settings.downloadDirectory = "/Volumes/Media/Movies"
+    for tab in MyraSettingsTab.allCases {
+      UserDefaults.standard.set(tab.rawValue, forKey: MyraSettingsTab.key)
+      for light in [true, false] {
+        try await renderHosted(
+          SettingsView(coordinator: coordinator, settings: settings).modelContainer(container),
+          width: 780, height: 1250,
+          name: "settings-\(tab.rawValue)-\(light ? "light" : "dark").png",
+          light: light)
+      }
+    }
     await coordinator.shutdown()
   }
 

@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The sidebar: what to watch, then the library behind it, with counts and the index status.
-/// Collapsed, it is a 78 pt rail of icons with badge dots and tooltips.
+/// Collapsed, it is a 78 pt rail of icons with badge dots and tooltips. The window's glass shows
+/// through it, so the sidebar and the page are one surface.
 struct ShellSidebar: View {
   @Binding var section: AppSection
   let collapsed: Bool
@@ -11,6 +12,7 @@ struct ShellSidebar: View {
 
   @State private var saved = 0
   @State private var showingIndex = false
+  @AppStorage(MyraOptions.compactSidebarKey) private var compact = false
   @Environment(\.myraAccent) private var accent
 
   private static let watch: [AppSection] = [.home, .movies, .series, .watchlist, .collections]
@@ -51,13 +53,9 @@ struct ShellSidebar: View {
     // The window buttons sit in the sidebar's top row.
     .padding(.top, 46)
     .padding(.bottom, 10)
-    .frame(width: SidebarState.width(collapsed: collapsed))
+    .frame(width: collapsed ? SidebarState.railWidth : SidebarState.expandedWidth)
     .frame(maxHeight: .infinity)
-    .background {
-      TranslucentSurface(role: .sidebar)
-    }
     .overlay(alignment: .top) { WindowDragArea().frame(height: 46) }
-    .overlay(alignment: .trailing) { Rectangle().fill(MyraColor.line).frame(width: 1) }
     // Counted once per change: the whole catalogue is searched for saved titles.
     .onChange(of: entertainment.projectionRevision, initial: true) { _, _ in
       saved = WatchlistStore.badgeCount(
@@ -76,7 +74,7 @@ struct ShellSidebar: View {
           Image(systemName: item.icon)
             .font(.ui(size: 16))
             .foregroundStyle(selected ? accent.color : MyraColor.text)
-            .frame(maxWidth: .infinity, minHeight: 36)
+            .frame(maxWidth: .infinity, minHeight: compact ? 30 : 36)
             .overlay(alignment: .topTrailing) {
               // The number of sources is a fact, not something waiting, so it gets no dot.
               if badge > 0, item != .sources {
@@ -98,7 +96,7 @@ struct ShellSidebar: View {
             }
           }
           .padding(.horizontal, 10)
-          .frame(height: 33)
+          .frame(height: compact ? 27 : 33)
         }
       }
       .font(.ui(size: 13, weight: selected ? .semibold : .regular))
@@ -206,16 +204,24 @@ struct ShellSidebar: View {
       }
       .frame(width: 330)
     }
-    .sheet(isPresented: $library.showIndexManagement) { IndexManagementView(library: library) }
-    .alert(
-      "Library Index Refresh",
-      isPresented: Binding(
-        get: { library.completionMessage != nil },
-        set: { if !$0 { library.completionMessage = nil } })
-    ) {
-      Button("OK") { library.completionMessage = nil }
-    } message: {
-      Text(library.completionMessage ?? "")
-    }
+  }
+}
+
+/// Tells the user how a refresh ended, whether or not the sidebar is on screen.
+struct IndexCompletionAlert: View {
+  @ObservedObject var library: LibraryController
+
+  var body: some View {
+    Color.clear
+      .alert(
+        "Library Index Refresh",
+        isPresented: Binding(
+          get: { library.completionMessage != nil },
+          set: { if !$0 { library.completionMessage = nil } })
+      ) {
+        Button("OK") { library.completionMessage = nil }
+      } message: {
+        Text(library.completionMessage ?? "")
+      }
   }
 }

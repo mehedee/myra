@@ -104,6 +104,11 @@ struct EntertainmentVersion: Identifiable, Sendable, Hashable, Codable {
     let lowercased = name.lowercased()
     return qualityTokenList.filter { lowercased.contains($0.lowercased()) }
   }
+  /// The picture size named in the file, for the small label on a poster.
+  var resolution: String? {
+    let tokens = Self.qualityTokens(in: media.entry.name)
+    return ["2160p", "4K", "1080p", "720p", "480p"].first(where: tokens.contains)
+  }
   var quality: String {
     Self.qualityTokens(in: media.entry.name).joined(separator: " · ")
   }

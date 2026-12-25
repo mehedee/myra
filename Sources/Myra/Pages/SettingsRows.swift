@@ -2,9 +2,9 @@ import SwiftUI
 
 /// Measurements from the approved preview's Settings window (`.settings`, `.tabs`, `.group`, `.toggle`, `.select`).
 enum SettingsMetrics {
-  static let windowWidth: CGFloat = 680
+  static let windowWidth: CGFloat = 720
   static let tabBarPadding: CGFloat = 10
-  static let tabMinWidth: CGFloat = 70
+  static let tabMinWidth: CGFloat = 62
   static let tabRadius: CGFloat = 8
   static let tabIconSize: CGFloat = 20
   static let tabLabelSize: CGFloat = 11
@@ -15,50 +15,46 @@ enum SettingsMetrics {
   static let switchWidth: CGFloat = 34
   static let switchHeight: CGFloat = 20
   static let knobDiameter: CGFloat = 16
-  static let selectRadius: CGFloat = 6
-  static let footerText = "Settings save automatically"
 }
 
 /// Colours that the preview defines outside `MyraColor`. The "on" state of a switch is the system green.
 enum SettingsStyle {
   static let switchOn = MyraColor.dynamic((0x1F9D55, 1), (0x34C759, 1))
+  /// 3:1 against the group behind it, so a switch that is off still reads as a control.
+  static let switchOffLight: UInt32 = 0x85858A
+  static let switchOffDark: UInt32 = 0x7A7A80
+  static let switchOff = MyraColor.dynamic((switchOffLight, 1), (switchOffDark, 1))
 }
 
-/// A section title with an optional note, drawn as a grouped rounded panel (`.group`).
-/// Rows inside are separated by 1pt lines. The note appears under the panel as `.note`.
+/// A section title, one rounded box of rows separated by lines, and an optional note under it.
 struct SettingsGroup<Content: View>: View {
   let title: String
   var note: String?
   @ViewBuilder var content: Content
+  @Environment(\.myraGlass) private var glass
 
   var body: some View {
-    Section {
-      VStack(spacing: 0) {
-        content
-      }
-      .background(
-        MyraColor.content, in: RoundedRectangle(cornerRadius: SettingsMetrics.groupRadius)
-      )
-      .overlay(
-        RoundedRectangle(cornerRadius: SettingsMetrics.groupRadius)
-          .stroke(MyraColor.line, lineWidth: 1)
-      )
-      .listRowInsets(EdgeInsets())
-      .listRowBackground(Color.clear)
-      .listRowSeparator(.hidden)
-    } header: {
+    let shape = RoundedRectangle(cornerRadius: SettingsMetrics.groupRadius, style: .continuous)
+    VStack(alignment: .leading, spacing: 6) {
       Text(title)
         .font(.ui(size: 12, weight: .semibold))
         .foregroundStyle(MyraColor.text2)
         .padding(.leading, 4)
-    } footer: {
+        .accessibilityAddTraits(.isHeader)
+      VStack(spacing: 0) { content }
+        .background(MyraColor.content.opacity(glass.style == .off ? 1 : 0.5), in: shape)
+        // Every row draws a line above itself; the first one belongs to the box's own edge.
+        .clipShape(shape)
+        .overlay(shape.stroke(MyraColor.line, lineWidth: 1))
       if let note {
         Text(note)
           .font(.ui(size: 11))
           .foregroundStyle(MyraColor.text2)
+          .fixedSize(horizontal: false, vertical: true)
           .padding(.leading, 4)
       }
     }
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 }
 
@@ -79,8 +75,7 @@ struct SettingsRow<Control: View>: View {
           Text(detail)
             .font(.ui(size: 11))
             .foregroundStyle(MyraColor.text2)
-            .lineLimit(1)
-            .truncationMode(.middle)
+            .fixedSize(horizontal: false, vertical: true)
         }
       }
       Spacer(minLength: 8)
@@ -110,6 +105,39 @@ struct SettingsToggleRow: View {
   }
 }
 
+/// A row whose control is a slider with its value beside it.
+struct SettingsSliderRow: View {
+  let title: String
+  var detail: String?
+  @Binding var value: Double
+  let range: ClosedRange<Double>
+  let step: Double
+  let unit: String
+
+  var body: some View {
+    SettingsRow(title: title, detail: detail) {
+      HStack(spacing: 10) {
+        // Rounded here rather than with `step:`, which draws a tick for every stop.
+        Slider(
+          value: Binding(get: { value }, set: { value = ($0 / step).rounded() * step }), in: range
+        ) { Text(title) }
+        .labelsHidden()
+        .frame(width: 180)
+        .accessibilityLabel(title)
+        .accessibilityValue("\(Int(value.rounded()))\(unit)")
+        .accessibilityAdjustableAction { direction in
+          let change = direction == .increment ? step : -step
+          value = min(range.upperBound, max(range.lowerBound, value + change))
+        }
+        Text("\(Int(value.rounded()))\(unit)")
+          .font(.ui(size: 12)).monospacedDigit().foregroundStyle(MyraColor.text2)
+          .frame(width: 52, alignment: .trailing)
+          .accessibilityHidden(true)
+      }
+    }
+  }
+}
+
 /// The 34 by 20 switch from the preview: a green track when on, a white knob that slides.
 struct SettingsSwitchStyle: ToggleStyle {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -123,7 +151,7 @@ struct SettingsSwitchStyle: ToggleStyle {
     } label: {
       ZStack {
         Capsule()
-          .fill(configuration.isOn ? SettingsStyle.switchOn : MyraColor.fill2)
+          .fill(configuration.isOn ? SettingsStyle.switchOn : SettingsStyle.switchOff)
         Circle()
           .fill(Color.white)
           .shadow(color: .black.opacity(0.3), radius: 1, y: 1)
@@ -155,51 +183,51 @@ struct SettingsOption<Value: Hashable>: Identifiable {
   var id: Value { value }
 }
 
-/// The `.select` pill: the current value and a chevron. Choosing an item sets the bound value.
+/// A native pop-up menu, sized to its longest choice.
 struct SettingsSelect<Value: Hashable>: View {
   let title: String
   @Binding var selection: Value
   let options: [SettingsOption<Value>]
 
-  private var currentTitle: String {
-    options.first { $0.value == selection }?.title ?? ""
-  }
-
   var body: some View {
-    Menu {
-      ForEach(options) { option in
-        Button {
-          selection = option.value
-        } label: {
-          if option.value == selection {
-            Label(option.title, systemImage: "checkmark")
-          } else {
-            Text(option.title)
-          }
-        }
-      }
-    } label: {
-      HStack(spacing: 4) {
-        Text(currentTitle)
-        Image(systemName: "chevron.down")
-          .font(.ui(size: 9, weight: .semibold))
-          .foregroundStyle(MyraColor.text2)
-      }
-      .font(.ui(size: 13))
-      .foregroundStyle(MyraColor.text)
-      .padding(.horizontal, 8)
-      .padding(.vertical, 3)
-      .background(MyraColor.fill, in: RoundedRectangle(cornerRadius: SettingsMetrics.selectRadius))
-      .overlay(
-        RoundedRectangle(cornerRadius: SettingsMetrics.selectRadius)
-          .stroke(MyraColor.line, lineWidth: 1)
-      )
+    Picker(title, selection: $selection) {
+      ForEach(options) { Text($0.title).tag($0.value) }
     }
-    .menuStyle(.borderlessButton)
-    .menuIndicator(.hidden)
+    .pickerStyle(.menu)
+    .labelsHidden()
     .fixedSize()
     .accessibilityLabel(title)
-    .accessibilityValue(currentTitle)
+  }
+}
+
+/// A row that opens to show more rows under it.
+struct SettingsDisclosure<Content: View>: View {
+  let title: String
+  var detail: String?
+  @ViewBuilder var content: Content
+  @State private var isOpen = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  var body: some View {
+    Button {
+      withAnimation(MyraMotion.animation(MyraMotion.standard, reduceMotion: reduceMotion)) {
+        isOpen.toggle()
+      }
+    } label: {
+      SettingsRow(title: title, detail: detail) {
+        Image(systemName: "chevron.right")
+          .font(.ui(size: 11, weight: .semibold))
+          .foregroundStyle(MyraColor.text2)
+          .rotationEffect(.degrees(isOpen ? 90 : 0))
+      }
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(title)
+    .accessibilityValue(isOpen ? "Open" : "Closed")
+    .accessibilityAddTraits(.isButton)
+    if isOpen { VStack(spacing: 0) { content }.padding(.leading, 12) }
   }
 }
 

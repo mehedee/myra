@@ -67,11 +67,29 @@ struct SectionHeader: View {
 
 /// A 2:3 poster with a rating pill, a watched check and an optional progress bar, with the title
 /// and subtitle beneath. The poster falls back to the title card when artwork is missing.
+/// Which labels posters show, from Settings. Read once for the window, not by every card.
+struct PosterBadges: Equatable {
+  var quality = false
+  var rating = true
+  var watched = true
+}
+
+private struct PosterBadgesKey: EnvironmentKey { static let defaultValue = PosterBadges() }
+
+extension EnvironmentValues {
+  var posterBadges: PosterBadges {
+    get { self[PosterBadgesKey.self] }
+    set { self[PosterBadgesKey.self] = newValue }
+  }
+}
+
 struct MediaCard: View {
   let title: String
   var subtitle: String?
   var posterURL: URL?
   var rating: Double?
+  /// Shown under the rating, such as "1080p".
+  var quality: String?
   var watched = false
   /// Playback progress from 0 to 1, drawn along the bottom of the poster.
   var progress: Double?
@@ -89,6 +107,16 @@ struct MediaCard: View {
   @FocusState private var focus: Focus?
   @State private var isHovering = false
   @Environment(\.myraAccent) private var accent
+  @Environment(\.posterBadges) private var badges
+
+  private func badge(_ text: String) -> some View {
+    Text(text)
+      .font(.ui(size: 11))
+      .foregroundStyle(.white)
+      .padding(.horizontal, 6)
+      .padding(.vertical, 2)
+      .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 6))
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -130,18 +158,16 @@ struct MediaCard: View {
       .clipShape(RoundedRectangle(cornerRadius: 10))
       .shadow(color: .black.opacity(0.15), radius: 1.5, y: 1)
       .overlay(alignment: .topTrailing) {
-        if let rating {
-          Text("★ \(rating.formatted(.number.precision(.fractionLength(1))))")
-            .font(.ui(size: 11))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 6))
-            .padding(8)
+        VStack(alignment: .trailing, spacing: 4) {
+          if badges.rating, let rating {
+            badge("★ \(rating.formatted(.number.precision(.fractionLength(1))))")
+          }
+          if badges.quality, let quality { badge(quality) }
         }
+        .padding(8)
       }
       .overlay(alignment: .topLeading) {
-        if watched {
+        if watched, badges.watched {
           Image(systemName: "checkmark")
             .font(.ui(size: 11, weight: .bold))
             .foregroundStyle(.white)

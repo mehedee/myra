@@ -107,6 +107,7 @@ struct DiscoveryPosterCard: View {
 
 /// Top Picks, Because you watched, genre rows and Short on Time.
 struct DiscoveryRowsSection: View {
+  @AppStorage(TitleGridLayout.cellKey) private var posterSize = 0.0
   let rows: [DiscoveryRow]
   /// Titles by id, from the projection Home shows.
   let titles: [String: EntertainmentTitle]
@@ -131,7 +132,7 @@ struct DiscoveryRowsSection: View {
                     title: title, item: item, store: store, play: { coordinator.start(title) },
                     details: { open(title) }
                   )
-                  .frame(width: HomeLayout.posterWidth, alignment: .topLeading)
+                  .frame(width: HomeLayout.posterWidth(chosen: posterSize), alignment: .topLeading)
                 }
               }
             }
@@ -139,7 +140,7 @@ struct DiscoveryRowsSection: View {
           }
           .scrollIndicators(.hidden)
           .padding(-TitleGridLayout.ringInset)
-          .frame(height: HomeLayout.posterWidth * 1.5 + MyraTextSize.scaled(84))
+          .frame(height: HomeLayout.posterWidth(chosen: posterSize) * 1.5 + MyraTextSize.scaled(84))
         }
         .padding(.top, 6)
         .accessibilityIdentifier("discovery.row.\(row.id)")
@@ -294,6 +295,7 @@ struct DiscoveryInfoSection: View {
 
 /// Library titles like this one (spec 7.3).
 struct MoreLikeThisShelf: View {
+  @AppStorage(TitleGridLayout.cellKey) private var posterSize = 0.0
   let titleID: String
   @ObservedObject var coordinator: AppCoordinator
   @ObservedObject var store: EntertainmentStore
@@ -311,14 +313,14 @@ struct MoreLikeThisShelf: View {
                 title: title, store: store, play: { coordinator.start(title) },
                 details: { openTitle?(title) }
               )
-              .frame(width: HomeLayout.posterWidth, alignment: .topLeading)
+              .frame(width: HomeLayout.posterWidth(chosen: posterSize), alignment: .topLeading)
             }
           }
           .padding(TitleGridLayout.ringInset)
         }
         .scrollIndicators(.hidden)
         .padding(-TitleGridLayout.ringInset)
-        .frame(height: HomeLayout.posterWidth * 1.5 + MyraTextSize.scaled(52))
+        .frame(height: HomeLayout.posterWidth(chosen: posterSize) * 1.5 + MyraTextSize.scaled(52))
         .accessibilityIdentifier("discovery.moreLikeThis")
       }
     }

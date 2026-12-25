@@ -157,31 +157,32 @@ final class ShellUXTests: XCTestCase {
     XCTAssertEqual(WatchlistStore.badgeCount(in: [a, b, c], saved: []), 0)
   }
 
-  // MARK: Sidebar and translucency
+  // MARK: Sidebar
 
   func testSidebarWidthsMatchTheMock() {
-    XCTAssertEqual(SidebarState.width(collapsed: false), 232)
-    XCTAssertEqual(SidebarState.width(collapsed: true), 78)
+    for style in SidebarHideStyle.allCases {
+      XCTAssertEqual(SidebarState.width(collapsed: false, style: style), 232)
+      XCTAssertEqual(SidebarState.headerInset(collapsed: false, style: style), 12)
+    }
+    XCTAssertEqual(SidebarState.width(collapsed: true, style: .icons), 78)
+    XCTAssertEqual(SidebarState.width(collapsed: true, style: .hidden), 0)
+    // Without a sidebar the header has to clear the window buttons.
+    XCTAssertGreaterThan(SidebarState.headerInset(collapsed: true, style: .hidden), 78)
   }
 
-  func testTranslucencyDefaultsToStrongAndOrdersTheLevels() {
-    XCTAssertEqual(MyraTranslucency(storedValue: nil), .strong)
-    XCTAssertEqual(MyraTranslucency(storedValue: "bogus"), .strong)
-    XCTAssertEqual(MyraTranslucency(storedValue: "subtle"), .subtle)
-    XCTAssertEqual(
-      MyraTranslucency.allCases.map(\.title), ["Off", "Subtle", "Standard", "Strong"])
-    let alphas = MyraTranslucency.allCases.map(\.windowAlpha)
-    XCTAssertEqual(alphas, alphas.sorted(by: >), "less translucent levels cover more")
-    XCTAssertEqual(MyraTranslucency.strong.windowAlpha, 0.55)
-    XCTAssertEqual(MyraTranslucency.strong.sidebarAlpha, 0.5)
-    XCTAssertEqual(MyraTranslucency.off.contentAlpha, 1)
-    XCTAssertNil(MyraTranslucency.off.material)
-    XCTAssertNotNil(MyraTranslucency.strong.material)
-  }
-
-  func testReduceTransparencyForcesOpaqueSurfaces() {
-    XCTAssertEqual(MyraTranslucency.strong.resolved(reduceTransparency: true), .off)
-    XCTAssertEqual(MyraTranslucency.strong.resolved(reduceTransparency: false), .strong)
+  func testASidebarAlreadyCollapsedKeepsItsIconsAfterTheUpdate() throws {
+    let name = "myra-sidebar-\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    defaults.set(true, forKey: SidebarState.collapsedKey)
+    SidebarHideStyle.settle(defaults)
+    XCTAssertEqual(defaults.string(forKey: SidebarHideStyle.key), "icons")
+    defaults.set(false, forKey: SidebarState.collapsedKey)
+    SidebarHideStyle.settle(defaults)
+    XCTAssertEqual(defaults.string(forKey: SidebarHideStyle.key), "icons", "Settled only once")
+    defaults.removeObject(forKey: SidebarHideStyle.key)
+    SidebarHideStyle.settle(defaults)
+    XCTAssertEqual(defaults.string(forKey: SidebarHideStyle.key), "hidden")
   }
 
   // MARK: Ask Myra

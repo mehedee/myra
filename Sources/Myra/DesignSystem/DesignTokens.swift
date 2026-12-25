@@ -60,7 +60,7 @@ extension Font {
 enum MyraColor {
   static let window = dynamic((0xF5F5F6, 1), (0x121314, 1))
   static let content = dynamic((0xF9F9FA, 1), (0x121314, 1))
-  /// The window and sidebar colours without alpha; `TranslucentSurface` applies the Settings level.
+  /// The window and sidebar colours without alpha; the glass setting decides how much shows.
   static let windowBase = dynamic((0xF5F5F6, 1), (0x121314, 1))
   static let sidebarBase = dynamic((0xEBEBEE, 1), (0x191A1C, 1))
   static let sidebar = dynamic((0xEBEBEE, 0.95), (0x191A1C, 0.95))
@@ -69,8 +69,8 @@ enum MyraColor {
 
   static let text = dynamic((0x17181A, 1), (0xF4F4F3, 1))
   static let text2 = dynamic((0x5A5C62, 1), (0xACADB0, 1))
-  /// At least 4.5:1 on the window, content and sidebar colours.
-  static let text3 = dynamic((0x64666C, 1), (0x93949A, 1))
+  /// The quietest text. As dark as `text2`, because glass leaves no room for a paler one at 4.5:1.
+  static let text3 = text2
 
   static let fill = dynamic((0x000000, 0.045), (0xFFFFFF, 0.06))
   static let fill2 = dynamic((0x000000, 0.08), (0xFFFFFF, 0.11))

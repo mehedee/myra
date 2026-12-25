@@ -183,6 +183,7 @@ struct MyraCommands: Commands {
   @ObservedObject var coordinator: AppCoordinator
   @ObservedObject var player: EmbeddedPlayerModel
   @AppStorage(SidebarState.collapsedKey) private var sidebarCollapsed = false
+  @AppStorage(MyraOptions.skipSecondsKey) private var skipSeconds = 10
 
   private var context: MyraCommandContext {
     MyraCommandContext(coordinator: coordinator, player: player)
@@ -244,8 +245,8 @@ struct MyraCommands: Commands {
     CommandMenu("Playback") {
       item(.togglePlayback, "Play/Pause").keyboardShortcut(.space, modifiers: [])
       Divider()
-      item(.skipBack, "Skip Back 10 Seconds")
-      item(.skipForward, "Skip Forward 10 Seconds")
+      item(.skipBack, "Skip Back \(skipSeconds) Seconds")
+      item(.skipForward, "Skip Forward \(skipSeconds) Seconds")
       Divider()
       item(.previousEpisode, "Previous Episode")
         .keyboardShortcut(context.isPlayerShown ? KeyboardShortcut("[", modifiers: .command) : nil)

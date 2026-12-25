@@ -124,6 +124,54 @@ final class SafetyTests: XCTestCase {
     XCTAssertTrue(store.records().map(\.id).contains(ids[8]))
   }
 
+  private func backup(day: Double) async throws -> BackupRecord {
+    try await store.create(
+      kind: .manual, now: Date(timeIntervalSince1970: day * 86_400), appVersion: "5.3",
+      personalSource: nil, writeDatabase: nil)
+  }
+
+  func testAKeptBackupIsNeverRemovedAutomatically() async throws {
+    let first = try await backup(day: 0)
+    try store.setKept(true, id: first.id)
+    for day in 1...3 { _ = try await backup(day: Double(day)) }
+    XCTAssertEqual(try store.prune(keep: 2).count, 1)
+    let left = store.records()
+    XCTAssertEqual(left.count, 3)
+    XCTAssertTrue(left.contains { $0.id == first.id && $0.isKept })
+    XCTAssertFalse(
+      BackupRetention.olderThan(days: 7, left, now: Date(timeIntervalSince1970: 100 * 86_400))
+        .contains { $0.id == first.id })
+    try store.setKept(false, id: first.id)
+    XCTAssertFalse(try XCTUnwrap(store.records().last).isKept)
+  }
+
+  func testOlderThanSevenDaysLeavesTheSeventhDay() async throws {
+    let old = try await backup(day: 1)
+    _ = try await backup(day: 3)
+    let found = BackupRetention.olderThan(
+      days: 7, store.records(), now: Date(timeIntervalSince1970: 10 * 86_400))
+    XCTAssertEqual(found.map(\.id), [old.id])
+  }
+
+  func testDeleteRemovesOnlyAFinishedBackupInsideTheFolder() async throws {
+    let record = try await backup(day: 1)
+    let outside = scratch.appending(path: "Outside", directoryHint: .isDirectory)
+    try fileManager.copyItem(
+      at: store.root.appending(path: record.id), to: outside)
+    let link = store.root.appending(path: "Linked")
+    try fileManager.createSymbolicLink(at: link, withDestinationURL: outside)
+    let empty = store.root.appending(path: "Unfinished", directoryHint: .isDirectory)
+    try fileManager.createDirectory(at: empty, withIntermediateDirectories: true)
+    for name in ["", ".", "..", "../Outside", outside.path, "Linked", "Unfinished", "Missing"] {
+      XCTAssertThrowsError(try store.delete(name), name)
+      XCTAssertThrowsError(try store.setKept(true, id: name), name)
+    }
+    XCTAssertTrue(fileManager.fileExists(atPath: outside.path))
+    XCTAssertTrue(fileManager.fileExists(atPath: empty.path))
+    try store.delete(record.id)
+    XCTAssertTrue(store.records().isEmpty)
+  }
+
   // MARK: - Restore
 
   func testStageRestoreReadsBackupWithoutTouchingIt() async throws {

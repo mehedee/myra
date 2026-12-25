@@ -10,6 +10,12 @@ enum HomeLayout {
   static let heroRadius: CGFloat = 18
   /// `.shelf` column width for posters, and `.shelf.wide` for Up Next stills.
   static let posterWidth: CGFloat = 148
+  /// The poster size from Settings, or the standard width while none was chosen (0).
+  static func posterWidth(chosen: Double) -> CGFloat {
+    chosen > 0
+      ? min(TitleGridLayout.cellRange.upperBound, max(TitleGridLayout.cellRange.lowerBound, chosen))
+      : posterWidth
+  }
   static let stillWidth: CGFloat = 260
   /// Gap between shelf columns.
   static let shelfSpacing: CGFloat = 16
@@ -94,6 +100,7 @@ private final class HomeProjectionState: ObservableObject {
 
 /// Home: what to resume, what fits tonight, then the library by category.
 struct HomeView: View {
+  @AppStorage(TitleGridLayout.cellKey) private var posterSize = 0.0
   @ObservedObject var coordinator: AppCoordinator
   @ObservedObject var store: EntertainmentStore
   /// The filter bar's state, shared with the See All pages.
@@ -466,14 +473,14 @@ struct HomeView: View {
                 title: title, store: store, play: { coordinator.start(title) },
                 details: { open(title) }
               )
-              .frame(width: HomeLayout.posterWidth, alignment: .topLeading)
+              .frame(width: HomeLayout.posterWidth(chosen: posterSize), alignment: .topLeading)
             }
           }
           .padding(TitleGridLayout.ringInset)
         }
         .scrollIndicators(.hidden)
         .padding(-TitleGridLayout.ringInset)
-        .frame(height: HomeLayout.posterWidth * 1.5 + MyraTextSize.scaled(52))
+        .frame(height: HomeLayout.posterWidth(chosen: posterSize) * 1.5 + MyraTextSize.scaled(52))
       }
       .padding(.top, 6)
     }
@@ -660,6 +667,7 @@ private struct ActiveFilter: Hashable {
 
 /// A poster card (`.card`): a click opens details, and the context menu holds the title actions.
 struct HomePosterCard: View {
+  @Environment(\.posterBadges) private var badges
   @Environment(\.posterTap) private var posterTap
   let title: EntertainmentTitle
   @ObservedObject var store: EntertainmentStore
@@ -686,6 +694,7 @@ struct HomePosterCard: View {
       title: title.displayName, subtitle: subtitle,
       posterURL: title.posterURL,
       rating: (title.metadata?.rating ?? 0) > 0 ? title.metadata?.rating : nil,
+      quality: badges.quality ? title.versions.first?.resolution : nil,
       watched: store.personal.watched.contains(title.id),
       isSaved: store.personal.watchlist.contains(title.id),
       toggleSaved: { store.toggleWatchlist(title.id) }, pixels: pixels, activate: details

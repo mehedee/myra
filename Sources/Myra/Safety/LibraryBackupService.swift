@@ -40,7 +40,9 @@ final class LibraryBackupService: ObservableObject {
       return BackupRetention.keepChoices.contains(value) ? value : BackupRetention.defaultKeep
     }
     set {
-      defaults.set(BackupRetention.keepChoices.contains(newValue) ? newValue : BackupRetention.defaultKeep, forKey: Self.keepKey)
+      defaults.set(
+        BackupRetention.keepChoices.contains(newValue) ? newValue : BackupRetention.defaultKeep,
+        forKey: Self.keepKey)
       objectWillChange.send()
     }
   }
@@ -58,9 +60,10 @@ final class LibraryBackupService: ObservableObject {
     rollbackAvailable = !backupStore.rollbackSnapshots().isEmpty
   }
 
-  /// Creates a backup of the library index and the personal data now.
-  func backUpNow(kind: BackupKind = .manual) async {
-    guard !isWorking else { return }
+  /// Creates a backup of the library index and the personal data now. False when it failed.
+  @discardableResult
+  func backUpNow(kind: BackupKind = .manual) async -> Bool {
+    guard !isWorking else { return false }
     isWorking = true
     defer { isWorking = false }
     do {
@@ -76,10 +79,42 @@ final class LibraryBackupService: ObservableObject {
       message =
         "Backed up \(record.manifest.createdAt.formatted(date: .abbreviated, time: .shortened))."
         + (removed.isEmpty ? "" : " Removed \(removed.count) older backup(s) beyond \(keep).")
+      return true
     } catch {
       logger.error("Backup failed: \(error.localizedDescription, privacy: .public)")
       message = "Backup failed: \(error.localizedDescription)"
+      return false
     }
+  }
+
+  /// Deletes the given backups for good. The copies used by Undo are separate and stay.
+  func delete(_ chosen: [BackupRecord]) async {
+    guard !isWorking, !chosen.isEmpty else { return }
+    isWorking = true
+    defer { isWorking = false }
+    let store = backupStore
+    let failed = await Task.detached(priority: .userInitiated) {
+      chosen.compactMap { record -> String? in
+        do {
+          try store.delete(record.id)
+          return nil
+        } catch { return error.localizedDescription }
+      }
+    }.value
+    refresh()
+    let done = chosen.count - failed.count
+    message =
+      "Deleted \(done) backup\(done == 1 ? "" : "s")."
+      + (failed.first.map { " \(failed.count) could not be deleted: \($0)" } ?? "")
+    await refreshStorage()
+  }
+
+  func setKept(_ kept: Bool, _ record: BackupRecord) {
+    guard !isWorking else { return }
+    do { try backupStore.setKept(kept, id: record.id) } catch {
+      message = "The backup was not changed: \(error.localizedDescription)"
+    }
+    refresh()
   }
 
   /// Runs the daily backup when none has been made in the last day. Called at launch.
@@ -101,7 +136,8 @@ final class LibraryBackupService: ObservableObject {
       _ = try backupStore.preserveRollback(current: personalURL, now: .now, keep: keep)
       try entertainment.restorePersonalBackup(staged.data)
       refresh()
-      message = "Restored watched state and preferences from \(record.createdAt.formatted(date: .abbreviated, time: .shortened)). Use Undo to return to the state before."
+      message =
+        "Restored watched state and preferences from \(record.createdAt.formatted(date: .abbreviated, time: .shortened)). Use Undo to return to the state before."
     } catch {
       message = "Restore did not change anything: \(error.localizedDescription)"
     }
@@ -132,7 +168,8 @@ final class LibraryBackupService: ObservableObject {
     let reclaimable = await library.reclaimableCaches()
     let indexURL = (try? await library.database())?.url
     storage = StorageSummary.make(
-      indexURL: indexURL ?? personalURL.deletingLastPathComponent().appending(path: LibraryBackupStore.databaseName),
+      indexURL: indexURL
+        ?? personalURL.deletingLastPathComponent().appending(path: LibraryBackupStore.databaseName),
       backupsURL: backupStore.root,
       artworkURL: ArtworkDiskCache.defaultDirectory(),
       reclaimable: reclaimable)
@@ -148,8 +185,27 @@ final class LibraryBackupService: ObservableObject {
     if report.failed.isEmpty {
       message = "Reclaimed \(StorageSummary.formatted(report.reclaimedBytes))."
     } else {
-      message = "Reclaimed \(StorageSummary.formatted(report.reclaimedBytes)). Some items could not be removed."
+      message =
+        "Reclaimed \(StorageSummary.formatted(report.reclaimedBytes)). Some items could not be removed."
     }
+  }
+
+  func clearArtwork() async {
+    guard !isWorking else { return }
+    isWorking = true
+    defer { isWorking = false }
+    let folder = ArtworkDiskCache.defaultDirectory()
+    let failed = await Task.detached(priority: .userInitiated) {
+      let files =
+        (try? FileManager.default.contentsOfDirectory(
+          at: folder, includingPropertiesForKeys: nil)) ?? []
+      return files.filter { (try? FileManager.default.removeItem(at: $0)) == nil }.count
+    }.value
+    ArtworkImages.removeAll()
+    await refreshStorage()
+    message =
+      failed == 0
+      ? "Artwork cleared." : "Artwork cleared, but \(failed) files could not be removed."
   }
 
   static var appVersion: String {

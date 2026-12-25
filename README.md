@@ -29,7 +29,7 @@ Some features need something extra:
 
 Playback is built in, so you do not need VLC.
 
-Myra checks for updates once a day while it is open. You can turn this off in Settings, or use **Check for Updates…** in the Myra menu. Updates are signed, and Myra asks before it installs one.
+Myra checks for updates once a day while it is open. You can turn this off in **Settings → General**, or use **Check for Updates…** in the Myra menu. Updates are signed, and Myra asks before it installs one.
 
 ## Screenshots
 
@@ -80,13 +80,15 @@ These use a demo library, not a personal one. Myra draws the coloured covers whe
 - When a title has several files, Myra plays the highest resolution, then the smallest file. You can choose another or remember a quality for one title.
 - **Needs Attention** lists unmatched titles, wrong matches, missing posters and duplicates. **Correct Match** fixes a title without renaming files.
 - **Insights** shows your viewing hours and most watched titles.
+- **Manage Library** searches and filters your folders, sets schedules for several at once, and leaves folders out of the library.
 - Search tolerates typos and changed word order. It starts at three characters.
 
 ## Play
 
 - Resume, chapters, speed, audio and subtitle tracks, timing offsets, aspect ratio, crop, deinterlacing, repeat and Picture in Picture.
-- Autoplay for the next episode, and optional skipping of intros and credits that you have marked.
+- Autoplay for the next episode, with an optional countdown, and optional skipping of intros and credits that you have marked.
 - Subtitles from the video, from files beside a download, from your own SRT, ASS, VTT or SUB file, or from OpenSubtitles when you search.
+- Choose the skip length, when a title counts as watched, and the size, colour and background of subtitles.
 - Trailers play inside Myra in YouTube's player. Myra looks one up only when you press Trailer.
 
 ## Download
@@ -94,6 +96,7 @@ These use a demo library, not a personal one. Myra draws the coloured covers whe
 - Choose files or whole folders. Myra keeps the folder structure, and aria2 resumes partial files.
 - Pause, resume, retry, cancel and set speed limits.
 - Optionally download new episodes of series you follow, within hours you set.
+- Downloads pause when free space falls below a limit you choose. When all finish, Myra can show the folder in Finder or put the Mac to sleep.
 - Titles are saved in `~/Downloads/Myra` unless you choose another folder.
 
 ## Use it with macOS
@@ -101,6 +104,7 @@ These use a demo library, not a personal one. Myra draws the coloured covers whe
 - A Continue Watching widget in three sizes.
 - Siri and Shortcuts: "Play Dune in Myra", a numbered episode, or "Continue watching in Myra".
 - Optional menu bar item, Spotlight results, Dock badge and notifications.
+- Liquid Glass on macOS 26 or later, and a frosted look on macOS 14 and 15. You choose how much shows through, or turn it off.
 - Light and dark themes, three text sizes, accent colours, and the Aperture, Spotlight and Ribbon M icons.
 
 ## Keyboard shortcuts
@@ -118,7 +122,7 @@ These use a demo library, not a personal one. Myra draws the coloured covers whe
 | Tab, then Return or Space | Move to a poster and open it |
 | B | Add the selected poster to the Watchlist, or remove it |
 | Space | Play or pause |
-| ← and → | Skip 10 seconds. Hold ⌥ for 3 seconds or ⇧ for 60. |
+| ← and → | Skip 10 seconds, or the length you chose. Hold ⌥ for 3 seconds or ⇧ for 60. |
 | ↑ and ↓ | Volume |
 | Esc | Close the panel, then full screen, then the player |
 
@@ -143,8 +147,8 @@ After that, only folders that are due are checked, on a daily, weekly or manual 
 
 ## Your data and privacy
 
-- Your library, history and settings stay in `~/Library/Application Support/com.mehedee.Myra/`. API keys are stored in the Keychain.
-- Myra backs up your watched state and preferences daily while it is open. Restore them in **Settings → Data**.
+- Your library, history and settings stay in `~/Library/Application Support/com.mehedee.Myra/`. API keys are stored in the Keychain; add or remove them in **Settings → Accounts**.
+- Myra backs up your watched state and preferences daily while it is open. Restore, keep or delete backups in **Settings → Data**, where you can also clear the index, artwork and watch history.
 - Exports leave out API keys. They can include source addresses and viewing history, so keep them private.
 - TMDB, OMDb and OpenSubtitles receive title details, never your media addresses.
 - Cloud AI receives a short list of title details, never media addresses. Sharing history or subtitles needs separate permission.

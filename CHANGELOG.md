@@ -1,5 +1,18 @@
 # Changelog
 
+## 5.3.1 (build 23) — 2026-12-26
+
+- Rebuild Settings as eight tabs: General, Appearance, Library, Playback, Downloads, Accounts, AI and Data. The highlight moves like droplets of glass, and the page slides in the direction of the tab you choose.
+- Add Liquid Glass to the Myra window, Settings, Manage Library and the player controls. Choose Off, Frosted or Liquid Glass and how much shows through. macOS 14 and 15 show Frosted. Saved choices carry over. Reduce Transparency and Increase Contrast turn it off, and simpler effects are used on battery and during video.
+- Make the window one flat sheet. Hide the sidebar completely or keep its icons.
+- Put every service key in one Accounts tab. Keys already in the Keychain are used where they are.
+- Replace Index Management with a Manage Library window: search and filter folders, act on several at once, test, edit or remove a source, and leave folders out of the library.
+- Keep or delete single backups, delete those older than 7 days, or delete all. Clear the index, artwork or watch history, and reset settings. Each asks first and leaves files on disk and servers alone.
+- New playback options: skip length, continue, ask or start again, when a title counts as watched, a countdown before the next episode, and subtitle size, colour and background.
+- New download options: pause when free space is low (10 GB unless you change it), and what to do when all downloads finish. Sleep gives a 60 second warning.
+- Also new: open at login, start page, a question before quitting during a download, poster size on every page, quality, rating and watched badges, a schedule for new folders and pausing indexing during video.
+- After a return to 5.3.0, that version does not know which backups you chose to keep and may remove them.
+
 ## 5.3.0 (build 22) — 2026-12-25
 
 - Use far less CPU during playback. Playback time now redraws only the seek bar, time labels and skip button, not the library behind the video.

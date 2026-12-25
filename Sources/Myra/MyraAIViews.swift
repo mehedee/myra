@@ -390,6 +390,7 @@ private struct MyraAISheetHeightKey: PreferenceKey {
 
 struct MyraAISettingsWindow: View {
   var ai: MyraAIStore = .shared
+  @StateObject private var accounts = AccountsModel()
   @Environment(\.dismiss) private var dismiss
   var body: some View {
     VStack {
@@ -398,183 +399,210 @@ struct MyraAISettingsWindow: View {
         Spacer()
         Button("Done") { dismiss() }
       }
-      Form { MyraAISettingsSection(ai: ai) }.formStyle(.grouped)
+      ScrollView {
+        VStack(alignment: .leading, spacing: 20) {
+          MyraAISettingsSection(ai: ai, accounts: accounts)
+        }
+        .padding(2)
+      }
     }.padding(20).frame(minWidth: 620, minHeight: 600)
+      .task { await accounts.load() }
+      .sheet(item: $accounts.editing) { account in
+        AccountSheet(account: account, accounts: accounts) { changed in
+          ai.clearCache()
+          ai.refreshAvailability()
+          Task { await accounts.load(changed) }
+        }
+      }
   }
 }
 
 struct MyraAISettingsSection: View {
   @ObservedObject private var ai: MyraAIStore
-  @State private var key = ""
+  @ObservedObject private var accounts: AccountsModel
   @State private var message: String?
   @State private var feedback = ""
+  @State private var otherLanguage = false
 
-  init(ai: MyraAIStore = .shared) { self.ai = ai }
+  init(ai: MyraAIStore = .shared, accounts: AccountsModel) {
+    self.ai = ai
+    self.accounts = accounts
+  }
+
+  static let featureGroups: [(String, [MyraAIFeature])] = [
+    ("Choosing", [.smartPick, .naturalSearch, .plan, .similar, .compare, .explain]),
+    ("About a title", [.summary, .translate, .moodTags, .recap]),
+    (
+      "Your library", [.assistant, .action, .collection, .cleanup, .preferences, .insights]
+    ),
+  ]
+  private static let languages: [(String, String)] = [
+    ("en", "English"), ("bn", "Bengali"), ("hi", "Hindi"), ("fr", "French"), ("es", "Spanish"),
+    ("ja", "Japanese"), ("ko", "Korean"),
+  ]
+
+  private var isOff: Bool { ai.settings.provider == .disabled }
+  private var account: MyraAccount? {
+    switch ai.settings.provider {
+    case .openAI: .openAI
+    case .claude: .claude
+    default: nil
+    }
+  }
+  private var usesOtherLanguage: Bool {
+    otherLanguage || !Self.languages.contains { $0.0 == ai.settings.language }
+  }
 
   var body: some View {
-    SettingsGroup(title: "Provider") {
-      SettingsRow(title: "Model") {
+    SettingsGroup(
+      title: "Provider",
+      note: account == nil
+        ? nil
+        : "Your request and a short list of titles are sent. Video addresses, private paths and network passwords never are."
+    ) {
+      SettingsRow(title: "Use", detail: ai.status) {
         SettingsSelect(
           title: "Provider", selection: $ai.settings.provider,
           options: MyraAIProvider.allCases.map { SettingsOption(value: $0, title: $0.title) })
       }
-      SettingsRow(title: "Status", detail: ai.status) {
-        StatusPill(
-          text: ai.settings.provider == .disabled
-            ? "Off" : (ai.errorMessage == nil ? "Available" : "Check settings"),
-          style: ai.settings.provider == .disabled
-            ? .neutral : (ai.errorMessage == nil ? .ok : .warn))
-      }
-      if let error = ai.errorMessage { SettingsInlineMessage(text: error, color: .orange) }
-    }
-    .onChange(of: ai.settings.provider) { _, _ in
-      key = ""
-      ai.settings.model = ""
-      ai.refreshAvailability()
-    }
-    if ai.settings.provider.isCloud {
-      SettingsGroup(
-        title: "Cloud Provider",
-        note:
-          "Cloud requests may incur charges. Compact catalogue metadata and your request are sent to the selected provider. Media URLs, private paths and network credentials are excluded. Subtitle text is sent only when you import it and allow it here."
-      ) {
-        SettingsRow(title: "API key", detail: "Saved in Keychain") {
+      if let error = ai.errorMessage { SettingsInlineMessage(text: error, color: MyraColor.text) }
+      if let account {
+        AccountRow(account: account, accounts: accounts, showsDetail: false)
+        SettingsRow(title: "Model") {
           HStack(spacing: 6) {
-            SecureField("API key", text: $key)
+            TextField("Choose or type a model", text: $ai.settings.model)
               .textFieldStyle(.roundedBorder).labelsHidden().frame(width: 180)
-            Button("Save") {
-              do {
-                try ai.saveKey(key)
-                key = ""
-                message = "Saved in macOS Keychain."
-              } catch { message = error.localizedDescription }
-            }
-            .buttonStyle(MyraButtonStyle())
-            .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            Button("Remove") {
-              do {
-                try ai.removeKey()
-                message = "Key removed."
-              } catch { message = error.localizedDescription }
-            }
-            .buttonStyle(MyraButtonStyle())
-          }
-        }
-        SettingsRow(title: "Model identifier") {
-          HStack(spacing: 6) {
-            TextField("Model", text: $ai.settings.model)
-              .textFieldStyle(.roundedBorder).labelsHidden().frame(width: 180)
+              .accessibilityLabel("Model")
             if !ai.models.isEmpty {
               Menu("Models") {
                 ForEach(ai.models, id: \.self) { model in
                   Button(model) { ai.settings.model = model }
                 }
               }
-              .menuStyle(.borderlessButton).fixedSize()
+              .fixedSize()
             }
           }
         }
-        SettingsRow(title: "Connection") {
-          HStack(spacing: 6) {
-            Button("Refresh Models") { Task { await ai.refreshModels() } }
-              .buttonStyle(MyraButtonStyle()).disabled(ai.isBusy)
-            Button("Test Connection") { Task { await ai.testConnection() } }
-              .buttonStyle(MyraButtonStyle()).disabled(ai.isBusy)
-          }
+        SettingsRow(title: "Connection", detail: "Lists models only. No answer is generated.") {
+          Button("Test") { Task { await ai.testConnection() } }
+            .buttonStyle(MyraButtonStyle()).disabled(ai.isBusy)
         }
         SettingsToggleRow(
-          title: "Allow requests to this provider", isOn: $ai.settings.cloudConsent)
-        SettingsToggleRow(
-          title: "Include watch history", isOn: $ai.settings.shareHistory)
+          title: "Allow requests to \(ai.settings.provider.title)",
+          detail: "Your account may be charged", isOn: $ai.settings.cloudConsent)
+        SettingsToggleRow(title: "Include watch history", isOn: $ai.settings.shareHistory)
         SettingsToggleRow(
           title: "Allow subtitle text in recaps", isOn: $ai.settings.shareSubtitles)
       }
     }
-    SettingsGroup(title: "Features") {
-      SettingsToggleRow(
-        title: "Personalise from my history",
-        detail: ai.settings.provider.isCloud
-          ? "Uses your saved preferences" : "Stays on this Mac with the Apple model",
-        isOn: $ai.settings.personalize)
-      ForEach(MyraAIFeature.allCases, id: \.self) { feature in
-        SettingsToggleRow(
-          title: feature.title,
-          isOn: Binding(
-            get: { ai.settings.enabledFeatures.contains(feature) },
-            set: { enabled in
-              if enabled {
-                ai.settings.enabledFeatures.insert(feature)
-              } else {
-                ai.settings.enabledFeatures.remove(feature)
-              }
-            }))
-      }
-    }
-    SettingsGroup(
-      title: "Limits",
-      note:
-        "Limits are local safeguards, not provider billing limits. Token totals are approximate character-based estimates."
-    ) {
-      SettingsRow(title: "Response language", detail: "For example en or bn") {
-        TextField("en", text: $ai.settings.language)
-          .textFieldStyle(.roundedBorder).labelsHidden().frame(width: 80)
-      }
-      SettingsRow(title: "Daily request limit") {
-        SettingsSelect(
-          title: "Daily request limit", selection: $ai.settings.dailyRequestLimit,
-          options: SettingsChoices.numbers(
-            [5, 10, 20, 50, 100, 200, 500], current: ai.settings.dailyRequestLimit))
-      }
-      SettingsRow(title: "Maximum response tokens") {
-        SettingsSelect(
-          title: "Maximum response tokens", selection: $ai.settings.maximumOutputTokens,
-          options: SettingsChoices.numbers(
-            Array(stride(from: 256, through: 2000, by: 128)),
-            current: ai.settings.maximumOutputTokens))
-      }
-      SettingsRow(
-        title: "Usage today",
-        detail:
-          "\(ai.requestsToday) requests · about \(ai.inputTokens) input and \(ai.outputTokens) output tokens"
-      ) {
-        Button("Clear AI Cache") {
-          ai.clearCache()
-          message = "AI cache cleared."
-        }
-        .buttonStyle(MyraButtonStyle())
-      }
-      if let message { SettingsInlineMessage(text: message) }
-    }
-    SettingsGroup(
-      title: "Personal Preferences",
-      note:
-        "For example: less horror, more mysteries, shorter movies. You control this text; Myra does not silently infer permanent preferences."
-    ) {
-      TextEditor(text: $feedback)
-        .font(.ui(size: 13))
-        .scrollContentBackground(.hidden)
-        .frame(height: 64)
-        .padding(.horizontal, 8).padding(.vertical, 6)
-        .accessibilityLabel("Explicit viewing preferences")
-      SettingsRow(title: "Preferences") {
-        HStack(spacing: 6) {
-          Button("Reset") {
-            feedback = ""
-            ai.saveFeedback("")
-            message = "Preferences reset."
-          }
-          .buttonStyle(MyraButtonStyle())
-          Button("Save") {
-            ai.saveFeedback(feedback)
-            message = "Preferences saved."
-          }
-          .buttonStyle(MyraButtonStyle(prominent: true))
-        }
-      }
+    .onChange(of: ai.settings.provider) { _, _ in
+      ai.settings.model = ""
+      ai.refreshAvailability()
     }
     .onAppear {
       feedback = ai.settings.feedback
       ai.refreshAvailability()
+    }
+    if !isOff {
+      SettingsGroup(title: "Features") {
+        SettingsToggleRow(
+          title: "Personalise from my history",
+          detail: account == nil ? "Stays on this Mac" : "Uses your saved preferences",
+          isOn: $ai.settings.personalize)
+        ForEach(Self.featureGroups, id: \.0) { title, features in
+          SettingsDisclosure(
+            title: title,
+            detail:
+              "\(features.filter(ai.settings.enabledFeatures.contains).count) of \(features.count) on"
+          ) {
+            ForEach(features) { feature in
+              SettingsToggleRow(
+                title: feature.title,
+                isOn: Binding(
+                  get: { ai.settings.enabledFeatures.contains(feature) },
+                  set: { on in
+                    if on {
+                      ai.settings.enabledFeatures.insert(feature)
+                    } else {
+                      ai.settings.enabledFeatures.remove(feature)
+                    }
+                  }))
+            }
+          }
+        }
+      }
+      SettingsGroup(
+        title: "What you like", note: "Saved as you type. Myra never adds to this by itself."
+      ) {
+        TextField(
+          "For example: less horror, more mysteries, shorter movies", text: $feedback,
+          axis: .vertical
+        )
+        .textFieldStyle(.plain)
+        .font(.ui(size: 13))
+        .lineLimit(3...6)
+        .padding(12)
+        .accessibilityLabel("What you like")
+        // Saving restarts AI work in progress, so it waits for a pause in typing.
+        .task(id: feedback) {
+          guard feedback != ai.settings.feedback else { return }
+          try? await Task.sleep(for: .milliseconds(600))
+          if !Task.isCancelled { ai.saveFeedback(feedback) }
+        }
+        .onDisappear { if feedback != ai.settings.feedback { ai.saveFeedback(feedback) } }
+      }
+      SettingsGroup(
+        title: "Limits",
+        note: "Myra keeps these limits. They are not your provider’s billing limits."
+      ) {
+        SettingsRow(title: "Answer language") {
+          HStack(spacing: 6) {
+            if usesOtherLanguage {
+              TextField("Code, such as de", text: $ai.settings.language)
+                .textFieldStyle(.roundedBorder).labelsHidden().frame(width: 130)
+                .accessibilityLabel("Language code")
+            }
+            SettingsSelect(
+              title: "Answer language",
+              selection: Binding(
+                get: { usesOtherLanguage ? "other" : ai.settings.language },
+                set: {
+                  otherLanguage = $0 == "other"
+                  if !otherLanguage { ai.settings.language = $0 }
+                }),
+              options: (Self.languages + [("other", "Other…")]).map {
+                SettingsOption(value: $0.0, title: $0.1)
+              })
+          }
+        }
+        SettingsRow(title: "Requests each day") {
+          SettingsSelect(
+            title: "Requests each day", selection: $ai.settings.dailyRequestLimit,
+            options: SettingsChoices.numbers(
+              [5, 10, 20, 50, 100, 200, 500], current: ai.settings.dailyRequestLimit))
+        }
+        SettingsDisclosure(title: "Advanced", detail: "Answer length, cache") {
+          SettingsRow(title: "Longest answer") {
+            SettingsSelect(
+              title: "Longest answer", selection: $ai.settings.maximumOutputTokens,
+              options: SettingsChoices.numbers(
+                [256, 640, 1200, 1920], current: ai.settings.maximumOutputTokens
+              ) { "\($0) tokens" })
+          }
+          SettingsRow(
+            title: "Used today",
+            detail:
+              "\(ai.requestsToday) requests, about \(ai.inputTokens + ai.outputTokens) tokens"
+          ) {
+            Button("Clear AI Cache") {
+              ai.clearCache()
+              message = "AI cache cleared."
+            }
+            .buttonStyle(MyraButtonStyle())
+          }
+          if let message { SettingsInlineMessage(text: message) }
+        }
+      }
     }
   }
 }
