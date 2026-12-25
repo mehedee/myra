@@ -42,7 +42,13 @@ public partial class MainWindow : Window, IShellWindows
     // ---------- IShellWindows ----------
 
     public Task<EntertainmentTitle?> ShowDetailsAsync(DetailViewModel details) => DetailWindow.ShowAsync(this, details);
-    public Task<EntertainmentTitle?> ShowPickAsync(PickViewModel pick) => PickWindow.ShowAsync(this, pick);
+    public async Task<EntertainmentTitle?> ShowPickAsync(Myra.App.HomeUi.PickForMeViewModel pick)
+    {
+        var window = new Myra.App.HomeUi.PickForMeWindow(pick);
+        var chosen = await window.ShowDialog<EntertainmentTitle?>(this);
+        if (window.Details is { } details && DataContext is MainViewModel main) await main.ShowDetailsAsync(details);
+        return chosen;
+    }
     public Task<EntertainmentVersion?> ChooseTitleVersionAsync(DetailChooserViewModel chooser) => DetailChooserWindow.ShowAsync(this, chooser);
     public Task<EntertainmentVersion?> ChooseOfflineVersionAsync(OfflineChooserViewModel chooser) => OfflineChooserWindow.ShowAsync(this, chooser);
     public Task ShowCollectionsAsync(HomeCollectionsViewModel collections) => new HomeCollectionsWindow(collections).ShowDialog(this);

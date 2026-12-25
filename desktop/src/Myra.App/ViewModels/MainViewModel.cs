@@ -91,6 +91,7 @@ public sealed partial class MainViewModel : ObservableObject
         services.IndexRefresh.IndexChanged += (_, _) => Dispatcher.UIThread.Post(OnIndexChanged);
         services.IndexRefresh.RetryDue += ids => Dispatcher.UIThread.Post(() => RetrySources(ids));
         services.Entertainment.NewEpisodesDetected += (_, e) => Dispatcher.UIThread.Post(() => OnNewEpisodes(e));
+        InitializeAutomation();
         services.IndexFailed += message => Dispatcher.UIThread.Post(() => IndexStatus = message);
         if (services.StartupErrors.Count > 0) ErrorMessage = string.Join(" ", services.StartupErrors);
     }
@@ -139,7 +140,7 @@ public sealed partial class MainViewModel : ObservableObject
     ];
 
     /// The Pick Something window state last opened (for checks).
-    public PickViewModel? LastPick { get; set; }
+    public Myra.App.HomeUi.PickForMeViewModel? LastPick { get; set; }
 
     [ObservableProperty] private ShellNavItem? _selectedNav;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsHome), nameof(IsSources), nameof(IsDownloads), nameof(IsTransfers), nameof(IsPersonal), nameof(IsCollections), nameof(IsAttention), nameof(IsInsights), nameof(SectionTitle), nameof(ShowInspector),
@@ -247,6 +248,7 @@ public sealed partial class MainViewModel : ObservableObject
             if (e.PropertyName == nameof(InspectorViewModel.IsOpen)) OnPropertyChanged(nameof(ShowInspector));
         };
         await Downloads.RecoverAsync();
+        StartAutomation();
         // Opens the torrent storage so saved transfers, the badge and the popover are ready. No peer is contacted.
         _ = Transfers.EnsureLoadedAsync();
         if (Categories.FirstOrDefault() is { } first)

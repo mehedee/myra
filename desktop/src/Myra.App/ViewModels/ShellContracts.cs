@@ -14,8 +14,8 @@ public interface IShellWindows
     /// Details for one title. Returns the title to play when the user chose Play; the window is closed by then.
     Task<EntertainmentTitle?> ShowDetailsAsync(DetailViewModel details);
 
-    /// Pick Something. Returns the title to play; the window is closed by then.
-    Task<EntertainmentTitle?> ShowPickAsync(PickViewModel pick);
+    /// Pick for Me. Returns the title to play; the window is closed by then.
+    Task<EntertainmentTitle?> ShowPickAsync(Myra.App.HomeUi.PickForMeViewModel pick);
 
     /// Episode or version chooser for a Home title.
     Task<EntertainmentVersion?> ChooseTitleVersionAsync(DetailChooserViewModel chooser);

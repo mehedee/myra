@@ -33,6 +33,7 @@ public partial class App : Application
             SettingsHooks.CreateAiSettings = s => new AiSettingsView(s);
             var main = new MainViewModel(services, CreateDialogs(services));
             desktop.MainWindow = new MainWindow { DataContext = main };
+            TrayController.Attach(desktop, main);
             desktop.ShutdownRequested += (_, _) => Program.Instance?.StopListening();
             desktop.Exit += (_, _) => Program.Instance?.StopListening();
             desktop.ShutdownRequested += (_, _) => services.Shutdown();

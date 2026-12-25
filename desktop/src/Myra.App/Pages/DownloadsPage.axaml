@@ -39,6 +39,8 @@
       </StackPanel>
     </ScrollViewer>
 
+    <ScrollViewer x:Name="ScheduledScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" IsVisible="False" />
+
     <views:OfflineView x:Name="OfflinePage" Grid.Row="1" DataContext="{Binding Offline}" IsVisible="False" />
   </Grid>
 </UserControl>

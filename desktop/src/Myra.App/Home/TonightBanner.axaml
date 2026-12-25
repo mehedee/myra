@@ -7,32 +7,20 @@
   <UserControl.Styles>
     <StyleInclude Source="avares://Myra/Home/HomeStyles.axaml" />
   </UserControl.Styles>
-  <!-- Tonight's pick (macOS HomeView.tonightBanner): blurred backdrop under a dark gradient. Always shows a reason. -->
-  <Border x:Name="BannerFrame" Height="380" CornerRadius="18" ClipToBounds="True" Background="Black" IsVisible="{Binding HasPick}"
+  <!--
+    The Now plate (macOS NowPlate): the title to resume, or a good one for now. A flat dark plane holds the
+    text and the artwork is cut on a slant beside it. Always shows a reason.
+  -->
+  <Border x:Name="BannerFrame" MinHeight="380" CornerRadius="18" ClipToBounds="True" Background="#15151B" IsVisible="{Binding HasPick}"
           ContextRequested="OnContextRequested">
     <Panel>
-      <home:ArtworkView Title="{Binding Name}" Candidates="{Binding Backdrop}" DecodeWidth="780" Opacity="0.7" ShowLabel="False" x:Name="Backdrop">
-        <!-- Scaled up a little so the blur's soft edge falls outside the clipped frame. -->
-        <home:ArtworkView.RenderTransform>
-          <ScaleTransform ScaleX="1.1" ScaleY="1.1" />
-        </home:ArtworkView.RenderTransform>
-        <home:ArtworkView.Effect>
-          <BlurEffect Radius="30" />
-        </home:ArtworkView.Effect>
-      </home:ArtworkView>
-      <Border>
-        <Border.Background>
-          <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
-            <GradientStop Color="#8C000000" Offset="0" />
-            <GradientStop Color="#1A000000" Offset="0.65" />
-            <GradientStop Color="#1A000000" Offset="1" />
-          </LinearGradientBrush>
-        </Border.Background>
-      </Border>
-      <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="28,0,28,26" Spacing="0" MaxWidth="900">
+      <home:ArtworkView Title="{Binding Name}" Candidates="{Binding Backdrop}" DecodeWidth="1100" ShowLabel="False"
+                        HorizontalAlignment="Right" x:Name="Backdrop" />
+      <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="28,22,28,24" Spacing="0" x:Name="PlateText">
         <TextBlock Text="{Binding Eyebrow}" FontSize="11" FontWeight="SemiBold" LetterSpacing="0.9" Foreground="#D9FFFFFF" x:Name="Eyebrow" />
         <TextBlock Text="{Binding Name}" FontSize="32" FontWeight="Bold" Foreground="White" MaxLines="2" TextTrimming="CharacterEllipsis"
                    TextWrapping="Wrap" Margin="0,6,0,4" x:Name="TitleText" />
+        <TextBlock Text="{Binding EpisodeText}" FontSize="14" Foreground="#E6FFFFFF" IsVisible="{Binding HasEpisodeText}" x:Name="EpisodeText" Margin="0,0,0,6" />
         <TextBlock Text="{Binding Tagline}" FontSize="14" FontStyle="Italic" Foreground="#E6FFFFFF" MaxLines="1"
                    TextTrimming="CharacterEllipsis" IsVisible="{Binding HasTagline}" x:Name="TaglineText" Margin="0,0,0,6" />
         <WrapPanel ItemSpacing="10" Margin="0,0,0,8">
@@ -49,6 +37,8 @@
           <PathIcon Data="{StaticResource IconSparkles}" Width="13" Height="13" Foreground="#E6FFFFFF" VerticalAlignment="Center" />
           <TextBlock Text="{Binding Reason}" FontSize="13" Foreground="#E6FFFFFF" TextWrapping="Wrap" x:Name="ReasonText" />
         </StackPanel>
+        <ProgressBar Minimum="0" Maximum="1" Value="{Binding ResumeFraction}" IsVisible="{Binding HasProgress}" MaxWidth="250" MinWidth="120"
+                     Width="250" Height="4" HorizontalAlignment="Left" Margin="0,0,0,14" x:Name="ResumeProgress" />
         <WrapPanel ItemSpacing="8" LineSpacing="8" Orientation="Horizontal">
           <Button Classes="hero prominent" x:Name="PlayButton" Command="{Binding PlayCommand}" AutomationProperties.Name="Play">
             <StackPanel Orientation="Horizontal" Spacing="6">
@@ -72,29 +62,30 @@
             </home:ThumbBar.Styles>
           </home:ThumbBar>
           <Button Classes="hero" x:Name="InfoButton" Command="{Binding DetailsCommand}" AutomationProperties.Name="More Info">
-            <TextBlock Text="More Info" />
+            <TextBlock Text="{Binding DetailsLabel}" />
           </Button>
-          <Button Classes="hero" x:Name="AnotherButton" Command="{Binding AnotherCommand}" ToolTip.Tip="Show another suggestion"
+          <Button Classes="hero" x:Name="AnotherButton" IsVisible="{Binding IsPick}" Command="{Binding AnotherCommand}" ToolTip.Tip="Show another suggestion"
                   AutomationProperties.Name="Another">
             <StackPanel Orientation="Horizontal" Spacing="6">
               <PathIcon Data="{x:Static home:HomeIcons.Shuffle}" />
               <TextBlock Text="Another" />
             </StackPanel>
           </Button>
-          <Button Classes="hero" x:Name="NotTonightButton" Command="{Binding NotTonightCommand}" ToolTip.Tip="Hide this title for about 18 hours"
+          <Button Classes="hero" x:Name="NotTonightButton" IsVisible="{Binding IsPick}" Command="{Binding NotTonightCommand}" ToolTip.Tip="Hide this title for about 18 hours"
                   AutomationProperties.Name="Not Tonight">
             <StackPanel Orientation="Horizontal" Spacing="6">
               <PathIcon Data="{x:Static home:HomeIcons.Moon}" />
               <TextBlock Text="Not Tonight" />
             </StackPanel>
           </Button>
-          <Button Classes="hero" x:Name="WhyButton" Click="OnWhyClick" AutomationProperties.Name="Why?">
+          <Button Classes="hero" x:Name="WhyButton" IsVisible="{Binding IsPick}" Click="OnWhyClick" AutomationProperties.Name="Why?">
             <TextBlock Text="Why?" />
           </Button>
           <Button Classes="hero" x:Name="MoreButton" Click="OnMoreClick" ToolTip.Tip="More: Another Pick, thumbs, More Like This" AutomationProperties.Name="More actions">
             <PathIcon Data="{StaticResource IconMore}" />
           </Button>
         </WrapPanel>
+        <TextBlock Text="{Binding TimingText}" FontSize="12" Foreground="#CCFFFFFF" IsVisible="{Binding HasTiming}" Margin="0,10,0,0" x:Name="TimingText" />
       </StackPanel>
     </Panel>
   </Border>

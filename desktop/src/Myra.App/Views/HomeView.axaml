@@ -9,8 +9,8 @@
     <StyleInclude Source="avares://Myra/Home/HomeStyles.axaml" />
   </UserControl.Styles>
   <!--
-    Home (macOS HomeView, 4.0): Tonight's pick, the mood row, Up Next, Browse by, the automatic category shelves and the
-    classic shelves. Search, Pick, Myra AI and Filters are in the shell toolbar.
+    Home (macOS HomeView, 5.0): the Now plate, the Tonight line, the mood row, then the sections in the user's order
+    (Up Next, recommendation rows, Browse tiles, pinned and other categories, classic shelves). Search, Pick, Myra AI and Filters are in the shell toolbar.
   -->
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" x:Name="Scroller">
     <StackPanel Margin="26,4,26,30" x:Name="PageContent">
@@ -38,6 +38,7 @@
       <!-- Tonight's pick and "In the mood for": hidden while searching. -->
       <StackPanel x:Name="TonightSection" IsVisible="{Binding ShowTonight}">
         <home:TonightBanner x:Name="Banner" DataContext="{Binding Tonight}" Margin="0,22,0,0" />
+        <home:TonightLineView x:Name="LineView" DataContext="{Binding Line}" IsVisible="{Binding $parent[views:HomeView].((vm:HomeViewModel)DataContext).ShowsTonightLine}" Margin="0,22,0,0" />
         <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,18,0,0" x:Name="MoodRow">
           <TextBlock Text="In the mood for" FontSize="13" Foreground="{DynamicResource MyraText2Brush}" VerticalAlignment="Center" />
           <Border x:Name="MoodHost" />
@@ -47,55 +48,62 @@
         </Panel>
       </StackPanel>
 
-      <home:UpNextRow x:Name="UpNextView" DataContext="{Binding UpNext}" IsVisible="{Binding HasTiles}" />
+      <!-- The movable sections. The view puts them in the user's order and adds the shelf rows. -->
+      <StackPanel x:Name="SectionHost">
+        <StackPanel x:Name="Section_continueWatching">
+          <home:UpNextRow x:Name="UpNextView" DataContext="{Binding UpNext}" IsVisible="{Binding HasTiles}" />
+        </StackPanel>
 
-      <!-- Discovery v2 rows: Top Picks, Because you watched, genres, Short on Time. -->
-      <ItemsControl ItemsSource="{Binding DiscoveryShelves}" IsVisible="{Binding ShowTonight}" x:Name="DiscoveryList">
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="vm:HomeShelfViewModel">
-            <views:HomeShelfView />
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
+        <!-- Discovery v2 rows: Top Picks, Because you watched, genres, Short on Time. -->
+        <StackPanel x:Name="Section_recommended">
+          <ItemsControl ItemsSource="{Binding DiscoveryShelves}" IsVisible="{Binding ShowTonight}" x:Name="DiscoveryList">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:HomeShelfViewModel">
+                <views:HomeShelfView />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
 
-      <!-- Browse by: jump to an automatic shelf. Customise Home stays reachable without shelves. -->
-      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Margin="0,26,0,0" IsVisible="{Binding HasCatalogue}" x:Name="BrowseRow">
-        <TextBlock Text="Browse by" FontSize="13" Foreground="{DynamicResource MyraText2Brush}" VerticalAlignment="Center"
-                   IsVisible="{Binding HasBrowseChips}" />
-        <ItemsControl Grid.Column="1" ItemsSource="{Binding BrowseChips}" x:Name="BrowseList">
-          <ItemsControl.ItemsPanel>
-            <ItemsPanelTemplate>
-              <WrapPanel ItemSpacing="6" LineSpacing="6" />
-            </ItemsPanelTemplate>
-          </ItemsControl.ItemsPanel>
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:BrowseChip">
-              <Button Classes="hchip" Tag="{Binding Id}" Click="OnBrowseClick" ToolTip.Tip="{Binding Name, StringFormat='Jump to {0}'}"
-                      AutomationProperties.Name="{Binding Name, StringFormat='Browse by {0}'}">
-                <StackPanel Orientation="Horizontal" Spacing="5">
-                  <TextBlock Text="{Binding Name}" />
-                  <TextBlock Text="{Binding CountText}" FontSize="11" Foreground="{DynamicResource MyraText3Brush}" />
-                </StackPanel>
-              </Button>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-        <Button Grid.Column="2" Classes="link" Content="Customise Home…" Command="{Binding CustomiseCommand}" VerticalAlignment="Center"
-                ToolTip.Tip="Show, hide, reorder and pin shelves" x:Name="CustomiseLink" />
-      </Grid>
-
-      <ItemsControl ItemsSource="{Binding Shelves}" IsVisible="{Binding HasCatalogue}">
-        <ItemsControl.ItemsPanel>
-          <ItemsPanelTemplate>
-            <StackPanel Spacing="0" />
-          </ItemsPanelTemplate>
-        </ItemsControl.ItemsPanel>
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="vm:HomeShelfViewModel">
-            <views:HomeShelfView />
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
+        <!-- Browse: one tile for each category. Customise Home stays reachable without tiles. -->
+        <StackPanel x:Name="Section_browse">
+          <StackPanel Spacing="10" Margin="0,26,0,0" IsVisible="{Binding HasCatalogue}" x:Name="BrowseRow">
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Classes="link" Content="Customise Home…" Command="{Binding CustomiseCommand}" VerticalAlignment="Center"
+                      ToolTip.Tip="Show, hide, reorder and pin shelves" x:Name="CustomiseLink" />
+              <TextBlock Text="Browse" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" IsVisible="{Binding HasBrowseChips}" />
+            </DockPanel>
+            <ItemsControl ItemsSource="{Binding BrowseChips}" x:Name="BrowseList">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel ItemSpacing="10" LineSpacing="10" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:BrowseChip">
+                  <Button Classes="tile category" Width="206" Height="92" Tag="{Binding Id}" Click="OnBrowseClick" ToolTip.Tip="{Binding Name, StringFormat='Open {0}'}"
+                          AutomationProperties.Name="{Binding Name, StringFormat='Browse by {0}'}">
+                    <Border CornerRadius="12" ClipToBounds="True" Background="{Binding Fill}">
+                      <Panel>
+                        <home:ArtworkView Title="{Binding Name}" Candidates="{Binding Artwork}" DecodeWidth="200" ShowLabel="False" Width="70" Height="100"
+                                          HorizontalAlignment="Right" Margin="0,8,4,-14">
+                          <home:ArtworkView.RenderTransform>
+                            <RotateTransform Angle="8" />
+                          </home:ArtworkView.RenderTransform>
+                        </home:ArtworkView>
+                        <StackPanel VerticalAlignment="Center" Margin="14,0,86,0" Spacing="3">
+                          <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" MaxLines="2" />
+                          <TextBlock Text="{Binding CountLabel}" FontSize="11" Foreground="#CCFFFFFF" />
+                        </StackPanel>
+                      </Panel>
+                    </Border>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </StackPanel>
+      </StackPanel>
 
       <StackPanel Spacing="4" Margin="0,30,0,0" IsVisible="{Binding HasCatalogue}">
         <TextBlock Text="{Binding Attribution}" Classes="caption" TextWrapping="Wrap" />
