@@ -168,7 +168,7 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
     Check(vm.CurrentUrl?.AbsoluteUri == new Uri(root).AbsoluteUri, "up stops at root");
 
     // Error bar for an unreachable source.
-    vm.ShowSourceDialog = _ => Task.FromResult<SourceInput?>(new SourceInput("Broken", "http://127.0.0.1:9/nothing/"));
+    vm.ShowSourceDialog = _ => Task.FromResult<SourceInput?>(new SourceInput("Broken", PageCheckSupport.ClosedAddress + "nothing/"));
     await vm.AddSourceCommand.ExecuteAsync(null);
     Check(vm.ErrorMessage is not null && vm.Categories.Count == 1, "unreachable source rejected: " + vm.ErrorMessage);
 

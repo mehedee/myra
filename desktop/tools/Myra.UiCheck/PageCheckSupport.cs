@@ -15,6 +15,16 @@ using Myra.Core.Torrents;
 /// stub that serves fixtures and counts requests.
 internal static class PageCheckSupport
 {
+    /// An address that refuses connections at once. A fixed low port such as 9 can time out instead (WSL).
+    public static string ClosedAddress { get; } = FindClosedAddress();
+
+    private static string FindClosedAddress()
+    {
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        return $"http://127.0.0.1:{((System.Net.IPEndPoint)listener.LocalEndpoint).Port}/";
+    }
+
     public static T? Named<T>(Visual root, string name) where T : Control =>
         root.GetVisualDescendants().OfType<T>().FirstOrDefault(c => c.Name == name);
 

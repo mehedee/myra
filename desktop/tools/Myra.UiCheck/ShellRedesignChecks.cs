@@ -333,7 +333,7 @@ internal static class ShellRedesignChecks
         Capture(window, output, "35-footer-cancelled.png");
 
         // Partial: an unreachable source keeps the saved library and lists the issue.
-        services.Store.Categories.Add(new Category { Name = "Broken", RootUrlString = "http://127.0.0.1:9/nothing/" });
+        services.Store.Categories.Add(new Category { Name = "Broken", RootUrlString = PageCheckSupport.ClosedAddress + "nothing/" });
         vm.RefreshIndexNowCommand.Execute(null);
         await vm.IndexTask;
         await pump(() => Footer("IndexFooterTitle") == "Refresh completed with issues", 5000);
