@@ -57,6 +57,8 @@ is_fullscreen() { [ "$(size)" = 1280x800 ]; }
 is_windowed() { [ "$(size)" != 1280x800 ]; }
 shot() { [ -z "$shots" ] || ffmpeg -loglevel error -y -f x11grab -video_size 1280x800 -i "$DISPLAY" -frames:v 1 "$shots/$1"; }
 stopped() { ! kill -0 "$app" 2>/dev/null; }
+# /proc names the real program even when it was started through the command link.
+instances() { local count=0 p; for p in /proc/[0-9]*; do [ "$(readlink "$p/exe" 2>/dev/null)" = "$XDG_DATA_HOME/myra/Myra" ] && count=$((count + 1)); done; echo "$count"; }
 no_leftovers() { ! pgrep -f "$XDG_DATA_HOME/myra/|$HOME/.config/Myra" >/dev/null; }
 
 check "the main window opens" wait_for 30 has_window '^Myra$'
@@ -74,6 +76,10 @@ if has_window '^Smoke Clip'; then
   for _ in 1 2 3 4 5 6; do xdotool key f; sleep 0.7; done
   check "repeated fullscreen changes keep the app running" kill -0 "$app"
 fi
+
+code=0; timeout 30 "$HOME/.local/bin/myra" "file://$work/media/Smoke%20Clip.mp4" >"$work/second.log" 2>&1 || code=$?
+check "a second launch hands over its link and exits (exit $code)" [ "$code" = 0 ]
+check "only one Myra process runs" [ "$(instances)" = 1 ]
 
 kill -TERM "$app" 2>/dev/null || true
 if wait_for 30 stopped; then

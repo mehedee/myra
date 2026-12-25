@@ -33,6 +33,8 @@ public partial class App : Application
             SettingsHooks.CreateAiSettings = s => new AiSettingsView(s);
             var main = new MainViewModel(services, CreateDialogs(services));
             desktop.MainWindow = new MainWindow { DataContext = main };
+            desktop.ShutdownRequested += (_, _) => Program.Instance?.StopListening();
+            desktop.Exit += (_, _) => Program.Instance?.StopListening();
             desktop.ShutdownRequested += (_, _) => services.Shutdown();
             // Closing the main window ends the app without ShutdownRequested on some platforms. Shutdown runs once.
             desktop.Exit += (_, _) => services.Shutdown();
@@ -50,13 +52,13 @@ public partial class App : Application
                 Dispatcher.UIThread.Post(() => desktop.Shutdown());
             }
             _ = main.StartAsync();
-            // "Myra.exe <video URL or file>" plays it straight away, e.g. from "Open with".
-            // A magnet link or .torrent file opens the Transfers flow instead.
-            if (desktop.Args?.FirstOrDefault() is { } target)
+            // "Myra.exe <link or file>", e.g. from "Open with", and later launches that hand theirs over.
+            _ = main.OpenLinkAsync(LinkRequest.Parse(LinkRequest.Absolute(desktop.Args?.FirstOrDefault())));
+            Program.Instance?.Receive(message => Dispatcher.UIThread.Post(() =>
             {
-                if (TransfersViewModel.IsTorrentLink(target)) main.OpenTorrentTarget(target);
-                else main.PlayTarget(target);
-            }
+                (desktop.MainWindow as MainWindow)?.BringToFront();
+                _ = main.OpenLinkAsync(LinkRequest.Parse(message));
+            }));
         }
         base.OnFrameworkInitializationCompleted();
     }

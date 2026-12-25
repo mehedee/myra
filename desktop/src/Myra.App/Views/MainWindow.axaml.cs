@@ -58,6 +58,18 @@ public partial class MainWindow : Window, IShellWindows
         _playerWindow.Activate();
     }
 
+    /// A later launch asks for Myra: the main window comes up, with an open player window above it.
+    public void BringToFront()
+    {
+        foreach (var window in new Window?[] { this, _playerWindow })
+        {
+            if (window is null) continue;
+            if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+            window.Show();
+            window.Activate();
+        }
+    }
+
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (ViewModel is not { } vm || vm.IsPlayerVisible) return;

@@ -35,6 +35,17 @@ The package includes `REVISION.txt`; verify the archive with its accompanying `.
 It also includes `migrate-profile.py` for an explicit upgrade from a differently named profile;
 follow [Upgrade an existing desktop profile](#upgrade-an-existing-desktop-profile) before first launch.
 
+## One running app and links
+
+Myra runs once per user and data folder. A second launch hands its argument to the running app, which comes to
+the front, and then exits. If the running app does not answer for 10 seconds, the second launch exits with code 1.
+The guard is a lock file next to the data folder (`Myra.lock`) and a local channel that only your user can open.
+
+Myra accepts a video file, a `file://` or `http(s)` address, a magnet link, a `.torrent` file and
+`myra://play?id=…`. A link can only open or play something. Torrents keep their confirmation step.
+The Linux menu entry registers `magnet:`, `myra:` and `.torrent` files. On Windows, `myra:` is registered
+only if you turn it on in Settings → General → Links.
+
 ## Features
 
 | Area | Status |
@@ -147,8 +158,8 @@ MYRA_LINUX_NATIVE_ONLY=1 MYRA_VLC_ARGS='--aout=dummy' dotnet run --project tools
   downloads (pause, resume across an aria2 restart, content match), and real libVLC playback
   (auto-next, repeat, English tracks over French defaults, resume, command-line play).
 - `build/smoke-linux.sh [package] [screenshot-folder]`: installs the Linux package into a new, empty home on a
-  virtual X11 display. It checks file-manager addresses, playback, repeated fullscreen changes, a clean exit, the
-  profile location and the uninstaller. It needs `xvfb`, `openbox`, `xdotool`, `ffmpeg`, libVLC and aria2.
+  virtual X11 display. It checks file-manager addresses, playback, repeated fullscreen changes, a second launch, a
+  clean exit, the profile location and the uninstaller. It needs `xvfb`, `openbox`, `xdotool`, `ffmpeg`, libVLC and aria2.
 - `build/smoke-windows.ps1`: on a Windows machine, launches the packaged `Myra.exe` with a video URL,
   checks that the main and player windows open and that the app exits cleanly, and saves a screenshot.
 

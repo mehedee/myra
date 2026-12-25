@@ -52,6 +52,9 @@ class LinuxInstallTests(unittest.TestCase):
                          ["a video file.mp4", "https://example.test/?x=1&y=2"])
         desktop = (self.data / "applications/myra.desktop").read_text()
         self.assertIn(f'Exec="{self.target}/Myra" %u', desktop)
+        types = desktop.split("MimeType=", 1)[1].splitlines()[0].split(";")
+        for expected in ("x-scheme-handler/magnet", "x-scheme-handler/myra", "application/x-bittorrent"):
+            self.assertIn(expected, types)
 
     def test_update_keeps_previous_app_and_personal_profile(self):
         self.previous_install()
