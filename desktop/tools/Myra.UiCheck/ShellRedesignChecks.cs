@@ -407,7 +407,7 @@ internal static class ShellRedesignChecks
         check(window.GetVisualDescendants().OfType<TextBox>().Any(t => t.Watermark == "OMDb API Key (optional)" && t.IsEffectivelyVisible)
             && window.GetVisualDescendants().OfType<TextBox>().Any(t => t.Watermark == "TMDB API Read Access Token" && t.IsEffectivelyVisible),
             "Discovery tab keeps the OMDb and TMDB credential fields");
-        check(window.GroupTitles(SettingsTab.Downloads).SequenceEqual(["Location", "Performance"]) && window.GroupTitles(SettingsTab.Playback).First() == "Player",
+        check(window.GroupTitles(SettingsTab.Downloads).SequenceEqual(["Location", "Performance", "New episodes"]) && window.GroupTitles(SettingsTab.Playback).First() == "Player",
             "settings are grouped rows: " + string.Join(", ", window.GroupTitles(SettingsTab.Playback)));
 
         // Placeholders and their hooks.

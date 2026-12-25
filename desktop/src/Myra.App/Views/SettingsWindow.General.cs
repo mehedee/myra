@@ -79,6 +79,13 @@ public partial class SettingsWindow
         notify.IsEnabled = _services is not null;
         notifications.Add(notify);
         page.Children.Add(notifications);
+        page.Children.Add(new SettingsGroup("Tray",
+            OperatingSystem.IsWindows() ? null : "Some Linux desktops have no tray. Myra may not appear there.",
+            new SettingsToggleRow("Tray icon", _settings.TrayIcon, on =>
+            {
+                _settings.TrayIcon = on;
+                SaveQuietly();
+            }, "Now playing, indexing and downloads")));
         if (OperatingSystem.IsWindows()) page.Children.Add(BuildLinks());
 
         // About

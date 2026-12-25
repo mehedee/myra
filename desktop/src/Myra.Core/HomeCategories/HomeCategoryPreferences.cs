@@ -16,8 +16,39 @@ public sealed class HomeCategoryPreferences : IEquatable<HomeCategoryPreferences
     public List<string> Order { get; set; } = [];
     public HashSet<string> Hidden { get; set; } = [];
     public HashSet<string> Pinned { get; set; } = [];
+    /// HomeSection ids the user turned off.
+    public HashSet<string> HiddenSections { get; set; } = [];
+    /// HomeSection ids in the user's order; empty means the default order.
+    public List<string> SectionOrder { get; set; } = [];
 
-    public HomeCategoryPreferences Clone() => new() { Version = Version, Order = [.. Order], Hidden = [.. Hidden], Pinned = [.. Pinned] };
+    /// The movable sections in the user's order. Sections the order does not name keep their default order
+    /// after these.
+    public List<HomeSection> ArrangedSections()
+    {
+        var chosen = SectionOrder.Select(id => HomeSection.Movable.FirstOrDefault(s => s.Id == id)).OfType<HomeSection>().Distinct().ToList();
+        return [.. chosen, .. HomeSection.Movable.Where(s => !chosen.Contains(s))];
+    }
+
+    public void MoveSection(string id, int offset)
+    {
+        var ids = ArrangedSections().Select(s => s.Id).ToList();
+        var index = ids.IndexOf(id);
+        if (index < 0 || index + offset < 0 || index + offset >= ids.Count) return;
+        (ids[index], ids[index + offset]) = (ids[index + offset], ids[index]);
+        SectionOrder = ids;
+    }
+
+    public void SetSectionHidden(string id, bool isHidden)
+    {
+        if (isHidden) HiddenSections.Add(id);
+        else HiddenSections.Remove(id);
+    }
+
+    public HomeCategoryPreferences Clone() => new()
+    {
+        Version = Version, Order = [.. Order], Hidden = [.. Hidden], Pinned = [.. Pinned],
+        HiddenSections = [.. HiddenSections], SectionOrder = [.. SectionOrder],
+    };
 
     public void SetHidden(string id, bool isHidden)
     {
@@ -61,7 +92,8 @@ public sealed class HomeCategoryPreferences : IEquatable<HomeCategoryPreferences
     }
 
     public bool Equals(HomeCategoryPreferences? other) => other is not null && Version == other.Version
-        && Order.SequenceEqual(other.Order) && Hidden.SetEquals(other.Hidden) && Pinned.SetEquals(other.Pinned);
+        && Order.SequenceEqual(other.Order) && Hidden.SetEquals(other.Hidden) && Pinned.SetEquals(other.Pinned)
+        && HiddenSections.SetEquals(other.HiddenSections) && SectionOrder.SequenceEqual(other.SectionOrder);
 
     public override bool Equals(object? obj) => Equals(obj as HomeCategoryPreferences);
 
@@ -83,6 +115,8 @@ internal sealed class HomeCategoryPreferencesConverter : JsonConverter<HomeCateg
         if (Strings(root, "order") is { } order) result.SetOrder(order);
         if (Strings(root, "hidden") is { } hidden) result.Hidden = [.. hidden];
         if (Strings(root, "pinned") is { } pinned) result.Pinned = [.. pinned];
+        if (Strings(root, "hiddenSections") is { } hiddenSections) result.HiddenSections = [.. hiddenSections];
+        if (Strings(root, "sectionOrder") is { } sectionOrder) result.SectionOrder = sectionOrder;
         return result;
     }
 
@@ -112,6 +146,19 @@ internal sealed class HomeCategoryPreferencesConverter : JsonConverter<HomeCateg
         writer.WriteStartArray("pinned");
         foreach (var id in value.Pinned.Order(StringComparer.Ordinal)) writer.WriteStringValue(id);
         writer.WriteEndArray();
+        // Written only once chosen, so a profile that never moved a section is unchanged.
+        if (value.HiddenSections.Count > 0)
+        {
+            writer.WriteStartArray("hiddenSections");
+            foreach (var id in value.HiddenSections.Order(StringComparer.Ordinal)) writer.WriteStringValue(id);
+            writer.WriteEndArray();
+        }
+        if (value.SectionOrder.Count > 0)
+        {
+            writer.WriteStartArray("sectionOrder");
+            foreach (var id in value.SectionOrder) writer.WriteStringValue(id);
+            writer.WriteEndArray();
+        }
         writer.WriteEndObject();
     }
 }

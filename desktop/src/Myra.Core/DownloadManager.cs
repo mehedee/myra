@@ -53,10 +53,14 @@ public sealed partial class DownloadManager(AppStore store, Aria2Controller aria
         }
     }
 
-    public async Task DownloadManifestAsync(string title, IReadOnlyList<DownloadManifestItem> manifest)
+    public Task DownloadManifestAsync(string title, IReadOnlyList<DownloadManifestItem> manifest) =>
+        DownloadManifestAsync(title, manifest, Guid.NewGuid());
+
+    /// As above, with the batch id chosen by the caller, so it can record the id before the download starts.
+    public async Task DownloadManifestAsync(string title, IReadOnlyList<DownloadManifestItem> manifest, Guid batchId)
     {
         if (manifest.Count == 0) return;
-        var batch = NewBatch(title);
+        var batch = NewBatch(title, batchId);
         try
         {
             await EnqueueAsync(manifest, batch);
@@ -70,9 +74,9 @@ public sealed partial class DownloadManager(AppStore store, Aria2Controller aria
 
     public void CancelScan() => _scan?.Cancel();
 
-    private DownloadBatch NewBatch(string title)
+    private DownloadBatch NewBatch(string title, Guid? id = null)
     {
-        var batch = new DownloadBatch { Title = title };
+        var batch = new DownloadBatch { Id = id ?? Guid.NewGuid(), Title = title };
         store.Batches.Insert(0, batch);
         Save();
         return batch;

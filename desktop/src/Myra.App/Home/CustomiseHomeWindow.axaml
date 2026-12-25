@@ -37,13 +37,38 @@
         </ItemsControl.ItemTemplate>
       </ItemsControl>
     </StackPanel>
+    <ScrollViewer>
+      <StackPanel Spacing="4">
+        <TextBlock Text="Sections" FontWeight="SemiBold" />
+        <ItemsControl ItemsSource="{Binding Sections}" x:Name="SectionList">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="home:HomeSectionRow">
+              <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10" Margin="12,3">
+                <ToggleSwitch IsChecked="{Binding IsShown}" OnContent="{x:Null}" OffContent="{x:Null}" MinWidth="0" VerticalAlignment="Center"
+                              ToolTip.Tip="{Binding ShowTip}" AutomationProperties.Name="{Binding ShowTip}" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding Name}" />
+                  <TextBlock Text="{Binding Detail}" Classes="caption" TextWrapping="Wrap" />
+                </StackPanel>
+                <Button Grid.Column="2" Classes="iconbtn" Command="{Binding MoveUpCommand}" IsVisible="{Binding CanMove}" ToolTip.Tip="{Binding UpTip}"
+                        AutomationProperties.Name="{Binding UpTip}">
+                  <PathIcon Data="{x:Static home:HomeIcons.ArrowUp}" />
+                </Button>
+                <Button Grid.Column="3" Classes="iconbtn" Command="{Binding MoveDownCommand}" IsVisible="{Binding CanMove}" ToolTip.Tip="{Binding DownTip}"
+                        AutomationProperties.Name="{Binding DownTip}">
+                  <PathIcon Data="{x:Static home:HomeIcons.ArrowDown}" />
+                </Button>
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="Categories" FontWeight="SemiBold" Margin="0,14,0,4" />
     <StackPanel IsVisible="{Binding IsEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" Margin="0,40" x:Name="EmptyState">
       <PathIcon Data="{StaticResource IconStack}" Width="40" Height="40" Opacity="0.5" />
       <TextBlock Text="No automatic shelves yet" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
       <TextBlock Text="{Binding EmptyText}" Opacity="0.7" HorizontalAlignment="Center" TextWrapping="Wrap" />
     </StackPanel>
-    <ScrollViewer IsVisible="{Binding HasRows}">
-      <ItemsControl ItemsSource="{Binding Rows}" x:Name="RowList">
+    <ItemsControl ItemsSource="{Binding Rows}" x:Name="RowList" IsVisible="{Binding HasRows}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="home:CustomiseHomeRow">
             <Border Classes="row" Margin="0,0,0,6" Padding="12,8" Opacity="{Binding RowOpacity}">
@@ -71,6 +96,7 @@
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
+      </StackPanel>
     </ScrollViewer>
   </DockPanel>
 </Window>

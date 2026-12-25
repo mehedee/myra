@@ -33,7 +33,7 @@ internal static class HomeChecks
 
     /// A listing server for a virtual library: 10 series under Series/ and 9 films under Hindi/ (so two
     /// automatic shelves appear), each folder with a generated poster PNG. Files are empty.
-    private sealed class FakeLibrary : IDisposable
+    internal sealed class FakeLibrary : IDisposable
     {
         private readonly HttpListener _listener = new();
         private readonly Dictionary<string, List<(string Name, bool Folder)>> _tree = [];
@@ -138,7 +138,7 @@ internal static class HomeChecks
         }
     }
 
-    private static byte[] Png(double hue, int width = 200, int height = 300)
+    internal static byte[] Png(double hue, int width = 200, int height = 300)
     {
         using var bitmap = new RenderTargetBitmap(new PixelSize(width, height));
         using (var context = bitmap.CreateDrawingContext())
@@ -217,7 +217,7 @@ internal static class HomeChecks
             $"Tonight's pick is a wide banner ({frame.Bounds.Width:0}×{frame.Bounds.Height:0})");
         check(!string.IsNullOrWhiteSpace(reasonText.Text) && reasonText.Text == tonight.Reason && reasonText.IsEffectivelyVisible,
             "the banner always shows a reason: " + reasonText.Text);
-        check(Named<TextBlock>(banner, "Eyebrow")!.Text!.StartsWith("TONIGHT'S PICK") && Named<TextBlock>(banner, "TitleText")!.Text == tonight.Name
+        check(Named<TextBlock>(banner, "Eyebrow")!.Text!.StartsWith("A GOOD ONE FOR NOW") && Named<TextBlock>(banner, "TitleText")!.Text == tonight.Name
             && !string.IsNullOrEmpty(Named<TextBlock>(banner, "FactsText")!.Text), "the banner shows the eyebrow, the title and the facts: " + tonight.Eyebrow);
         var playButton = Named<Button>(banner, "PlayButton")!;
         check(playButton.Command == tonight.PlayCommand && (playButton.GetVisualDescendants().OfType<TextBlock>().First().Text is "Play" or "Resume"),
@@ -271,34 +271,9 @@ internal static class HomeChecks
         var bannerMenu = HomeMenus.BannerItems(home).OfType<MenuItem>().Select(i => i.Header as string).ToList();
         check(bannerMenu.SequenceEqual(["Another Pick", "Love it", "I like it", "Not for me", "Not Tonight", "More Like This"]), "the banner menu: " + string.Join(", ", bannerMenu));
 
-        // ---------- Screenshots: wide window, light and dark ----------
-        // Titles of the new library only: earlier checks left history on the fixture titles.
-        var spare = home.Filtered.Where(t => t.Id != firstPick && t.Versions.All(v => v.Media.CategoryName == "Home Library")).Take(3).ToList();
-        var when = DateTimeOffset.Now.AddHours(-3);
-        foreach (var title in spare)
-        {
-            var media = title.Versions[0].Media;
-            store.RecordPlayback(media, 30 + 10 * (spare.IndexOf(title)), 100, when);
-            store.SavePlaybackPosition(media, 30 + 10 * (spare.IndexOf(title)), 100);
-            when = when.AddMinutes(20);
-        }
-        chips.First(c => Equals(c.Tag, MyraMood.Cosy)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await pump(() => home.SelectedMood == MyraMood.Cosy && home.MoodShelf is not null && !home.IsPreparing && home.UpNext.Count == 3, 8000);
-        await pump(() => false, 1200);
-        App.ApplyTheme(AppThemeMode.Light);
-        Capture(window, output, "60-home-wide-light.png");
-        App.ApplyTheme(AppThemeMode.Dark);
-        Capture(window, output, "60-home-wide-dark.png");
-        var scroller = Named<ScrollViewer>(homeView, "Scroller")!;
-        scroller.Offset = new Vector(0, 620);
-        await pump(() => false, 400);
-        Capture(window, output, "61-home-wide-dark-shelves.png");
-        App.ApplyTheme(AppThemeMode.Light);
-        Capture(window, output, "61-home-wide-light-shelves.png");
-        scroller.Offset = default;
-        await pump(() => false, 300);
-
         // ---------- Mood shelf ----------
+        chips.First(c => Equals(c.Tag, MyraMood.Cosy)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await pump(() => home.SelectedMood == MyraMood.Cosy && home.MoodShelf is not null && !home.IsPreparing, 8000);
         check(home.SelectedMood == MyraMood.Cosy && chips.First(c => Equals(c.Tag, MyraMood.Cosy)).IsChecked == true
             && chips.Count(c => c.IsChecked == true) == 1, "choosing a mood fills its chip");
         var moodShelf = home.MoodShelf!;
@@ -330,6 +305,36 @@ internal static class HomeChecks
         ClickAt(chips.First(c => Equals(c.Tag, MyraMood.Funny)));
         await pump(() => home.SelectedMood is null, 3000);
         check(home.SelectedMood is null && home.MoodShelf is null && chips.All(c => c.IsChecked != true), "choosing the mood again clears the shelf");
+
+        // ---------- Screenshots: wide window, light and dark ----------
+        // Titles of the new library only: earlier checks left history on the fixture titles.
+        var spare = home.Filtered.Where(t => t.Id != firstPick && t.Versions.All(v => v.Media.CategoryName == "Home Library")).Take(3).ToList();
+        var when = DateTimeOffset.Now.AddHours(-3);
+        foreach (var title in spare)
+        {
+            var media = title.Versions[0].Media;
+            store.RecordPlayback(media, 30 + 10 * (spare.IndexOf(title)), 100, when);
+            store.SavePlaybackPosition(media, 30 + 10 * (spare.IndexOf(title)), 100);
+            when = when.AddMinutes(20);
+        }
+        chips.First(c => Equals(c.Tag, MyraMood.Cosy)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await pump(() => home.SelectedMood == MyraMood.Cosy && home.MoodShelf is not null && !home.IsPreparing && home.UpNext.Count == 3, 8000);
+        await pump(() => false, 1200);
+        App.ApplyTheme(AppThemeMode.Light);
+        Capture(window, output, "60-home-wide-light.png");
+        App.ApplyTheme(AppThemeMode.Dark);
+        Capture(window, output, "60-home-wide-dark.png");
+        var scroller = Named<ScrollViewer>(homeView, "Scroller")!;
+        scroller.Offset = new Vector(0, 620);
+        await pump(() => false, 400);
+        Capture(window, output, "61-home-wide-dark-shelves.png");
+        App.ApplyTheme(AppThemeMode.Light);
+        Capture(window, output, "61-home-wide-light-shelves.png");
+        scroller.Offset = default;
+        await pump(() => false, 300);
+
+        ClickAt(chips.First(c => Equals(c.Tag, MyraMood.Cosy)));
+        await pump(() => home.SelectedMood is null && !home.IsPreparing, 3000);
 
         // ---------- Up Next ----------
         var upNext = home.UpNext;
@@ -484,7 +489,7 @@ internal static class HomeChecks
         check(homeView.CustomiseWindow is null, "Done closes the sheet");
 
         // ---------- Slim cards: hover, menus, keyboard ----------
-        scroller.Offset = new Vector(0, 520);
+        homeView.ScrollToShelf("tv-series");
         await pump(() => false, 500);
         var shelfView = window.GetVisualDescendants().OfType<HomeShelfView>().First(v => (v.DataContext as HomeShelfViewModel)?.Name == "TV Series");
         var cardBorder = shelfView.GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("hcard"));

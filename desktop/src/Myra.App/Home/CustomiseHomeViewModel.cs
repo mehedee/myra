@@ -23,11 +23,13 @@ public sealed partial class CustomiseHomeViewModel : ObservableObject, IDisposab
     public IReadOnlyList<DiscoveryGroupRow> Recommendations { get; }
 
     public ObservableCollection<CustomiseHomeRow> Rows { get; } = [];
+    /// Tonight (show or hide only), then the sections that can move.
+    public ObservableCollection<HomeSectionRow> Sections { get; } = [];
     public bool HasRows => Rows.Count > 0;
     public bool IsEmpty => Rows.Count == 0;
     public string Heading => "Customise Home";
-    public string Subtitle => "Shelves appear on Home in this order. Pinned shelves come first.";
-    public string EmptyText => $"A shelf appears once {HomeCategoryRules.MinimumTitleCount} titles match it.";
+    public string Subtitle => $"Choose the sections of Home and their order. Pinned categories come first; a category with fewer than {HomeCategoryRules.MinimumTitleCount} titles gets its own shelf only when pinned.";
+    public string EmptyText => "A category appears once a title matches it.";
 
     private void OnChanged(object? sender, EventArgs e) => Avalonia.Threading.Dispatcher.UIThread.Post(Load);
 
@@ -47,9 +49,29 @@ public sealed partial class CustomiseHomeViewModel : ObservableObject, IDisposab
         while (Rows.Count > arranged.Count) Rows.RemoveAt(Rows.Count - 1);
         var hidden = _store.HomeCategoryPreferences.Hidden;
         foreach (var group in Recommendations) group.Update(!hidden.Contains(group.Id));
+        LoadSections();
         OnPropertyChanged(nameof(HasRows));
         OnPropertyChanged(nameof(IsEmpty));
     }
+
+    private void LoadSections()
+    {
+        var preferences = _store.HomeCategoryPreferences;
+        var arranged = preferences.ArrangedSections().Prepend(HomeSection.Tonight).ToList();
+        var existing = Sections.ToDictionary(r => r.Id);
+        for (var i = 0; i < arranged.Count; i++)
+        {
+            var section = arranged[i];
+            if (!existing.TryGetValue(section.Id, out var row)) row = new HomeSectionRow(this, section);
+            row.Update(!preferences.HiddenSections.Contains(section.Id), i > 1, i > 0 && i < arranged.Count - 1);
+            var at = Sections.IndexOf(row);
+            if (at < 0) Sections.Insert(i, row);
+            else if (at != i) Sections.Move(at, i);
+        }
+    }
+
+    internal void SetSectionHidden(string id, bool hidden) => _store.SetHomeSectionHidden(id, hidden);
+    internal void MoveSection(string id, int offset) => _store.MoveHomeSection(id, offset);
 
     internal void SetHidden(string id, bool hidden) => _store.SetHomeCategoryHidden(id, hidden);
     internal void SetPinned(string id, bool pinned) => _store.SetHomeCategoryPinned(id, pinned);
@@ -129,4 +151,36 @@ public sealed partial class DiscoveryGroupRow(CustomiseHomeViewModel owner, stri
     {
         if (!_updating) owner.SetHidden(id, !value);
     }
+}
+
+public sealed partial class HomeSectionRow(CustomiseHomeViewModel owner, HomeSection section) : ObservableObject
+{
+    private bool _updating;
+    public string Id => section.Id;
+    public string Name => section.Title;
+    public string Detail => section.Detail;
+    public bool CanMove => section.Id != HomeSection.Tonight.Id;
+    public string ShowTip => $"Show {Name} on Home";
+    public string UpTip => $"Move {Name} up";
+    public string DownTip => $"Move {Name} down";
+    [ObservableProperty] private bool _isShown = true;
+    [ObservableProperty] private bool _canMoveUp;
+    [ObservableProperty] private bool _canMoveDown;
+
+    internal void Update(bool shown, bool up, bool down)
+    {
+        _updating = true;
+        (IsShown, CanMoveUp, CanMoveDown) = (shown, up, down);
+        _updating = false;
+    }
+
+    partial void OnIsShownChanged(bool value)
+    {
+        if (!_updating) owner.SetSectionHidden(Id, !value);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanMoveUp))] private void MoveUp() => owner.MoveSection(Id, -1);
+    [RelayCommand(CanExecute = nameof(CanMoveDown))] private void MoveDown() => owner.MoveSection(Id, 1);
+    partial void OnCanMoveUpChanged(bool value) => MoveUpCommand.NotifyCanExecuteChanged();
+    partial void OnCanMoveDownChanged(bool value) => MoveDownCommand.NotifyCanExecuteChanged();
 }

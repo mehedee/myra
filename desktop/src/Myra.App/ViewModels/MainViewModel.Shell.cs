@@ -103,7 +103,7 @@ public sealed partial class MainViewModel
                 break;
             case MyraCommand.ClearCompletedDownloads: Downloads.ClearCompleted(); break;
             case MyraCommand.PickSomething:
-                Section = ShellSection.Home;
+                if (Section != ShellSection.Personal) Section = ShellSection.Home;
                 _ = Home.PickSomethingCommand.ExecuteAsync(null);
                 break;
             case MyraCommand.AskMyra: _ = OpenAiAsync(AiFeature.Assistant); break;

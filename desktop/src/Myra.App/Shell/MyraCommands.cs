@@ -123,7 +123,7 @@ public static class MyraCommands
         MyraCommand.PauseAllDownloads => "Pause All",
         MyraCommand.ResumeAllDownloads => "Resume All",
         MyraCommand.ClearCompletedDownloads => "Clear Completed",
-        MyraCommand.PickSomething => "Pick Something",
+        MyraCommand.PickSomething => "Pick for Me",
         MyraCommand.AskMyra => "Ask Myra…",
         _ => "Settings…",
     };

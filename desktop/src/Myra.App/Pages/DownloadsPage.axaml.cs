@@ -9,11 +9,12 @@ using Myra.Core.Torrents;
 
 namespace Myra.App.Pages;
 
-/// The two sections of the Downloaded page (macOS DownloadsSegment).
+/// The sections of the Downloaded page (macOS DownloadsSegment).
 public enum DownloadsSegment
 {
     InProgress,
     Library,
+    Scheduled,
 }
 
 /// Downloaded page: the aria2 queue and the torrent transfers (In Progress) and the Offline Library (Library).
@@ -39,6 +40,8 @@ public partial class DownloadsPage : UserControl
         ProgressScroll.IsVisible = segment == DownloadsSegment.InProgress;
         OfflinePage.IsVisible = segment == DownloadsSegment.Library;
         StorageText.IsVisible = segment == DownloadsSegment.InProgress;
+        ScheduledScroll.IsVisible = segment == DownloadsSegment.Scheduled;
+        if (segment == DownloadsSegment.Scheduled) RebuildScheduled();
     }
 
     protected override void OnDataContextChanged(EventArgs e)
@@ -48,12 +51,16 @@ public partial class DownloadsPage : UserControl
         {
             _main.PropertyChanged -= OnMainChanged;
             _main.Offline.PropertyChanged -= OnOfflineChanged;
+            _main.Automatic.Changed -= RebuildScheduled;
+            _main.Store.Settings.PropertyChanged -= OnSettingsChanged;
         }
         _main = DataContext as MainViewModel;
         if (_main is null) return;
         _main.PropertyChanged += OnMainChanged;
         _main.Offline.PropertyChanged += OnOfflineChanged;
-        _segments = new SegmentedControl<DownloadsSegment>([(DownloadsSegment.InProgress, "In Progress"), (DownloadsSegment.Library, "Library")], Segment, ShowSegment);
+        _main.Automatic.Changed += RebuildScheduled;
+        _main.Store.Settings.PropertyChanged += OnSettingsChanged;
+        _segments = new SegmentedControl<DownloadsSegment>([(DownloadsSegment.InProgress, "In Progress"), (DownloadsSegment.Library, "Library"), (DownloadsSegment.Scheduled, "Scheduled")], Segment, ShowSegment);
         SegmentHost.Content = _segments;
         ShowSegment(Segment);
         Rebuild();
@@ -66,7 +73,16 @@ public partial class DownloadsPage : UserControl
 
     private void OnOfflineChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(OfflineViewModel.Query)) Rebuild();
+        if (e.PropertyName != nameof(OfflineViewModel.Query)) return;
+        Rebuild();
+        RebuildScheduled();
+    }
+
+    private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e) => RebuildScheduled();
+
+    private void RebuildScheduled()
+    {
+        if (_main is { } main && Segment == DownloadsSegment.Scheduled) ScheduledScroll.Content = ScheduledDownloads.Build(main, Matches);
     }
 
     // ---------- Lists ----------
