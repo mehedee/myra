@@ -109,7 +109,11 @@ internal static class LibraryPageChecks
         check(Named<Button>(movies, "GenreFilter") is not null && Named<ToggleButton>(movies, "HideWatchedFilter") is not null
             && movies.GetVisualDescendants().OfType<ToggleButton>().Count(t => (t.Content as string)?.Contains("watched", StringComparison.OrdinalIgnoreCase) == true) == 1,
             "one filter row with a single Hide Watched filter");
-        check(vm.Movies.Options("Genre").Any(o => o.Value == "Drama" && o.Count == 1) && vm.Movies.Options("Quality").Any(o => o.Label == "4K")
+        // Earlier checks of the full run leave their own movies behind: count them from the catalogue.
+        var dramas = store.Catalogue.Where(t => t.Kind == EntertainmentKind.Movie && t.Metadata?.Genres?.Contains("Drama") == true)
+            .Select(t => t.Id).ToHashSet();
+        check(dramas.Contains(store.Catalogue.First(t => t.Name == "Harbour Night").Id)
+            && vm.Movies.Options("Genre").Any(o => o.Value == "Drama" && o.Count == dramas.Count) && vm.Movies.Options("Quality").Any(o => o.Label == "4K")
             && vm.Movies.Options("Language").All(o => o.Label != ""), "filters count the titles of this page");
         var counts = vm.Movies.Options("Year").Select(o => o.Count).ToList();
         check(counts.Count > 1 && counts.SequenceEqual(counts.OrderDescending()), "filter options that cover the most titles come first");
@@ -118,7 +122,7 @@ internal static class LibraryPageChecks
         async Task Settle(CatalogueViewModel model) => await pump(() => model.Loading.IsCompleted, 8000);
         vm.Movies.Toggle("Genre", "Drama", true);
         await Settle(vm.Movies);
-        check(vm.Movies.Results.Select(t => t.Name).SequenceEqual(["Harbour Night"]) && vm.Movies.CountText == $"1 of {total:N0} titles"
+        check(vm.Movies.Results.Select(t => t.Id).ToHashSet().SetEquals(dramas) && vm.Movies.CountText == $"{dramas.Count:N0} of {total:N0} titles"
             && vm.Movies.FacetLabel("Genre") == "Genre · Drama" && Named<Button>(movies, "ClearCatalogueFilters") is { IsVisible: true, Content: "Clear 1" },
             "a genre filter narrows the page, names itself and offers Clear 1: " + vm.Movies.CountText);
         vm.SelectedNav = vm.NavItems.First(n => n.Section == ShellSection.Series);
@@ -127,7 +131,7 @@ internal static class LibraryPageChecks
             && vm.Series.Results.All(t => t.Kind == EntertainmentKind.Series), "TV Series keeps its own filters and lists only series");
         back.Command!.Execute(null);
         await pump(() => vm.IsMoviesPage && vm.Movies.Loading.IsCompleted, 3000);
-        check(vm.IsMoviesPage && vm.Movies.Results.Count == 1 && forward.IsEnabled, "Back returns to Movies with its filter");
+        check(vm.IsMoviesPage && vm.Movies.Results.Count == dramas.Count && forward.IsEnabled, "Back returns to Movies with its filter");
         Press(PhysicalKey.ArrowRight, RawInputModifiers.Alt);
         check(vm.IsSeriesPage, "Alt+Right goes forward");
         Press(PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
