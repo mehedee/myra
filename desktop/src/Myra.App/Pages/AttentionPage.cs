@@ -97,6 +97,8 @@ public sealed class AttentionPage : LibraryPage
                 Enum.GetValues<AttentionKind>().Select(k => (k, $"{AttentionAnalysis.KindTitle(k)} {_counts.GetValueOrDefault(k):N0}")),
                 _kind, ShowKind);
         }
+        // The tab control follows a kind chosen from code.
+        if (_tabs.Content is SegmentedControl<AttentionKind> control) control.Selection = _kind;
         _count.Text = $"{_items.Count:N0} {(_items.Count == 1 ? "item" : "items")} across all tabs";
 
         // A rebuilt list scrolls to the top, so keep it while nothing a row shows has changed.
