@@ -59,6 +59,7 @@ public sealed partial class DetailViewModel : ObservableObject, IDisposable
     private void ShowSimilar(SimilarTitle similar)
     {
         _titleId = similar.Title.Id;
+        ResetTrailer();
         Episodes = null;
         Title = similar.Title;
         MatchText = ReasonText = "";
@@ -174,13 +175,6 @@ public sealed partial class DetailViewModel : ObservableObject, IDisposable
     [RelayCommand] private void ToggleFollow() => _main.Entertainment.ToggleFollow(Title.Id);
     [RelayCommand] private void ToggleCollection(Guid id) => _main.Entertainment.ToggleCollection(Title.Id, id);
 
-    /// Opens the trailer in the system browser. Runs only on a user action.
-    [RelayCommand]
-    private void PlayTrailer()
-    {
-        if (Metadata?.TrailerUrl is { } url) ShellLinks.Open(url);
-    }
-
     [RelayCommand]
     private void OpenTmdb()
     {
@@ -194,7 +188,11 @@ public sealed partial class DetailViewModel : ObservableObject, IDisposable
         if (await _main.Dialogs.ShowCorrectMatchAsync(owner, Title)) Message = null;
     }
 
-    public void Dispose() => _main.Entertainment.Changed -= OnStoreChanged;
+    public void Dispose()
+    {
+        _trailerSearch?.Cancel();
+        _main.Entertainment.Changed -= OnStoreChanged;
+    }
 }
 
 public sealed record SimilarTitle(EntertainmentTitle Title)

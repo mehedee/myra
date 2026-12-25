@@ -16,9 +16,12 @@ public sealed class PlayerSeekBar : Control
     public static readonly StyledProperty<double> DurationProperty =
         AvaloniaProperty.Register<PlayerSeekBar, double>(nameof(Duration));
 
+    public static readonly StyledProperty<IReadOnlyList<double>?> BreaksProperty =
+        AvaloniaProperty.Register<PlayerSeekBar, IReadOnlyList<double>?>(nameof(Breaks));
+
     static PlayerSeekBar()
     {
-        AffectsRender<PlayerSeekBar>(ValueProperty, IsEnabledProperty);
+        AffectsRender<PlayerSeekBar>(ValueProperty, IsEnabledProperty, BreaksProperty);
         FocusableProperty.OverrideDefaultValue<PlayerSeekBar>(false);
     }
 
@@ -33,6 +36,13 @@ public sealed class PlayerSeekBar : Control
     {
         get => GetValue(DurationProperty);
         set => SetValue(DurationProperty, value);
+    }
+
+    /// Chapter starts as fractions: the bar is cut there, so chapters can be seen and hit.
+    public IReadOnlyList<double>? Breaks
+    {
+        get => GetValue(BreaksProperty);
+        set => SetValue(BreaksProperty, value);
     }
 
     /// Hover tooltips are off in fullscreen, as on macOS.
@@ -53,10 +63,18 @@ public sealed class PlayerSeekBar : Control
     {
         var track = new Rect(SeekBarGeometry.Inset, Bounds.Height / 2 - 2.5,
             Math.Max(1, Bounds.Width - SeekBarGeometry.Inset * 2), 5);
-        context.DrawRectangle(new SolidColorBrush(Colors.White, 0.20), null, new RoundedRect(track, 2.5));
-        if (Shown > 0)
-            context.DrawRectangle(Brushes.White, null,
-                new RoundedRect(new Rect(track.X, track.Y, track.Width * Shown, track.Height), 2.5));
+        // One rounded piece per chapter with a small gap between them.
+        var start = 0.0;
+        foreach (var end in (Breaks ?? []).Append(1.0))
+        {
+            var left = track.X + track.Width * start + (start > 0 ? 1.5 : 0);
+            var right = track.X + track.Width * end - (end < 1 ? 1.5 : 0);
+            start = end;
+            if (right <= left) continue;
+            context.DrawRectangle(new SolidColorBrush(Colors.White, 0.20), null, new RoundedRect(new Rect(left, track.Y, right - left, 5), 2.5));
+            var played = Math.Min(right, track.X + track.Width * Shown) - left;
+            if (played > 0) context.DrawRectangle(Brushes.White, null, new RoundedRect(new Rect(left, track.Y, played, 5), 2.5));
+        }
     }
 
     private double FractionAt(PointerEventArgs e) => SeekBarGeometry.Fraction(e.GetPosition(this).X, Bounds.Width);

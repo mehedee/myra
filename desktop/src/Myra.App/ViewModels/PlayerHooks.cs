@@ -31,6 +31,9 @@ public interface IPlayerSkipMarkersHook
 /// Episodes / Files button: opens the folder queue for the playing video.
 public interface IPlayerQueueHook
 {
+    /// The list shown in the panel's Episodes tab.
+    QueueViewModel Queue { get; }
+
     void OpenQueue(PlayerViewModel player);
 }
 

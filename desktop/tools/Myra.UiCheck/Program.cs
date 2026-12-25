@@ -274,9 +274,9 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
     Check(!stall.Update(PlayerState.Playing, 1, 1, false) && !stall.Update(PlayerState.Playing, 2, 3, false), "no buffering while time advances");
     Check(!stall.Update(PlayerState.Playing, 2, 4.5, false) && stall.Update(PlayerState.Playing, 2, 5.1, false), "buffering only after a two-second stall");
     Check(!stall.Update(PlayerState.Playing, 2, 9, true) && !stall.Update(PlayerState.Paused, 2, 12, false), "no buffering while scrubbing or paused");
-    var visibility = new PlayerControlsVisibility { Fullscreen = true };
+    var visibility = new PlayerControlsVisibility();
     visibility.Interact(10);
-    Check(visibility.IsVisible(11.9, false) && !visibility.IsVisible(12.1, false), "fullscreen controls hide after two seconds");
+    Check(visibility.IsVisible(11.9, false) && !visibility.IsVisible(12.1, false), "controls hide after two seconds");
     visibility.Hovering = true;
     Check(visibility.IsVisible(60, false), "controls stay while the pointer is over them");
     visibility.Hovering = false;
@@ -284,8 +284,8 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
     Check(visibility.IsVisible(60, false), "controls stay while a menu is open");
     visibility.MenuTracking = false;
     Check(visibility.IsVisible(60, true), "controls stay while seeking");
-    visibility.Fullscreen = false;
-    Check(visibility.IsVisible(60, false), "controls always show outside fullscreen");
+    visibility.Playing = false;
+    Check(visibility.IsVisible(60, false), "controls stay while paused or opening");
     Check(SeekBarGeometry.Fraction(0, 200) == 0 && SeekBarGeometry.Fraction(200, 200) == 1 && Math.Abs(SeekBarGeometry.Fraction(100, 200) - 0.5) < 0.001, "seekbar geometry maps the inset track");
     try
     {
