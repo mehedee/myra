@@ -364,11 +364,11 @@ internal static class ShellRedesignChecks
         window.Show();
         await pump(() => false, 300);
 
-        check(window.Tabs.SequenceEqual([SettingsTab.General, SettingsTab.Library, SettingsTab.Downloads, SettingsTab.Playback, SettingsTab.Discovery, SettingsTab.Torrents]),
-            "Settings has six tabs in order: " + string.Join(", ", window.Tabs));
+        check(window.Tabs.SequenceEqual([SettingsTab.General, SettingsTab.Library, SettingsTab.Downloads, SettingsTab.Playback, SettingsTab.Discovery, SettingsTab.Torrents, SettingsTab.Data]),
+            "Settings has seven tabs in order: " + string.Join(", ", window.Tabs));
         var tabButtons = window.GetVisualDescendants().OfType<RadioButton>().Where(b => b.Name?.StartsWith("Tab_") == true).ToList();
-        check(tabButtons.Count == 6 && tabButtons.Select(b => AutomationProperties.GetName(b)).SequenceEqual(["General", "Library", "Downloads", "Playback", "Discovery", "Torrents"]),
-            "the tab strip shows General, Library, Downloads, Playback, Discovery, Torrents");
+        check(tabButtons.Count == 7 && tabButtons.Select(b => AutomationProperties.GetName(b)).SequenceEqual(["General", "Library", "Downloads", "Playback", "Discovery", "Torrents", "Data"]),
+            "the tab strip shows General, Library, Downloads, Playback, Discovery, Torrents, Data");
         var saveButton = Named<Button>(window, "SaveButton")!;
         check(saveButton.Content as string == "Save Settings" && window.GetVisualDescendants().OfType<Button>().Count(b => b.Content as string == "Save Settings") == 1,
             "one shared Save Settings action");

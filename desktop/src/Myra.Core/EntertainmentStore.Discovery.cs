@@ -36,7 +36,11 @@ public sealed partial class EntertainmentStore
             File.Copy(DiscoveryPath, DiscoveryPath + ".corrupt-" + Guid.NewGuid().ToString("N"));
             return;
         }
-        if (saved is null) return;
+        if (saved is not null) MergeDiscovery(data, saved);
+    }
+
+    private static void MergeDiscovery(EntertainmentPersonalData data, DiscoveryData saved)
+    {
         foreach (var (id, thumb) in saved.Thumbs ?? [])
         {
             // A thumb in the profile was written by another edition after this file. A thumb that no longer
@@ -55,11 +59,18 @@ public sealed partial class EntertainmentStore
         var backup = StoragePath + OriginalBackupSuffix;
         if (_keepOriginal && File.Exists(StoragePath) && !File.Exists(backup)) File.Copy(StoragePath, backup);
         _keepOriginal = false;
+        var (discovery, saved) = Documents(data);
+        AtomicFile.WriteAllText(DiscoveryPath, discovery);
+        AtomicFile.WriteAllText(StoragePath, saved);
+    }
+
+    private static (string Discovery, string Profile) Documents(EntertainmentPersonalData data)
+    {
         var profile = data.Clone();
         MyraThumbs.Mirror(profile);
-        AtomicFile.WriteAllText(DiscoveryPath, JsonSerializer.Serialize(
-            new DiscoveryData { Thumbs = profile.Thumbs, Ratings = profile.Ratings, Notes = profile.Notes }, SwiftJson.Options));
+        var discovery = JsonSerializer.Serialize(
+            new DiscoveryData { Thumbs = profile.Thumbs, Ratings = profile.Ratings, Notes = profile.Notes }, SwiftJson.Options);
         profile.Thumbs = null;
-        AtomicFile.WriteAllText(StoragePath, JsonSerializer.Serialize(profile, SwiftJson.Options));
+        return (discovery, JsonSerializer.Serialize(profile, SwiftJson.Options));
     }
 }

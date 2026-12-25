@@ -4,7 +4,7 @@
         Title="Settings" Width="680" Height="720" MinWidth="560" MinHeight="460" CanResize="True"
         WindowStartupLocation="CenterOwner">
   <!--
-    Settings: six tabs (General, Library, Downloads, Playback, Discovery, Torrents) in grouped rows,
+    Settings: seven tabs (General, Library, Downloads, Playback, Discovery, Torrents, Data) in grouped rows,
     standard switches and pickers, and one shared Save Settings action. The tab pages are built in code
     (SettingsWindow.*.cs), one file per tab.
   -->

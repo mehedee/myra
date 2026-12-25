@@ -57,6 +57,14 @@ public sealed partial class EntertainmentStore
         _discovery = discovery ?? new DiscoveryService();
         _automaticEnrichment = automaticEnrichment;
         _isIndexing = isIndexing ?? (() => false);
+        try
+        {
+            CompletePendingRestore();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // The marker stays, so a later start tries again.
+        }
         _keepOriginal = File.Exists(StoragePath) && !File.Exists(DiscoveryPath);
         try
         {

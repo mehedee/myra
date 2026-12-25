@@ -56,6 +56,7 @@ follow [Upgrade an existing desktop profile](#upgrade-an-existing-desktop-profil
 | Shell and Settings from macOS 4.0.0: unified toolbar, grouped sidebar, Light/Dark tokens, six Settings tabs | Ported; see [Shell and Settings](docs/shell-and-settings-4.0.md) |
 | Myra icon families and variants (Settings → General) | Ported for window, taskbar and sidebar icons; the executable icon stays the same |
 | Free-first subtitles: files next to local media, remembered cache per title, manual file, OpenSubtitles.org web search | Ported |
+| Daily and manual backups, restore with Undo, storage totals and cleanup (Settings → Data), first-run setup | Ported from macOS 4.1 |
 | Offline Library, Personal Library export/import (macOS-compatible JSON), playback preferences, intro/outro markers | Ported |
 | API keys (TMDB, OMDb, OpenSubtitles, OpenAI, Claude) | Stored with DPAPI on Windows (Keychain on macOS), 0600 file on Linux |
 | Followed-show notifications | In-app toast on Windows, `notify-send` on Linux |
@@ -159,6 +160,7 @@ MYRA_LINUX_NATIVE_ONLY=1 MYRA_VLC_ARGS='--aout=dummy' dotnet run --project tools
 | Player preferences | `%APPDATA%\Myra\PlayerPreferences.json` | `~/.config/Myra/PlayerPreferences.json` |
 | Personal library, folder schedules | `%APPDATA%\Myra\EntertainmentPersonal.json`, `IndexPolicies.json` | `~/.config/Myra/` |
 | Thumbs, ratings and notes (the one-time `EntertainmentPersonal.json.pre-discovery-v2.bak` sits beside them) | `%APPDATA%\Myra\DiscoveryPersonal.json` | `~/.config/Myra/DiscoveryPersonal.json` |
+| Backups (index copy and personal files; never API keys) and their settings | `%APPDATA%\Myra\Backups\`, `BackupSettings.json` | `~/.config/Myra/` |
 | API keys | `%APPDATA%\Myra\Secrets\` | `~/.config/Myra/Secrets/` |
 | AI settings (provider, model, permissions, limits; never API keys) | `%APPDATA%\Myra\MyraAI.json` | `~/.config/Myra/MyraAI.json` |
 | AI requests counted today | `%APPDATA%\Myra\MyraAIUsage.json` | `~/.config/Myra/MyraAIUsage.json` |

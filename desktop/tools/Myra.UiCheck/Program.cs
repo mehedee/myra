@@ -68,6 +68,14 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
     var window = new MainWindow { DataContext = vm, Width = 1200, Height = 760 };
     window.Show();
 
+    // MYRA_SAFETY_ONLY=1 runs only the backup and first-run checks, from an empty profile.
+    if (Environment.GetEnvironmentVariable("MYRA_SAFETY_ONLY") == "1")
+    {
+        await SafetyChecks.StandaloneAsync(window, vm, services, root, output, Check, Pump);
+        window.Close();
+        return;
+    }
+
     // Empty state.
     await vm.StartAsync();
     Save(window, "01-empty.png");
@@ -410,6 +418,10 @@ var work = Dispatcher.UIThread.InvokeAsync(async () =>
     await DialogChecks.RunAsync(root, output, Check, Pump);
     await SubtitleIconChecks.RunAsync(root, output, Check, Pump);
     await HomeChecks.RunAsync(window, vm, services, output, Check, Pump);
+    var setup = new Myra.App.Safety.FirstRunSetupWindow(vm);
+    _ = setup.ShowDialog(window);
+    await SafetyChecks.FirstRunAsync(setup, vm, services, root, output, Check, Pump);
+    await SafetyChecks.DataTabAsync(services, output, Check, Pump);
     window.Close();
 });
 
