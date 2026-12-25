@@ -19,6 +19,8 @@ public sealed partial class MainViewModel
             StartDownload = StartAutomaticAsync,
             AlreadyListed = item => Store.Items.Any(i => i.SourceUrlString == item.SourceUrl
                 && i.Status is not (TransferStatus.Cancelled or TransferStatus.Failed)),
+            NotWanted = WhyNotWanted,
+            Batches = () => Store.Batches,
         };
         queue.Failed += message => ErrorMessage = message;
         _services.Entertainment.NewEpisodesDetected += (_, e) => Dispatcher.UIThread.Post(() => _ = QueueNewEpisodesAsync(e));
@@ -42,10 +44,29 @@ public sealed partial class MainViewModel
         _ = TickAutomaticAsync();
     }
 
-    public void StopAutomation() => _automaticTimer?.Stop();
+    public void StopAutomation()
+    {
+        _automaticTimer?.Stop();
+        TitlePage?.CancelRequests();
+    }
 
     /// Starts what is due now. Nothing starts while automatic downloads are off or outside the window.
-    public Task TickAutomaticAsync() => Automatic.TickAsync(Store.Settings.AutomaticDownloads, Store.Settings.OffPeakWindow);
+    /// When Myra.json could not be read the sources are unknown, so nothing starts either.
+    public Task TickAutomaticAsync() => Automatic.TickAsync(() =>
+        (Store.Settings.AutomaticDownloads && Store.LoadError is null, Store.Settings.OffPeakWindow));
+
+    /// The user can remove a source or unfollow a series while an episode waits for the window.
+    private string? WhyNotWanted(AutomaticDownloadItem item)
+    {
+        if (!Uri.TryCreate(item.SourceUrl, UriKind.Absolute, out var url)
+            || !Categories.Any(c => c.RootUrl is { Scheme: "http" or "https" } root && new UrlBoundary(root).Contains(url)))
+            return AutomaticDownloadPolicy.SourceRemoved;
+        var followed = Entertainment.Personal.Followed;
+        if (item.SeriesId is not { } series || followed.Contains(series)) return null;
+        // A corrected match gives the series another id.
+        return Entertainment.Catalogue.Any(t => followed.Contains(t.Id) && t.Versions.Any(v => v.Media.Entry.Url == url))
+            ? null : AutomaticDownloadPolicy.NotFollowed;
+    }
 
     private void OnAutomaticBatchChanged(object? sender, PropertyChangedEventArgs e)
     {

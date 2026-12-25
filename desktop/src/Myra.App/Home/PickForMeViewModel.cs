@@ -12,16 +12,16 @@ public sealed partial class PickForMeViewModel : ObservableObject
     private readonly MainViewModel _main;
     private readonly Action? _resetFilters;
     private PickSession _session;
-    private readonly Func<PickSession> _rank;
+    private readonly Func<Task<PickSession>> _rank;
     private bool _dismissed;
 
-    /// rank builds the session; it runs again after "Bring Back".
-    public PickForMeViewModel(MainViewModel main, Func<PickSession> rank, Action? resetFilters = null)
+    /// rank builds the session on a worker thread; it runs again after "Bring Back".
+    public PickForMeViewModel(MainViewModel main, PickSession session, Func<Task<PickSession>> rank, Action? resetFilters = null)
     {
         _main = main;
         _rank = rank;
         _resetFilters = resetFilters;
-        _session = rank();
+        _session = session;
         Remember();
     }
 
@@ -69,11 +69,11 @@ public sealed partial class PickForMeViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void BringBack()
+    private async Task BringBackAsync()
     {
         _main.Home.BringBackNotTonight();
         _dismissed = false;
-        _session = _rank();
+        _session = await _rank();
         Refresh();
     }
 

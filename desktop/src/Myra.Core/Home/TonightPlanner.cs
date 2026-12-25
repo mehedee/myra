@@ -75,6 +75,11 @@ public static class TonightPlanner
         };
     }
 
+    /// The wall clock at that moment. The offset is looked up for the moment itself, because the clocks may
+    /// change during the evening.
+    public static string Clock(DateTimeOffset date, TimeZoneInfo zone) =>
+        TimeZoneInfo.ConvertTime(date, zone).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+
     /// The next quarter hour at or after date (in its own offset), so finish times read 23:15 and not 23:09.
     public static DateTimeOffset Quarter(DateTimeOffset date) => Hour(date).AddMinutes((date.Minute + Step - 1) / Step * Step);
 

@@ -34,6 +34,7 @@ public sealed partial class TitlePageViewModel : ObservableObject, IDisposable
     private readonly MainViewModel _main;
     private string? _selectedRelease;
     private bool _seasonChosen;
+    private readonly CancellationTokenSource _closed = new();
 
     public TitlePageViewModel(MainViewModel main, DetailViewModel details)
     {
@@ -65,7 +66,11 @@ public sealed partial class TitlePageViewModel : ObservableObject, IDisposable
     {
         try
         {
-            await _main.Entertainment.RefreshSeriesDetailsIfNeededAsync(TitleId);
+            await _main.Entertainment.RefreshSeriesDetailsIfNeededAsync(TitleId, _closed.Token);
+        }
+        catch (Exception) when (_closed.IsCancellationRequested)
+        {
+            // The page is gone: nothing to show.
         }
         catch (Exception error)
         {
@@ -314,7 +319,14 @@ public sealed partial class TitlePageViewModel : ObservableObject, IDisposable
         return string.Join(" · ", parts.Where(p => p is not null));
     }
 
-    public void Dispose() => Details.Dispose();
+    /// Stops a TMDB request that is still running for this page.
+    public void CancelRequests() => _closed.Cancel();
+
+    public void Dispose()
+    {
+        CancelRequests();
+        Details.Dispose();
+    }
 }
 
 public sealed partial class DetailViewModel

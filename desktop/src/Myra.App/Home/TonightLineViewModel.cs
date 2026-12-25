@@ -28,7 +28,7 @@ public sealed class TonightLineViewModel(HomeViewModel home)
     public event Action? Changed;
 
     public string Headline => _finishBy is { } finish ? $"Tonight, done by {Clock(finish)}" : "Tonight";
-    public static string Clock(DateTimeOffset date) => date.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+    public static string Clock(DateTimeOffset date) => TonightPlanner.Clock(date, TimeZoneInfo.Local);
 
     public bool IsEmpty => Plan.Blocks.Count == 0;
     public string EmptyTitle =>

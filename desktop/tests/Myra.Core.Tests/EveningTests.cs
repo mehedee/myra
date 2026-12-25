@@ -68,6 +68,18 @@ public class EveningTests
     }
 
     [Fact]
+    public void FinishTimesReadAsWallClockTimesAcrossAClockChange()
+    {
+        // New York moves from 02:00 to 03:00 on 8 March 2026.
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+        var now = new DateTimeOffset(2026, 3, 8, 0, 50, 0, TimeSpan.FromHours(-5));
+        var shown = TonightPlanner.FinishTimes(now).Select(t => TonightPlanner.Clock(t, zone)).ToList();
+        Assert.Equal("01:30", shown[0]);
+        Assert.Contains("03:00", shown);
+        Assert.DoesNotContain(shown, t => t.StartsWith("02:", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void NudgingPastTheLastFinishTimeClearsIt()
     {
         var times = TonightPlanner.FinishTimes(Now);

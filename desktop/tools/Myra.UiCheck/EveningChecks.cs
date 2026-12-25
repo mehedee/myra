@@ -1,3 +1,4 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -95,6 +96,16 @@ internal static class EveningChecks
         check(line.BlockItems(model.Plan.Blocks[0]).OfType<MenuItem>().Select(i => i.Header as string).Take(3).SequenceEqual(["Play", "Details", "Not Tonight"]),
             "a block has a menu with Play, Details and Not Tonight");
 
+        var pictures = line.GetVisualDescendants().OfType<ArtworkView>().ToList();
+        model.Now = () => clock.AddMinutes(1);
+        model.Tick();
+        await pump(() => false, 100);
+        check(Blocks().SequenceEqual(blocks) && line.GetVisualDescendants().OfType<ArtworkView>().SequenceEqual(pictures)
+            && AutomationProperties.GetName(blocks[0])!.EndsWith("ends " + TonightLineViewModel.Clock(model.Plan.At(model.Plan.Blocks[0].End))),
+            "the clock moves the times and keeps every picture, so nothing is loaded again");
+        model.Now = () => clock;
+        model.Tick();
+
         var handle = Named<Button>(line, "FinishHandle")!;
         check(handle.Content as string == "Finish any time" && handle.Focusable, "the finish handle starts at any time and takes the keyboard");
         void Press(Key key)
@@ -128,6 +139,10 @@ internal static class EveningChecks
         check(settings.TonightAsList && Named<StackPanel>(line, "TonightList") is { } list
             && list.Children.OfType<Grid>().Count() == model.Plan.Blocks.Count && Named<ComboBox>(line, "FinishByPicker") is not null,
             "the list view shows the same titles with a Finish by picker, and is remembered");
+        var rowsBefore = line.GetVisualDescendants().OfType<ArtworkView>().ToList();
+        model.Tick();
+        await pump(() => false, 100);
+        check(rowsBefore.Count > 0 && line.GetVisualDescendants().OfType<ArtworkView>().SequenceEqual(rowsBefore), "the list keeps its rows when the clock moves");
         await PageCheckSupport.ShotsAsync(window, output, "93-tonight-list", pump);
         model.ToggleList();
         model.Now = () => DateTimeOffset.Now;

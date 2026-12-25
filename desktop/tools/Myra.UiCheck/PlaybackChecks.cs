@@ -96,6 +96,17 @@ internal static class PlaybackChecks
         player.ResumeSavedPositionCommand.Execute(null);
         await pump(() => player.Position >= 9, 5000);
         check(player.Position >= 9 && player.ResumePosition is null, $"Resume jumps to the saved position ({player.Position:0.0}s)");
+        // Start over on a title page: from the beginning, without asking again about the position just refused.
+        var clip = vm.Entries.First(e => e.Name.StartsWith("Long Clip")).Entry;
+        await vm.Play(vm.Entries.First(e => e.Name == "TrackDefaults.mkv").Entry);
+        await pump(() => player.Title == "TrackDefaults" && player.State == PlayerState.Playing, 10000);
+        var watched = new EntertainmentVersion(new GlobalSearchResult(services.Store.Categories[0].Id, "Local Media", new Uri(new Uri(root), "Tracks/"), clip, clip.Name, null),
+            DateTimeOffset.Now) { ProgressSeconds = 9, Duration = 60 };
+        await vm.StartTitleAsync(new EntertainmentTitle("movie|long clip", "Long Clip", null, EntertainmentKind.Movie, [watched]), resume: false);
+        await pump(() => player.Title.StartsWith("Long Clip") && player.State == PlayerState.Playing && player.IsSeekable, 10000);
+        await pump(() => false, 500);
+        check(services.Index.PlaybackPosition(clip.Url) is >= 5 && player.ResumePosition is null && player.Position < 6,
+            $"Start over begins at the start and does not offer Resume ({player.Position:0.0}s)");
         // The in-window player stays open while it plays, which hides the pages the later checks use.
         check(vm.IsPlayerVisible && !vm.ShowBrowserArea, "the in-window player covers the library while it plays");
         player.BackToLibraryCommand.Execute(null);

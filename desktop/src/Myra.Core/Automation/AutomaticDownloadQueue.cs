@@ -36,6 +36,12 @@ public sealed class AutomaticDownloadQueue
     /// True when the download list already has this file, so it is not queued a second time.
     public Func<AutomaticDownloadItem, bool>? AlreadyListed { get; set; }
 
+    /// Why an episode that is due must not start by itself any more (its source is gone, the series is no
+    /// longer followed), or null when it may. "Run now" is the user's own choice and is not asked.
+    public Func<AutomaticDownloadItem, string?>? NotWanted { get; set; }
+    /// The shared download batches, read again when a start has finished.
+    public Func<IEnumerable<DownloadBatch>>? Batches { get; set; }
+
     public event Action? Changed;
     /// The queue file could not be read or written.
     public event Action<string>? Failed;
@@ -59,12 +65,24 @@ public sealed class AutomaticDownloadQueue
             Replace(item with { Status = AutomaticDownloadStatus.Skipped });
     }
 
-    /// Starts every due item. Called on each timer tick, and once when the queue starts.
-    public async Task TickAsync(bool enabled, OffPeakWindow window)
+    public Task TickAsync(bool enabled, OffPeakWindow window) => TickAsync(() => (enabled, window));
+
+    /// Starts every due item. Called on each timer tick, and once when the queue starts. A start takes time,
+    /// so the clock and the settings are read again before each one.
+    public async Task TickAsync(Func<(bool Enabled, OffPeakWindow Window)> settings)
     {
         Load();
         if (_unsaved) Save();
-        foreach (var id in AutomaticDownloadPolicy.DueIds(_items, enabled, window, Now(), Zone)) await StartAsync(id);
+        var tried = new HashSet<Guid>();
+        while (true)
+        {
+            var (enabled, window) = settings();
+            var due = AutomaticDownloadPolicy.DueIds(_items, enabled, window, Now(), Zone).Where(tried.Add).Take(1).ToList();
+            if (due.Count == 0) return;
+            if (Find(due[0]) is { } item && NotWanted?.Invoke(item) is { } reason)
+                Replace(item with { Status = AutomaticDownloadStatus.Skipped, Message = reason });
+            else await StartAsync(due[0]);
+        }
     }
 
     /// Brings items up to date with the shared download batches.
@@ -99,6 +117,7 @@ public sealed class AutomaticDownloadQueue
             try
             {
                 await StartDownload(running, running.BatchId!.Value);
+                Replace(running with { HandedOver = true });
             }
             catch (Exception error)
             {
@@ -109,6 +128,8 @@ public sealed class AutomaticDownloadQueue
         {
             _starting.Remove(id);
         }
+        // The batch may have finished during the start, when its news was not used.
+        if (Batches is not null) Reconcile(Batches());
     }
 
     private AutomaticDownloadItem? Find(Guid id) => _items.FirstOrDefault(i => i.Id == id);

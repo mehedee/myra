@@ -104,7 +104,7 @@ public sealed class AutomaticDownloadTests : IDisposable
         var updated = AutomaticDownloadPolicy.Reconciled(
             [
                 Item("A", AutomaticDownloadStatus.Running, batch: done), Item("B", AutomaticDownloadStatus.Running, batch: broken),
-                Item("C", AutomaticDownloadStatus.Running, batch: busy), Item("D", AutomaticDownloadStatus.Running, batch: Guid.NewGuid()),
+                Item("C", AutomaticDownloadStatus.Running, batch: busy), Item("D", AutomaticDownloadStatus.Running, batch: Guid.NewGuid()) with { HandedOver = true },
                 Item("E", AutomaticDownloadStatus.Failed, batch: done),
             ],
             new Dictionary<Guid, TransferStatus>
@@ -183,6 +183,94 @@ public sealed class AutomaticDownloadTests : IDisposable
 
         Assert.Equal(1, started);
         Assert.Equal([AutomaticDownloadStatus.Running, AutomaticDownloadStatus.Skipped], queue.Items.Select(i => i.Status));
+    }
+
+    [Fact]
+    public async Task TheWindowAndTheSwitchAreReadAgainBeforeEachStart()
+    {
+        var queue = Queue();
+        var clock = Date(5, 6, 59);
+        var enabled = true;
+        var started = 0;
+        queue.Now = () => clock;
+        queue.StartDownload = (_, _) =>
+        {
+            started++;
+            clock = Date(5, 7, 0);
+            return Task.CompletedTask;
+        };
+        queue.Enqueue([Candidate("E1"), Candidate("E2", 1), Candidate("E3", 2)], enabled: true);
+        await queue.TickAsync(() => (enabled, OffPeakWindow.Standard));
+        Assert.Equal(1, started);
+
+        clock = Date(6, 2, 0);
+        queue.StartDownload = (_, _) =>
+        {
+            started++;
+            enabled = false;
+            return Task.CompletedTask;
+        };
+        await queue.TickAsync(() => (enabled, OffPeakWindow.Standard));
+        Assert.Equal(2, started);
+        Assert.Equal(AutomaticDownloadStatus.Pending, queue.Items[2].Status);
+    }
+
+    [Fact]
+    public async Task AnEpisodeThatIsNoLongerWantedDoesNotStartByItself()
+    {
+        var queue = Queue();
+        var started = new List<string>();
+        queue.StartDownload = (item, _) =>
+        {
+            started.Add(item.EpisodeName);
+            return Task.CompletedTask;
+        };
+        queue.NotWanted = item => item.EpisodeName == "E1.mkv" ? AutomaticDownloadPolicy.SourceRemoved : null;
+        queue.Enqueue([Candidate("E1"), Candidate("E2", 1)], enabled: true);
+        queue.Now = () => Date(5, 2, 0);
+        await queue.TickAsync(true, OffPeakWindow.Standard);
+        Assert.Equal(["E2.mkv"], started);
+        Assert.Equal((AutomaticDownloadStatus.Skipped, AutomaticDownloadPolicy.SourceRemoved), (queue.Items[0].Status, queue.Items[0].Message));
+    }
+
+    [Fact]
+    public async Task AStartInterruptedByAnExitWaitsAgainAfterTheRestart()
+    {
+        var queue = Queue();
+        var never = new TaskCompletionSource();
+        queue.StartDownload = (_, _) => never.Task;
+        queue.Enqueue([Candidate("E1")], enabled: true);
+        _ = queue.RunNowAsync(queue.Items[0].Id);
+
+        var restarted = Queue();
+        Assert.Equal(AutomaticDownloadStatus.Running, restarted.Items[0].Status);
+        restarted.Reconcile([]);
+        Assert.Equal((AutomaticDownloadStatus.Pending, (Guid?)null), (restarted.Items[0].Status, restarted.Items[0].BatchId));
+        var started = 0;
+        restarted.StartDownload = (_, _) =>
+        {
+            started++;
+            return Task.CompletedTask;
+        };
+        await restarted.RunNowAsync(restarted.Items[0].Id);
+        Assert.Equal(1, started);
+    }
+
+    [Fact]
+    public async Task ABatchThatCompletesDuringTheStartFinishesTheItem()
+    {
+        var queue = Queue();
+        var batches = new List<DownloadBatch>();
+        queue.Batches = () => batches;
+        queue.StartDownload = (_, id) =>
+        {
+            batches.Add(new DownloadBatch { Id = id, Status = TransferStatus.Completed });
+            queue.Reconcile(batches);
+            return Task.CompletedTask;
+        };
+        queue.Enqueue([Candidate("E1")], enabled: true);
+        await queue.RunNowAsync(queue.Items[0].Id);
+        Assert.Equal(AutomaticDownloadStatus.Finished, queue.Items[0].Status);
     }
 
     [Fact]

@@ -50,15 +50,15 @@
           </StackPanel>
 
           <!-- Otherwise: an immediate Refresh Library, and the index management menu. -->
-          <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding ShowIndexManage}">
-            <Button x:Name="RefreshLibraryButton" Padding="8,2" FontSize="12" Command="{Binding RefreshIndexNowCommand}"
+          <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ShowIndexManage}">
+            <Button x:Name="RefreshLibraryButton" Padding="5,2" FontSize="12" Command="{Binding RefreshIndexNowCommand}"
                     ToolTip.Tip="Refresh Library now (Ctrl+R)">
               <StackPanel Orientation="Horizontal" Spacing="5">
                 <PathIcon Data="{StaticResource IconRefresh}" Width="11" Height="11" />
                 <TextBlock Text="Refresh Library" />
               </StackPanel>
             </Button>
-            <Button x:Name="ManageIndexButton" Padding="8,2" FontSize="12" ToolTip.Tip="Manage the library index">
+            <Button x:Name="ManageIndexButton" Padding="5,2" FontSize="12" ToolTip.Tip="Manage the library index">
               <StackPanel Orientation="Horizontal" Spacing="4">
                 <TextBlock Text="Manage" />
                 <PathIcon Data="{StaticResource IconChevronDown}" Width="9" Height="9" />

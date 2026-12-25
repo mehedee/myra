@@ -975,7 +975,8 @@ public sealed partial class MainViewModel : ObservableObject
         // A movie starts its best release at once; every other release stays one click away in Details.
         if (title.Versions.Count == 1 || title.Kind == EntertainmentKind.Movie)
         {
-            await StartChosenAsync(Entertainment.BestVersion(title.Id, title.Versions)!.Version.Media);
+            // 0 starts at the beginning without offering the saved position again.
+            await StartChosenAsync(Entertainment.BestVersion(title.Id, title.Versions)!.Version.Media, resume ? null : 0);
             return;
         }
         if (Windows is null) return;

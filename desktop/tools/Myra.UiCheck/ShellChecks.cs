@@ -201,8 +201,9 @@ internal static class ShellChecks
         Myra.App.HomeUi.PickForMeViewModel NewPick(Action? reset = null)
         {
             var titles = vm.Home.Filtered.ToList();
-            return new(vm, () => Myra.App.HomeUi.PickForMeViewModel.Rank(
-                "your library", titles, services.Entertainment.Personal, null, services.Entertainment.Catalogue), reset);
+            PickSession Rank() => Myra.App.HomeUi.PickForMeViewModel.Rank(
+                "your library", titles, services.Entertainment.Personal, null, services.Entertainment.Catalogue);
+            return new(vm, Rank(), () => Task.FromResult(Rank()), reset);
         }
         {
             var pick = NewPick();

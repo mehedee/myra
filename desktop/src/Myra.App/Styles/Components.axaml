@@ -93,6 +93,10 @@
   <Style Selector="Button.toolbar:pressed /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.toolbar:checked /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource MyraFill2Brush}" />
   </Style>
+  <Style Selector="Button.toolbar:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Opacity" Value="0.4" />
+  </Style>
   <Style Selector="Button.toolbar.primary">
     <Setter Property="Background" Value="{DynamicResource MyraAccentBrush}" />
     <Setter Property="Foreground" Value="White" />

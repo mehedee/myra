@@ -31,6 +31,30 @@ public sealed class TonightLineView : UserControl
     private TonightLineViewModel? _line;
     private bool _dragging;
 
+    /// A title on the line or in the list. It stays on the page while only the clock moves, so its picture is
+    /// loaded once and it keeps the focus.
+    private sealed class BlockView(TonightBlock block, string key)
+    {
+        public TonightBlock Block { get; set; } = block;
+        public string Key { get; } = key;
+        public double Width { get; init; }
+        public Button? Button { get; set; }
+        public TextBlock? Start { get; set; }
+        public TextBlock? Timing { get; set; }
+    }
+
+    private readonly List<BlockView> _blocks = [], _rows = [];
+    private readonly Rectangle _free = new() { Height = BlockHeight, RadiusX = 8, RadiusY = 8, Name = "FreeTime" };
+    private StackPanel? _listPanel;
+    private Control? _emptyPanel;
+    private string _listKey = "", _emptyKey = "";
+    private ComboBox? _finishPicker;
+    private List<DateTimeOffset> _pickerTimes = [];
+
+    private static string KeyOf(TonightBlock block) =>
+        $"{block.Id}|{block.Minutes}|{block.Start}|{block.IsResume}|{block.Title.DisplayName}|"
+        + string.Join(' ', ArtworkResolver.BackdropCandidates(block.Title).Select(c => c.Url));
+
     public TonightLineView()
     {
         _more.Content = new PathIcon { Data = Icon("IconMore"), Width = 13, Height = 13 };
@@ -116,10 +140,13 @@ public sealed class TonightLineView : UserControl
         _list.Content = line.IsList ? "Line" : "List";
         if (line.IsEmpty)
         {
-            _body.Content = EmptyState(line);
+            var key = string.Join('|', line.EmptyTitle, line.EmptyDetail, line.FinishBy, line.Mood, line.OffersMetadata, line.Home.IsEnriching);
+            if (_emptyPanel is null || key != _emptyKey) _emptyPanel = EmptyState(line);
+            _emptyKey = key;
+            if (!ReferenceEquals(_body.Content, _emptyPanel)) _body.Content = _emptyPanel;
             return;
         }
-        if (line.IsList) _body.Content = ListView(line);
+        if (line.IsList) DrawList(line);
         else
         {
             if (!ReferenceEquals(_body.Content, _canvas)) _body.Content = _canvas;
@@ -140,21 +167,34 @@ public sealed class TonightLineView : UserControl
     private void DrawCanvas(TonightLineViewModel line)
     {
         var width = _canvas.Bounds.Width;
-        // Children are replaced; the handle keeps its instance so that a drag and its focus survive.
-        for (var i = _canvas.Children.Count - 1; i >= 0; i--)
-            if (!ReferenceEquals(_canvas.Children[i], _handle)) _canvas.Children.RemoveAt(i);
-        if (!_canvas.Children.Contains(_handle)) _canvas.Children.Add(_handle);
         if (width <= 0) return;
         var plan = line.Plan;
         var scale = Scale;
-        var free = new Rectangle { Width = width, Height = BlockHeight, RadiusX = 8, RadiusY = 8, Fill = Hatch(), Name = "FreeTime" };
-        _canvas.Children.Insert(0, free);
-        foreach (var block in plan.Blocks)
+        // Blocks that did not change stay where they are, in order: the free time first, then the blocks.
+        var views = plan.Blocks.Select(block =>
         {
-            var view = Block(block, plan, Math.Max(8, block.Minutes * scale - Gap));
-            Canvas.SetLeft(view, block.Start * scale);
-            _canvas.Children.Add(view);
+            var blockWidth = Math.Max(8, block.Minutes * scale - Gap);
+            var key = KeyOf(block);
+            return _blocks.FirstOrDefault(v => v.Key == key && Math.Abs(v.Width - blockWidth) < 0.01) is { } kept
+                ? (View: kept, Block: block) : (View: Block(block, key, blockWidth), Block: block);
+        }).ToList();
+        var stay = views.Select(v => (Control)v.View.Button!).Append(_free).Append(_handle).ToHashSet();
+        for (var i = _canvas.Children.Count - 1; i >= 0; i--)
+            if (!stay.Contains(_canvas.Children[i])) _canvas.Children.RemoveAt(i);
+        _free.Width = width;
+        _free.Fill ??= Hatch();
+        if (!_canvas.Children.Contains(_free)) _canvas.Children.Insert(0, _free);
+        for (var i = 0; i < views.Count; i++)
+        {
+            var (view, block) = views[i];
+            view.Block = block;
+            Label(view, plan);
+            Canvas.SetLeft(view.Button!, block.Start * scale);
+            if (!_canvas.Children.Contains(view.Button!)) _canvas.Children.Insert(i + 1, view.Button!);
         }
+        _blocks.Clear();
+        _blocks.AddRange(views.Select(v => v.View));
+        if (!_canvas.Children.Contains(_handle)) _canvas.Children.Add(_handle);
         AddTick("Now", 0, width);
         for (var tick = TonightPlanner.HalfHour(plan.Now); (tick - plan.Now).TotalMinutes <= TonightPlanner.LineMinutes; tick = tick.AddMinutes(30))
         {
@@ -182,8 +222,9 @@ public sealed class TonightLineView : UserControl
         _canvas.Children.Add(label);
     }
 
-    private Button Block(TonightBlock block, TonightPlan plan, double width)
+    private BlockView Block(TonightBlock block, string key, double width)
     {
+        var view = new BlockView(block, key) { Width = width };
         var title = block.Title;
         var picture = new ArtworkView { Title = title.DisplayName, DecodeWidth = 360, ShowLabel = false, Candidates = ArtworkResolver.BackdropCandidates(title) };
         var panel = new Panel();
@@ -193,7 +234,9 @@ public sealed class TonightLineView : UserControl
         {
             var labels = new StackPanel { Margin = new Thickness(8, 4), Spacing = 1 };
             labels.Children.Add(White(title.DisplayName, 12.5, FontWeight.SemiBold));
-            labels.Children.Add(White(width >= 170 ? $"{duration} · ends {TonightLineViewModel.Clock(plan.At(block.End))}" : duration, 11, FontWeight.Normal));
+            var timing = White(duration, 11, FontWeight.Normal);
+            if (width >= 170) view.Timing = timing;
+            labels.Children.Add(timing);
             panel.Children.Add(new Border { Background = new SolidColorBrush(Color.FromArgb(176, 0, 0, 0)), VerticalAlignment = VerticalAlignment.Bottom, Child = labels });
         }
         else if (width >= 34)
@@ -208,16 +251,26 @@ public sealed class TonightLineView : UserControl
             Content = new Border { CornerRadius = new CornerRadius(8), ClipToBounds = true, Child = panel },
             Opacity = width < 34 ? 0.35 : 1,
         };
-        var label = $"{title.DisplayName}, {MyraRecommender.Duration(block.Minutes)}{(block.IsResume ? " left" : "")}, ends {TonightLineViewModel.Clock(plan.At(block.End))}";
-        Avalonia.Automation.AutomationProperties.SetName(button, label);
-        ToolTip.SetTip(button, label + "\n" + string.Join("\n", block.Reasons));
-        button.Click += (_, _) => _ = _line!.Home.PlayTitleAsync(title);
+        view.Button = button;
+        button.Click += (_, _) => _ = _line!.Home.PlayTitleAsync(view.Block.Title);
         button.ContextRequested += (_, e) =>
         {
-            ShowMenu(button, BlockItems(block));
+            ShowMenu(button, BlockItems(view.Block));
             e.Handled = true;
         };
-        return button;
+        return view;
+    }
+
+    /// The parts of a block that follow the clock.
+    private static void Label(BlockView view, TonightPlan plan)
+    {
+        var block = view.Block;
+        var ends = TonightLineViewModel.Clock(plan.At(block.End));
+        var left = block.IsResume ? " left" : "";
+        if (view.Timing is not null) view.Timing.Text = $"{MyraRecommender.Duration(block.Minutes)}{left} · ends {ends}";
+        var label = $"{block.Title.DisplayName}, {MyraRecommender.Duration(block.Minutes)}{left}, ends {ends}";
+        Avalonia.Automation.AutomationProperties.SetName(view.Button!, label);
+        ToolTip.SetTip(view.Button!, label + "\n" + string.Join("\n", block.Reasons));
     }
 
     private static TextBlock White(string text, double size, FontWeight weight) => new()
@@ -289,17 +342,42 @@ public sealed class TonightLineView : UserControl
         e.Handled = true;
     }
 
-    private Control ListView(TonightLineViewModel line)
+    private void DrawList(TonightLineViewModel line)
     {
         var plan = line.Plan;
-        var panel = new StackPanel { Spacing = 6, Name = "TonightList" };
+        var key = string.Join('\n', plan.Blocks.Select(KeyOf));
+        if (_listPanel is null || key != _listKey)
+        {
+            _listKey = key;
+            _rows.Clear();
+            _finishPicker = null;
+            _listPanel = new StackPanel { Spacing = 6, Name = "TonightList" };
+            foreach (var block in plan.Blocks) _listPanel.Children.Add(ListRow(block));
+        }
+        for (var i = 0; i < _rows.Count; i++)
+        {
+            var (row, block) = (_rows[i], plan.Blocks[i]);
+            row.Block = block;
+            row.Start!.Text = TonightLineViewModel.Clock(plan.At(block.Start));
+            row.Timing!.Text = $"{MyraRecommender.Duration(block.Minutes)}{(block.IsResume ? " left" : "")} · ends {TonightLineViewModel.Clock(plan.At(block.End))}";
+        }
+        DrawPicker(line, _listPanel);
+        if (!ReferenceEquals(_body.Content, _listPanel)) _body.Content = _listPanel;
+    }
+
+    /// The Finish by choices move on every quarter hour. An open drop-down is left alone.
+    private void DrawPicker(TonightLineViewModel line, StackPanel panel)
+    {
+        if (_finishPicker?.IsDropDownOpen == true) return;
         var times = TonightPlanner.FinishTimes(line.Now()).ToList();
         if (line.FinishBy is { } chosen && !times.Contains(chosen)) times.Insert(0, chosen);
+        var selected = line.FinishBy is { } finish ? times.IndexOf(finish) + 1 : 0;
+        if (_finishPicker is not null && times.SequenceEqual(_pickerTimes) && _finishPicker.SelectedIndex == selected) return;
+        _pickerTimes = times;
+        var hadFocus = _finishPicker?.IsKeyboardFocusWithin == true;
         var choices = new ComboBox
         {
-            Name = "FinishByPicker", MinWidth = 120,
-            ItemsSource = times.Select(TonightLineViewModel.Clock).Prepend("Any time").ToList(),
-            SelectedIndex = line.FinishBy is { } finish ? times.IndexOf(finish) + 1 : 0,
+            Name = "FinishByPicker", MinWidth = 120, ItemsSource = times.Select(TonightLineViewModel.Clock).Prepend("Any time").ToList(), SelectedIndex = selected,
         };
         Avalonia.Automation.AutomationProperties.SetName(choices, "Finish by");
         choices.SelectionChanged += (_, _) =>
@@ -310,37 +388,40 @@ public sealed class TonightLineView : UserControl
         var picker = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         picker.Children.Add(new TextBlock { Text = "Finish by", VerticalAlignment = VerticalAlignment.Center });
         picker.Children.Add(choices);
-        panel.Children.Add(picker);
-        foreach (var block in plan.Blocks)
+        if (_finishPicker is not null) panel.Children.RemoveAt(0);
+        panel.Children.Insert(0, picker);
+        _finishPicker = choices;
+        if (hadFocus) Dispatcher.UIThread.Post(() => choices.Focus(NavigationMethod.Tab));
+    }
+
+    private Grid ListRow(TonightBlock block)
+    {
+        var title = block.Title;
+        var view = new BlockView(block, "")
         {
-            var title = block.Title;
-            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto,Auto"), ColumnSpacing = 10, Classes = { "tonightRow" } };
-            var start = new TextBlock { Text = TonightLineViewModel.Clock(plan.At(block.Start)), VerticalAlignment = VerticalAlignment.Center, Width = 44 };
-            var still = new ArtworkView { Title = title.DisplayName, Width = 80, Height = 45, ShowLabel = false, DecodeWidth = 160, Candidates = ArtworkResolver.BackdropCandidates(title) };
-            var name = new Button { Classes = { "link" }, Content = new TextBlock { Text = title.DisplayName, TextTrimming = TextTrimming.CharacterEllipsis }, VerticalAlignment = VerticalAlignment.Center };
-            name.Click += (_, _) => _ = line.Home.ShowDetailsAsync(title);
-            var timing = new TextBlock
-            {
-                Text = $"{MyraRecommender.Duration(block.Minutes)}{(block.IsResume ? " left" : "")} · ends {TonightLineViewModel.Clock(plan.At(block.End))}",
-                VerticalAlignment = VerticalAlignment.Center, Foreground = Brush("MyraText2Brush"),
-            };
-            var play = new Button { Classes = { "hchip" }, Content = block.IsResume ? "Resume" : "Play", VerticalAlignment = VerticalAlignment.Center };
-            Avalonia.Automation.AutomationProperties.SetName(play, $"{play.Content} {title.DisplayName}");
-            play.Click += (_, _) => _ = line.Home.PlayTitleAsync(title);
-            Control[] cells = [start, still, name, timing, play];
-            for (var i = 0; i < cells.Length; i++)
-            {
-                Grid.SetColumn(cells[i], i);
-                row.Children.Add(cells[i]);
-            }
-            row.ContextRequested += (_, e) =>
-            {
-                ShowMenu(row, BlockItems(block));
-                e.Handled = true;
-            };
-            panel.Children.Add(row);
+            Start = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Width = 44 },
+            Timing = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = Brush("MyraText2Brush") },
+        };
+        _rows.Add(view);
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto,Auto"), ColumnSpacing = 10, Classes = { "tonightRow" } };
+        var still = new ArtworkView { Title = title.DisplayName, Width = 80, Height = 45, ShowLabel = false, DecodeWidth = 160, Candidates = ArtworkResolver.BackdropCandidates(title) };
+        var name = new Button { Classes = { "link" }, Content = new TextBlock { Text = title.DisplayName, TextTrimming = TextTrimming.CharacterEllipsis }, VerticalAlignment = VerticalAlignment.Center };
+        name.Click += (_, _) => _ = _line!.Home.ShowDetailsAsync(view.Block.Title);
+        var play = new Button { Classes = { "hchip" }, Content = block.IsResume ? "Resume" : "Play", VerticalAlignment = VerticalAlignment.Center };
+        Avalonia.Automation.AutomationProperties.SetName(play, $"{play.Content} {title.DisplayName}");
+        play.Click += (_, _) => _ = _line!.Home.PlayTitleAsync(view.Block.Title);
+        Control[] cells = [view.Start, still, name, view.Timing, play];
+        for (var i = 0; i < cells.Length; i++)
+        {
+            Grid.SetColumn(cells[i], i);
+            row.Children.Add(cells[i]);
         }
-        return panel;
+        row.ContextRequested += (_, e) =>
+        {
+            ShowMenu(row, BlockItems(view.Block));
+            e.Handled = true;
+        };
+        return row;
     }
 
     private Control EmptyState(TonightLineViewModel line)

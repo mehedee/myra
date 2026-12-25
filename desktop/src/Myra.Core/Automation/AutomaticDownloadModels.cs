@@ -16,12 +16,16 @@ public sealed record AutomaticDownloadItem
 {
     public Guid Id { get; init; } = Guid.NewGuid();
     public string SeriesTitle { get; init; } = "";
+    /// The followed series. Null in lists written before this field.
+    public string? SeriesId { get; init; }
     public string SourceUrl { get; init; } = "";
     public string RelativePath { get; init; } = "";
     public long? Size { get; init; }
     public DateTimeOffset FoundAt { get; init; }
     public AutomaticDownloadStatus Status { get; init; }
     public Guid? BatchId { get; init; }
+    /// True once the download queue has the batch. A running item without it was interrupted while starting.
+    public bool HandedOver { get; init; }
     public string? Message { get; init; }
 
     /// The last path component, shown as the episode name.
@@ -35,7 +39,8 @@ public sealed record AutomaticDownloadItem
 }
 
 /// A new episode reported by episode discovery, before it is queued.
-public sealed record AutomaticDownloadCandidate(string SeriesTitle, Uri SourceUrl, string RelativePath, long? Size, DateTimeOffset FoundAt)
+public sealed record AutomaticDownloadCandidate(string SeriesTitle, Uri SourceUrl, string RelativePath, long? Size, DateTimeOffset FoundAt,
+    string? SeriesId = null)
 {
     /// Uses the same source URL and safe relative path as a manual download of this file.
     public static AutomaticDownloadCandidate? Make(string seriesTitle, GlobalSearchResult media, DateTimeOffset foundAt) =>
@@ -56,7 +61,8 @@ public sealed record AutomaticDownloadCandidate(string SeriesTitle, Uri SourceUr
             {
                 var releases = episode.ToList();
                 var version = preferred(title.Id, releases) ?? releases[0];
-                if (Make(title.DisplayName, version.Media, foundAt) is { } candidate) result.Add(candidate);
+                if (Make(title.DisplayName, version.Media, foundAt) is { } candidate)
+                    result.Add(candidate with { SeriesId = title.Id });
             }
         }
         return result;
@@ -70,6 +76,8 @@ public static class AutomaticDownloadPolicy
     public const string DidNotFinish = "The download did not finish. Retry it from Downloads.";
     public const string NoLongerListed = "No longer in Downloads.";
     public const string AlreadyListed = "Already in Downloads.";
+    public const string SourceRemoved = "Its source was removed.";
+    public const string NotFollowed = "You no longer follow this series.";
 
     /// Adds candidates that are not queued yet. A source URL is queued at most once, even after it was
     /// skipped or finished, so an episode is never downloaded twice by accident.
@@ -84,7 +92,7 @@ public static class AutomaticDownloadPolicy
             if (!known.Add(key)) continue;
             result.Add(new AutomaticDownloadItem
             {
-                SeriesTitle = candidate.SeriesTitle, SourceUrl = key, RelativePath = candidate.RelativePath,
+                SeriesTitle = candidate.SeriesTitle, SeriesId = candidate.SeriesId, SourceUrl = key, RelativePath = candidate.RelativePath,
                 Size = candidate.Size, FoundAt = candidate.FoundAt,
             });
         }
@@ -100,7 +108,7 @@ public static class AutomaticDownloadPolicy
             : [];
 
     /// Moves running items to finished or failed once their batch reports a final state. A batch the
-    /// user removed ends the item. A failed item whose batch was retried and completed is finished.
+    /// user removed ends the item. An item that never reached the download queue waits again. A failed item whose batch was retried and completed is finished.
     public static List<AutomaticDownloadItem> Reconciled(
         IEnumerable<AutomaticDownloadItem> items, IReadOnlyDictionary<Guid, TransferStatus> batches) =>
         items.Select(item =>
@@ -110,7 +118,10 @@ public static class AutomaticDownloadPolicy
             if (found && status == TransferStatus.Completed && item.Status is AutomaticDownloadStatus.Running or AutomaticDownloadStatus.Failed)
                 return item with { Status = AutomaticDownloadStatus.Finished, Message = null };
             if (item.Status != AutomaticDownloadStatus.Running) return item;
-            if (!found) return item with { Status = AutomaticDownloadStatus.Skipped, Message = NoLongerListed };
+            if (!found)
+                return item.HandedOver
+                    ? item with { Status = AutomaticDownloadStatus.Skipped, Message = NoLongerListed }
+                    : item with { Status = AutomaticDownloadStatus.Pending, BatchId = null, Message = null };
             return status is TransferStatus.Failed or TransferStatus.Cancelled
                 ? item with { Status = AutomaticDownloadStatus.Failed, Message = DidNotFinish }
                 : item;
