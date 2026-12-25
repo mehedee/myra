@@ -1128,6 +1128,8 @@ public sealed partial class MainViewModel : ObservableObject
     {
         GlobalSearchResult result;
         PlaybackSequence sequence;
+        // Linux file managers pass a file:// address for "Open with".
+        if (Uri.TryCreate(target, UriKind.Absolute, out var local) && local.IsFile) target = local.LocalPath;
         if (File.Exists(target))
         {
             (result, sequence) = LocalMedia(target);

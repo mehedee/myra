@@ -14,7 +14,9 @@ public static class AppPaths
             var overridden = Environment.GetEnvironmentVariable("MYRA_DATA_DIR");
             var path = !string.IsNullOrWhiteSpace(overridden)
                 ? overridden
-                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Myra");
+                // DoNotVerify: without it .NET returns "" when ~/.config does not exist yet, and the profile
+                // would land in the folder Myra was started from.
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.DoNotVerify), "Myra");
             Directory.CreateDirectory(path);
             return path;
         }
