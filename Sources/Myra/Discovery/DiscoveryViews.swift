@@ -63,7 +63,7 @@ struct ThumbsControl: View {
           store.setThumb(titleID, on ? nil : thumb)
         } label: {
           Image(systemName: on || fromStars ? thumb.filledSystemImage : thumb.systemImage)
-            .font(.system(size: compact ? 13 : 15, weight: .semibold))
+            .font(.ui(size: compact ? 13 : 15, weight: .semibold))
             .frame(width: compact ? 30 : 36, height: compact ? 30 : 36)
             .foregroundStyle(on ? accent.ink : MyraColor.text)
             .background(
@@ -97,7 +97,7 @@ struct DiscoveryPosterCard: View {
         title: title, store: store, play: play, details: details,
         subtitleOverride: "\(item.match)% match")
       Text(item.reason)
-        .font(.system(size: 11.5)).foregroundStyle(MyraColor.text2)
+        .font(.ui(size: 11.5)).foregroundStyle(MyraColor.text2)
         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
     }
     .accessibilityElement(children: .combine)
@@ -139,7 +139,7 @@ struct DiscoveryRowsSection: View {
           }
           .scrollIndicators(.hidden)
           .padding(-TitleGridLayout.ringInset)
-          .frame(height: HomeLayout.posterWidth * 1.5 + 84)
+          .frame(height: HomeLayout.posterWidth * 1.5 + MyraTextSize.scaled(84))
         }
         .padding(.top, 6)
         .accessibilityIdentifier("discovery.row.\(row.id)")
@@ -152,6 +152,8 @@ struct DiscoveryRowsSection: View {
 struct DiscoveryInfoSection: View {
   let title: EntertainmentTitle
   @ObservedObject var store: EntertainmentStore
+  /// Off where the page already shows the TMDB rating and thumbs beside this section.
+  var showsRatingAndThumbs = true
   @State private var match: Int?
   @State private var omdb: OMDbRatings?
   @State private var loadingOMDb = false
@@ -164,12 +166,12 @@ struct DiscoveryInfoSection: View {
     VStack(alignment: .leading, spacing: 12) {
       HStack(spacing: 10) {
         if let match {
-          Text("\(match)% match").font(.system(size: 14, weight: .bold))
+          Text("\(match)% match").font(.ui(size: 14, weight: .bold))
             .foregroundStyle(.green)
             .accessibilityIdentifier("discovery.match")
         }
         if let certification = metadata?.certification {
-          Text(certification).font(.system(size: 11, weight: .semibold))
+          Text(certification).font(.ui(size: 11, weight: .semibold))
             .padding(.horizontal, 6).padding(.vertical, 2)
             .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(MyraColor.text2))
             .accessibilityLabel("Rated \(certification)")
@@ -177,13 +179,15 @@ struct DiscoveryInfoSection: View {
         Spacer(minLength: 0)
       }
       if let tagline = metadata?.tagline {
-        Text(tagline).font(.system(size: 14).italic()).foregroundStyle(MyraColor.text2)
+        Text(tagline).font(.ui(size: 14).italic()).foregroundStyle(MyraColor.text2)
           .textSelection(.enabled)
       }
       ratings
-      VStack(alignment: .leading, spacing: 6) {
-        Text("Your Thumbs").font(.system(size: 13, weight: .semibold))
-        ThumbsControl(titleID: title.id, store: store)
+      if showsRatingAndThumbs {
+        VStack(alignment: .leading, spacing: 6) {
+          Text("Your Thumbs").font(.ui(size: 13, weight: .semibold))
+          ThumbsControl(titleID: title.id, store: store)
+        }
       }
       if let directors = metadata?.directors, !directors.isEmpty {
         people(title.kind == .movie ? "Director" : "Created by", directors.map(\.name))
@@ -201,15 +205,15 @@ struct DiscoveryInfoSection: View {
 
   private func people(_ heading: String, _ names: [String]) -> some View {
     VStack(alignment: .leading, spacing: 4) {
-      Text(heading).font(.system(size: 13, weight: .semibold))
-      Text(names.joined(separator: " · ")).font(.system(size: 13)).lineSpacing(3)
+      Text(heading).font(.ui(size: 13, weight: .semibold))
+      Text(names.joined(separator: " · ")).font(.ui(size: 13)).lineSpacing(3)
         .textSelection(.enabled)
     }
   }
 
   @ViewBuilder private var ratings: some View {
     FlowLayout(spacing: 14) {
-      if let metadata, metadata.rating > 0 {
+      if showsRatingAndThumbs, let metadata, metadata.rating > 0 {
         rating(
           "TMDB", String(format: "%.1f", metadata.rating),
           detail: "\(metadata.voteCount.formatted()) votes")
@@ -222,20 +226,20 @@ struct DiscoveryInfoSection: View {
         Button(loadingOMDb ? "Loading…" : "Show IMDb and Rotten Tomatoes") {
           Task { await loadOMDb() }
         }
-        .buttonStyle(.link).font(.system(size: 12)).disabled(loadingOMDb)
+        .buttonStyle(.link).font(.ui(size: 12)).disabled(loadingOMDb)
         .help("Asks OMDb with your key. Nothing is sent until you click.")
       }
     }
     if let omdbMessage {
-      Text(omdbMessage).font(.caption).foregroundStyle(MyraColor.text2)
+      Text(omdbMessage).font(.ui(size: 10)).foregroundStyle(MyraColor.text2)
     }
   }
 
   private func rating(_ source: String, _ value: String, detail: String?) -> some View {
     VStack(alignment: .leading, spacing: 1) {
-      Text(value).font(.system(size: 15, weight: .bold)).monospacedDigit()
+      Text(value).font(.ui(size: 15, weight: .bold)).monospacedDigit()
       Text([source, detail].compactMap { $0 }.joined(separator: " · "))
-        .font(.system(size: 11)).foregroundStyle(MyraColor.text2)
+        .font(.ui(size: 11)).foregroundStyle(MyraColor.text2)
     }
     .accessibilityElement(children: .combine)
   }
@@ -314,7 +318,7 @@ struct MoreLikeThisShelf: View {
         }
         .scrollIndicators(.hidden)
         .padding(-TitleGridLayout.ringInset)
-        .frame(height: HomeLayout.posterWidth * 1.5 + 52)
+        .frame(height: HomeLayout.posterWidth * 1.5 + MyraTextSize.scaled(52))
         .accessibilityIdentifier("discovery.moreLikeThis")
       }
     }
@@ -354,11 +358,11 @@ struct PostPlayPromptView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack(alignment: .firstTextBaseline) {
-        Text("Did you like it?").font(.system(size: 15, weight: .bold))
+        Text("Did you like it?").font(.ui(size: 15, weight: .bold))
         Spacer(minLength: 12)
         IconButton(systemName: "xmark", help: "Not now", action: close)
       }
-      Text(prompt.name).font(.system(size: 13)).foregroundStyle(MyraColor.text2).lineLimit(1)
+      Text(prompt.name).font(.ui(size: 13)).foregroundStyle(MyraColor.text2).lineLimit(1)
       HStack(spacing: 8) {
         ForEach([MyraThumb.down, .up, .love], id: \.self) { thumb in
           Button {
@@ -372,7 +376,7 @@ struct PostPlayPromptView: View {
         }
       }
       Text("Your answer improves your recommendations on this Mac.")
-        .font(.caption).foregroundStyle(MyraColor.text3)
+        .font(.ui(size: 10)).foregroundStyle(MyraColor.text3)
     }
     .padding(16)
     .frame(width: 420, alignment: .leading)

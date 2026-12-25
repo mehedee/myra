@@ -102,6 +102,9 @@ struct HomeView: View {
   var openWatchlist: () -> Void = {}
   var openAI: ((MyraAIFeature, EntertainmentTitle?, String) -> Void)?
 
+  /// Another section or the player has replaced Home. A title page opened from Home does not count,
+  /// so Back finds each row where it was.
+  let isAway: Bool
   @State private var details: EntertainmentTitle?
   @State private var showsFilters = false
   @State private var showingCollections = false
@@ -118,6 +121,9 @@ struct HomeView: View {
   @State private var discoveryRows: [DiscoveryRow] = []
   @State private var ranking: DiscoveryRanking?
   @State private var unknownRuntime = 0
+  /// Away long enough that the rows are let go. An empty space of `pageHeight` holds the place.
+  @State private var parked = false
+  @State private var pageHeight: CGFloat = 0
   @StateObject private var projectionState: HomeProjectionState
   private var prepared: HomeCatalogueProjection { projectionState.value }
   @State private var preparedFilter: HomeCatalogueFilter?
@@ -142,7 +148,7 @@ struct HomeView: View {
 
   init(
     coordinator: AppCoordinator, store: EntertainmentStore, initialMood: MyraMood? = nil,
-    filters: LibraryFilterModel = LibraryFilterModel(),
+    filters: LibraryFilterModel = LibraryFilterModel(), isAway: Bool = false,
     openSeeAll: @escaping (SeeAllRequest) -> Void = { _ in },
     openWatchlist: @escaping () -> Void = {},
     openAI: ((MyraAIFeature, EntertainmentTitle?, String) -> Void)? = nil
@@ -150,6 +156,7 @@ struct HomeView: View {
     self.coordinator = coordinator
     self.store = store
     self.filters = filters
+    self.isAway = isAway
     self.openSeeAll = openSeeAll
     self.openWatchlist = openWatchlist
     self.openAI = openAI
@@ -173,7 +180,7 @@ struct HomeView: View {
       if showsFilters || filters.selection.isActive {
         LibraryFilterBar(
           model: filters, options: prepared.options, shown: prepared.filtered.count,
-          total: store.catalogue.count
+          total: store.catalogue.count, leading: { EmptyView() }, more: { EmptyView() }
         ) {
           IconButton(systemName: "xmark", help: "Hide filters") {
             filters.clear()
@@ -185,7 +192,11 @@ struct HomeView: View {
         if store.catalogue.isEmpty {
           emptyLibrary
         } else if query.isEmpty {
-          page
+          if parked && isAway {
+            Color.clear.frame(height: pageHeight)
+          } else {
+            page.onGeometryChange(for: CGFloat.self, of: \.size.height) { pageHeight = $0 }
+          }
         } else {
           searchResults
         }
@@ -223,6 +234,13 @@ struct HomeView: View {
         mood: mood, filter: preparedFilter, shuffle: shuffle,
         limit: finishBy.map { Int($0.timeIntervalSince(now) / 900) })
     ) { await rank() }
+    .task(id: isAway) {
+      parked = false
+      guard isAway else { return }
+      // Wait until the page above has faded in, and skip short visits elsewhere.
+      try? await Task.sleep(for: .milliseconds(500))
+      if !Task.isCancelled { parked = true }
+    }
     .task(id: isActive) {
       // The line starts at the present, so it moves on while Home stays open.
       while !Task.isCancelled, isActive {
@@ -268,7 +286,7 @@ struct HomeView: View {
     LazyVStack(alignment: .leading, spacing: 0) {
       if let message = store.errorMessage {
         Label(message, systemImage: "exclamationmark.triangle")
-          .font(.callout).foregroundStyle(.orange)
+          .font(.ui(size: 12)).foregroundStyle(.orange)
           .padding(.horizontal, HomeLayout.pageInset).padding(.vertical, 12)
       }
       if let title = unfinished.first {
@@ -293,6 +311,7 @@ struct HomeView: View {
               play: { coordinator.start($0) },
               notTonight: { store.react(.notTonight, to: $0.id) },
               restoreDismissed: { store.clearNotTonight() },
+              updateMetadata: store.isEnriching ? nil : { Task { await store.enrich() } },
               customise: { showingCustomise = true },
               hide: { store.setHomeSectionHidden(.tonight, true) })
           )
@@ -454,7 +473,7 @@ struct HomeView: View {
         }
         .scrollIndicators(.hidden)
         .padding(-TitleGridLayout.ringInset)
-        .frame(height: HomeLayout.posterWidth * 1.5 + 52)
+        .frame(height: HomeLayout.posterWidth * 1.5 + MyraTextSize.scaled(52))
       }
       .padding(.top, 6)
     }
@@ -466,10 +485,11 @@ struct HomeView: View {
   ) -> some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack(spacing: 10) {
-        Text(name).font(.system(size: 17, weight: .bold))
+        Text(name).font(.ui(size: 17, weight: .bold))
         options()
         Spacer()
-        Button(HomeLayout.seeAllTitle, action: seeAll).buttonStyle(QuietButtonStyle())
+        Button(HomeLayout.seeAllTitle, action: seeAll)
+          .buttonStyle(.plain).foregroundStyle(accent.color)
       }
       .padding(.top, 32)
       ScrollView(.horizontal) {
@@ -485,7 +505,7 @@ struct HomeView: View {
         .padding(.bottom, 4)
       }
       .scrollIndicators(.hidden)
-      .frame(height: HomeLayout.stillWidth * 9 / 16 + 48)
+      .frame(height: HomeLayout.stillWidth * 9 / 16 + MyraTextSize.scaled(48))
     }
   }
 
@@ -504,11 +524,11 @@ struct HomeView: View {
       Text(
         "Availability reflects the latest index, and a source may be offline. Metadata provided by TMDB. Myra uses the TMDB API but is not endorsed or certified by TMDB."
       )
-      .font(.caption).foregroundStyle(MyraColor.text2)
+      .font(.ui(size: 10)).foregroundStyle(MyraColor.text2)
       Link(
         "TMDB attribution and information", destination: URL(string: "https://www.themoviedb.org")!
       )
-      .font(.caption)
+      .font(.ui(size: 10))
     }
     .padding(.top, 40)
   }
@@ -550,7 +570,7 @@ struct HomeView: View {
             Image(systemName: "sparkles").foregroundStyle(accent.color)
             Text("Ask Myra: “\(query)”").lineLimit(1)
             Spacer()
-            Text("Opens Ask Myra · nothing is sent until you ask").font(.caption)
+            Text("Opens Ask Myra · nothing is sent until you ask").font(.ui(size: 10))
               .foregroundStyle(MyraColor.text2)
           }
           .padding(12)
@@ -569,7 +589,7 @@ struct HomeView: View {
           actions: .init(open: open, play: { coordinator.start($0) }))
         if prepared.filtered.count > Self.searchLimit {
           Text("Showing the first \(Self.searchLimit). Type more of the name, or add a filter.")
-            .font(.system(size: 12)).foregroundStyle(MyraColor.text2)
+            .font(.ui(size: 12)).foregroundStyle(MyraColor.text2)
             .padding(.horizontal, TitleGridLayout.ringInset)
         }
       }
@@ -647,6 +667,11 @@ struct HomePosterCard: View {
   let details: () -> Void
   /// Replaces the year and genre line, for example with "95% match".
   var subtitleOverride: String? = nil
+  var pixels = 450
+
+  private var watchlistLabel: String {
+    store.personal.watchlist.contains(title.id) ? "Remove from Watchlist" : "Add to Watchlist"
+  }
 
   private var subtitle: String {
     if let subtitleOverride { return subtitleOverride }
@@ -663,7 +688,7 @@ struct HomePosterCard: View {
       rating: (title.metadata?.rating ?? 0) > 0 ? title.metadata?.rating : nil,
       watched: store.personal.watched.contains(title.id),
       isSaved: store.personal.watchlist.contains(title.id),
-      toggleSaved: { store.toggleWatchlist(title.id) }
+      toggleSaved: { store.toggleWatchlist(title.id) }, pixels: pixels, activate: details
     )
     .contentShape(Rectangle())
     .onTapGesture(coordinateSpace: .named("MyraPage")) { point in
@@ -674,6 +699,8 @@ struct HomePosterCard: View {
     .accessibilityLabel("\(title.displayName) details")
     .accessibilityAddTraits(.isButton)
     .accessibilityAction(named: "Open details", details)
+    // The bookmark button exists only on hover or focus, so VoiceOver gets the same action here.
+    .accessibilityAction(named: watchlistLabel) { store.toggleWatchlist(title.id) }
     .contextMenu { menuItems }
   }
 
@@ -681,9 +708,7 @@ struct HomePosterCard: View {
     Button(title.resumeVersion == nil ? "Play" : "Resume", action: play)
     Button(title.kind == .series ? "Episodes" : "Details and Releases", action: details)
     TrailerMenuItem(title: title)
-    Button(
-      store.personal.watchlist.contains(title.id) ? "Remove from Watchlist" : "Add to Watchlist"
-    ) { store.toggleWatchlist(title.id) }
+    Button(watchlistLabel) { store.toggleWatchlist(title.id) }
     Button(store.personal.watched.contains(title.id) ? "Mark Unwatched" : "Mark Watched") {
       store.toggleWatched(title.id)
     }
@@ -757,7 +782,7 @@ struct HomeStillCard: View {
           }
           .overlay {
             Image(systemName: "play.fill")
-              .font(.system(size: 18))
+              .font(.ui(size: 18))
               .foregroundStyle(.white)
               .frame(width: 44, height: 44)
               .background(.ultraThinMaterial, in: Circle())
@@ -778,9 +803,9 @@ struct HomeStillCard: View {
       }
       Button(action: details) {
         VStack(alignment: .leading, spacing: 2) {
-          Text(title.displayName).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+          Text(title.displayName).font(.ui(size: 13, weight: .semibold)).lineLimit(1)
           Text(subtitle)
-            .font(.system(size: 12)).foregroundStyle(MyraColor.text2)
+            .font(.ui(size: 12)).foregroundStyle(MyraColor.text2)
             .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

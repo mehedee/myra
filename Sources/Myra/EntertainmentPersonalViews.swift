@@ -13,7 +13,7 @@ struct EntertainmentCollectionsView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       HStack {
-        Text("Personal Collections").font(.title2.bold())
+        Text("Personal Collections").font(.display(18))
         Spacer()
         Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
       }
@@ -56,8 +56,8 @@ struct EntertainmentCollectionsView: View {
       Text(
         "Following a show establishes its current episodes as the baseline. Notifications require macOS permission."
       )
-      .font(.caption).foregroundStyle(.secondary)
-      if let error = store.errorMessage { Text(error).font(.caption).foregroundStyle(.orange) }
+      .font(.ui(size: 10)).foregroundStyle(.secondary)
+      if let error = store.errorMessage { Text(error).font(.ui(size: 10)).foregroundStyle(.orange) }
     }.padding(24).frame(minWidth: 600, idealWidth: 680, minHeight: 420)
       .alert(
         "Delete collection?",
@@ -97,7 +97,7 @@ struct EntertainmentTransferView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 18) {
       HStack {
-        Text("Export / Import").font(.title2.bold())
+        Text("Export / Import").font(.display(18))
         Spacer()
         Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(isImporting)
       }
@@ -119,7 +119,7 @@ struct EntertainmentTransferView: View {
       }.disabled(isImporting)
       if let archive {
         Divider()
-        Text("Import preview").font(.headline)
+        Text("Import preview").font(.ui(size: 13, weight: .bold))
         ScrollView {
           VStack(alignment: .leading, spacing: 10) {
             Text(
@@ -133,16 +133,18 @@ struct EntertainmentTransferView: View {
             )
             ForEach(archive.sources) { source in
               VStack(alignment: .leading, spacing: 3) {
-                Text(source.name).font(.headline)
-                Text(source.url).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(source.name).font(.ui(size: 13, weight: .bold))
+                Text(source.url).font(.ui(size: 10)).foregroundStyle(.secondary).textSelection(
+                  .enabled)
               }
             }
             if let path = archive.appPreferences?.previousDownloadDirectory {
-              Text("Previous download directory: \(path)").font(.caption).textSelection(.enabled)
+              Text("Previous download directory: \(path)").font(.ui(size: 10)).textSelection(
+                .enabled)
               Text(
                 "This path is informational. Reconnect your download directory in Settings on this Mac; local downloaded files are not included in the backup."
               )
-              .font(.caption).foregroundStyle(.orange)
+              .font(.ui(size: 10)).foregroundStyle(.orange)
             }
             if let state = archive.playerState {
               let localPaths = state.markers.keys.filter { $0.hasPrefix("file:") }.count
@@ -150,7 +152,7 @@ struct EntertainmentTransferView: View {
                 Text(
                   "\(localPaths) local playback marker keys may need matching paths on this Mac."
                 )
-                .font(.caption).foregroundStyle(.orange)
+                .font(.ui(size: 10)).foregroundStyle(.orange)
               }
             }
           }.frame(maxWidth: .infinity, alignment: .leading)
@@ -164,7 +166,7 @@ struct EntertainmentTransferView: View {
             ? "Current sources and personal records will be replaced. A backup is saved before replacement. Downloaded files and credentials are preserved."
             : "Combine lists and collections. Newer playback records win; imported match corrections replace conflicting corrections. Imported playback and app preferences are applied."
         )
-        .font(.caption).foregroundStyle(.secondary)
+        .font(.ui(size: 10)).foregroundStyle(.secondary)
         HStack {
           Button("Cancel preview") { self.archive = nil }
           Spacer()

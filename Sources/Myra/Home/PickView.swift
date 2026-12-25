@@ -23,23 +23,23 @@ struct PickView: View {
     return PlaneReader(title: title.displayName, candidates: HomeLayout.wideArt(title)) { plane in
       HStack(spacing: 0) {
         VStack(alignment: .leading, spacing: 10) {
-          Text("From \(session.scope)").font(.system(size: 12)).foregroundStyle(.white.opacity(0.8))
+          Text("From \(session.scope)").font(.ui(size: 12)).foregroundStyle(.white.opacity(0.8))
             .lineLimit(1)
           Text(title.displayName).font(.display(28)).lineLimit(3).minimumScaleFactor(0.6)
             .accessibilityAddTraits(.isHeader)
-          Text(TitleFacts.line(title)).font(.system(size: 13)).foregroundStyle(.white.opacity(0.88))
+          Text(TitleFacts.line(title)).font(.ui(size: 13)).foregroundStyle(.white.opacity(0.88))
             .lineLimit(2)
           ForEach(pick.reasons, id: \.self) { reason in
-            Label(reason, systemImage: "checkmark").font(.system(size: 13))
+            Label(reason, systemImage: "checkmark").font(.ui(size: 13))
           }
           if let overview = title.metadata?.overview.nonEmpty {
-            Text(overview).font(.system(size: 12.5)).lineSpacing(2).lineLimit(3)
+            Text(overview).font(.ui(size: 12.5)).lineSpacing(2).lineLimit(3)
               .foregroundStyle(.white.opacity(0.88))
           }
           Spacer(minLength: 4)
           if session.hasWrapped {
             Text("You have seen every match. Starting again from the first.")
-              .font(.system(size: 12)).foregroundStyle(.white.opacity(0.85))
+              .font(.ui(size: 12)).foregroundStyle(.white.opacity(0.85))
           }
           HStack(spacing: 8) {
             if let start {

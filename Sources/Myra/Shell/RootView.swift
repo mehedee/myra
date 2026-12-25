@@ -13,7 +13,6 @@ enum AppSection: String, CaseIterable, Identifiable {
   case downloads
   case collections
   case attention
-  case transfers
 
   var id: String { rawValue }
 
@@ -28,7 +27,6 @@ enum AppSection: String, CaseIterable, Identifiable {
     case .downloads: "Downloads"
     case .collections: "Collections"
     case .attention: "Needs Attention"
-    case .transfers: "Transfers"
     }
   }
 
@@ -43,7 +41,6 @@ enum AppSection: String, CaseIterable, Identifiable {
     case .downloads: "arrow.down.circle"
     case .collections: "square.stack"
     case .attention: "exclamationmark.triangle"
-    case .transfers: "arrow.left.arrow.right"
     }
   }
 
@@ -59,7 +56,6 @@ enum AppSection: String, CaseIterable, Identifiable {
     case .downloads: "Search downloads"
     case .collections: "Search collections"
     case .attention: "Search unmatched files"
-    case .transfers: "Search torrents"
     }
   }
 }
@@ -69,11 +65,6 @@ enum ShellBadges {
   /// Downloads that are waiting or running. Paused and finished batches are not counted.
   static func downloads(_ batches: [DownloadBatch]) -> Int {
     batches.filter { $0.status == .active || $0.status == .queued }.count
-  }
-
-  /// Torrent transfers that are running: not finished and not paused.
-  static func transfers(_ rows: [TorrentTransferRow]) -> Int {
-    rows.filter { !$0.isComplete && !$0.isPaused }.count
   }
 }
 
@@ -103,6 +94,8 @@ struct RootView: View {
   @AppStorage(SidebarState.collapsedKey) private var sidebarCollapsed = false
   @AppStorage(MyraTranslucency.defaultsKey) private var translucencyRaw = MyraTranslucency
     .default.rawValue
+  /// Part of the pages' identity: a new size rebuilds them with the new fonts.
+  @AppStorage(MyraTextSize.defaultsKey) private var textSize = MyraTextSize.standard.rawValue
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   @ObservedObject private var navigator: ShellNavigator
   @ObservedObject private var trailers: TrailerController
@@ -120,12 +113,10 @@ struct RootView: View {
   @StateObject private var movieFilters = LibraryFilterModel()
   @StateObject private var seriesFilters = LibraryFilterModel()
   @FocusState private var searchFocused: Bool
-  @ObservedObject private var torrents: TorrentController
 
   init(coordinator: AppCoordinator) {
     self.coordinator = coordinator
     _player = ObservedObject(wrappedValue: coordinator.player)
-    _torrents = ObservedObject(wrappedValue: coordinator.torrents)
     _navigator = ObservedObject(wrappedValue: coordinator.navigator)
     _trailers = ObservedObject(wrappedValue: coordinator.trailers)
   }
@@ -152,6 +143,12 @@ struct RootView: View {
     if case .title(let id) = navigator.current { id } else { nil }
   }
 
+  /// Lists open with their own large heading, so the header does not repeat it.
+  private var pageShowsItsName: Bool {
+    openTitleID == nil
+      && (request != nil || [.movies, .series, .watchlist].contains(section))
+  }
+
   private func show(_ target: AppSection) { navigator.open(.section(target)) }
 
   private func openAsk(
@@ -166,7 +163,7 @@ struct RootView: View {
 
   /// Overall progress for the toolbar ring and its popover. Built from controller state only.
   private var downloads: DownloadOverview {
-    DownloadOverview.make(batches: coordinator.batches, torrents: torrents.transferRows)
+    DownloadOverview.make(batches: coordinator.batches)
   }
 
   var body: some View {
@@ -220,17 +217,6 @@ struct RootView: View {
         coordinator.start(title)
       }
     }
-    // Torrent sheets live here so a link opened from any section still gets its sheet.
-    .sheet(item: $torrents.selectingJob) { identity in
-      TorrentAddSheet(controller: torrents, identity: identity)
-    }
-    .sheet(
-      isPresented: Binding(
-        get: { torrents.consentRequest != nil },
-        set: { if !$0 { torrents.declineConsent() } })
-    ) {
-      TorrentConsentSheet(controller: torrents)
-    }
     .overlay(alignment: .bottomTrailing) {
       if let prompt = coordinator.postPlayPrompt, !player.showsPlayerInWindow {
         PostPlayPromptView(prompt: prompt, store: coordinator.entertainment) {
@@ -254,7 +240,7 @@ struct RootView: View {
       }
     }
     .background(PlayerWindowAttachment(player: player))
-    .font(.system(size: 13, weight: .regular, design: .default))
+    .font(.ui(size: 13, weight: .regular, design: .default))
     .foregroundStyle(MyraColor.text)
     .environment(\.defaultMinListRowHeight, 42)
     .environment(\.myraAccent, accent)
@@ -291,12 +277,14 @@ struct RootView: View {
         collapsed: sidebarCollapsed,
         coordinator: coordinator,
         library: coordinator.library,
-        entertainment: coordinator.entertainment,
-        torrents: torrents)
+        entertainment: coordinator.entertainment
+      )
+      .id(textSize)
       VStack(spacing: 0) {
-        header
+        header.id(textSize)
         GeometryReader { page in
           pageContent(size: page.size)
+            .id(textSize)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .coordinateSpace(name: "MyraPage")
             .environment(\.posterTap, $posterOrigin)
@@ -338,6 +326,7 @@ struct RootView: View {
     return ZStack(alignment: .top) {
       HomeView(
         coordinator: coordinator, store: coordinator.entertainment, filters: filters,
+        isAway: !homeShown || player.showsPlayerInWindow,
         openSeeAll: { navigator.open(.seeAll($0)) }, openWatchlist: { show(.watchlist) },
         openAI: { openAsk($0, $1, $2) }
       )
@@ -407,8 +396,6 @@ struct RootView: View {
           coordinator: coordinator, store: coordinator.entertainment, pageAction: $pageAction)
       case .attention:
         NeedsAttentionPage(store: coordinator.entertainment, pageAction: $pageAction)
-      case .transfers:
-        TorrentsView(controller: coordinator.torrents, searchText: coordinator.searchText)
       }
     }
   }
@@ -428,10 +415,12 @@ struct RootView: View {
         .accessibilityIdentifier("header.back")
       IconButton(systemName: "chevron.right", help: "Forward (⌘])") { navigator.forward() }
         .disabled(!navigator.canGoForward).opacity(navigator.canGoForward ? 1 : 0.35)
-      Text(request?.name ?? section.title)
-        .font(.system(size: 15, weight: .semibold))
-        .lineLimit(1)
-        .allowsHitTesting(false)
+      if !pageShowsItsName {
+        Text(request?.name ?? section.title)
+          .font(.ui(size: 15, weight: .semibold))
+          .lineLimit(1)
+          .allowsHitTesting(false)
+      }
       Spacer(minLength: 12)
       if openTitleID == nil { pageActions }
       SearchField(
@@ -441,16 +430,13 @@ struct RootView: View {
       Button {
         MyraCommand.commandPalette.post()
       } label: {
-        Text("⌘K").font(.system(size: 12)).foregroundStyle(MyraColor.text2)
+        Text("⌘K").font(.ui(size: 12)).foregroundStyle(MyraColor.text2)
           .padding(.horizontal, 6).frame(height: 28).contentShape(Rectangle())
       }
       .buttonStyle(.plain)
       .help("Open Quickly: titles, categories, pages and actions")
       .accessibilityLabel("Open Quickly")
       IconButton(systemName: "sparkles", help: "Ask Myra") { openAsk() }
-      HeaderIndexing(
-        coordinator: coordinator, library: coordinator.library,
-        entertainment: coordinator.entertainment)
       if downloads.hasDownloads {
         DownloadsRingButton(overview: downloads) {
           MyraCommand.showDownloads.post()
@@ -497,10 +483,6 @@ struct RootView: View {
           pageAction = .acceptConfident
         }
       }
-    case .transfers:
-      ToolbarPill {
-        commandButton("Open Link", systemImage: "link", .openTorrentLink, primary: true)
-      }
     }
   }
 
@@ -521,7 +503,6 @@ struct RootView: View {
     case .showInsights: show(.insights)
     case .showSources: show(.sources)
     case .showDownloads: show(.downloads)
-    case .showTransfers: show(.transfers)
     case .showMovies: show(.movies)
     case .showSeries: show(.series)
     case .showCollections: show(.collections)
@@ -530,10 +511,6 @@ struct RootView: View {
     case .goForward: navigator.forward()
     case .commandPalette: showingPalette.toggle()
     case .toggleSidebar: toggleSidebar()
-    case .openTorrentLink: show(.transfers)
-    case .importTorrentFile:
-      show(.transfers)
-      coordinator.torrents.chooseTorrentFile()
     case .refreshLibrary:
       coordinator.refreshLibraryIndex()
     case .pauseAllDownloads:
@@ -594,25 +571,6 @@ struct RootView: View {
     case .system: nil
     case .light: .light
     case .dark: .dark
-    }
-  }
-}
-
-/// The header's indexing indicator, bound to the engine through `EngineSeams`.
-private struct HeaderIndexing: View {
-  @ObservedObject var coordinator: AppCoordinator
-  @ObservedObject var library: LibraryController
-  @ObservedObject var entertainment: EntertainmentStore
-
-  var body: some View {
-    // The sidebar says when the library is up to date; the header only speaks while work runs.
-    if library.isRefreshing {
-      IndexingIndicator(
-        snapshot: IndexingSnapshot.make(
-          library: library, catalogueCount: entertainment.catalogue.count,
-          categories: coordinator.categories),
-        actions: .make(library: library) { coordinator.refreshLibraryIndex() },
-        manage: { library.showIndexManagement = true })
     }
   }
 }

@@ -9,7 +9,7 @@ struct BrowseRow: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack {
-        Text("Browse").font(.system(size: 17, weight: .bold))
+        Text("Browse").font(.ui(size: 17, weight: .bold))
         Spacer()
         Button("Customise", action: customise).buttonStyle(QuietButtonStyle())
       }
@@ -47,7 +47,7 @@ struct CategoryTile: View {
           .multilineTextAlignment(.leading)
         Spacer(minLength: 2)
         Text("\(tile.count.formatted()) title\(tile.count == 1 ? "" : "s")")
-          .font(.system(size: 12)).foregroundStyle(.white.opacity(0.85)).monospacedDigit()
+          .font(.ui(size: 12)).foregroundStyle(.white.opacity(0.85)).monospacedDigit()
       }
       .padding(12)
       .frame(width: 128, alignment: .leading)
@@ -88,13 +88,15 @@ struct RecentRows: View {
   @ObservedObject var store: EntertainmentStore
   let open: (EntertainmentTitle) -> Void
   let seeAll: () -> Void
+  @Environment(\.myraAccent) private var accent
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack {
-        Text("Recently Added").font(.system(size: 17, weight: .bold))
+        Text("Recently Added").font(.ui(size: 17, weight: .bold))
         Spacer()
-        Button(HomeLayout.seeAllTitle, action: seeAll).buttonStyle(QuietButtonStyle())
+        Button(HomeLayout.seeAllTitle, action: seeAll)
+          .buttonStyle(.plain).foregroundStyle(accent.color)
       }
       LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 8)], spacing: 4) {
         ForEach(titles) { title in RecentRow(title: title, store: store) { open(title) } }
@@ -119,7 +121,7 @@ private struct RecentRow: View {
         )
         .frame(width: 38, height: 54).clipShape(RoundedRectangle(cornerRadius: 5))
         VStack(alignment: .leading, spacing: 3) {
-          Text(title.displayName).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+          Text(title.displayName).font(.ui(size: 13, weight: .semibold)).lineLimit(1)
           Text(
             [
               title.year, title.kind == .series ? "Series" : "Movie",
@@ -127,7 +129,7 @@ private struct RecentRow: View {
             ]
             .compactMap { $0 }.joined(separator: " · ")
           )
-          .font(.system(size: 12)).foregroundStyle(MyraColor.text2).lineLimit(1)
+          .font(.ui(size: 12)).foregroundStyle(MyraColor.text2).lineLimit(1)
         }
         Spacer(minLength: 0)
       }

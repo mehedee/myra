@@ -73,7 +73,7 @@ struct ReleaseList: View {
         Image(systemName: on ? "largecircle.fill.circle" : "circle")
           .foregroundStyle(on ? accent.color : MyraColor.text2)
         Text(TitlePlayback.resolution(version) ?? "Unknown")
-          .font(.system(size: 13, weight: .semibold)).frame(width: 62, alignment: .leading)
+          .font(.ui(size: 13, weight: .semibold)).frame(width: 62, alignment: .leading)
         Text(TitlePlayback.size(version) ?? "Size unknown")
           .frame(width: 84, alignment: .leading)
         Text(Self.detail(version)).foregroundStyle(MyraColor.text2).lineLimit(1)
@@ -83,12 +83,12 @@ struct ReleaseList: View {
         }
         if version.id == recommendedID, versions.count > 1 {
           Text("Recommended")
-            .font(.system(size: 11, weight: .semibold)).foregroundStyle(accent.color)
+            .font(.ui(size: 11, weight: .semibold)).foregroundStyle(accent.color)
             .padding(.horizontal, 8).padding(.vertical, 3)
             .background(MyraColor.fill2, in: Capsule())
         }
       }
-      .font(.system(size: 13)).monospacedDigit()
+      .font(.ui(size: 13)).monospacedDigit()
       .padding(.horizontal, 12).padding(.vertical, 11)
       .background(on ? MyraColor.fill : .clear, in: RoundedRectangle(cornerRadius: 10))
       .overlay {
@@ -151,7 +151,7 @@ struct AlwaysUseMenu: View {
       .help("Which release plays by default for this title")
     } else {
       Text("Highest resolution, then smallest")
-        .font(.system(size: 12)).foregroundStyle(MyraColor.text2)
+        .font(.ui(size: 12)).foregroundStyle(MyraColor.text2)
     }
   }
 }
@@ -161,7 +161,7 @@ struct QuietButtonStyle: ButtonStyle {
   @State private var hovering = false
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
-      .font(.system(size: 13))
+      .font(.ui(size: 13))
       .foregroundStyle(hovering ? MyraColor.text : MyraColor.text2)
       .contentShape(Rectangle())
       .onHover { hovering = $0 }

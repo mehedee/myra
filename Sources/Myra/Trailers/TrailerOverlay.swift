@@ -37,7 +37,7 @@ struct TrailerOverlay: View {
     HStack(spacing: 10) {
       VStack(alignment: .leading, spacing: 2) {
         Text(current.title).font(.display(17)).lineLimit(1)
-        Text("Trailer").font(.system(size: 12)).foregroundStyle(.white.opacity(0.7))
+        Text("Trailer").font(.ui(size: 12)).foregroundStyle(.white.opacity(0.7))
       }
       .accessibilityFocused($focused)
       .onAppear { focused = true }
@@ -109,7 +109,7 @@ struct TrailerOverlay: View {
     VStack(spacing: 10) {
       Text(title).font(.display(18))
       if let detail {
-        Text(detail).font(.system(size: 13)).foregroundStyle(.white.opacity(0.75))
+        Text(detail).font(.ui(size: 13)).foregroundStyle(.white.opacity(0.75))
           .multilineTextAlignment(.center).frame(maxWidth: 440)
       }
       HStack(spacing: 8) { actions() }.padding(.top, 6)
@@ -256,7 +256,7 @@ struct PlaneButtonStyle: ButtonStyle {
 
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
-      .font(.system(size: large ? 15 : 13, weight: prominent || large ? .semibold : .medium))
+      .font(.ui(size: large ? 15 : 13, weight: prominent || large ? .semibold : .medium))
       .lineLimit(1)
       .padding(.horizontal, large ? 20 : 12)
       .frame(height: large ? 42 : 32)

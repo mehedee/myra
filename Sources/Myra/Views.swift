@@ -209,7 +209,7 @@ struct LibraryView: View {
       if coordinator.isGlobalSearching {
         VStack(spacing: 12) {
           ProgressView().controlSize(.large)
-          Text("Searching the library index…").font(.headline)
+          Text("Searching the library index…").font(.ui(size: 13, weight: .bold))
           Text(globalProgressText).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -290,7 +290,7 @@ struct LibraryView: View {
         .frame(width: 150, alignment: .trailing)
       Color.clear.frame(width: 118)
     }
-    .font(.system(size: 12))
+    .font(.ui(size: 12))
     .foregroundStyle(MyraColor.text2)
     .padding(.horizontal, 14)
     .padding(.vertical, 8)
@@ -449,7 +449,7 @@ struct LibraryView: View {
           ? coordinator.globalSearchSelection.isEmpty || coordinator.isEnqueueingGlobalDownloads
           : coordinator.selection.isEmpty || coordinator.isScanning)
     }
-    .font(.system(size: 13))
+    .font(.ui(size: 13))
     .padding(.horizontal, 26)
     .padding(.top, 4)
     .padding(.bottom, 10)
@@ -529,7 +529,7 @@ struct LibraryView: View {
         Text(title)
         if sortField == field {
           Image(systemName: sortAscending ? "chevron.up" : "chevron.down")
-            .font(.system(size: 9, weight: .bold))
+            .font(.ui(size: 9, weight: .bold))
         }
       }
       .contentShape(Rectangle())
@@ -575,13 +575,13 @@ private struct DirectoryEntryRow: View {
         .buttonStyle(.plain)
         .accessibilityLabel(isSelected ? "Deselect \(entry.name)" : "Select \(entry.name)")
         Image(systemName: entry.kind == .folder ? "folder.fill" : "film")
-          .font(.system(size: 16))
+          .font(.ui(size: 16))
           .foregroundStyle(accent.color)
           .frame(width: 18)
           .accessibilityHidden(true)
         Button(action: open) {
           Text(entry.name)
-            .font(.system(size: 13, weight: .medium))
+            .font(.ui(size: 13, weight: .medium))
             .lineLimit(1)
             .truncationMode(.tail)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -628,7 +628,7 @@ private struct DirectoryEntryRow: View {
               Button("TV", action: pushToTV)
             } label: {
               Image(systemName: "ellipsis")
-                .font(.system(size: 14, weight: .medium))
+                .font(.ui(size: 14, weight: .medium))
                 .frame(width: 28, height: 28)
                 .foregroundStyle(MyraColor.text2)
             }
@@ -640,7 +640,7 @@ private struct DirectoryEntryRow: View {
           }
         } else {
           Image(systemName: "chevron.right")
-            .font(.system(size: 11))
+            .font(.ui(size: 11))
             .foregroundStyle(MyraColor.text3)
             .accessibilityHidden(true)
         }
@@ -682,7 +682,7 @@ private struct DirectoryThumbnailCard: View {
         .buttonStyle(.plain)
         Button(action: toggle) {
           Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-            .font(.system(size: 20, weight: .semibold))
+            .font(.ui(size: 20, weight: .semibold))
             .foregroundStyle(isSelected ? accent.color : .white)
             .shadow(radius: 3)
         }
@@ -691,7 +691,7 @@ private struct DirectoryThumbnailCard: View {
       }
 
       Text(entry.name)
-        .font(.system(size: 13.5, weight: .semibold))
+        .font(.ui(size: 13.5, weight: .semibold))
         .lineLimit(1)
         .truncationMode(.tail)
         .help(entry.name)
@@ -705,7 +705,7 @@ private struct DirectoryThumbnailCard: View {
             Text(pathLabel).lineLimit(1).truncationMode(.middle)
           }
         }
-        .font(.caption)
+        .font(.ui(size: 10))
         .foregroundStyle(.secondary)
         .help(pathLabel.map { "\(sourceLabel) / \($0)" } ?? sourceLabel)
       }
@@ -753,7 +753,7 @@ private struct DirectoryThumbnailCard: View {
       ZStack {
         accent.color.opacity(0.12)
         Image(systemName: "folder.fill")
-          .font(.system(size: 46))
+          .font(.ui(size: 46))
           .foregroundStyle(accent.color)
       }
     } else {
@@ -769,7 +769,7 @@ private struct DirectoryThumbnailCard: View {
     ZStack {
       Color.secondary.opacity(0.12)
       Image(systemName: "film.stack.fill")
-        .font(.system(size: 42))
+        .font(.ui(size: 42))
         .foregroundStyle(.secondary)
     }
   }
@@ -794,12 +794,12 @@ private struct CategoryEmptyState: View {
   var body: some View {
     VStack(spacing: 10) {
       Image(systemName: "folder.badge.plus")
-        .font(.system(size: 28, weight: .light))
+        .font(.ui(size: 28, weight: .light))
         .foregroundStyle(.secondary)
       Text("No sources yet")
-        .font(.system(size: 14, weight: .semibold))
+        .font(.ui(size: 14, weight: .semibold))
       Text("Add a provider directory to begin.")
-        .font(.caption)
+        .font(.ui(size: 10))
         .foregroundStyle(.secondary)
         .multilineTextAlignment(.center)
       Button("Add Category", action: addCategory)
@@ -816,7 +816,7 @@ struct ToastView: View {
 
   var body: some View {
     Label(message, systemImage: "checkmark.circle.fill")
-      .font(.system(size: 13, weight: .medium))
+      .font(.ui(size: 13, weight: .medium))
       .padding(.horizontal, 13)
       .frame(height: 36)
       .background(
@@ -848,7 +848,7 @@ private struct CategoryEditorSheet: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 18) {
-      Text(title).font(.title2.bold())
+      Text(title).font(.display(18))
       Form {
         TextField("Name", text: $name, prompt: Text("Movies"))
         TextField("Directory URL", text: $url, prompt: Text("http://server/path/"))
@@ -882,7 +882,7 @@ private struct ScanProgressView: View {
   var body: some View {
     VStack(spacing: 18) {
       ProgressView().controlSize(.large)
-      Text("Preparing Download").font(.title2.bold())
+      Text("Preparing Download").font(.display(18))
       Text("Scanning folders before adding files to aria2.").foregroundStyle(.secondary)
       HStack(spacing: 24) {
         Label("\(progress.foldersVisited) folders", systemImage: "folder")

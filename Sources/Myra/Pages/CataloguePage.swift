@@ -201,7 +201,6 @@ struct SeeAllPage: View {
   @State private var loaded: Key?
   @State private var chip: String?
   @Environment(\.pageIsActive) private var isActive
-  @Environment(\.myraAccent) private var accent
 
   private struct Key: Hashable {
     var filter: HomeCatalogueFilter
@@ -229,12 +228,17 @@ struct SeeAllPage: View {
       VStack(spacing: 0) {
         LibraryFilterBar(
           model: filters, options: listing.options, shown: listing.titles.count,
-          total: listing.total, showsKind: !request.source.showsChips
-        ) { EmptyView() }
+          total: listing.total, showsKind: !request.source.showsChips,
+          moreCount: extra.extraCount + (chip == nil ? 0 : 1),
+          clearMore: {
+            extra = DiscoveryFilter()
+            chip = nil
+          },
+          leading: { if request.source.showsChips, listing.chips.count > 1 { categoryMenu } },
+          more: { DiscoveryFilterMenu(filter: $extra) }, trailing: { EmptyView() })
         ScrollView {
           VStack(alignment: .leading, spacing: 0) {
             header
-            if request.source.showsChips, listing.chips.count > 1 { chips }
             if listing.titles.isEmpty {
               if loaded == nil {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 280)
@@ -286,7 +290,7 @@ struct SeeAllPage: View {
       HStack(alignment: .firstTextBaseline, spacing: 12) {
         Text(request.name).font(.display(28)).lineLimit(1).minimumScaleFactor(0.6)
           .accessibilityAddTraits(.isHeader)
-        Text(listing.titles.count.formatted()).font(.system(size: 15))
+        Text(listing.titles.count.formatted()).font(.ui(size: 15))
           .foregroundStyle(MyraColor.text2).monospacedDigit()
         Spacer(minLength: 12)
         if listing.category == nil { tools }
@@ -304,21 +308,20 @@ struct SeeAllPage: View {
       }
       if let rule = listing.category?.rule {
         HStack(spacing: 12) {
-          Text(rule).font(.system(size: 12.5)).foregroundStyle(MyraColor.text2)
+          Text(rule).font(.ui(size: 12.5)).foregroundStyle(MyraColor.text2)
             .frame(maxWidth: 620, alignment: .leading)
           Spacer(minLength: 12)
           tools
         }
       }
     }
-    .font(.system(size: 13))
+    .font(.ui(size: 13))
     .padding(.top, 24).padding(.bottom, 12)
     .padding(.horizontal, TitleGridLayout.ringInset)
   }
 
   private var tools: some View {
     HStack(spacing: 12) {
-      DiscoveryFilterMenu(filter: $extra)
       sortPicker
       Button {
         reverse.toggle()
@@ -353,36 +356,26 @@ struct SeeAllPage: View {
     }
   }
 
-  private var chips: some View {
-    FlowLayout(spacing: 6) {
-      chipButton(nil, "All", nil)
-      ForEach(listing.chips) { chipButton($0.id, $0.name, $0.count) }
-    }
-    .padding(.horizontal, TitleGridLayout.ringInset)
-    .padding(.bottom, 12)
-  }
-
-  private func chipButton(_ id: String?, _ name: String, _ count: Int?) -> some View {
-    let on = chip == id
-    return Button {
-      chip = on ? nil : id
-    } label: {
-      HStack(spacing: 6) {
-        Text(name)
-        if let count { Text(count.formatted()).opacity(0.65).monospacedDigit() }
+  /// One category within Movies or TV Series, with the titles each has under the other filters.
+  private var categoryMenu: some View {
+    let current = listing.chips.first { $0.id == chip }
+    return Menu {
+      Picker("Category", selection: $chip) {
+        Text("All Categories").tag(String?.none)
+        ForEach(listing.chips) { Text("\($0.name) (\($0.count.formatted()))").tag(String?.some($0.id)) }
       }
-      .font(.system(size: 13, weight: on ? .semibold : .regular))
-      .padding(.horizontal, 12).padding(.vertical, 6)
-      .foregroundStyle(on ? accent.ink : MyraColor.text)
-      .background(Capsule().fill(on ? accent.color : MyraColor.fill2))
-      .contentShape(Capsule())
+      .pickerStyle(.inline).labelsHidden()
+    } label: {
+      HomeChip(title: current?.name ?? "Category", isOn: chip != nil, caret: true)
     }
-    .buttonStyle(.plain)
-    .accessibilityAddTraits(on ? .isSelected : [])
+    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+    .accessibilityLabel("Category filter")
+    .accessibilityValue(current?.name ?? "Any")
+    .accessibilityIdentifier("seeAll.category")
   }
 }
 
-/// "More Filters" on See All: unwatched only, minimum TMDB rating, runtime and release years.
+/// "More" in the filter bar of See All: minimum TMDB rating, runtime and release years.
 struct DiscoveryFilterMenu: View {
   @Binding var filter: DiscoveryFilter
 
@@ -398,7 +391,6 @@ struct DiscoveryFilterMenu: View {
 
   var body: some View {
     Menu {
-      Toggle("Unwatched Only", isOn: $filter.unwatchedOnly)
       Picker("TMDB Rating", selection: $filter.minRating) {
         Text("Any Rating").tag(Double?.none)
         ForEach(Self.ratings, id: \.self) { value in
@@ -416,7 +408,6 @@ struct DiscoveryFilterMenu: View {
       if filter.extraCount > 0 {
         Divider()
         Button("Clear These Filters") {
-          filter.unwatchedOnly = false
           filter.minRating = nil
           filter.runtimeMin = nil
           filter.runtimeMax = nil
@@ -425,11 +416,12 @@ struct DiscoveryFilterMenu: View {
         }
       }
     } label: {
-      Label(
-        filter.extraCount > 0 ? "More Filters (\(filter.extraCount))" : "More Filters",
-        systemImage: "slider.horizontal.3")
+      HomeChip(
+        title: filter.extraCount > 0 ? "More · \(filter.extraCount)" : "More",
+        isOn: filter.extraCount > 0, caret: true)
     }
-    .fixedSize()
+    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+    .accessibilityLabel("More filters")
     .accessibilityIdentifier("seeAll.moreFilters")
   }
 

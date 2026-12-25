@@ -5,7 +5,7 @@ import XCTest
 
 @testable import Myra
 
-/// Sources, Downloads and Transfers layout helpers that feed the approved preview's rows and cards.
+/// Sources and Downloads layout helpers that feed the approved preview's rows and cards.
 @MainActor
 final class LibraryPageLayoutTests: XCTestCase {
   func testQualityTagReadsTheFirstKnownResolution() {

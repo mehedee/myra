@@ -185,9 +185,7 @@ final class MyraSystemRouter {
     }
   }
 
-  /// Never forward a malformed Myra link to another handler.
-  func open(_ url: URL, torrent: (URL) -> Void) {
-    guard url.scheme?.lowercased() == "myra" else { return torrent(url) }
+  func open(_ url: URL) {
     if let token = WidgetTitleLink.parse(url) { post(.playTitle(id: token)) }
   }
 

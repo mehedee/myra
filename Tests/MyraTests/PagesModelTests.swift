@@ -45,20 +45,12 @@ final class PagesModelTests: XCTestCase {
     XCTAssertFalse(DownloadRowAction.reveal.isDestructive)
   }
 
-  func testSummaryCountsAria2AndTorrentRows() {
-    XCTAssertEqual(DownloadsModel.summary([], torrentRows: []), "Nothing is downloading")
+  func testSummaryCountsBatches() {
+    XCTAssertEqual(DownloadsModel.summary([]), "Nothing is downloading")
     let batches = [
       DownloadBatch(title: "A", status: .active), DownloadBatch(title: "B", status: .paused),
     ]
-    let job = TorrentJob(
-      identity: try! TorrentIdentity(
-        magnet: "magnet:?xt=urn:btih:" + String(repeating: "a", count: 40)),
-      name: "T", source: .magnet("magnet:?xt=urn:btih:" + String(repeating: "a", count: 40)),
-      files: [])
-    let torrent = TorrentTransferRow(job: job, transfer: TorrentTransfer(), isStreaming: false)
-    XCTAssertEqual(
-      DownloadsModel.summary(batches, torrentRows: [torrent]),
-      "3 in progress • 1 active • 1 paused")
+    XCTAssertEqual(DownloadsModel.summary(batches), "2 in progress • 1 active • 1 paused")
   }
 
   func testDownloadFormatMatchesDrawerStyle() {
@@ -72,9 +64,9 @@ final class PagesModelTests: XCTestCase {
   func testSettingsTabsKeepTheApprovedOrder() {
     XCTAssertEqual(
       MyraSettingsTab.allCases.map(\.title),
-      ["General", "Library", "Downloads", "Playback", "AI", "Torrents", "Data", "Advanced"])
+      ["General", "Library", "Downloads", "Playback", "AI", "Data", "Advanced"])
     XCTAssertEqual(MyraSettingsTab.defaultTab, .general)
-    XCTAssertEqual(Set(MyraSettingsTab.allCases.map(\.symbol)).count, 8)
+    XCTAssertEqual(Set(MyraSettingsTab.allCases.map(\.symbol)).count, 7)
   }
 
   func testSpeedLimitAcceptsAria2Forms() {

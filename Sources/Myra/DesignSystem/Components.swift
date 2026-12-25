@@ -16,7 +16,7 @@ struct MyraAccentPicker: View {
             .overlay {
               if accent == selection {
                 Image(systemName: "checkmark")
-                  .font(.system(size: 9, weight: .bold))
+                  .font(.ui(size: 9, weight: .bold))
                   .foregroundStyle(.white)
               }
             }
@@ -44,7 +44,7 @@ struct SectionHeader: View {
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 8) {
       Text(title)
-        .font(.system(size: 17, weight: .bold))
+        .font(.ui(size: 17, weight: .bold))
         .lineLimit(1)
       if let count {
         Text(count.formatted())
@@ -79,7 +79,14 @@ struct MediaCard: View {
   /// right of the poster on hover, and stays filled once saved.
   var isSaved = false
   var toggleSaved: (() -> Void)?
+  /// Longest side of the decoded poster: enough for a 150 pt wide card on a Retina display.
+  var pixels = 450
+  /// Opens the title with Return or Space. With it, Tab always reaches the card: macOS skips plain
+  /// buttons unless keyboard navigation is on in System Settings, and it is off by default.
+  var activate: (() -> Void)?
 
+  private enum Focus { case card, bookmark }
+  @FocusState private var focus: Focus?
   @State private var isHovering = false
   @Environment(\.myraAccent) private var accent
 
@@ -87,32 +94,45 @@ struct MediaCard: View {
     VStack(alignment: .leading, spacing: 0) {
       poster
       Text(title)
-        .font(.system(size: 13, weight: .semibold))
+        .font(.ui(size: 13, weight: .semibold))
         .lineLimit(1)
         .truncationMode(.tail)
         .padding(.top, 8)
       if let subtitle {
         Text(subtitle)
-          .font(.system(size: 12))
+          .font(.ui(size: 12))
           .foregroundStyle(MyraColor.text2)
           .lineLimit(1)
       }
     }
     .onHover { isHovering = $0 }
+    .focusable(activate != nil)
+    .focused($focus, equals: .card)
+    .focusEffectDisabled()
+    .onKeyPress(keys: [.return, .space]) { _ in
+      guard focus == .card, let activate else { return .ignored }
+      activate()
+      return .handled
+    }
+    .onKeyPress("b") {
+      guard focus == .card, let toggleSaved else { return .ignored }
+      toggleSaved()
+      return .handled
+    }
   }
 
   private var poster: some View {
     Color.clear
       .aspectRatio(2.0 / 3.0, contentMode: .fit)
       .overlay {
-        FallbackArtworkView(title: title, candidates: candidates)
+        FallbackArtworkView(title: title, candidates: candidates, pixels: pixels)
       }
       .clipShape(RoundedRectangle(cornerRadius: 10))
       .shadow(color: .black.opacity(0.15), radius: 1.5, y: 1)
       .overlay(alignment: .topTrailing) {
         if let rating {
           Text("★ \(rating.formatted(.number.precision(.fractionLength(1))))")
-            .font(.system(size: 11))
+            .font(.ui(size: 11))
             .foregroundStyle(.white)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
@@ -123,7 +143,7 @@ struct MediaCard: View {
       .overlay(alignment: .topLeading) {
         if watched {
           Image(systemName: "checkmark")
-            .font(.system(size: 11, weight: .bold))
+            .font(.ui(size: 11, weight: .bold))
             .foregroundStyle(.white)
             .frame(width: 20, height: 20)
             .background(Color.green, in: Circle())
@@ -138,13 +158,15 @@ struct MediaCard: View {
         }
       }
       .overlay(alignment: .bottomTrailing) {
-        if let toggleSaved {
-          WatchlistBookmarkButton(isSaved: isSaved, isCardHovered: isHovering, toggle: toggleSaved)
+        // One hidden button on every poster made scrolling slow, so it exists only when shown.
+        if let toggleSaved, isSaved || isHovering || focus != nil {
+          WatchlistBookmarkButton(isSaved: isSaved, toggle: toggleSaved)
+            .focused($focus, equals: .bookmark)
             .padding(8)
         }
       }
       .background {
-        if isHovering {
+        if isHovering || focus == .card {
           RoundedRectangle(cornerRadius: 12)
             .stroke(accent.color, lineWidth: 3)
             .padding(-3)
@@ -178,7 +200,7 @@ struct StatusPill: View {
         .frame(width: 6, height: 6)
       Text(text)
     }
-    .font(.system(size: 11, weight: .semibold))
+    .font(.ui(size: 11, weight: .semibold))
     .foregroundStyle(foreground)
     .padding(.horizontal, 8)
     .padding(.vertical, 2)
@@ -269,7 +291,7 @@ private struct ChipView<ID: Hashable>: View {
         Text(item.title)
         if item.showsCaret {
           Text("▾")
-            .font(.system(size: 10))
+            .font(.ui(size: 10))
             .foregroundStyle(isOn ? Color.white.opacity(0.8) : MyraColor.text3)
         }
       }
@@ -369,12 +391,12 @@ struct ToolbarButton: View {
       HStack(spacing: 6) {
         if let systemImage {
           Image(systemName: systemImage)
-            .font(.system(size: 13, weight: .medium))
+            .font(.ui(size: 13, weight: .medium))
             .frame(width: 16, height: 16)
         }
         Text(title)
       }
-      .font(.system(size: 13))
+      .font(.ui(size: 13))
       .padding(.horizontal, 10)
       .padding(.vertical, 5)
       .foregroundStyle(primary ? Color.white : MyraColor.text)
@@ -403,7 +425,7 @@ struct IconButton: View {
   var body: some View {
     Button(action: action) {
       Image(systemName: systemName)
-        .font(.system(size: 14, weight: .medium))
+        .font(.ui(size: 14, weight: .medium))
         .frame(width: 28, height: 28)
         .background(isHovering ? MyraColor.fill2 : .clear, in: RoundedRectangle(cornerRadius: 7))
         .foregroundStyle(isHovering ? MyraColor.text : MyraColor.text2)
@@ -427,7 +449,7 @@ struct MyraButtonStyle: ButtonStyle {
 
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
-      .font(.system(size: 13))
+      .font(.ui(size: 13))
       .padding(.horizontal, 12)
       .padding(.vertical, 6)
       .foregroundStyle(prominent ? Color.white : MyraColor.text)
@@ -458,14 +480,14 @@ struct SearchField: View {
   var body: some View {
     HStack(spacing: 7) {
       Image(systemName: "magnifyingglass")
-        .font(.system(size: 12, weight: .medium))
+        .font(.ui(size: 12, weight: .medium))
         .foregroundStyle(MyraColor.text3)
       TextField(prompt, text: $text)
         .textFieldStyle(.plain)
         .foregroundStyle(MyraColor.text)
         .focused(isFocused)
     }
-    .font(.system(size: 13))
+    .font(.ui(size: 13))
     .padding(.horizontal, 12)
     .padding(.vertical, 6)
     // 260 pt when there is room; it gives way to the page actions and the indexing indicator.
@@ -502,7 +524,7 @@ struct SegmentedControl<Value: Hashable>: View {
           selection = option.value
         } label: {
           Text(option.title)
-            .font(.system(size: 13, weight: selected ? .semibold : .regular))
+            .font(.ui(size: 13, weight: selected ? .semibold : .regular))
             .padding(.horizontal, 14)
             .padding(.vertical, 4)
             .foregroundStyle(MyraColor.text)
@@ -589,7 +611,7 @@ private struct RowCardRow: View {
       }
       VStack(alignment: .leading, spacing: 0) {
         Text(row.title)
-          .font(.system(size: 13, weight: .semibold))
+          .font(.ui(size: 13, weight: .semibold))
           .lineLimit(1)
           .truncationMode(.tail)
         metaLine
@@ -632,7 +654,7 @@ private struct RowCardRow: View {
             colors: row.thumbnailColors, startPoint: .topLeading, endPoint: .bottomTrailing))
       }
       Image(systemName: row.thumbnailSymbol)
-        .font(.system(size: 18))
+        .font(.ui(size: 18))
         .foregroundStyle(row.thumbnailColors.isEmpty ? row.thumbnailTint : .white)
     }
     .frame(width: 44, height: 44)
@@ -642,7 +664,7 @@ private struct RowCardRow: View {
     HStack(spacing: 10) {
       ForEach(row.tags, id: \.self) { tag in
         Text(tag.uppercased())
-          .font(.system(size: 10, weight: .bold))
+          .font(.ui(size: 10, weight: .bold))
           .tracking(0.4)
           .foregroundStyle(MyraColor.text2)
           .padding(.horizontal, 6)
@@ -656,7 +678,7 @@ private struct RowCardRow: View {
         Text(part)
       }
     }
-    .font(.system(size: 12))
+    .font(.ui(size: 12))
     .foregroundStyle(MyraColor.text2)
     .monospacedDigit()
     .lineLimit(1)

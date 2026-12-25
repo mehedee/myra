@@ -74,6 +74,9 @@ final class MediaPlaybackTests: XCTestCase {
     XCTAssertFalse(detector.update(state: .ended, time: 10, now: 400, scrubbing: false))
     XCTAssertFalse(detector.update(state: .error, time: 10, now: 500, scrubbing: false))
     XCTAssertFalse(detector.update(state: .buffering, time: 10, now: 600, scrubbing: true))
+    XCTAssertFalse(
+      detector.update(state: .buffering, time: 10, now: 650, scrubbing: false, paused: true),
+      "A seek while paused is not a stall")
     detector.reset(now: 700)
     XCTAssertFalse(detector.update(state: .playing, time: 0, now: 701, scrubbing: false))
   }

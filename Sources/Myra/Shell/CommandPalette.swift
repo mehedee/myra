@@ -62,8 +62,6 @@ struct CommandPalette: View {
     let commands: [(String, String, MyraCommand)] = [
       ("Pick for Me", "dice", .pickSomething),
       ("Refresh Library", "arrow.clockwise", .refreshLibrary),
-      ("Open Torrent Link", "link", .openTorrentLink),
-      ("Import Torrent File", "doc", .importTorrentFile),
       ("Pause All Downloads", "pause", .pauseAllDownloads),
       ("Resume All Downloads", "play", .resumeAllDownloads),
       ("Show or Hide Sidebar", "sidebar.left", .toggleSidebar),
@@ -88,7 +86,7 @@ struct CommandPalette: View {
         .accessibilityHidden(true)
       VStack(spacing: 0) {
         TextField("Find a title, category, page or action", text: $query)
-          .textFieldStyle(.plain).font(.system(size: 19))
+          .textFieldStyle(.plain).font(.ui(size: 19))
           .padding(.horizontal, 20).frame(height: 56)
           .focused($focused)
           .onSubmit { if let item = items.first(where: { $0.id == selected }) { run(item) } }
@@ -106,7 +104,7 @@ struct CommandPalette: View {
           ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
               ForEach(groups, id: \.name) { group in
-                Text(group.name).font(.system(size: 12, weight: .medium))
+                Text(group.name).font(.ui(size: 12, weight: .medium))
                   .foregroundStyle(MyraColor.text2)
                   .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 4)
                 ForEach(group.items) { item in
@@ -176,9 +174,9 @@ struct CommandPalette: View {
         }
         Text(item.name).lineLimit(1)
         Spacer(minLength: 8)
-        Text(item.detail).font(.system(size: 12)).opacity(0.75).lineLimit(1).monospacedDigit()
+        Text(item.detail).font(.ui(size: 12)).opacity(0.75).lineLimit(1).monospacedDigit()
       }
-      .font(.system(size: 13))
+      .font(.ui(size: 13))
       .padding(.horizontal, 10).frame(minHeight: 40)
       .foregroundStyle(selected ? accent.ink : MyraColor.text)
       .background(selected ? accent.color : .clear, in: RoundedRectangle(cornerRadius: 9))
@@ -197,9 +195,9 @@ struct CommandPalette: View {
         Image(systemName: "sparkles").foregroundStyle(accent.color).frame(width: 54)
         Text("Ask Myra about “\(trimmed)”").lineLimit(1)
         Spacer(minLength: 8)
-        Text("Opens unsent").font(.system(size: 12)).foregroundStyle(MyraColor.text2)
+        Text("Opens unsent").font(.ui(size: 12)).foregroundStyle(MyraColor.text2)
       }
-      .font(.system(size: 13))
+      .font(.ui(size: 13))
       .padding(.horizontal, 10).frame(minHeight: 40)
       .overlay {
         RoundedRectangle(cornerRadius: 9)

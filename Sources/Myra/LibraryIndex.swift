@@ -1326,7 +1326,7 @@ actor LibraryIndexer {
       let written = try await index.upsertValidated(chunk, generation: generation)
       summary.added += written.added
       summary.changed += written.changed
-      await onCommit()
+      if written.added + written.changed > 0 { await onCommit() }
     }
   }
 
@@ -1340,7 +1340,7 @@ actor LibraryIndexer {
     let written = try await index.upsertValidated(remainder, generation: generation)
     summary.added += written.added
     summary.changed += written.changed
-    await onCommit()
+    if written.added + written.changed > 0 { await onCommit() }
   }
 
   private func recordFileFailure(_ failure: IndexRecordFailure) {

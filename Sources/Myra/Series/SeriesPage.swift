@@ -69,9 +69,9 @@ struct SeasonControl: View {
             if case .season(let number) = browsing.part, number > 0 {
               Text("of \(outline.seasons.last?.number ?? number)").foregroundStyle(.secondary)
             }
-            Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+            Image(systemName: "chevron.down").font(.ui(size: 10, weight: .semibold))
           }
-          .font(.system(size: 13)).monospacedDigit()
+          .font(.ui(size: 13)).monospacedDigit()
           .padding(.horizontal, 12).frame(height: 32)
           .background(MyraColor.fill2, in: RoundedRectangle(cornerRadius: 8))
           .contentShape(RoundedRectangle(cornerRadius: 8))
@@ -181,7 +181,7 @@ struct SeasonPicker: View {
       }
       .frame(maxHeight: 330).fixedSize(horizontal: false, vertical: true)
     }
-    .font(.system(size: 13)).monospacedDigit()
+    .font(.ui(size: 13)).monospacedDigit()
     .padding(14)
     .frame(width: 380)
     .onAppear { searching = true }
@@ -201,7 +201,7 @@ struct SeasonPicker: View {
       close()
     } label: {
       VStack(spacing: 6) {
-        Text("\(season.number)").font(.system(size: 14, weight: .semibold))
+        Text("\(season.number)").font(.ui(size: 14, weight: .semibold))
           .foregroundStyle(season.isMissing ? MyraColor.text2 : MyraColor.text)
         if !season.isMissing {
           ProgressBarView(fraction: Double(done) / Double(max(1, season.available)))
@@ -212,7 +212,7 @@ struct SeasonPicker: View {
       .background(season.isMissing ? .clear : MyraColor.fill, in: RoundedRectangle(cornerRadius: 8))
       .overlay(alignment: .topTrailing) {
         if finished {
-          Image(systemName: "checkmark").font(.system(size: 8, weight: .bold))
+          Image(systemName: "checkmark").font(.ui(size: 8, weight: .bold))
             .foregroundStyle(MyraColor.text2).padding(5)
         }
       }
@@ -357,7 +357,7 @@ struct SeriesPage: View {
       HStack(spacing: 18) {
         VStack(alignment: .leading, spacing: 8) {
           Text(title.displayName).font(.display(20)).lineLimit(2)
-          Text(TitleFacts.line(title, outline: outline)).font(.system(size: 12))
+          Text(TitleFacts.line(title, outline: outline)).font(.ui(size: 12))
             .foregroundStyle(.white.opacity(0.85)).lineLimit(1)
           FlowLayout(spacing: 8) {
             playButton(ink: plane, large: false)
@@ -389,7 +389,7 @@ struct SeriesPage: View {
       coordinator.playTrailer(for: title)
     } label: {
       Label("Trailer", systemImage: "play.fill")
-        .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+        .font(.ui(size: 13, weight: .semibold)).foregroundStyle(.white)
         .padding(.horizontal, 16).frame(height: 34)
         .background(.black.opacity(0.62), in: Capsule())
         .contentShape(Capsule())
@@ -402,15 +402,15 @@ struct SeriesPage: View {
     VStack(alignment: .leading, spacing: 10) {
       Text(title.displayName).font(.display(26)).lineLimit(3).minimumScaleFactor(0.75)
         .textSelection(.enabled).accessibilityAddTraits(.isHeader)
-      Text(TitleFacts.line(title, outline: outline)).font(.system(size: 13))
+      Text(TitleFacts.line(title, outline: outline)).font(.ui(size: 13))
         .foregroundStyle(.white.opacity(0.85)).lineLimit(2)
       if lines > 0, let overview = title.metadata?.overview.nonEmpty {
-        Text(overview).font(.system(size: 13)).lineSpacing(3).lineLimit(lines)
+        Text(overview).font(.ui(size: 13)).lineSpacing(3).lineLimit(lines)
         Button("Read more") { readsMore = true }
-          .buttonStyle(.plain).font(.system(size: 12, weight: .semibold)).underline()
+          .buttonStyle(.plain).font(.ui(size: 12, weight: .semibold)).underline()
           .popover(isPresented: $readsMore, arrowEdge: .trailing) {
             ScrollView {
-              Text(overview).font(.system(size: 13)).lineSpacing(4).textSelection(.enabled).padding(
+              Text(overview).font(.ui(size: 13)).lineSpacing(4).textSelection(.enabled).padding(
                 18)
             }
             .frame(width: 360).frame(maxHeight: 320)
@@ -458,7 +458,7 @@ struct SeriesPage: View {
       VStack(alignment: .leading, spacing: 10) {
         HStack(spacing: 10) {
           Text(browsing.part == .other ? "Files" : "Episodes").font(
-            .system(size: 17, weight: .bold))
+            .ui(size: 17, weight: .bold))
           AlwaysUseMenu(title: title, store: store).controlSize(.small)
           Spacer()
           SeasonControl(outline: outline, watched: watched, browsing: $browsing)
@@ -503,7 +503,7 @@ struct SeriesPage: View {
           }
           .padding(.horizontal, 12).padding(.vertical, 12)
           VStack(alignment: .leading, spacing: 12) {
-            DiscoveryInfoSection(title: title, store: store)
+            DiscoveryInfoSection(title: title, store: store, showsRatingAndThumbs: false)
             MoreLikeThisShelf(titleID: title.id, coordinator: coordinator, store: store)
           }
           .padding(.horizontal, 22).padding(.bottom, 24)
@@ -521,9 +521,9 @@ struct SeriesPage: View {
     HStack(spacing: 12) {
       Image(systemName: "film").foregroundStyle(MyraColor.text2).frame(width: 24)
       VStack(alignment: .leading, spacing: 3) {
-        Text(file.media.entry.name).font(.system(size: 13, weight: .medium)).lineLimit(2)
+        Text(file.media.entry.name).font(.ui(size: 13, weight: .medium)).lineLimit(2)
         Text(TitlePlayback.facts(file).nonEmpty ?? "No episode number in the file name")
-          .font(.system(size: 12)).foregroundStyle(MyraColor.text2)
+          .font(.ui(size: 12)).foregroundStyle(MyraColor.text2)
       }
       Spacer()
       IconButton(systemName: "play.fill", help: "Play \(file.media.entry.name)") {
@@ -552,7 +552,7 @@ struct SeasonMap: View {
             select(entry)
           } label: {
             Text("\(entry.number)")
-              .font(.system(size: 11, weight: .medium)).monospacedDigit()
+              .font(.ui(size: 11, weight: .medium)).monospacedDigit()
               .foregroundStyle(entry.isMissing ? MyraColor.text3 : MyraColor.text)
               .frame(minWidth: 24, minHeight: 24)
               .padding(.horizontal, entry.number > 99 ? 4 : 0)
@@ -637,9 +637,9 @@ struct EpisodeRow: View {
         still
         VStack(alignment: .leading, spacing: 4) {
           Text(entry.numberedName)
-            .font(.system(size: 14, weight: .semibold)).lineLimit(2)
+            .font(.ui(size: 14, weight: .semibold)).lineLimit(2)
             .foregroundStyle(entry.isMissing ? MyraColor.text2 : MyraColor.text)
-          Text(detail).font(.system(size: 12)).foregroundStyle(MyraColor.text2).lineLimit(1)
+          Text(detail).font(.ui(size: 12)).foregroundStyle(MyraColor.text2).lineLimit(1)
         }
         Spacer(minLength: 8)
         if !entry.isMissing { controls }
@@ -725,9 +725,9 @@ struct EpisodeRow: View {
               : [facts, chosen.flatMap(TitlePlayback.size)].compactMap { $0 }.joined(
                 separator: " · "))
           Image(systemName: isExpanded ? "chevron.up" : "chevron.down").font(
-            .system(size: 9, weight: .bold))
+            .ui(size: 9, weight: .bold))
         }
-        .font(.system(size: 12)).foregroundStyle(MyraColor.text2).monospacedDigit()
+        .font(.ui(size: 12)).foregroundStyle(MyraColor.text2).monospacedDigit()
         .padding(.horizontal, 8).frame(height: 28).contentShape(Rectangle())
       }
       .buttonStyle(.plain)

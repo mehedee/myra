@@ -125,10 +125,10 @@ enum DownloadsModel {
     return status == .preparing ? primary : primary + [.delete]
   }
 
-  static func summary(_ batches: [DownloadBatch], torrentRows: [TorrentTransferRow]) -> String {
+  static func summary(_ batches: [DownloadBatch]) -> String {
     let active = batches.filter { $0.status == .active }.count
     let paused = batches.filter { $0.status == .paused }.count
-    let total = batches.count + torrentRows.count
+    let total = batches.count
     guard total > 0 else { return "Nothing is downloading" }
     return "\(total) in progress • \(active) active • \(paused) paused"
   }
@@ -155,7 +155,6 @@ enum DownloadsModel {
 /// The In Progress section: active and failed transfers, then the batches that finished today.
 struct DownloadsInProgressView: View {
   @ObservedObject var coordinator: AppCoordinator
-  @ObservedObject var torrents: TorrentController
   @State private var partialDataBatch: DownloadBatch?
   @State private var deletingBatch: DownloadBatch?
 
@@ -168,17 +167,13 @@ struct DownloadsInProgressView: View {
   private var batches: [DownloadBatch] {
     DownloadsModel.inProgress(coordinator.batches).filter { matches($0.title) }
   }
-  /// Torrent transfers that are not finished. Completed torrents live in the Library section.
-  private var torrentRows: [TorrentTransferRow] {
-    torrents.transferRows.filter { !$0.isComplete && matches($0.name) }
-  }
   private var completedToday: [DownloadBatch] {
     DownloadsModel.completedToday(coordinator.batches).filter { matches($0.title) }
   }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      if batches.isEmpty && torrentRows.isEmpty {
+      if batches.isEmpty {
         if completedToday.isEmpty {
           ContentUnavailableView(
             "Nothing is downloading", systemImage: "arrow.down.circle",
@@ -187,7 +182,7 @@ struct DownloadsInProgressView: View {
           .frame(maxWidth: .infinity, minHeight: 240)
         }
       } else {
-        RowCard(rows: progressRows)
+        RowCard(rows: batches.map(batchRow))
       }
       if !completedToday.isEmpty {
         SectionHeader(
@@ -219,10 +214,6 @@ struct DownloadsInProgressView: View {
     } message: {
       Text("The transfer will stop, but completed and partial files will remain on disk.")
     }
-  }
-
-  private var progressRows: [RowCardItem] {
-    batches.map(batchRow) + torrentRows.map(torrentRow)
   }
 
   private var completedRows: [RowCardItem] {
@@ -278,19 +269,6 @@ struct DownloadsInProgressView: View {
           perform(action, on: batch)
         }
       })
-  }
-
-  private func torrentRow(_ row: TorrentTransferRow) -> RowCardItem {
-    let fraction = row.bytesTotal > 0 ? Double(row.bytesDone) / Double(row.bytesTotal) : 0
-    var meta = ["\(DownloadFormat.bytes(row.bytesDone)) of \(DownloadFormat.bytes(row.bytesTotal))"]
-    meta.append("↓ \(DownloadFormat.bytes(row.downloadSpeed))/s")
-    meta.append("\(row.peers) peers")
-    return RowCardItem(
-      id: row.id, title: row.name, thumbnailSymbol: "film",
-      thumbnailColors: LibraryPalette.gradient(for: row.name), tags: ["Torrent"], meta: meta,
-      status: row.isStreaming
-        ? StatusPill(text: "Streaming", style: .live) : StatusPill(text: row.state, style: .neutral),
-      progress: fraction)
   }
 
   private func statusPill(for status: TransferStatus) -> StatusPill {

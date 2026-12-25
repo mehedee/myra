@@ -10,7 +10,7 @@ final class SettingsLayoutTests: XCTestCase {
     XCTAssertEqual(
       MyraSettingsTab.allCases.map(\.symbol),
       [
-        "gearshape", "books.vertical", "arrow.down.circle", "play.rectangle", "sparkles", "network",
+        "gearshape", "books.vertical", "arrow.down.circle", "play.rectangle", "sparkles",
         "externaldrive",
         "bolt",
       ])

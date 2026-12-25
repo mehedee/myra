@@ -104,11 +104,11 @@ struct MoviePage: View {
                   .textSelection(.enabled).accessibilityAddTraits(.isHeader)
                 let facts = TitleFacts.line(title)
                 if !facts.isEmpty {
-                  Text(facts).font(.system(size: 14)).foregroundStyle(MyraColor.text2)
+                  Text(facts).font(.ui(size: 14)).foregroundStyle(MyraColor.text2)
                 }
               }
               Text(title.metadata?.overview.nonEmpty ?? "No synopsis available.")
-                .font(.system(size: narrow ? 15 : 17)).lineSpacing(4)
+                .font(.ui(size: narrow ? 15 : 17)).lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 .frame(maxWidth: 650, alignment: .leading)
               actions
@@ -128,9 +128,9 @@ struct MoviePage: View {
                 !credits.isEmpty
               {
                 VStack(alignment: .leading, spacing: 10) {
-                  Text("Cast").font(.system(size: 17, weight: .bold))
+                  Text("Cast").font(.ui(size: 17, weight: .bold))
                   Text(credits.map(\.name).joined(separator: " · "))
-                    .font(.system(size: 15)).lineSpacing(4).textSelection(.enabled)
+                    .font(.ui(size: 15)).lineSpacing(4).textSelection(.enabled)
                 }
               }
             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -219,11 +219,11 @@ struct MoviePage: View {
   private var releases: some View {
     VStack(alignment: .leading, spacing: 10) {
       Text(ranked.count > 1 ? "Selected version" : "Playing from")
-        .font(.system(size: 17, weight: .bold))
+        .font(.ui(size: 17, weight: .bold))
       if let selected {
         HStack(spacing: 12) {
           Text(TitlePlayback.resolution(selected) ?? "Unknown quality")
-            .font(.system(size: 13, weight: .semibold)).foregroundStyle(accent.color)
+            .font(.ui(size: 13, weight: .semibold)).foregroundStyle(accent.color)
             .padding(7).background(MyraColor.fill2, in: RoundedRectangle(cornerRadius: 7))
           VStack(alignment: .leading, spacing: 3) {
             Text(TitlePlayback.size(selected) ?? "Size unknown").fontWeight(.semibold)
@@ -307,7 +307,7 @@ struct PageButtonStyle: ButtonStyle {
 
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
-      .font(.system(size: prominent ? 14 : 13, weight: prominent ? .semibold : .medium))
+      .font(.ui(size: prominent ? 14 : 13, weight: prominent ? .semibold : .medium))
       .lineLimit(1)
       .padding(.horizontal, prominent ? 20 : 13)
       .frame(height: prominent || large ? 42 : 32)

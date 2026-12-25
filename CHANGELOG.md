@@ -1,5 +1,20 @@
 # Changelog
 
+## 5.3.0 (build 22) — 2026-12-25
+
+- Use far less CPU during playback. Playback time now redraws only the seek bar, time labels and skip button, not the library behind the video.
+- Scroll posters more smoothly and hold less memory. A covered Home lets go of its rows, bookmark buttons exist only when shown, and pictures leave memory when playback starts.
+- Count every fast forward and rewind press. Quick presses now add up instead of returning to the same spot.
+- Stop writing hundreds of megabytes of temporary files each time a large library reloads. The catalogue is now read in index order instead of being sorted again.
+- Reload the catalogue during a scan only when files changed, and at most every 15 seconds. It used to reload after every 500 files. The folder list is kept in memory only while Index Management is open, and that sheet no longer searches every folder for each row.
+- Reach posters with Tab, open them with Return or Space, and press B to add or remove the Watchlist bookmark.
+- Put all Movies and TV Series filters in one row, with categories in a menu and one watched filter instead of two.
+- Offer Update Metadata inside the Tonight box when no running times are known.
+- Show thumbs and rating once on series pages, indexing progress only in the sidebar, and the page name and total once. The player's Stop button is gone; Back does the same.
+- Choose a text size in Settings → Appearance. Faint text has more contrast, the seek bar is easier to grab and has a handle, and See All links and sheet titles match everywhere.
+- Say Paused, not Buffering, after a skip while paused.
+- Remove torrent search, streaming and transfers, with the Transfers page, Torrents settings, magnet link and .torrent file handling, and the bundled engine. Existing data in the profile's `Torrents` folder is left untouched, and any saved Torznab API keys stay in the Keychain until you delete them in Keychain Access.
+
 ## 5.2.0 (build 21) — 2026-12-24
 
 - Discover directory links in Settings → Library → Add a Provider. Select linked servers, browse subfolders, review exclusions and optionally index the new sources immediately.

@@ -16,8 +16,9 @@ struct TMDBAttributionView: View {
       VStack(alignment: .leading, spacing: 6) {
         Text("This product uses the TMDB API but is not endorsed or certified by TMDB.")
         Link("The Movie Database", destination: URL(string: "https://www.themoviedb.org")!)
-        Text("Metadata and images for personal, noncommercial use.").font(.caption).foregroundStyle(
-          .secondary)
+        Text("Metadata and images for personal, noncommercial use.").font(.ui(size: 10))
+          .foregroundStyle(
+            .secondary)
       }
     }
   }

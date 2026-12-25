@@ -49,7 +49,7 @@ struct PlayerPanel: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 4) {
-        Text(selected.title).font(.system(size: 17, weight: .bold))
+        Text(selected.title).font(.ui(size: 17, weight: .bold))
           .accessibilityAddTraits(.isHeader)
           .accessibilityFocused($focused)
         Spacer()
@@ -68,7 +68,7 @@ struct PlayerPanel: View {
             tab = item
           } label: {
             Text(item.title).font(
-              .system(size: 13, weight: selected == item ? .semibold : .regular)
+              .ui(size: 13, weight: selected == item ? .semibold : .regular)
             )
             .foregroundStyle(selected == item ? .black : .white)
             .padding(.horizontal, 9).padding(.vertical, 6)
@@ -85,7 +85,7 @@ struct PlayerPanel: View {
       line
       content
     }
-    .font(.system(size: 13))
+    .font(.ui(size: 13))
     .foregroundStyle(.white)
     .frame(width: PlayerPanelLayout.width)
     .background(Color(red: 0.09, green: 0.095, blue: 0.105).opacity(0.96))
@@ -250,13 +250,13 @@ struct PlayerPanel: View {
   }
 
   private func heading(_ text: String, first: Bool = false) -> some View {
-    Text(text).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.65))
+    Text(text).font(.ui(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.65))
       .padding(.horizontal, 10).padding(.top, first ? 2 : 14).padding(.bottom, 2)
       .accessibilityAddTraits(.isHeader)
   }
 
   private func note(_ text: String) -> some View {
-    Text(text).font(.system(size: 12)).foregroundStyle(.white.opacity(0.65))
+    Text(text).font(.ui(size: 12)).foregroundStyle(.white.opacity(0.65))
       .padding(.horizontal, 10).padding(.top, 4)
   }
 
@@ -310,7 +310,7 @@ private struct PlayerOptionRow: View {
         Text(name).fontWeight(on ? .semibold : .regular).multilineTextAlignment(.leading)
         Spacer(minLength: 6)
         if let detail { Text(detail).foregroundStyle(.white.opacity(0.65)).monospacedDigit() }
-        if on { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)) }
+        if on { Image(systemName: "checkmark").font(.ui(size: 11, weight: .bold)) }
       }
       .padding(.horizontal, 10).frame(minHeight: 34)
       .background(
@@ -470,7 +470,7 @@ private struct PlayerFileRow: View {
           Text(name).fontWeight(on ? .semibold : .regular).lineLimit(2)
             .multilineTextAlignment(.leading)
           if !detail.isEmpty {
-            Text(detail).font(.system(size: 12)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+            Text(detail).font(.ui(size: 12)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
           }
         }
         Spacer(minLength: 0)
@@ -507,7 +507,7 @@ struct PlayerMarkersTab: View {
         Toggle("Use for every episode of this series", isOn: $series)
           .toggleStyle(.switch).controlSize(.small)
       }
-      if let message { Text(message).font(.system(size: 12)).foregroundStyle(.white.opacity(0.8)) }
+      if let message { Text(message).font(.ui(size: 12)).foregroundStyle(.white.opacity(0.8)) }
       HStack {
         Button("Save Markers") {
           let saved = player.setMarkers(
@@ -529,7 +529,7 @@ struct PlayerMarkersTab: View {
         .buttonStyle(PlaneButtonStyle())
       }
       Text("Markers on one episode are used before the markers of its series.")
-        .font(.system(size: 12)).foregroundStyle(.white.opacity(0.65))
+        .font(.ui(size: 12)).foregroundStyle(.white.opacity(0.65))
     }
     .disabled(!player.isSeekable)
     .padding(.horizontal, 10)

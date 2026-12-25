@@ -34,7 +34,6 @@ final class WidgetTests: XCTestCase {
     let token = WidgetTitleLink.token(key)
     let router = MyraSystemRouter()
     var routes: [MyraSystemRoute] = []
-    var torrents: [URL] = []
     router.handler = { routes.append($0) }
     for text in [
       "myra://unknown?id=\(token)", "myra://play/path?id=\(token)",
@@ -42,18 +41,14 @@ final class WidgetTests: XCTestCase {
       "myra://play?id=\(token)&id=\(token)", "myra://play?id=\(token)&file=x",
       "myra://user@play?id=\(token)", "myra://play:8888?id=\(token)",
       "myra://play?id=\(token)#fragment", "myra://play", "myra://play?id=..%2Fsecret",
+      "magnet:?xt=urn:btih:123", "file:///tmp/isolated.torrent",
     ] {
-      router.open(try XCTUnwrap(URL(string: text))) { torrents.append($0) }
+      router.open(try XCTUnwrap(URL(string: text)))
     }
     XCTAssertTrue(routes.isEmpty)
-    XCTAssertTrue(torrents.isEmpty)
-    router.open(try XCTUnwrap(URL(string: "myra://play?id=\(token)"))) { torrents.append($0) }
+    router.open(try XCTUnwrap(URL(string: "myra://play?id=\(token)")))
     XCTAssertEqual(routes, [.playTitle(id: token)])
     XCTAssertNil(WidgetTitleLink.resolve(token, in: []))
-    let magnet = try XCTUnwrap(URL(string: "magnet:?xt=urn:btih:123"))
-    let file = URL(filePath: "/tmp/isolated.torrent")
-    for url in [magnet, file] { router.open(url) { torrents.append($0) } }
-    XCTAssertEqual(torrents, [magnet, file])
   }
 
   func testColdLinkWaitsForCatalogueAndRejectsStaleIDs() async throws {

@@ -6,58 +6,6 @@ import XCTest
 
 /// Display rules for the player overlay and AI panel. Pure values only: no playback or model calls.
 final class PlayerAILayoutTests: XCTestCase {
-  func testBufferingCardShowsOnlyForBufferingTorrentStreams() {
-    XCTAssertTrue(
-      PlayerBufferingPresentation.showsCard(isBuffering: true, isTorrentStream: true))
-    XCTAssertFalse(
-      PlayerBufferingPresentation.showsCard(isBuffering: true, isTorrentStream: false))
-    XCTAssertFalse(
-      PlayerBufferingPresentation.showsCard(isBuffering: false, isTorrentStream: true))
-    XCTAssertFalse(
-      PlayerBufferingPresentation.showsCard(isBuffering: false, isTorrentStream: false))
-  }
-
-  func testBufferingPercentClampsAndRoundsSafely() {
-    XCTAssertEqual(PlayerBufferingPresentation.percentText(0), "0%")
-    XCTAssertEqual(PlayerBufferingPresentation.percentText(41.6), "42%")
-    XCTAssertEqual(PlayerBufferingPresentation.percentText(-5), "0%")
-    XCTAssertEqual(PlayerBufferingPresentation.percentText(140), "100%")
-    XCTAssertEqual(PlayerBufferingPresentation.percentText(.nan), "0%")
-  }
-
-  func testSpeedUsesMegabytesAboveOneMegabyteOtherwiseKilobytes() {
-    XCTAssertEqual(PlayerBufferingPresentation.speedText(bytesPerSecond: 6_200_000), "6.2 MB/s")
-    XCTAssertEqual(PlayerBufferingPresentation.speedText(bytesPerSecond: 512_000), "512 KB/s")
-    XCTAssertEqual(PlayerBufferingPresentation.speedText(bytesPerSecond: -10), "0 KB/s")
-  }
-
-  func testStatusLineNamesStateAndPeersWithSingularAndPlural() {
-    XCTAssertEqual(
-      PlayerBufferingPresentation.statusLine(
-        state: "Buffering · 3 s ahead", peers: 41, bytesPerSecond: 6_200_000),
-      "Buffering · 3 s ahead · 41 peers · 6.2 MB/s")
-    XCTAssertEqual(
-      PlayerBufferingPresentation.statusLine(state: "Downloading", peers: 1, bytesPerSecond: 0),
-      "Downloading · 1 peer · 0 KB/s")
-  }
-
-  func testScrubBufferedPartRunsAheadOfPlayheadAndClamps() {
-    XCTAssertEqual(
-      PlayerScrubLayout.bufferedFraction(position: 0.25, bufferedSeconds: 0, duration: 600),
-      0.25, accuracy: 0.0001)
-    XCTAssertEqual(
-      PlayerScrubLayout.bufferedFraction(position: 0.25, bufferedSeconds: 60, duration: 600),
-      0.35, accuracy: 0.0001)
-    XCTAssertEqual(
-      PlayerScrubLayout.bufferedFraction(position: 0.9, bufferedSeconds: 600, duration: 600),
-      1)
-    XCTAssertEqual(
-      PlayerScrubLayout.bufferedFraction(position: 0.4, bufferedSeconds: 30, duration: 0),
-      0.4, accuracy: 0.0001)
-    XCTAssertEqual(
-      PlayerScrubLayout.bufferedFraction(position: 1.7, bufferedSeconds: 30, duration: 600), 1)
-  }
-
   func testTimingLabelFollowsRunPhases() {
     XCTAssertEqual(
       MyraAIGroundingLine.timingLabel(running: true, secondsToFirstWords: nil, totalSeconds: nil),
@@ -120,15 +68,6 @@ final class PlayerAILayoutTests: XCTestCase {
     _ = NSApplication.shared
     let cases: [(String, NSAppearance.Name, AnyView)] = [
       (
-        "player-buffering-dark", .darkAqua,
-        AnyView(
-          PlayerBufferingCard(
-            status: PlayerStreamStatus(
-              isTorrentStream: true, streamingRow: nil, streamPercent: 42)
-          )
-          .padding(30).background(Color.black))
-      ),
-      (
         "ai-footer-light", .aqua,
         AnyView(
           MyraAIGroundingFooter(items: [
@@ -167,8 +106,6 @@ final class PlayerAILayoutTests: XCTestCase {
   func testNewPlayerAndAIViewsLayOutInAHostingView() {
     _ = NSApplication.shared
     let views: [AnyView] = [
-      AnyView(PlayerBufferingCard(status: PlayerStreamStatus(isTorrentStream: true))),
-      AnyView(PlayerStatusPill(text: "Torrent stream")),
       AnyView(
         MyraAIGroundingFooter(items: [
           "Apple On-Device", "3 picks from your library", "Nothing left this Mac",

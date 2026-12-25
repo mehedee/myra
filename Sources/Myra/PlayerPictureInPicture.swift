@@ -2,11 +2,6 @@ import AppKit
 import SwiftUI
 import VLCKit
 
-extension Notification.Name {
-  /// Posted when the Transfers page asks for the player back. The player model answers it.
-  static let myraReturnToPlayer = Notification.Name("Myra.returnToPlayer")
-}
-
 /// Decisions about playback outputs that the VLCKit engine can support.
 enum PlayerPictureInPictureSupport {
   /// AVKit's Picture in Picture needs AVPlayer or a sample-buffer layer. VLCKit draws into an

@@ -125,6 +125,53 @@ final class IndexingStateTests: XCTestCase {
     XCTAssertEqual(library.libraryTotal, 24)
   }
 
+  /// Reloading the catalogue rebuilds every title, so a scan asks for it only when files changed.
+  func testUnchangedRescanAsksForNoCatalogueReload() async throws {
+    let server = FixtureDirectoryServer()
+    let movies = source(server, "Movies")
+    let films = (0..<1200).map { "Folder\($0 % 12)/Film.Number.\($0).2020.mkv" }
+    server.publish(root: movies.url, files: films)
+    let library = controller(index: try makeIndex(), server: server)
+    var reloads = 0
+    library.didUpdate = { reloads += 1 }
+    library.refresh(roots: [movies], manual: true)
+    try await wait("first scan") { !library.isRefreshing }
+    try await wait("final reload") { reloads == 2 }
+    try await Task.sleep(for: .seconds(1))
+    XCTAssertEqual(reloads, 2, "One at the first chunk, one after the scan")
+    XCTAssertEqual(library.libraryTotal, 1200)
+
+    library.refresh(roots: [movies], manual: true)
+    try await wait("second scan") { !library.isRefreshing }
+    try await Task.sleep(for: .seconds(1))
+    XCTAssertEqual(reloads, 2)
+
+    server.publish(root: movies.url, files: films + ["Folder1/New.Film.2024.mkv"])
+    library.refresh(roots: [movies], manual: true)
+    try await wait("third scan") { !library.isRefreshing }
+    try await wait("new file is shown") { reloads > 2 }
+    XCTAssertEqual(library.libraryTotal, 1201)
+  }
+
+  func testFolderRowsAreHeldOnlyForTheSheetAndGroupedByParent() async throws {
+    let server = FixtureDirectoryServer()
+    let movies = source(server, "Movies")
+    server.publish(root: movies.url, files: ["A/B/One.2020.mkv", "C/Two.2021.mkv"])
+    let library = controller(index: try makeIndex(), server: server)
+    library.refresh(roots: [movies], manual: true)
+    try await wait("scan") { !library.isRefreshing }
+    XCTAssertTrue(library.folderRows.isEmpty)
+    await library.loadFolderRows()
+    func names(_ folder: URL) -> [String] {
+      (library.folderChildren[LibraryController.folderKey(root: movies, folder: folder)] ?? [])
+        .map(\.scope.folder.lastPathComponent).sorted()
+    }
+    XCTAssertEqual(names(movies.url), ["A", "C"])
+    XCTAssertEqual(names(movies.url.appending(path: "A/")), ["B"])
+    library.releaseFolderRows()
+    XCTAssertTrue(library.folderRows.isEmpty && library.folderChildren.isEmpty)
+  }
+
   // MARK: - Failure isolation, health, retry
 
   func testFailingSourceNeverBlocksOthersAndKeepsItsSavedTitles() async throws {

@@ -6,7 +6,6 @@ import SwiftUI
 struct OfflineLibraryView: View {
   @ObservedObject var coordinator: AppCoordinator
   @ObservedObject private var store: EntertainmentStore
-  @ObservedObject private var torrents: TorrentController
   @State private var segment: DownloadsSegment = .defaultSegment
   @State private var hideMissing = false
   @State private var choosing: EntertainmentTitle?
@@ -15,7 +14,6 @@ struct OfflineLibraryView: View {
   init(coordinator: AppCoordinator) {
     self.coordinator = coordinator
     _store = ObservedObject(wrappedValue: coordinator.entertainment)
-    _torrents = ObservedObject(wrappedValue: coordinator.torrents)
   }
 
   private var titles: [EntertainmentTitle] {
@@ -49,10 +47,9 @@ struct OfflineLibraryView: View {
     }
   }
 
-  /// Transfers still running: aria2 batches that are not complete, plus unfinished torrents.
+  /// Batches that are not complete.
   private var inProgressCount: Int {
     DownloadsModel.inProgress(coordinator.batches).count
-      + torrents.transferRows.filter { !$0.isComplete }.count
   }
 
   var body: some View {
@@ -60,7 +57,7 @@ struct OfflineLibraryView: View {
       header
       switch segment {
       case .inProgress:
-        DownloadsInProgressView(coordinator: coordinator, torrents: coordinator.torrents)
+        DownloadsInProgressView(coordinator: coordinator)
       case .scheduled:
         ScheduledDownloadsView(queue: coordinator.automaticQueue, query: coordinator.searchText)
       case .library:
@@ -98,7 +95,7 @@ struct OfflineLibraryView: View {
         Spacer(minLength: 12)
         if let folder = coordinator.settings?.downloadDirectory {
           Text(DownloadsModel.storageSummary(folder: folder))
-            .font(.system(size: 13))
+            .font(.ui(size: 13))
             .foregroundStyle(MyraColor.text2)
             .monospacedDigit()
             .lineLimit(1)
@@ -119,7 +116,7 @@ struct OfflineLibraryView: View {
       Text(
         "Completed video downloads, grouped by title. Playback works without your remote sources."
       )
-      .font(.system(size: 12))
+      .font(.ui(size: 12))
       .foregroundStyle(MyraColor.text2)
       .padding(.bottom, 12)
       if visible.isEmpty {
@@ -193,14 +190,14 @@ private struct OfflineVersionChooser: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       HStack {
-        Text(title.displayName).font(.title2.bold())
+        Text(title.displayName).font(.display(18))
         Spacer()
         Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
       }
       ScrollView {
         VStack(alignment: .leading, spacing: 12) {
           ForEach(EntertainmentEpisodeGroup.groups(title.versions)) { group in
-            if title.kind == .series { Text(group.label).font(.headline) }
+            if title.kind == .series { Text(group.label).font(.ui(size: 13, weight: .bold)) }
             ForEach(group.versions) { version in
               let url = version.media.entry.url
               let exists = FileManager.default.fileExists(atPath: url.path)
@@ -208,14 +205,15 @@ private struct OfflineVersionChooser: View {
                 EntertainmentVersionRow(version: version, lastPlayed: false) { choose(version) }
                   .disabled(!exists)
                 HStack {
-                  Text(url.path).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                  Text(url.path).font(.ui(size: 10)).foregroundStyle(.secondary).textSelection(
+                    .enabled)
                   Spacer()
                   if exists {
                     Button("Reveal") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
                   } else {
                     Label("Missing file", systemImage: "exclamationmark.triangle").foregroundStyle(
                       .orange
-                    ).font(.caption)
+                    ).font(.ui(size: 10))
                   }
                 }
               }

@@ -222,13 +222,13 @@ struct OnlineSubtitleSearchView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
-      Text("Find Subtitles").font(.title2.bold())
-      Text(model.media.entry.name).font(.caption).foregroundStyle(.secondary)
+      Text("Find Subtitles").font(.display(18))
+      Text(model.media.entry.name).font(.ui(size: 10)).foregroundStyle(.secondary)
         .lineLimit(1).help(model.media.entry.name)
       Text(
         "First check the player's embedded subtitle tracks. Local files and previously downloaded subtitles need no account or paid subscription."
       )
-      .font(.caption).foregroundStyle(.secondary)
+      .font(.ui(size: 10)).foregroundStyle(.secondary)
       HStack {
         Button("Import Subtitle…") { model.importSubtitle() }
         Link("Find on the Web", destination: model.webSearchURL)
@@ -248,7 +248,7 @@ struct OnlineSubtitleSearchView: View {
         }
       }
       Divider()
-      Text("Optional Free-Account Search").font(.headline)
+      Text("Optional Free-Account Search").font(.ui(size: 13, weight: .bold))
       TextField("Movie or series title", text: $model.title).textFieldStyle(.roundedBorder)
         .onSubmit { model.search() }
       HStack {
@@ -273,8 +273,9 @@ struct OnlineSubtitleSearchView: View {
       List(selection: $model.selection) {
         ForEach(model.results) { result in
           VStack(alignment: .leading, spacing: 4) {
-            Text(result.release).font(.headline).lineLimit(2).help(result.release)
-            Text(result.filename).font(.caption).lineLimit(1).foregroundStyle(.secondary)
+            Text(result.release).font(.ui(size: 13, weight: .bold)).lineLimit(2).help(
+              result.release)
+            Text(result.filename).font(.ui(size: 10)).lineLimit(1).foregroundStyle(.secondary)
             HStack(spacing: 10) {
               Text(
                 Locale.current.localizedString(forLanguageCode: result.language) ?? result.language)
@@ -282,12 +283,12 @@ struct OnlineSubtitleSearchView: View {
               Text("\(result.downloads) downloads")
               if result.trusted { Text("Trusted") }
               if result.hearingImpaired { Text("Hearing impaired") }
-            }.font(.caption).foregroundStyle(.secondary)
+            }.font(.ui(size: 10)).foregroundStyle(.secondary)
           }.padding(.vertical, 4).tag(result.id)
         }
       }.frame(minHeight: 220, idealHeight: 300)
       if let remaining = model.remainingDownloads {
-        Text("Provider reports \(remaining) downloads remaining.").font(.caption)
+        Text("Provider reports \(remaining) downloads remaining.").font(.ui(size: 10))
       }
       if model.hasMore {
         Button("More Results") { model.search(more: true) }.disabled(model.isBusy)
@@ -298,11 +299,13 @@ struct OnlineSubtitleSearchView: View {
         )
         .controlSize(.small)
       }
-      if let message = model.message { Text(message).font(.callout).foregroundStyle(.secondary) }
+      if let message = model.message {
+        Text(message).font(.ui(size: 12)).foregroundStyle(.secondary)
+      }
       Text(
         "OpenSubtitles.com • Only title/episode information is sent, never your media URL. Downloads use your provider allowance and are cached locally."
       )
-      .font(.caption).foregroundStyle(.secondary)
+      .font(.ui(size: 10)).foregroundStyle(.secondary)
       HStack {
         Link(
           "Subtitle Account / API Key",

@@ -8,7 +8,6 @@ struct ShellSidebar: View {
   @ObservedObject var coordinator: AppCoordinator
   @ObservedObject var library: LibraryController
   @ObservedObject var entertainment: EntertainmentStore
-  @ObservedObject var torrents: TorrentController
 
   @State private var saved = 0
   @State private var showingIndex = false
@@ -16,7 +15,7 @@ struct ShellSidebar: View {
 
   private static let watch: [AppSection] = [.home, .movies, .series, .watchlist, .collections]
   private static let libraryItems: [AppSection] = [
-    .downloads, .transfers, .sources, .attention, .insights,
+    .downloads, .sources, .attention, .insights,
   ]
 
   private var snapshot: IndexingSnapshot {
@@ -29,7 +28,6 @@ struct ShellSidebar: View {
     switch item {
     case .watchlist: saved
     case .downloads: ShellBadges.downloads(coordinator.batches)
-    case .transfers: ShellBadges.transfers(torrents.transferRows)
     case .sources: coordinator.categories.count
     default: 0
     }
@@ -76,7 +74,7 @@ struct ShellSidebar: View {
       Group {
         if collapsed {
           Image(systemName: item.icon)
-            .font(.system(size: 16))
+            .font(.ui(size: 16))
             .foregroundStyle(selected ? accent.color : MyraColor.text)
             .frame(maxWidth: .infinity, minHeight: 36)
             .overlay(alignment: .topTrailing) {
@@ -89,13 +87,13 @@ struct ShellSidebar: View {
         } else {
           HStack(spacing: 10) {
             Image(systemName: item.icon)
-              .font(.system(size: 14))
+              .font(.ui(size: 14))
               .frame(width: 18)
               .foregroundStyle(selected ? accent.color : MyraColor.text)
             Text(item.title).lineLimit(1)
             Spacer(minLength: 0)
             if badge > 0 {
-              Text(badge.formatted()).font(.system(size: 12)).foregroundStyle(MyraColor.text2)
+              Text(badge.formatted()).font(.ui(size: 12)).foregroundStyle(MyraColor.text2)
                 .monospacedDigit()
             }
           }
@@ -103,7 +101,7 @@ struct ShellSidebar: View {
           .frame(height: 33)
         }
       }
-      .font(.system(size: 13, weight: selected ? .semibold : .regular))
+      .font(.ui(size: 13, weight: selected ? .semibold : .regular))
       .frame(maxWidth: .infinity, alignment: .leading)
       .background(selected ? MyraColor.fill2 : .clear, in: RoundedRectangle(cornerRadius: 8))
       .contentShape(RoundedRectangle(cornerRadius: 8))
@@ -123,7 +121,7 @@ struct ShellSidebar: View {
       }
     } else {
       Text(title)
-        .font(.system(size: 12, weight: .medium))
+        .font(.ui(size: 12, weight: .medium))
         .foregroundStyle(MyraColor.text2)
         .padding(.leading, 10).padding(.top, first ? 8 : 18).padding(.bottom, 5)
         .accessibilityAddTraits(.isHeader)
@@ -170,8 +168,8 @@ struct ShellSidebar: View {
         }
         if !collapsed {
           VStack(alignment: .leading, spacing: 2) {
-            Text(statusTitle).font(.system(size: 12, weight: .semibold))
-            Text(statusDetail).font(.system(size: 12)).foregroundStyle(MyraColor.text2)
+            Text(statusTitle).font(.ui(size: 12, weight: .semibold))
+            Text(statusDetail).font(.ui(size: 12)).foregroundStyle(MyraColor.text2)
               .monospacedDigit()
           }
           .lineLimit(1)
@@ -197,11 +195,11 @@ struct ShellSidebar: View {
         if !library.isRefreshing {
           ForEach(library.failures) { failure in
             Text("\(failure.categoryName): \(failure.summary)")
-              .font(.system(size: 12)).foregroundStyle(.orange)
+              .font(.ui(size: 12)).foregroundStyle(.orange)
               .padding(.horizontal, 14).padding(.bottom, 8)
           }
           if let error = library.errorMessage {
-            Text(error).font(.system(size: 12)).foregroundStyle(.orange)
+            Text(error).font(.ui(size: 12)).foregroundStyle(.orange)
               .padding(.horizontal, 14).padding(.bottom, 12)
           }
         }

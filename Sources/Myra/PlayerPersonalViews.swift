@@ -4,7 +4,7 @@ struct PlayerVersionChooser: View {
   @ObservedObject var player: EmbeddedPlayerModel
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
-      Text("Choose a version").font(.title2)
+      Text("Choose a version").font(.display(18))
       Text("Quality and source labels are inferred from filenames.").foregroundStyle(.secondary)
       ForEach(player.versionChoices) { choice in
         Button {
@@ -32,9 +32,9 @@ private struct PlayerFileLabel: View {
             ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)
           } ?? "Size unknown")
       )
-      .font(.caption).foregroundStyle(.secondary)
+      .font(.ui(size: 10)).foregroundStyle(.secondary)
       if let progress {
-        Label("Resume at " + PlayerTime.string(progress), systemImage: "clock").font(.caption)
+        Label("Resume at " + PlayerTime.string(progress), systemImage: "clock").font(.ui(size: 10))
           .foregroundStyle(.secondary)
       }
     }.task(id: choice.id) { progress = await player.savedPosition(for: choice) }

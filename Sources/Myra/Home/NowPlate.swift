@@ -51,7 +51,7 @@ struct NowPlate: View {
           .accessibilityHidden(true)
           VStack(alignment: .leading, spacing: 0) {
             Text(reason == nil ? "Pick up where you left off" : "A good one for now")
-              .font(.system(size: 15))
+              .font(.ui(size: 15))
             Button(action: open) {
               Text(title.displayName)
                 .font(.display(narrow ? 28 : 40)).tracking(-0.5)
@@ -60,9 +60,9 @@ struct NowPlate: View {
             .buttonStyle(.plain)
             .padding(.top, 6)
             .accessibilityAddTraits(.isHeader)
-            Text(subtitle).font(.system(size: 15)).lineLimit(1).padding(.top, 4)
+            Text(subtitle).font(.ui(size: 15)).lineLimit(1).padding(.top, 4)
             if let reason {
-              Text(reason).font(.system(size: 13)).foregroundStyle(.white.opacity(0.82))
+              Text(reason).font(.ui(size: 13)).foregroundStyle(.white.opacity(0.82))
                 .lineLimit(1).padding(.top, 4)
             }
             if let progress {
@@ -91,7 +91,7 @@ struct NowPlate: View {
                 Divider()
                 RecommendationFeedbackItems(titleID: title.id, store: store)
               } label: {
-                Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold))
+                Image(systemName: "ellipsis").font(.ui(size: 16, weight: .semibold))
                   .frame(width: 36, height: 42).contentShape(Rectangle())
               }
               .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
@@ -99,7 +99,7 @@ struct NowPlate: View {
             }
             .padding(.top, 18)
             if let timing {
-              Text(timing).font(.system(size: 13)).foregroundStyle(.white.opacity(0.82))
+              Text(timing).font(.ui(size: 13)).foregroundStyle(.white.opacity(0.82))
                 .monospacedDigit().padding(.top, 10)
             }
           }

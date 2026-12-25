@@ -7,13 +7,13 @@ import SwiftUI
 /// same notification for page-owned actions. Items without a handler are disabled with a
 /// `.help` reason in `MyraCommandContext`-driven availability, so they never fail silently.
 enum MyraCommand: Hashable, Sendable {
-  case showHome, showWatchlist, showInsights, showSources, showDownloads, showTransfers
+  case showHome, showWatchlist, showInsights, showSources, showDownloads
   case showMovies, showSeries, showCollections, showAttention
   /// Back and Forward between pages, and the command palette.
   case goBack, goForward, commandPalette
   /// Collapses the sidebar to its icon rail, or expands it again.
   case toggleSidebar
-  case addSource, openTorrentLink, importTorrentFile, refreshLibrary, find
+  case addSource, refreshLibrary, find
   case pauseAllDownloads, resumeAllDownloads, clearCompletedDownloads
   case setAppearance(AppThemeMode)
   case togglePlayback, skipBack, skipForward, previousEpisode, nextEpisode
@@ -26,10 +26,10 @@ enum MyraCommand: Hashable, Sendable {
 
   static let allCommands: [MyraCommand] =
     [
-      .showHome, .showWatchlist, .showInsights, .showSources, .showDownloads, .showTransfers,
+      .showHome, .showWatchlist, .showInsights, .showSources, .showDownloads,
       .showMovies, .showSeries, .showCollections, .showAttention, .goBack, .goForward,
       .commandPalette, .toggleSidebar,
-      .addSource, .openTorrentLink, .importTorrentFile, .refreshLibrary, .find,
+      .addSource, .refreshLibrary, .find,
       .pauseAllDownloads, .resumeAllDownloads, .clearCompletedDownloads,
       .togglePlayback, .skipBack, .skipForward, .previousEpisode, .nextEpisode,
       .toggleFullScreen, .pickSomething, .askMyra,
@@ -51,10 +51,7 @@ enum MyraCommand: Hashable, Sendable {
     case .toggleSidebar: "toggleSidebar"
     case .showSources: "showSources"
     case .showDownloads: "showDownloads"
-    case .showTransfers: "showTransfers"
     case .addSource: "addSource"
-    case .openTorrentLink: "openTorrentLink"
-    case .importTorrentFile: "importTorrentFile"
     case .refreshLibrary: "refreshLibrary"
     case .find: "find"
     case .pauseAllDownloads: "pauseAllDownloads"
@@ -202,9 +199,6 @@ struct MyraCommands: Commands {
     CommandGroup(replacing: .newItem) {
       item(.addSource, "Add Source…").keyboardShortcut("n", modifiers: .command)
       Divider()
-      item(.openTorrentLink, "Open Torrent Link…").keyboardShortcut("l", modifiers: .command)
-      item(.importTorrentFile, "Import .torrent File…").keyboardShortcut("o", modifiers: .command)
-      Divider()
       item(.refreshLibrary, "Refresh Library").keyboardShortcut("r", modifiers: .command)
     }
 
@@ -217,7 +211,6 @@ struct MyraCommands: Commands {
       item(.showHome, "Home").keyboardShortcut("1", modifiers: .command)
       item(.showSources, "Sources").keyboardShortcut("2", modifiers: .command)
       item(.showDownloads, "Downloads").keyboardShortcut("3", modifiers: .command)
-      item(.showTransfers, "Transfers").keyboardShortcut("4", modifiers: .command)
       item(.showCollections, "Collections").keyboardShortcut("5", modifiers: .command)
       item(.showAttention, "Needs Attention").keyboardShortcut("6", modifiers: .command)
       item(.showInsights, "Insights").keyboardShortcut("7", modifiers: .command)

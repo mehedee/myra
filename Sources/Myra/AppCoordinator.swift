@@ -61,7 +61,6 @@ final class AppCoordinator: ObservableObject {
   let library: LibraryController
   let inspector = MediaInspectorModel()
   let player = EmbeddedPlayerModel()
-  let torrents = TorrentController()
   let updater = AppUpdater()
   let trailers = TrailerController()
   /// The open "Pick for Me" suggestion, shown over any page.
@@ -115,10 +114,6 @@ final class AppCoordinator: ObservableObject {
     self.automaticEnrichment = automaticEnrichment
     self.library = library
     self.personalStorageURL = personalStorageURL
-    if let personalStorageURL {
-      torrents.storageURL =
-        personalStorageURL.deletingLastPathComponent().appending(path: "Torrents")
-    }
   }
 
   func configure(modelContext: ModelContext) {
@@ -159,50 +154,28 @@ final class AppCoordinator: ObservableObject {
         }
       }
       player.onPositionChanged = { [weak self] media, seconds, duration in
-        if self?.torrents.isTorrent(media) == true {
-          self?.torrents.record(media, seconds: seconds, duration: duration)
-          return
-        }
         self?.entertainment.recordPlayback(media: media, seconds: seconds, duration: duration)
         if PostPlayPrompt.qualifies(seconds: seconds, duration: duration, ended: false) {
           self?.notePostPlay(media)
         }
       }
       player.onPlaybackEnded = { [weak self] media in
-        guard self?.torrents.isTorrent(media) != true else { return }
         self?.entertainment.markPlaybackEnded(media: media)
         self?.notePostPlay(media)
       }
       player.onPlaybackStarted = { [weak self] media in
-        guard self?.torrents.isTorrent(media) != true else { return }
+        ArtworkImages.removeAll()
         self?.entertainment.beginPlayback(media)
       }
       player.shouldRecordPosition = { [weak self] media in
-        if self?.torrents.isTorrent(media) == true { return false }
-        return self?.entertainment.shouldRecordPlayback(media) ?? true
-      }
-      player.externalCompletion = { [weak self] media in
-        guard let self, self.torrents.isTorrent(media) else { return nil }
-        return self.torrents.ended(media)
+        self?.entertainment.shouldRecordPlayback(media) ?? true
       }
       player.resolveEpisode = { [weak self] media in
-        guard let self, self.torrents.isTorrent(media) != true else { return nil }
-        return self.episodeContext(for: media)
+        self?.episodeContext(for: media)
       }
       player.onPlayerClosed = { [weak self] in
-        self?.torrents.playerClosed()
         self?.askPostPlay()
       }
-      torrents.playStream = { [weak self] media, resume in
-        guard let self else { return }
-        self.player.start(media, library: self.library, resumeSeconds: resume ?? 0)
-      }
-      torrents.closePlayer = { [weak self] in self?.player.close() }
-      torrents.playerAutoplay = { [weak self] in self?.player.personalState.autoplay ?? false }
-      torrents.downloadDirectory = { [weak self] in
-        self?.settings.map { URL(fileURLWithPath: $0.downloadDirectory, isDirectory: true) }
-      }
-      Task { await torrents.load() }
       wireSystemIntegration()
       library.refresh(
         roots: searchRoots, onlyIfDue: true,
@@ -1023,7 +996,6 @@ final class AppCoordinator: ObservableObject {
   }
 
   func shutdown() async {
-    torrents.shutdown()
     playbackChoiceTask?.cancel()
     player.close()
     inspector.close()
@@ -1035,7 +1007,6 @@ final class AppCoordinator: ObservableObject {
   }
 
   func terminateImmediately() {
-    torrents.shutdown()
     playbackChoiceTask?.cancel()
     player.close()
     inspector.close()

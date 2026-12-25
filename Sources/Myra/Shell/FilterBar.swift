@@ -2,21 +2,30 @@ import SwiftUI
 
 /// The filter bar pinned above Home and the category pages (`.fbar`): an All / Movies / Series
 /// segment, Genre, Language, Year, Quality and Source popovers with search, multi-select and
-/// counts, Hide watched, the result count and Clear.
-struct LibraryFilterBar<Trailing: View>: View {
+/// counts, Hide watched, and once something is filtered the result count and Clear. A page can put
+/// its own chips before and after these.
+struct LibraryFilterBar<Leading: View, More: View, Trailing: View>: View {
   @ObservedObject var model: LibraryFilterModel
   let options: LibraryFilterOptions
   let shown: Int
   let total: Int
   /// Off on Movies and TV Series, which already are one kind.
   var showsKind = true
+  /// Active filters the page keeps itself, counted by Clear and reset by `clearMore`.
+  var moreCount = 0
+  var clearMore: () -> Void = {}
+  @ViewBuilder var leading: Leading
+  @ViewBuilder var more: More
   @ViewBuilder var trailing: Trailing
+
+  private var activeCount: Int { model.selection.activeCount + moreCount }
 
   @State private var openFacet: LibraryFacet?
 
   var body: some View {
     HStack(alignment: .top, spacing: 8) {
       FlowLayout(spacing: 8) {
+        leading
         if showsKind {
           SegmentedControl(
             options: LibraryKind.allCases.map { SegmentOption(value: $0, title: $0.title) },
@@ -34,17 +43,21 @@ struct LibraryFilterBar<Trailing: View>: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(model.selection.hideWatched ? .isSelected : [])
+        more
       }
       Spacer(minLength: 8)
       HStack(spacing: 8) {
-        Text("\(shown.formatted()) of \(total.formatted()) titles")
-          .font(.system(size: 13)).foregroundStyle(MyraColor.text2).monospacedDigit()
-          .lineLimit(1)
-        if model.selection.isActive {
-          Button("Clear \(model.selection.activeCount)") { model.clear() }
-            .buttonStyle(.plain)
-            .foregroundStyle(.tint)
-            .accessibilityLabel("Clear \(model.selection.activeCount) filters")
+        if activeCount > 0 {
+          Text("\(shown.formatted()) of \(total.formatted()) titles")
+            .font(.ui(size: 13)).foregroundStyle(MyraColor.text2).monospacedDigit()
+            .lineLimit(1)
+          Button("Clear \(activeCount)") {
+            model.clear()
+            clearMore()
+          }
+          .buttonStyle(.plain)
+          .foregroundStyle(.tint)
+          .accessibilityLabel("Clear \(activeCount) filters")
         }
         trailing
       }
@@ -124,9 +137,9 @@ struct FacetPopover: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Text(facet.title).font(.system(size: 13, weight: .bold))
+      Text(facet.title).font(.ui(size: 13, weight: .bold))
       HStack(spacing: 6) {
-        Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(
+        Image(systemName: "magnifyingglass").font(.ui(size: 11)).foregroundStyle(
           MyraColor.text3)
         TextField("Search \(facet.title.lowercased())", text: $query)
           .textFieldStyle(.plain)
@@ -135,7 +148,7 @@ struct FacetPopover: View {
       .background(MyraColor.fill, in: RoundedRectangle(cornerRadius: 8))
       .overlay(RoundedRectangle(cornerRadius: 8).stroke(MyraColor.line, lineWidth: 1))
       if options.isEmpty {
-        Text("Nothing to filter by yet").font(.system(size: 12)).foregroundStyle(MyraColor.text2)
+        Text("Nothing to filter by yet").font(.ui(size: 12)).foregroundStyle(MyraColor.text2)
           .padding(.vertical, 8)
       } else {
         ScrollView {
@@ -149,7 +162,7 @@ struct FacetPopover: View {
       }
       HStack {
         Text(selection.isEmpty ? "Any" : "\(selection.count) selected")
-          .font(.system(size: 12)).foregroundStyle(MyraColor.text2)
+          .font(.ui(size: 12)).foregroundStyle(MyraColor.text2)
         Spacer()
         Button("Clear") { selection = [] }
           .buttonStyle(.plain).foregroundStyle(accent.color)
@@ -158,7 +171,7 @@ struct FacetPopover: View {
       .padding(.top, 6)
       .overlay(alignment: .top) { Rectangle().fill(MyraColor.line).frame(height: 1) }
     }
-    .font(.system(size: 13))
+    .font(.ui(size: 13))
     .padding(12)
     .frame(width: 270)
   }
@@ -170,7 +183,7 @@ struct FacetPopover: View {
     } label: {
       HStack(spacing: 9) {
         Image(systemName: on ? "checkmark.square.fill" : "square")
-          .font(.system(size: 14))
+          .font(.ui(size: 14))
           .foregroundStyle(on ? accent.color : MyraColor.text3)
         Text(display(option.value)).lineLimit(1)
         Spacer(minLength: 6)

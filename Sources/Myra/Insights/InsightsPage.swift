@@ -47,7 +47,7 @@ struct InsightsPage: View {
         Text(
           "Insights are computed on this Mac from your watch history. Nothing is uploaded. Hours count the furthest point each file reached."
         )
-        .font(.system(size: 12))
+        .font(.ui(size: 12))
         .foregroundStyle(MyraColor.text2)
       }
       .padding(.horizontal, HomeLayout.pageInset)
@@ -59,21 +59,21 @@ struct InsightsPage: View {
   private func banner(_ summary: InsightsSummary) -> some View {
     HStack(spacing: 12) {
       Image(systemName: "sparkles")
-        .font(.system(size: 18))
+        .font(.ui(size: 18))
         .foregroundStyle(accent.color)
       VStack(alignment: .leading, spacing: 3) {
         Text(summary.period == .allTime ? "Your whole history" : "Your \(summary.periodLabel)")
-          .font(.system(size: 14, weight: .semibold))
+          .font(.ui(size: 14, weight: .semibold))
         Text(
           "You watched \(hoursText(summary.hoursWatched)) hours across \(summary.titlesFinished) finished \(summary.titlesFinished == 1 ? "title" : "titles")."
         )
-        .font(.system(size: 12))
+        .font(.ui(size: 12))
         .foregroundStyle(MyraColor.text2)
       }
       Spacer(minLength: 12)
       if copied {
         Text("Copied to the clipboard")
-          .font(.system(size: 12))
+          .font(.ui(size: 12))
           .foregroundStyle(MyraColor.text2)
       }
       Button("Share Summary", action: { shareSummary(summary) })
@@ -103,11 +103,11 @@ struct InsightsPage: View {
   private func kpi(value: String, label: String) -> some View {
     VStack(alignment: .leading, spacing: 4) {
       Text(value)
-        .font(.system(size: 20, weight: .bold))
+        .font(.ui(size: 20, weight: .bold))
         .lineLimit(1)
         .minimumScaleFactor(0.7)
       Text(label)
-        .font(.system(size: 12))
+        .font(.ui(size: 12))
         .foregroundStyle(MyraColor.text2)
         .lineLimit(2)
     }
@@ -120,10 +120,10 @@ struct InsightsPage: View {
   @ViewBuilder private func monthlyChart(_ summary: InsightsSummary) -> some View {
     VStack(alignment: .leading, spacing: 10) {
       Text("Hours per month")
-        .font(.system(size: 14, weight: .semibold))
+        .font(.ui(size: 14, weight: .semibold))
       if summary.hoursByMonth.isEmpty {
         Text("Monthly hours are shown for a single year.")
-          .font(.system(size: 12))
+          .font(.ui(size: 12))
           .foregroundStyle(MyraColor.text2)
           .frame(maxWidth: .infinity, minHeight: 140, alignment: .leading)
       } else {
@@ -136,7 +136,7 @@ struct InsightsPage: View {
                 .fill(accent.color.opacity(hours > 0 ? 0.85 : 0.15))
                 .frame(height: max(3, 120 * hours / peak))
               Text(symbols[index])
-                .font(.system(size: 10))
+                .font(.ui(size: 10))
                 .foregroundStyle(MyraColor.text3)
             }
             .frame(maxWidth: .infinity)
@@ -155,26 +155,26 @@ struct InsightsPage: View {
   private func mostWatched(_ summary: InsightsSummary) -> some View {
     VStack(alignment: .leading, spacing: 10) {
       Text("Most watched")
-        .font(.system(size: 14, weight: .semibold))
+        .font(.ui(size: 14, weight: .semibold))
       if summary.mostWatched.isEmpty {
         Text("Nothing watched in this period yet.")
-          .font(.system(size: 12))
+          .font(.ui(size: 12))
           .foregroundStyle(MyraColor.text2)
       } else {
         ForEach(summary.mostWatched) { title in
           HStack(spacing: 10) {
             Text(title.name)
-              .font(.system(size: 13, weight: .medium))
+              .font(.ui(size: 13, weight: .medium))
               .lineLimit(1)
             Spacer(minLength: 8)
             Text(title.kind == .series ? "Series" : "Movie")
-              .font(.system(size: 11, weight: .semibold))
+              .font(.ui(size: 11, weight: .semibold))
               .foregroundStyle(MyraColor.text2)
               .padding(.horizontal, 6)
               .padding(.vertical, 1)
               .background(MyraColor.fill2, in: RoundedRectangle(cornerRadius: 4))
             Text("\(hoursText(title.hours)) h")
-              .font(.system(size: 12))
+              .font(.ui(size: 12))
               .foregroundStyle(MyraColor.text2)
               .monospacedDigit()
           }

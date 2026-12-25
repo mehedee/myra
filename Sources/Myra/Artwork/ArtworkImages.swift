@@ -66,7 +66,7 @@ enum ArtworkImages {
 
   nonisolated(unsafe) private static let cache: NSCache<NSString, LoadedArtwork> = {
     let cache = NSCache<NSString, LoadedArtwork>()
-    cache.totalCostLimit = 160 * 1024 * 1024
+    cache.totalCostLimit = 96 * 1024 * 1024
     pressure.setEventHandler {
       ArtworkImages.cache.removeAllObjects()
       Task { await HomeProjectionWorker.shared.discardIndex() }
@@ -74,6 +74,9 @@ enum ArtworkImages {
     pressure.activate()
     return cache
   }()
+
+  /// The library is out of sight during playback, so its pictures need not stay in memory.
+  static func removeAll() { cache.removeAllObjects() }
 
   private static func key(_ url: URL, _ pixels: Int) -> NSString {
     "\(pixels)|\(url.absoluteString)" as NSString
@@ -221,8 +224,8 @@ struct DiagonalShape: Shape {
 
 extension Font {
   /// The wide display face used for titles.
-  static func display(_ size: CGFloat, weight: Font.Weight = .bold) -> Font {
-    .system(size: size, weight: weight).width(.expanded)
+  @MainActor static func display(_ size: CGFloat, weight: Font.Weight = .bold) -> Font {
+    .ui(size: size, weight: weight).width(.expanded)
   }
 }
 

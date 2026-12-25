@@ -190,10 +190,10 @@ struct MyraApp: App {
       RootView(coordinator: coordinator)
         .modelContainer(container)
         .frame(minWidth: 1_000, minHeight: 650)
-        // A widget or magnet link belongs in the open window; WindowGroup would add another.
+        // A widget link belongs in the open window; WindowGroup would add another.
         .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         .onOpenURL { url in
-          MyraSystemRouter.shared.open(url, torrent: coordinator.torrents.handleOpenURL)
+          MyraSystemRouter.shared.open(url)
         }
         .onContinueUserActivity(CSSearchableItemActionType) { activity in
           // A Spotlight result for a title: Myra opens and searches for that title.

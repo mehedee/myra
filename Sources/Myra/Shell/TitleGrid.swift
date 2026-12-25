@@ -158,7 +158,9 @@ struct TitleGrid: View {
       ForEach(titles) { title in
         HomePosterCard(
           title: title, store: store, play: { actions.play(title) },
-          details: { actions.open(title) })
+          details: { actions.open(title) },
+          // The poster size slider goes well past the default card.
+          pixels: cell > TitleGridLayout.defaultCell ? 640 : 450)
       }
     }
     .padding(TitleGridLayout.ringInset)
@@ -188,7 +190,7 @@ struct WatchlistPage: View {
           HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text("Watchlist").font(.display(28))
               .accessibilityAddTraits(.isHeader)
-            Text(titles.count.formatted()).font(.system(size: 15))
+            Text(titles.count.formatted()).font(.ui(size: 15))
               .foregroundStyle(MyraColor.text2).monospacedDigit()
             Spacer()
             if !saved.isEmpty {

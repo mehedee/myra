@@ -323,6 +323,21 @@ extension LibraryIndex {
     var episode: Int?
   }
 
+  /// CROSS JOIN keeps SQLite reading titles first, in index order. Left to choose, it starts from the
+  /// files and sorts every row with its metadata, which wrote hundreds of megabytes of temporary
+  /// files on each reload of a large library.
+  static let catalogueSQL =
+    """
+    SELECT t.id,t.name,t.year,t.kind,t.metadata,t.meta_fetched,t.attempt_at,
+      v.category,v.url,v.name,v.relative_path,v.artwork,v.size,v.modified,
+      v.first_discovered,cv.season,cv.episode,COALESCE(p.seconds,0),COALESCE(p.duration,0),p.updated
+    FROM catalogue_titles t
+    CROSS JOIN catalogue_versions cv ON cv.title_id=t.id
+    CROSS JOIN videos v ON v.category=cv.category AND v.url=cv.url
+    LEFT JOIN playback p ON p.url=v.url
+    ORDER BY t.sort_key,t.id,COALESCE(cv.season,0),COALESCE(cv.episode,0),v.name,v.url
+    """
+
   /// Reads the whole catalogue in display order with one join. This is the fast path of every
   /// launch after the first. Rows are read in one sequential pass; addresses and metadata are then
   /// parsed across the processor cores.
@@ -342,17 +357,7 @@ extension LibraryIndex {
     }
     sqlite3_finalize(sourceStatement)
 
-    let statement = try prepare(
-      """
-      SELECT t.id,t.name,t.year,t.kind,t.metadata,t.meta_fetched,t.attempt_at,
-        v.category,v.url,v.name,v.relative_path,v.artwork,v.size,v.modified,
-        v.first_discovered,cv.season,cv.episode,COALESCE(p.seconds,0),COALESCE(p.duration,0),p.updated
-      FROM catalogue_titles t
-      JOIN catalogue_versions cv ON cv.title_id=t.id
-      JOIN videos v ON v.category=cv.category AND v.url=cv.url
-      LEFT JOIN playback p ON p.url=v.url
-      ORDER BY t.sort_key,t.id,COALESCE(cv.season,0),COALESCE(cv.episode,0),v.name,v.url
-      """)
+    let statement = try prepare(Self.catalogueSQL)
     defer { sqlite3_finalize(statement) }
     var titles: [RawTitle] = []
     var versions: [RawVersion] = []

@@ -129,7 +129,7 @@ struct LibraryTag: View {
 
   var body: some View {
     Text(text.uppercased())
-      .font(.system(size: 10, weight: .bold))
+      .font(.ui(size: 10, weight: .bold))
       .tracking(0.4)
       .foregroundStyle(MyraColor.text2)
       .padding(.horizontal, 6)
@@ -166,7 +166,7 @@ struct SourcesOverview: View {
   private var content: some View {
     VStack(alignment: .leading, spacing: 0) {
       Text(caption)
-        .font(.system(size: 12))
+        .font(.ui(size: 12))
         .foregroundStyle(MyraColor.text2)
         .padding(.top, 8)
         .padding(.bottom, 12)
@@ -184,7 +184,7 @@ struct SourcesOverview: View {
       }
       if let hint {
         Text(hint)
-          .font(.system(size: 12))
+          .font(.ui(size: 12))
           .foregroundStyle(MyraColor.text2)
           .padding(.top, 14)
       }
@@ -220,7 +220,7 @@ private struct SourceCard: View {
       VStack(alignment: .leading, spacing: 10) {
         HStack(spacing: 10) {
           Image(systemName: summary.host == "This Mac" ? "folder.fill" : "server.rack")
-            .font(.system(size: 18))
+            .font(.ui(size: 18))
             .foregroundStyle(accent.color)
             .frame(width: 36, height: 36)
             .background(
@@ -229,10 +229,10 @@ private struct SourceCard: View {
             .accessibilityHidden(true)
           VStack(alignment: .leading, spacing: 0) {
             Text(summary.name)
-              .font(.system(size: 13, weight: .bold))
+              .font(.ui(size: 13, weight: .bold))
               .lineLimit(1)
             Text(summary.host)
-              .font(.system(size: 12))
+              .font(.ui(size: 12))
               .foregroundStyle(MyraColor.text2)
               .lineLimit(1)
           }
@@ -297,12 +297,12 @@ private struct SourceCard: View {
   private func stat(_ value: String, _ label: String) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       Text(value)
-        .font(.system(size: 15, weight: .bold))
+        .font(.ui(size: 15, weight: .bold))
         .foregroundStyle(MyraColor.text)
         .monospacedDigit()
         .lineLimit(1)
       Text(label)
-        .font(.system(size: 12))
+        .font(.ui(size: 12))
         .foregroundStyle(MyraColor.text2)
     }
   }
@@ -316,9 +316,9 @@ private struct AddSourceCard: View {
     Button(action: action) {
       VStack(spacing: 8) {
         Image(systemName: "plus")
-          .font(.system(size: 20, weight: .regular))
+          .font(.ui(size: 20, weight: .regular))
         Text("Add Source")
-          .font(.system(size: 13))
+          .font(.ui(size: 13))
       }
       .foregroundStyle(MyraColor.text2)
       .frame(maxWidth: .infinity, minHeight: 150)

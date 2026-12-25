@@ -44,7 +44,7 @@ struct ScheduledDownloadsView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       Text(note)
-        .font(.system(size: 12))
+        .font(.ui(size: 12))
         .foregroundStyle(MyraColor.text2)
         .padding(.bottom, 12)
       if visible.isEmpty {

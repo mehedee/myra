@@ -1,4 +1,5 @@
 import AppKit
+import CSQLite
 import XCTest
 
 @testable import Myra
@@ -33,6 +34,26 @@ final class CatalogueEngineTests: XCTestCase {
       XCTAssertEqual(split.titles.map(\.metadata), whole.titles.map(\.metadata))
       XCTAssertEqual(split.enrichmentIDs, whole.enrichmentIDs)
     }
+  }
+
+  /// A full sort of this query spills to temporary files on every reload of a large library.
+  func testCatalogueIsReadInIndexOrderWithoutAFullSort() async throws {
+    let library = try await fixture(titles: 30)
+    _ = try await EntertainmentCatalogueWorker().prepare(index: library.index, personal: .init())
+    var handle: OpaquePointer?
+    defer { sqlite3_close(handle) }
+    XCTAssertEqual(sqlite3_open(library.databaseURL.path, &handle), SQLITE_OK)
+    var statement: OpaquePointer?
+    defer { sqlite3_finalize(statement) }
+    XCTAssertEqual(
+      sqlite3_prepare_v2(
+        handle, "EXPLAIN QUERY PLAN " + LibraryIndex.catalogueSQL, -1, &statement, nil), SQLITE_OK)
+    var plan: [String] = []
+    while sqlite3_step(statement) == SQLITE_ROW {
+      plan.append(String(cString: sqlite3_column_text(statement, 3)))
+    }
+    XCTAssertTrue(plan.first?.contains("catalogue_titles_sort") == true, "\(plan)")
+    XCTAssertFalse(plan.contains("USE TEMP B-TREE FOR ORDER BY"), "\(plan)")
   }
 
   func testLegacyMetadataAndCopyIsolation() throws {

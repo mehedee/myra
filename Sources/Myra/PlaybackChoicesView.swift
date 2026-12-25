@@ -30,12 +30,12 @@ struct PlaybackChoicesView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
-      Text("Choose a version").font(.title2.bold())
+      Text("Choose a version").font(.display(18))
       Text("Different releases of the same title are grouped together.")
         .foregroundStyle(.secondary)
       if let reason = choices.reason {
         Label(reason, systemImage: "sparkles")
-          .font(.callout).foregroundStyle(.secondary)
+          .font(.ui(size: 12)).foregroundStyle(.secondary)
           .accessibilityLabel("Why this version: \(reason)")
       }
       ScrollView {
@@ -47,10 +47,10 @@ struct PlaybackChoicesView: View {
             } label: {
               VStack(alignment: .leading, spacing: 5) {
                 HStack {
-                  Text(version.media.entry.name).font(.headline)
+                  Text(version.media.entry.name).font(.ui(size: 13, weight: .bold))
                   if version.media.entry.url == choices.preferredURL {
                     Text(version.lastPlayed == nil ? "Selected" : "Previously played")
-                      .font(.caption).foregroundStyle(.tint)
+                      .font(.ui(size: 10)).foregroundStyle(.tint)
                   }
                 }
                 Text(version.quality.isEmpty ? "Quality unknown" : version.quality)
@@ -62,7 +62,7 @@ struct PlaybackChoicesView: View {
                   if version.progressSeconds > 0 {
                     Text("Resume at \(PlayerTime.string(version.progressSeconds))")
                   }
-                }.font(.caption).foregroundStyle(.secondary)
+                }.font(.ui(size: 10)).foregroundStyle(.secondary)
               }
               .frame(maxWidth: .infinity, alignment: .leading).padding(12)
             }.buttonStyle(.bordered)

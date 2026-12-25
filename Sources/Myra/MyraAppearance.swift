@@ -166,7 +166,7 @@ struct MyraIconPicker: View {
                 .accessibilityHidden(true)
             }
             Text(option.title)
-              .font(.system(size: 11))
+              .font(.ui(size: 11))
               .foregroundStyle(isSelected ? MyraColor.text : MyraColor.text2)
           }
           .padding(6)

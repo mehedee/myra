@@ -22,7 +22,7 @@ final class ShellChromeTests: XCTestCase {
       batch("Failed", .failed, total: 1_000, completed: 0),
     ]
 
-    let overview = DownloadOverview.make(batches: batches, torrents: [])
+    let overview = DownloadOverview.make(batches: batches)
 
     XCTAssertTrue(overview.hasDownloads)
     XCTAssertEqual(overview.rows.map(\.title), ["Sintel", "Cosmos"])
@@ -35,7 +35,7 @@ final class ShellChromeTests: XCTestCase {
 
   func testRingFractionIsZeroWithoutDownloads() {
     let overview = DownloadOverview.make(
-      batches: [batch("Done", .completed, total: 10, completed: 10)], torrents: [])
+      batches: [batch("Done", .completed, total: 10, completed: 10)])
 
     XCTAssertFalse(overview.hasDownloads)
     XCTAssertEqual(overview.fraction, 0)
@@ -43,7 +43,7 @@ final class ShellChromeTests: XCTestCase {
 
   func testRingFractionIsClampedToOne() {
     let overview = DownloadOverview.make(
-      batches: [batch("Overshoot", .active, total: 100, completed: 150)], torrents: [])
+      batches: [batch("Overshoot", .active, total: 100, completed: 150)])
 
     XCTAssertEqual(overview.fraction, 1)
   }
@@ -86,7 +86,7 @@ final class ShellChromeTests: XCTestCase {
       AppSection.allCases.map(\.title),
       [
         "Home", "Movies", "TV Series", "Watchlist", "Insights", "Sources", "Downloads",
-        "Collections", "Needs Attention", "Transfers",
+        "Collections", "Needs Attention",
       ])
     XCTAssertEqual(AppSection.watchlist.icon, "bookmark")
     XCTAssertEqual(AppSection.insights.icon, "chart.bar")

@@ -113,15 +113,15 @@ struct UpdateSettingsSection: View {
       Text(
         "Checks quietly when Myra is open, at most once a day. Installation always requires your confirmation."
       )
-      .font(.caption).foregroundStyle(.secondary)
+      .font(.ui(size: 10)).foregroundStyle(.secondary)
       UpdateCheckButton(updater: updater)
       if let date = updater.lastCheck { LabeledContent("Last checked", value: date.formatted()) }
-      Text(updater.configurationProblem ?? updater.status).font(.caption).foregroundStyle(
+      Text(updater.configurationProblem ?? updater.status).font(.ui(size: 10)).foregroundStyle(
         .secondary)
       Text(
         "Personal ad-hoc-signed build; not notarized. Update archives and feeds must carry the trusted release signature. Keep the previous DMG for recovery."
       )
-      .font(.caption).foregroundStyle(.secondary)
+      .font(.ui(size: 10)).foregroundStyle(.secondary)
     }
   }
 }

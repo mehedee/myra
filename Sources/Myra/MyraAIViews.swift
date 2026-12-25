@@ -69,14 +69,14 @@ struct MyraAIWorkspaceView: View {
             recommendations(response).padding(.top, 12)
             if !response.tags.isEmpty {
               Text("Suggested tags: " + response.tags.joined(separator: " · "))
-                .font(.system(size: 12)).foregroundStyle(MyraColor.text2)
+                .font(.ui(size: 12)).foregroundStyle(MyraColor.text2)
                 .padding(.top, 10)
             }
             if !response.actions.isEmpty {
               VStack(alignment: .leading, spacing: 8) {
-                Text("Review proposed changes").font(.system(size: 13, weight: .semibold))
+                Text("Review proposed changes").font(.ui(size: 13, weight: .semibold))
                 Text("Nothing changes until you choose Apply. Review corrections before saving.")
-                  .font(.system(size: 11)).foregroundStyle(MyraColor.text2)
+                  .font(.ui(size: 11)).foregroundStyle(MyraColor.text2)
                 ForEach(response.actions) { action in actionPreview(action) }
               }
               .padding(.top, 14)
@@ -126,7 +126,7 @@ struct MyraAIWorkspaceView: View {
     VStack(alignment: .leading, spacing: 8) {
       if let contextTitle {
         Text("About \(contextTitle.displayName)")
-          .font(.system(size: 12)).foregroundStyle(MyraColor.text2)
+          .font(.ui(size: 12)).foregroundStyle(MyraColor.text2)
       }
       FlowLayout(spacing: 6) {
         ForEach(actions) { action in
@@ -165,7 +165,7 @@ struct MyraAIWorkspaceView: View {
         }
       }
     }
-    .font(.system(size: 13))
+    .font(.ui(size: 13))
     .lineSpacing(4)
     .frame(maxWidth: .infinity, minHeight: 48, alignment: .topLeading)
   }
@@ -221,7 +221,7 @@ struct MyraAIWorkspaceView: View {
             + (ai.settings.provider.isCloud ? ["May incur charges"] : []))
       }
     }
-    .font(.system(size: 11))
+    .font(.ui(size: 11))
     .foregroundStyle(MyraColor.text2)
   }
 
@@ -251,7 +251,7 @@ struct MyraAIWorkspaceView: View {
           .keyboardShortcut(.return, modifiers: [.command])
       }
     }
-    .font(.system(size: 13))
+    .font(.ui(size: 13))
     .padding(.horizontal, 22)
     .padding(.vertical, 12)
     .background(MyraColor.fill)
@@ -303,15 +303,15 @@ struct MyraAIWorkspaceView: View {
 
   private func actionPreview(_ action: MyraAIAction) -> some View {
     VStack(alignment: .leading, spacing: 8) {
-      Text(action.label).font(.headline)
+      Text(action.label).font(.ui(size: 13, weight: .bold))
       if !action.value.isEmpty { Text(action.value).textSelection(.enabled) }
       ForEach(action.titleIDs, id: \.self) { id in
         if let title = store.catalogue.first(where: { $0.id == id }) {
-          Text(title.displayName).font(.caption).foregroundStyle(.secondary)
+          Text(title.displayName).font(.ui(size: 10)).foregroundStyle(.secondary)
         }
       }
-      if let year = action.year { Text("Year: \(year)").font(.caption) }
-      if let kind = action.mediaKind { Text("Type: \(kind.rawValue)").font(.caption) }
+      if let year = action.year { Text("Year: \(year)").font(.ui(size: 10)) }
+      if let kind = action.mediaKind { Text("Type: \(kind.rawValue)").font(.ui(size: 10)) }
       Button(appliedActions.contains(action.id) ? "Applied" : "Apply") {
         do {
           if action.kind == .play {
@@ -394,7 +394,7 @@ struct MyraAISettingsWindow: View {
   var body: some View {
     VStack {
       HStack {
-        Text("AI Settings").font(.title2.bold())
+        Text("AI Settings").font(.display(18))
         Spacer()
         Button("Done") { dismiss() }
       }
@@ -551,7 +551,7 @@ struct MyraAISettingsSection: View {
         "For example: less horror, more mysteries, shorter movies. You control this text; Myra does not silently infer permanent preferences."
     ) {
       TextEditor(text: $feedback)
-        .font(.system(size: 13))
+        .font(.ui(size: 13))
         .scrollContentBackground(.hidden)
         .frame(height: 64)
         .padding(.horizontal, 8).padding(.vertical, 6)

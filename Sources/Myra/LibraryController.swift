@@ -14,7 +14,11 @@ final class LibraryController: ObservableObject {
   @Published private(set) var isRefreshing = false
   @Published var isPaused = false
   @Published var showIndexManagement = false
+  /// Every indexed folder. A large library has tens of thousands, so they are held only while the
+  /// Index Management sheet is open.
   @Published private(set) var folderRows: [IndexFolderRow] = []
+  /// The same rows by parent folder, so the sheet does not search all of them for each row it draws.
+  private(set) var folderChildren: [String: [IndexFolderRow]] = [:]
   @Published var policies: IndexPolicies = {
     guard let data = UserDefaults.standard.data(forKey: "indexFolderPolicies"),
       let value = try? JSONDecoder().decode(IndexPolicies.self, from: data)
@@ -84,9 +88,26 @@ final class LibraryController: ObservableObject {
   func resume() { isPaused = false }
 
   func loadFolderRows() async {
-    do { folderRows = try await database().folderRows(roots: roots) } catch {
+    do {
+      let rows = try await database().folderRows(roots: roots)
+      folderChildren = await Task.detached(priority: .userInitiated) {
+        Dictionary(grouping: rows.filter { $0.scope.folder != $0.scope.root.url }) {
+          Self.folderKey(root: $0.scope.root, folder: $0.scope.folder.deletingLastPathComponent())
+        }
+      }.value
+      // The sheet may have closed while they were read.
+      guard !Task.isCancelled else { return releaseFolderRows() }
+      folderRows = rows
+    } catch {
       errorMessage = error.localizedDescription
     }
+  }
+  func releaseFolderRows() {
+    folderChildren = [:]
+    folderRows = []
+  }
+  nonisolated static func folderKey(root: GlobalSearchRoot, folder: URL) -> String {
+    root.id.uuidString + "|" + folder.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
   }
   func setSchedule(_ schedule: IndexSchedule?, scope: IndexScope) {
     policies.overrides[scope.id] = schedule
@@ -134,18 +155,26 @@ final class LibraryController: ObservableObject {
   /// Sends the outcome of each refresh that completed. Subscribers read it for notifications and the menu bar.
   let runFinished = PassthroughSubject<IndexRunOutcome, Never>()
 
-  /// Coalesces catalogue reloads while making chunk commits visible during long scans.
+  /// Coalesces catalogue reloads while making chunk commits visible during long scans. A reload
+  /// rebuilds every title, so a running scan asks for one at most every 15 seconds; reloading after
+  /// each chunk kept a processor core busy and left the heap fragmented.
+  nonisolated static func reloadInterval(refreshing: Bool) -> TimeInterval {
+    refreshing ? 15 : 0.75
+  }
+
   private func notifyIndexUpdated() {
     Task { await refreshLibraryTotal() }
-    let delay = 750 - Int(Date.now.timeIntervalSince(lastIndexNotification) * 1000)
+    let delay = Int(
+      (Self.reloadInterval(refreshing: isRefreshing)
+        - Date.now.timeIntervalSince(lastIndexNotification)) * 1000)
+    // Always rescheduled from the last reload: the end of a scan brings a waiting one forward.
+    pendingIndexNotification?.cancel()
+    pendingIndexNotification = nil
     if delay <= 0 {
-      pendingIndexNotification?.cancel()
-      pendingIndexNotification = nil
       lastIndexNotification = .now
       didUpdate?()
       return
     }
-    guard pendingIndexNotification == nil else { return }
     pendingIndexNotification = Task { [weak self] in
       try? await Task.sleep(for: .milliseconds(delay))
       guard let self, !Task.isCancelled else { return }
@@ -340,7 +369,7 @@ final class LibraryController: ObservableObject {
         try await index.synchronizeSources(roots)
         changed = try await index.revision() != previousRevision
         lastRefresh = try await index.lastRefresh()
-        folderRows = try await index.folderRows(roots: roots)
+        let folderRows = try await index.folderRows(roots: roots)
         try Task.checkCancellation()
         guard refreshID == id else { return }
         let selected: [IndexScope]
@@ -456,12 +485,12 @@ final class LibraryController: ObservableObject {
           IndexRunOutcome(changed: changed, failureSummaries: failures.map(\.summary)))
       }
       indexing = IndexingProgress()
-      await loadFolderRows()
+      if showIndexManagement { await loadFolderRows() }
       await loadSourceStatuses()
       if lastOutcome == .completed, sources.contains(where: { $0.state == .failed }) {
         lastOutcome = .partial
       }
-      if changed { notifyIndexUpdated() }
+      if changed || pendingIndexNotification != nil { notifyIndexUpdated() }
       scheduleRetries()
     }
   }
@@ -484,9 +513,10 @@ final class LibraryController: ObservableObject {
       await previous?.value
       guard let self, self.refreshID == id else { return }
       self.refreshTask = nil
-      await self.loadFolderRows()
+      if self.showIndexManagement { await self.loadFolderRows() }
       await self.loadSourceStatuses()
-      // Any committed chunks already scheduled their catalogue reload notification.
+      // Committed chunks already scheduled their reload; the scan is over, so bring it forward.
+      if self.pendingIndexNotification != nil { self.notifyIndexUpdated() }
     }
   }
 

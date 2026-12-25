@@ -34,10 +34,10 @@ final class ShellCommandTests: XCTestCase {
     }
     defer { center.removeObserver(token) }
 
-    MyraCommand.showTransfers.post(center: center)
+    MyraCommand.showDownloads.post(center: center)
     MyraCommand.setAppearance(.dark).post(center: center)
 
-    XCTAssertEqual(received, [.showTransfers, .setAppearance(.dark)])
+    XCTAssertEqual(received, [.showDownloads, .setAppearance(.dark)])
   }
 
   func testNotificationWithoutCommandKeyIsIgnored() {
@@ -103,20 +103,19 @@ final class ShellCommandTests: XCTestCase {
     XCTAssertTrue(MyraCommand.addSource.availability(in: sources).isEnabled)
     XCTAssertTrue(MyraCommand.find.availability(in: sources).isEnabled)
 
-    let transfers = MyraCommandContext(currentSection: .transfers)
+    let insights = MyraCommandContext(currentSection: .insights)
     for command in [MyraCommand.addSource, .find] {
-      guard case .disabled(let reason) = command.availability(in: transfers) else {
+      guard case .disabled(let reason) = command.availability(in: insights) else {
         return XCTFail("\(command.identifier) should be disabled outside its pages")
       }
       XCTAssertFalse(reason.isEmpty)
     }
-    XCTAssertTrue(MyraCommand.openTorrentLink.availability(in: transfers).isEnabled)
   }
 
   func testNavigationAndWindowCommandsAreAlwaysEnabled() {
     let idle = MyraCommandContext()
     for command in [
-      MyraCommand.showHome, .showSources, .showDownloads, .showTransfers, .importTorrentFile,
+      MyraCommand.showHome, .showSources, .showDownloads,
       .refreshLibrary, .toggleFullScreen, .setAppearance(.light),
     ] {
       XCTAssertTrue(command.availability(in: idle).isEnabled, "\(command.identifier)")

@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Toolbar tabs in the Settings window, in display order.
 enum MyraSettingsTab: String, CaseIterable, Identifiable, Sendable {
-  case general, library, downloads, playback, ai, torrents, data, advanced
+  case general, library, downloads, playback, ai, data, advanced
 
   static let defaultTab: MyraSettingsTab = .general
 
@@ -16,7 +16,6 @@ enum MyraSettingsTab: String, CaseIterable, Identifiable, Sendable {
     case .downloads: "Downloads"
     case .playback: "Playback"
     case .ai: "AI"
-    case .torrents: "Torrents"
     case .data: "Data"
     case .advanced: "Advanced"
     }
@@ -29,7 +28,6 @@ enum MyraSettingsTab: String, CaseIterable, Identifiable, Sendable {
     case .downloads: "arrow.down.circle"
     case .playback: "play.rectangle"
     case .ai: "sparkles"
-    case .torrents: "network"
     case .data: "externaldrive"
     case .advanced: "bolt"
     }
@@ -64,6 +62,7 @@ struct SettingsView: View {
   @ObservedObject private var store: EntertainmentStore
   @Bindable var settings: AppSettings
   @AppStorage(MyraAccent.defaultsKey) private var accentRaw = MyraAccent.default.rawValue
+  @AppStorage(MyraTextSize.defaultsKey) private var textSize = MyraTextSize.standard.rawValue
   @AppStorage(MyraAppearance.appearanceKey) private var iconAppearance = MyraIconAppearance
     .automatic.rawValue
   @AppStorage(MyraTranslucency.defaultsKey) private var translucencyRaw = MyraTranslucency
@@ -91,7 +90,6 @@ struct SettingsView: View {
         case .downloads: downloadsSections
         case .playback: playbackSections
         case .ai: MyraAISettingsSection()
-        case .torrents: TorrentSettingsSection(controller: coordinator.torrents)
         case .data: DataSettingsSection(backups: coordinator.backups)
         case .advanced: AdvancedSettingsSection()
         }
@@ -151,6 +149,18 @@ struct SettingsView: View {
           title: "Theme", selection: $settings.theme,
           options: AppThemeMode.allCases.map { SettingsOption(value: $0, title: $0.displayName) })
       }
+      SettingsRow(title: "Text size", detail: "An open player keeps its size until the next video") {
+        SegmentedControl(
+          options: MyraTextSize.allCases.map { SegmentOption(value: $0, title: $0.title) },
+          selection: Binding(
+            get: { MyraTextSize(rawValue: textSize) ?? .standard },
+            set: {
+              MyraTextSize.current = $0
+              textSize = $0.rawValue
+            })
+        )
+        .accessibilityLabel("Text size")
+      }
       SettingsRow(
         title: "Accent colour",
         detail: "Buttons, selection, sidebar and in-app icons follow this colour"
@@ -192,7 +202,7 @@ struct SettingsView: View {
           .buttonStyle(.borderedProminent)
       }
       Text("Choose folders from one or more servers. Manage saved directories in Sources.")
-        .font(.caption).foregroundStyle(.secondary)
+        .font(.ui(size: 10)).foregroundStyle(.secondary)
     }
     .sheet(isPresented: $addingProvider) { ProviderPicker(coordinator: coordinator) }
     MediaSettingsSection(library: coordinator.library, refresh: coordinator.refreshLibraryIndex)
@@ -349,10 +359,10 @@ private struct SettingsTabBar: View {
         } label: {
           VStack(spacing: 3) {
             Image(systemName: tab.symbol)
-              .font(.system(size: SettingsMetrics.tabIconSize))
+              .font(.ui(size: SettingsMetrics.tabIconSize))
               .frame(width: SettingsMetrics.tabIconSize, height: SettingsMetrics.tabIconSize)
             Text(tab.title)
-              .font(.system(size: SettingsMetrics.tabLabelSize))
+              .font(.ui(size: SettingsMetrics.tabLabelSize))
           }
           .frame(minWidth: SettingsMetrics.tabMinWidth)
           .padding(.horizontal, 10)
@@ -386,7 +396,7 @@ private struct SettingsFooter: View {
   var body: some View {
     HStack(spacing: 8) {
       Text(SettingsMetrics.footerText)
-        .font(.system(size: 12))
+        .font(.ui(size: 12))
         .foregroundStyle(MyraColor.text2)
       Spacer(minLength: 8)
       Button("Close") {

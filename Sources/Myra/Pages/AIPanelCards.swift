@@ -13,18 +13,18 @@ struct MyraAIPromptField: View {
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 8) {
       Image(systemName: "sparkles")
-        .font(.system(size: 14, weight: .medium))
+        .font(.ui(size: 14, weight: .medium))
         .foregroundStyle(accent.color)
         .frame(width: 16)
         .accessibilityHidden(true)
       TextField(placeholder, text: $text, axis: .vertical)
         .textFieldStyle(.plain)
-        .font(.system(size: 13))
+        .font(.ui(size: 13))
         .lineLimit(1...4)
         .onSubmit(submit)
         .accessibilityLabel(label)
       Text("↩")
-        .font(.system(size: 13))
+        .font(.ui(size: 13))
         .foregroundStyle(MyraColor.text3)
         .accessibilityHidden(true)
     }
@@ -54,7 +54,7 @@ struct MyraAIAnswerText: View {
         Text(text)
       }
     }
-    .font(.system(size: 13))
+    .font(.ui(size: 13))
     .lineSpacing(4)
     .frame(maxWidth: .infinity, alignment: .leading)
     .textSelection(.enabled)
@@ -101,11 +101,11 @@ struct MyraAIRecommendationCard: View {
           .clipShape(RoundedRectangle(cornerRadius: 5))
         VStack(alignment: .leading, spacing: 2) {
           Text(title.displayName)
-            .font(.system(size: 12, weight: .bold))
+            .font(.ui(size: 12, weight: .bold))
             .foregroundStyle(MyraColor.text)
             .lineLimit(2)
           Text(statusLine)
-            .font(.system(size: 11))
+            .font(.ui(size: 11))
             .foregroundStyle(MyraColor.text2)
             .lineLimit(2)
         }
@@ -158,7 +158,7 @@ struct MyraAIGroundingFooter: View {
         Text(item)
       }
     }
-    .font(.system(size: 11))
+    .font(.ui(size: 11))
     .foregroundStyle(MyraColor.text2)
   }
 }

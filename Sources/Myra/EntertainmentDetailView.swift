@@ -63,7 +63,7 @@ struct EntertainmentDetailView: View {
         }
         correction
         Text("Metadata provided by TMDB. Myra is not endorsed or certified by TMDB.")
-          .font(.caption).foregroundStyle(MyraColor.text3)
+          .font(.ui(size: 10)).foregroundStyle(MyraColor.text3)
       }
       .padding(.horizontal, 28)
       .padding(.bottom, 28)
@@ -95,7 +95,7 @@ struct EntertainmentDetailView: View {
             store.setRating(current.id, stars: star)
           } label: {
             Image(systemName: star <= currentRating ? "star.fill" : "star")
-              .font(.system(size: 18))
+              .font(.ui(size: 18))
               .foregroundStyle(star <= currentRating ? Color.yellow : MyraColor.text3)
           }
           .buttonStyle(.plain)
@@ -105,7 +105,7 @@ struct EntertainmentDetailView: View {
         if currentRating > 0 {
           Button("Clear") { store.setRating(current.id, stars: nil) }
             .buttonStyle(.link)
-            .font(.system(size: 12))
+            .font(.ui(size: 12))
             .padding(.leading, 6)
         }
       }
@@ -113,7 +113,7 @@ struct EntertainmentDetailView: View {
       TextEditor(
         text: Binding(get: { noteDraft ?? "" }, set: { noteDraft = $0 })
       )
-      .font(.system(size: 13))
+      .font(.ui(size: 13))
       .frame(minHeight: 84)
       .scrollContentBackground(.hidden)
       .padding(6)
@@ -129,7 +129,7 @@ struct EntertainmentDetailView: View {
       Text(
         "Only on this Mac. Ratings and notes are kept through metadata refreshes and included in your backup."
       )
-      .font(.caption).foregroundStyle(MyraColor.text3)
+      .font(.ui(size: 10)).foregroundStyle(MyraColor.text3)
     }
   }
 
@@ -142,21 +142,21 @@ struct EntertainmentDetailView: View {
           ForEach(Array(credits.enumerated()), id: \.offset) { _, credit in
             HStack(spacing: 8) {
               Text(Self.initials(credit.name))
-                .font(.system(size: 12, weight: .bold))
+                .font(.ui(size: 12, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: 34, height: 34)
                 .background(Circle().fill(MyraColor.text2))
               VStack(alignment: .leading, spacing: 2) {
-                Text(credit.name).font(.system(size: 13, weight: .semibold))
+                Text(credit.name).font(.ui(size: 13, weight: .semibold))
                 Text(credit.role)
-                  .font(.system(size: 12)).foregroundStyle(MyraColor.text2)
+                  .font(.ui(size: 12)).foregroundStyle(MyraColor.text2)
               }
             }
           }
         }
       } else {
         Text("Cast and crew are not in this title's metadata yet.")
-          .font(.system(size: 13))
+          .font(.ui(size: 13))
           .foregroundStyle(MyraColor.text2)
       }
     }
@@ -180,12 +180,12 @@ struct EntertainmentDetailView: View {
       VStack(alignment: .leading, spacing: 6) {
         if let pickFilters {
           Label("Your pick", systemImage: "dice")
-            .font(.system(size: 13, weight: .semibold)).foregroundStyle(MyraColor.text2)
+            .font(.ui(size: 13, weight: .semibold)).foregroundStyle(MyraColor.text2)
           Text("An unwatched title matching \(pickFilters).")
-            .font(.caption).foregroundStyle(MyraColor.text2)
+            .font(.ui(size: 10)).foregroundStyle(MyraColor.text2)
         }
         Text(current.displayName)
-          .font(.system(size: 26, weight: .bold))
+          .font(.ui(size: 26, weight: .bold))
           .lineLimit(2)
       }
       Spacer(minLength: 12)
@@ -215,17 +215,17 @@ struct EntertainmentDetailView: View {
           [current.year, current.kind.rawValue.capitalized].compactMap { $0 }.joined(
             separator: " · ")
         )
-        .font(.system(size: 12))
+        .font(.ui(size: 12))
         .foregroundStyle(MyraColor.text2)
         if let metadata = current.metadata {
           Label(
             "TMDB \(metadata.rating, specifier: "%.1f") / 10 • \(metadata.voteCount) votes",
             systemImage: "star.fill"
           )
-          .font(.system(size: 12, weight: .semibold))
+          .font(.ui(size: 12, weight: .semibold))
           .foregroundStyle(.yellow)
           Text(metadata.overview.isEmpty ? "No synopsis available." : metadata.overview)
-            .font(.system(size: 13))
+            .font(.ui(size: 13))
             .lineSpacing(3)
             .textSelection(.enabled)
           if !metadata.genres.isEmpty {
@@ -243,13 +243,13 @@ struct EntertainmentDetailView: View {
                   "https://www.themoviedb.org/\(current.kind == .series ? "tv" : "movie")/\(metadata.providerID)"
               )!)
           }
-          .font(.system(size: 12))
+          .font(.ui(size: 12))
           .foregroundStyle(MyraColor.text2)
         } else {
           Text(
             "Metadata has not been matched yet. Add a TMDB API key in Settings and update metadata, or correct the filename match below."
           )
-          .font(.system(size: 13))
+          .font(.ui(size: 13))
           .foregroundStyle(MyraColor.text2)
         }
         actionRow
@@ -310,7 +310,7 @@ struct EntertainmentDetailView: View {
     FlowLayout(spacing: 6) {
       ForEach(genres, id: \.self) { genre in
         Text(genre.uppercased())
-          .font(.system(size: 10, weight: .bold))
+          .font(.ui(size: 10, weight: .bold))
           .tracking(0.4)
           .foregroundStyle(MyraColor.text2)
           .padding(.horizontal, 6)
@@ -341,7 +341,7 @@ struct EntertainmentDetailView: View {
         Text(
           "A shared folder is not proof of identity. Correct a file’s title and year to merge alternate versions, or give an incorrectly grouped file its own identity. TMDB ID is optional."
         )
-        .font(.caption).foregroundStyle(MyraColor.text2)
+        .font(.ui(size: 10)).foregroundStyle(MyraColor.text2)
         Picker("File", selection: $selectedVersion) {
           ForEach(current.versions) { Text($0.media.entry.name).tag($0.id) }
         }
@@ -526,11 +526,11 @@ struct SeasonEpisodeList: View {
             } label: {
               HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(season.label)
-                  .font(.system(size: 15, weight: .semibold))
+                  .font(.ui(size: 15, weight: .semibold))
                 Text(
                   "\(season.episodes.count) \(season.episodes.count == 1 ? "episode" : "episodes")"
                 )
-                .font(.system(size: 12))
+                .font(.ui(size: 12))
                 .foregroundStyle(MyraColor.text3)
                 Spacer(minLength: 8)
               }

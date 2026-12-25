@@ -170,4 +170,72 @@ final class PlayerV2Tests: XCTestCase {
     XCTAssertNil(player.resumePosition)
   }
 
+  /// The library stays mounted behind the video, so a time tick must not redraw everything that
+  /// watches the player.
+  @MainActor
+  func testPlaybackTimeDoesNotPublishThePlayer() async throws {
+    guard let path = ProcessInfo.processInfo.environment["MYRA_VLC_TEST_MEDIA"] else {
+      throw XCTSkip("Set MYRA_VLC_TEST_MEDIA to a synthetic video fixture.")
+    }
+    let url = URL(fileURLWithPath: path)
+    let folder = FileManager.default.temporaryDirectory.appending(path: "Myra-clock-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let library = LibraryController(
+      index: try LibraryIndex(url: folder.appending(path: "index.sqlite")))
+    let player = EmbeddedPlayerModel()
+    let window = NSWindow(
+      contentRect: NSRect(x: 120, y: 120, width: 1000, height: 650),
+      styleMask: [.titled], backing: .buffered, defer: false)
+    window.contentView = NSHostingView(rootView: EmbeddedPlayerView(player: player))
+    window.orderFront(nil)
+    player.setWindow(window)
+    defer {
+      player.stop()
+      player.setWindow(nil)
+      window.orderOut(nil)
+    }
+    player.startLocal(url, library: library)
+    // Tracks load and the controls hide within the first seconds; those changes are real.
+    for _ in 0..<100 where player.elapsed < 3.5 { try await Task.sleep(for: .milliseconds(100)) }
+    let before = player.elapsed
+    XCTAssertGreaterThanOrEqual(before, 3.5)
+    var changes = 0
+    let watch = player.objectWillChange.sink { changes += 1 }
+    try await Task.sleep(for: .seconds(2))
+    watch.cancel()
+    XCTAssertGreaterThan(player.elapsed, before + 1)
+    XCTAssertLessThanOrEqual(changes, 2)
+  }
+
+  /// Each press adds to where the last one is heading, not to the time VLC last reported.
+  @MainActor func testFastForwardPressesAddUp() async throws {
+    guard let path = ProcessInfo.processInfo.environment["MYRA_VLC_TEST_MEDIA"] else {
+      throw XCTSkip("Set MYRA_VLC_TEST_MEDIA to a synthetic video fixture.")
+    }
+    let folder = FileManager.default.temporaryDirectory.appending(path: "Myra-jump-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let library = LibraryController(
+      index: try LibraryIndex(url: folder.appending(path: "index.sqlite")))
+    let player = EmbeddedPlayerModel()
+    let window = NSWindow(
+      contentRect: NSRect(x: 120, y: 120, width: 1000, height: 650),
+      styleMask: [.titled], backing: .buffered, defer: false)
+    window.contentView = NSHostingView(rootView: EmbeddedPlayerView(player: player))
+    window.orderFront(nil)
+    player.setWindow(window)
+    defer {
+      player.stop()
+      player.setWindow(nil)
+      window.orderOut(nil)
+    }
+    player.startLocal(URL(fileURLWithPath: path), library: library)
+    for _ in 0..<100 where player.elapsed < 1 { try await Task.sleep(for: .milliseconds(100)) }
+    let start = player.elapsed
+    for _ in 0..<4 {
+      player.jump(seconds: 3)
+      try await Task.sleep(for: .milliseconds(120))
+    }
+    try await Task.sleep(for: .seconds(1))
+    XCTAssertEqual(player.elapsed, start + 13, accuracy: 1.9)
+  }
 }

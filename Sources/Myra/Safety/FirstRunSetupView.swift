@@ -40,7 +40,7 @@ struct FirstRunSetupView: View {
     switch step {
     case .welcome:
       VStack(alignment: .leading, spacing: 12) {
-        Text("Welcome to Myra").font(.system(size: 24, weight: .bold))
+        Text("Welcome to Myra").font(.ui(size: 24, weight: .bold))
         Text("Your personal library, player and downloader. Three quick steps and you are watching.")
           .foregroundStyle(MyraColor.text2)
         setupLine("1 · Choose a source folder", "A web address that lists your videos", "server.rack")
@@ -49,7 +49,7 @@ struct FirstRunSetupView: View {
       }
     case .source:
       VStack(alignment: .leading, spacing: 12) {
-        Text("Choose a source folder").font(.system(size: 20, weight: .bold))
+        Text("Choose a source folder").font(.ui(size: 20, weight: .bold))
         Text("Paste the address of a folder listing, such as an Apache, nginx or h5ai index. Indexing starts in the background.")
           .foregroundStyle(MyraColor.text2)
         TextField("Name, for example Home NAS", text: $sourceName)
@@ -64,12 +64,12 @@ struct FirstRunSetupView: View {
         }
         if adding { ProgressView().controlSize(.small) }
         if let sourceMessage {
-          Text(sourceMessage).font(.caption).foregroundStyle(sourceAdded ? MyraColor.text2 : .orange)
+          Text(sourceMessage).font(.ui(size: 10)).foregroundStyle(sourceAdded ? MyraColor.text2 : .orange)
         }
       }
     case .metadata:
       VStack(alignment: .leading, spacing: 12) {
-        Text("Posters and details").font(.system(size: 20, weight: .bold))
+        Text("Posters and details").font(.ui(size: 20, weight: .bold))
         Text("Myra can fetch posters, ratings, genres and cast from TMDB. Only title names and years are sent. It is optional: filters and shelves also work from folder names.")
           .foregroundStyle(MyraColor.text2)
         HStack {
@@ -80,14 +80,14 @@ struct FirstRunSetupView: View {
             .disabled(tokenSaved || token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         if let tokenMessage {
-          Text(tokenMessage).font(.caption).foregroundStyle(MyraColor.text2)
+          Text(tokenMessage).font(.ui(size: 10)).foregroundStyle(MyraColor.text2)
         }
         Text("You can add or remove the token later in Settings → Library.")
-          .font(.caption).foregroundStyle(MyraColor.text2)
+          .font(.ui(size: 10)).foregroundStyle(MyraColor.text2)
       }
     case .check:
       VStack(alignment: .leading, spacing: 10) {
-        Text("Setup check").font(.system(size: 20, weight: .bold))
+        Text("Setup check").font(.ui(size: 20, weight: .bold))
         Text("Here is what Myra can read on this Mac.").foregroundStyle(MyraColor.text2)
         VStack(spacing: 0) {
           ForEach(checks) { result in
@@ -95,8 +95,8 @@ struct FirstRunSetupView: View {
               Image(systemName: symbol(result.status))
                 .foregroundStyle(color(result.status))
               VStack(alignment: .leading, spacing: 2) {
-                Text(result.title).font(.system(size: 13))
-                Text(result.detail).font(.system(size: 11)).foregroundStyle(MyraColor.text2)
+                Text(result.title).font(.ui(size: 13))
+                Text(result.detail).font(.ui(size: 11)).foregroundStyle(MyraColor.text2)
               }
               Spacer()
             }
@@ -136,8 +136,8 @@ struct FirstRunSetupView: View {
     HStack(spacing: 12) {
       Image(systemName: symbol).frame(width: 22).foregroundStyle(MyraColor.text2)
       VStack(alignment: .leading, spacing: 2) {
-        Text(title).font(.system(size: 13, weight: .semibold))
-        Text(detail).font(.system(size: 11)).foregroundStyle(MyraColor.text2)
+        Text(title).font(.ui(size: 13, weight: .semibold))
+        Text(detail).font(.ui(size: 11)).foregroundStyle(MyraColor.text2)
       }
     }
   }

@@ -11,9 +11,9 @@ struct IndexManagementView: View {
     VStack(alignment: .leading, spacing: 16) {
       HStack {
         VStack(alignment: .leading) {
-          Text("Index Management").font(.title2.bold())
+          Text("Index Management").font(.display(18))
           Text("Choose folders to refresh. Manual-only folders stay in your library.")
-            .font(.callout).foregroundStyle(.secondary)
+            .font(.ui(size: 12)).foregroundStyle(.secondary)
         }
         Spacer()
         Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -33,7 +33,7 @@ struct IndexManagementView: View {
                 library.folderRows.first { $0.scope == rootScope }
                   ?? IndexFolderRow(scope: rootScope, checked: nil, files: 0), name: root.name)
               if let failure = library.failures.first(where: { $0.categoryID == root.id }) {
-                Text(failure.summary).font(.caption).foregroundStyle(.orange)
+                Text(failure.summary).font(.ui(size: 10)).foregroundStyle(.orange)
               }
               DisclosureGroup(
                 isExpanded: Binding(
@@ -69,7 +69,7 @@ struct IndexManagementView: View {
               .foregroundStyle(library.hasIssues ? Color.orange : Color.secondary)
           }
           VStack(alignment: .leading, spacing: 3) {
-            Text(library.statusTitle).font(.headline)
+            Text(library.statusTitle).font(.ui(size: 13, weight: .bold))
             Text(library.statusDetail).foregroundStyle(.secondary)
             if library.isRefreshing {
               Text(
@@ -89,16 +89,17 @@ struct IndexManagementView: View {
           Text(error).foregroundStyle(.orange).textSelection(.enabled)
         }
       }
-      .font(.callout)
+      .font(.ui(size: 12))
       .accessibilityElement(children: .contain)
       .padding(12)
       .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
       Text(
         "Refresh selected includes subfolders and respects manual-only branches. Full rescan checks every folder in the selected scope, including manual-only branches."
       )
-      .font(.caption).foregroundStyle(.secondary)
+      .font(.ui(size: 10)).foregroundStyle(.secondary)
     }.padding(24).frame(minWidth: 800, minHeight: 520)
       .task { await library.loadFolderRows() }
+      .onDisappear { library.releaseFolderRows() }
       .confirmationDialog("Fully rescan the selected folders?", isPresented: $confirmFull) {
         Button("Full rescan") { refresh(full: true) }
       } message: {
@@ -114,12 +115,7 @@ struct IndexManagementView: View {
   }
 
   private func children(root: GlobalSearchRoot, parent: URL) -> [IndexFolderRow] {
-    library.folderRows.filter {
-      $0.scope.root.id == root.id && $0.scope.folder != root.url
-        && $0.scope.folder.deletingLastPathComponent().path.trimmingCharacters(
-          in: CharacterSet(charactersIn: "/"))
-          == parent.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-    }
+    library.folderChildren[LibraryController.folderKey(root: root, folder: parent)] ?? []
   }
 
   private func folderTree(root: GlobalSearchRoot, parent: URL) -> AnyView {
@@ -147,9 +143,9 @@ struct IndexManagementView: View {
       ) { Text(name).lineLimit(1) }.toggleStyle(.checkbox)
         .help(row.scope.folder.absoluteString)
       Spacer()
-      Text("\(row.files.formatted()) files").font(.caption).foregroundStyle(.secondary)
+      Text("\(row.files.formatted()) files").font(.ui(size: 10)).foregroundStyle(.secondary)
       Text(row.checked?.formatted(date: .abbreviated, time: .shortened) ?? "Never checked")
-        .font(.caption).foregroundStyle(.secondary)
+        .font(.ui(size: 10)).foregroundStyle(.secondary)
       Picker(
         "Refresh schedule",
         selection: Binding<IndexSchedule?>(

@@ -13,7 +13,7 @@ struct MediaInspectorView: View {
       if let media = model.selected {
         VStack(alignment: .leading, spacing: 16) {
           HStack {
-            Text("Information").font(.headline)
+            Text("Information").font(.ui(size: 13, weight: .bold))
             Spacer()
             Button {
               model.close()
@@ -22,10 +22,10 @@ struct MediaInspectorView: View {
             }
             .buttonStyle(.plain).help("Close Information")
           }
-          Text("Online Information").font(.headline)
+          Text("Online Information").font(.ui(size: 13, weight: .bold))
           if model.isLoading { ProgressView("Loading from OMDb…") }
           if let error = model.metadataError {
-            Text(error).font(.caption).foregroundStyle(.secondary)
+            Text(error).font(.ui(size: 10)).foregroundStyle(.secondary)
             Button("Retry") { model.load(library: library) }
           }
           if let artwork = artwork(media) {
@@ -37,7 +37,7 @@ struct MediaInspectorView: View {
             .frame(maxHeight: 240).clipShape(RoundedRectangle(cornerRadius: 8))
           }
           Text(MovieMetadata.available(model.metadata?.title) ?? model.identity.title)
-            .font(.title2.bold()).textSelection(.enabled)
+            .font(.display(18)).textSelection(.enabled)
           if let rating = MovieMetadata.available(model.metadata?.imdbRating) {
             Label("IMDb \(rating) / 10", systemImage: "star.fill").foregroundStyle(.yellow)
           }
@@ -67,12 +67,12 @@ struct MediaInspectorView: View {
             {
               Link("View on IMDb", destination: url)
             }
-            Text("Metadata via OMDb • CC BY-NC 4.0").font(.caption2).foregroundStyle(.secondary)
+            Text("Metadata via OMDb • CC BY-NC 4.0").font(.ui(size: 10)).foregroundStyle(.secondary)
           }
           DisclosureGroup("Correct Match") {
             VStack(alignment: .leading, spacing: 8) {
               Text("Automatic filename matches may be incorrect. Enter a title/year or IMDb ID.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.ui(size: 10)).foregroundStyle(.secondary)
               TextField("Title", text: $correction)
               TextField("Release year (optional)", text: $correctionYear)
               TextField("IMDb ID, e.g. tt0133093", text: $correctionID)
@@ -90,7 +90,7 @@ struct MediaInspectorView: View {
             }.textFieldStyle(.roundedBorder).padding(.top, 8)
           }
           Divider()
-          Text("Local Information").font(.headline)
+          Text("Local Information").font(.ui(size: 13, weight: .bold))
           field("File name", media.entry.name)
           field("Category", media.categoryName)
           field(
@@ -111,7 +111,7 @@ struct MediaInspectorView: View {
             }
           }
           if let error = model.technicalError {
-            Text(error).foregroundStyle(.secondary).font(.caption)
+            Text(error).foregroundStyle(.secondary).font(.ui(size: 10))
           }
         }
         .padding(16)
@@ -125,7 +125,7 @@ struct MediaInspectorView: View {
   @ViewBuilder private func field(_ name: String, _ value: String?) -> some View {
     if let value = MovieMetadata.available(value) {
       VStack(alignment: .leading, spacing: 3) {
-        Text(name).font(.caption).foregroundStyle(.secondary)
+        Text(name).font(.ui(size: 10)).foregroundStyle(.secondary)
         Text(value).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
       }
     }
@@ -201,7 +201,7 @@ struct LibraryIndexStatusView: View {
         }.foregroundStyle(.orange)
       }
     }
-    .font(.caption).padding(.horizontal, 14).frame(height: 30)
+    .font(.ui(size: 10)).padding(.horizontal, 14).frame(height: 30)
     .background(.regularMaterial)
     .sheet(isPresented: $library.showIndexManagement) { IndexManagementView(library: library) }
     .alert(

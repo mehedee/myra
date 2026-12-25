@@ -17,7 +17,7 @@ struct CustomiseHomeSheet: View {
         VStack(alignment: .leading, spacing: 4) {
           Text("Customise Home").font(.display(22))
           Text("Changes show on Home at once.")
-            .font(.system(size: 13)).foregroundStyle(MyraColor.text2)
+            .font(.ui(size: 13)).foregroundStyle(MyraColor.text2)
         }
         Spacer()
         Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
@@ -66,7 +66,7 @@ struct CustomiseHomeSheet: View {
         Text(
           "A category without a pin needs \(HomeCategoryRules.minimumTitleCount) titles for its own row."
         )
-        .font(.system(size: 12)).foregroundStyle(MyraColor.text2)
+        .font(.ui(size: 12)).foregroundStyle(MyraColor.text2)
       }
       .padding(16)
     }
@@ -84,7 +84,7 @@ struct CustomiseHomeSheet: View {
       .toggleStyle(.switch).controlSize(.small).labelsHidden()
       VStack(alignment: .leading, spacing: 2) {
         Text(section.title).fontWeight(.medium)
-        Text(section.detail).font(.system(size: 12)).foregroundStyle(MyraColor.text2).lineLimit(1)
+        Text(section.detail).font(.ui(size: 12)).foregroundStyle(MyraColor.text2).lineLimit(1)
       }
       Spacer()
       if let index {
@@ -118,9 +118,9 @@ private struct CustomiseHomeRow: View {
         .toggleStyle(.switch).controlSize(.small).labelsHidden()
         .help("Show \(row.category.displayName) on Home")
       VStack(alignment: .leading, spacing: 3) {
-        Text(row.category.displayName).font(.headline)
+        Text(row.category.displayName).font(.ui(size: 13, weight: .bold))
         Text("\(row.category.count) titles • \(row.category.rule)")
-          .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+          .font(.ui(size: 10)).foregroundStyle(.secondary).lineLimit(2)
       }
       Spacer(minLength: 8)
       Button {

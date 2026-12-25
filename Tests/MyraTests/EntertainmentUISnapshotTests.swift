@@ -200,7 +200,7 @@ final class EntertainmentUISnapshotTests: XCTestCase {
   }
 
   @MainActor
-  func testSettingsUsesEightNativeTabsAndPreservesSaveBehavior() async throws {
+  func testSettingsUsesSevenNativeTabsAndPreservesSaveBehavior() async throws {
     _ = NSApplication.shared
     let directory = FileManager.default.temporaryDirectory.appending(
       path: "Myra-settings-tabs-\(UUID())")
@@ -233,7 +233,7 @@ final class EntertainmentUISnapshotTests: XCTestCase {
     host.layoutSubtreeIfNeeded()
     // The Settings tab bar is the preview's icon-over-label bar (SettingsTabBar), not a native
     // segmented control, so its six tabs are checked in SettingsLayoutTests instead.
-    XCTAssertEqual(MyraSettingsTab.allCases.count, 8)
+    XCTAssertEqual(MyraSettingsTab.allCases.count, 7)
     settings.connectionsPerFile = 13
     host.layoutSubtreeIfNeeded()
     XCTAssertEqual(settings.connectionsPerFile, 13)
@@ -243,6 +243,58 @@ final class EntertainmentUISnapshotTests: XCTestCase {
     let savedSettings = try container.mainContext.fetch(FetchDescriptor<AppSettings>()).first
     XCTAssertEqual(savedSettings?.concurrentDownloads, 20)
     await coordinator.shutdown()
+  }
+
+  /// A covered Home lets go of its rows, and comes back at the same height and scroll position.
+  @MainActor
+  func testCoveredHomeReleasesItsRowsAndKeepsItsPlace() async throws {
+    let fixture = try await LibraryFixtureBuilder.build(spec: .small(titles: 120))
+    defer { fixture.remove() }
+    let coordinator = AppCoordinator(
+      library: LibraryController(index: fixture.index),
+      personalStorageURL: fixture.directory.appending(path: "Personal.json"),
+      automaticEnrichment: false)
+    await coordinator.entertainment.reload()
+    func root(active: Bool, away: Bool) -> some View {
+      HomeView(coordinator: coordinator, store: coordinator.entertainment, isAway: away)
+        .environment(\.pageIsActive, active)
+    }
+    let window = NSWindow(
+      contentRect: NSRect(x: 100, y: 100, width: 1000, height: 700),
+      styleMask: [.titled], backing: .buffered, defer: false)
+    let host = NSHostingView(rootView: root(active: true, away: false))
+    window.contentView = host
+    window.orderFront(nil)
+    defer { window.orderOut(nil) }
+    // The page itself comes first, then one scroll view for each row on it.
+    func scrolls(_ view: NSView) -> [NSScrollView] {
+      [view as? NSScrollView].compactMap { $0 } + view.subviews.flatMap(scrolls)
+    }
+    func rows() -> Int { scrolls(host).count - 1 }
+    try await Task.sleep(for: .seconds(2))
+    let page = try XCTUnwrap(scrolls(host).first)
+    let height = try XCTUnwrap(page.documentView).frame.height
+    XCTAssertGreaterThan(height, 1200)
+    XCTAssertGreaterThan(rows(), 0)
+    page.contentView.scroll(to: NSPoint(x: 0, y: 400))
+    page.reflectScrolledClipView(page.contentView)
+
+    // A title page covers Home but Home keeps its rows, so Back finds them as they were.
+    let shown = rows()
+    host.rootView = root(active: false, away: false)
+    try await Task.sleep(for: .seconds(1))
+    XCTAssertEqual(rows(), shown)
+
+    host.rootView = root(active: false, away: true)
+    try await Task.sleep(for: .seconds(1))
+    XCTAssertEqual(rows(), 0)
+    XCTAssertEqual(try XCTUnwrap(page.documentView).frame.height, height, accuracy: 1)
+
+    host.rootView = root(active: true, away: false)
+    try await Task.sleep(for: .seconds(1))
+    XCTAssertGreaterThan(rows(), 0)
+    XCTAssertEqual(try XCTUnwrap(page.documentView).frame.height, height, accuracy: 1)
+    XCTAssertEqual(page.contentView.bounds.minY, 400, accuracy: 1)
   }
 
   @MainActor

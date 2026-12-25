@@ -36,7 +36,7 @@ struct CollectionsPage: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 12) {
         Text("Smart collections update themselves whenever the library changes. Pin the ones you like to Home.")
-          .font(.system(size: 12)).foregroundStyle(MyraColor.text2)
+          .font(.ui(size: 12)).foregroundStyle(MyraColor.text2)
           .padding(.top, 14)
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 12, alignment: .top)], spacing: 12) {
           ForEach(store.smartCollections) { collection in
@@ -80,14 +80,14 @@ struct CollectionsPage: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(MyraColor.text2)
-        Text(collection.name).font(.system(size: 17, weight: .bold))
+        Text(collection.name).font(.ui(size: 17, weight: .bold))
         Text(matches.count.formatted()).foregroundStyle(MyraColor.text3).monospacedDigit()
         Spacer()
       }
       .padding(.top, 14)
       .padding(.horizontal, HomeLayout.pageInset)
       Text(SmartCollectionRules.summary(collection.rules))
-        .font(.system(size: 12)).foregroundStyle(MyraColor.text2)
+        .font(.ui(size: 12)).foregroundStyle(MyraColor.text2)
         .padding(.horizontal, HomeLayout.pageInset)
         .padding(.bottom, 8)
       CollectionTitleGrid(coordinator: coordinator, store: store, titles: matches)
@@ -106,8 +106,8 @@ private struct CollectionCard: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       HStack {
-        Text(collection.name).font(.system(size: 14, weight: .semibold))
-        Text(count.formatted()).font(.system(size: 12)).foregroundStyle(MyraColor.text3).monospacedDigit()
+        Text(collection.name).font(.ui(size: 14, weight: .semibold))
+        Text(count.formatted()).font(.ui(size: 12)).foregroundStyle(MyraColor.text3).monospacedDigit()
         Spacer()
         if collection.pinnedToHome {
           Image(systemName: "pin.fill").foregroundStyle(MyraColor.text2)
@@ -115,7 +115,7 @@ private struct CollectionCard: View {
         }
       }
       Text(SmartCollectionRules.summary(collection.rules))
-        .font(.system(size: 11)).foregroundStyle(MyraColor.text2)
+        .font(.ui(size: 11)).foregroundStyle(MyraColor.text2)
         .lineLimit(2)
       HStack(spacing: 6) {
         Button("Open", action: open).buttonStyle(MyraButtonStyle(prominent: true))
@@ -193,13 +193,13 @@ struct SmartRuleBuilderView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
-      Text(isNew ? "New smart collection" : "Edit smart collection").font(.title2.bold())
+      Text(isNew ? "New smart collection" : "Edit smart collection").font(.display(18))
       Text("Updates itself whenever the library changes.")
-        .font(.caption).foregroundStyle(.secondary)
+        .font(.ui(size: 10)).foregroundStyle(.secondary)
       TextField("Name", text: $name)
         .textFieldStyle(.roundedBorder)
         .accessibilityLabel("Collection name")
-      Text("Include titles where…").font(.callout).foregroundStyle(.secondary)
+      Text("Include titles where…").font(.ui(size: 12)).foregroundStyle(.secondary)
       ForEach(rules.indices, id: \.self) { index in
         ruleRow(index)
       }
@@ -214,11 +214,11 @@ struct SmartRuleBuilderView: View {
       }
       Toggle("Show on Home", isOn: $pinned)
       HStack {
-        Text(countText).font(.callout).foregroundStyle(.secondary).monospacedDigit()
+        Text(countText).font(.ui(size: 12)).foregroundStyle(.secondary).monospacedDigit()
         Spacer()
       }
       if let message {
-        Text(message).font(.caption).foregroundStyle(.orange)
+        Text(message).font(.ui(size: 10)).foregroundStyle(.orange)
       }
       HStack {
         Button("Cancel", action: done).keyboardShortcut(.cancelAction)

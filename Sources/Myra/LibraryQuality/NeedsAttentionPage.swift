@@ -36,7 +36,7 @@ struct NeedsAttentionPage: View {
           .frame(maxWidth: 560)
           Spacer()
           Text("\(items.count) items across all tabs")
-            .font(.system(size: 12)).foregroundStyle(MyraColor.text2)
+            .font(.ui(size: 12)).foregroundStyle(MyraColor.text2)
         }
         .padding(.top, 14)
 
@@ -69,12 +69,12 @@ struct NeedsAttentionPage: View {
         }
 
         if let notice {
-          Text(notice).font(.system(size: 12)).foregroundStyle(MyraColor.text2)
+          Text(notice).font(.ui(size: 12)).foregroundStyle(MyraColor.text2)
         }
         Text(
           "Accepting a match saves a correction for that title. Original files are never renamed or moved."
         )
-        .font(.system(size: 12)).foregroundStyle(MyraColor.text2)
+        .font(.ui(size: 12)).foregroundStyle(MyraColor.text2)
         .padding(.bottom, 24)
       }
       .padding(.horizontal, HomeLayout.pageInset)
@@ -142,14 +142,14 @@ private struct AttentionRow: View {
   var body: some View {
     HStack(alignment: .top, spacing: 12) {
       Image(systemName: symbol)
-        .font(.system(size: 16))
+        .font(.ui(size: 16))
         .foregroundStyle(MyraColor.text2)
         .frame(width: 36, height: 36)
         .background(MyraColor.fill2, in: RoundedRectangle(cornerRadius: 6))
       VStack(alignment: .leading, spacing: 4) {
-        Text(item.displayName).font(.system(size: 13, weight: .semibold))
+        Text(item.displayName).font(.ui(size: 13, weight: .semibold))
         Text(item.fileNames.joined(separator: " · "))
-          .font(.system(size: 11)).foregroundStyle(MyraColor.text2)
+          .font(.ui(size: 11)).foregroundStyle(MyraColor.text2)
           .lineLimit(2).truncationMode(.middle)
         HStack(spacing: 8) {
           Text(item.sourceNames.joined(separator: ", "))
@@ -159,8 +159,8 @@ private struct AttentionRow: View {
               item.isConfident ? MyraColor.text : .orange)
           }
         }
-        .font(.system(size: 11)).foregroundStyle(MyraColor.text2)
-        Text(item.note).font(.system(size: 11)).foregroundStyle(MyraColor.text2)
+        .font(.ui(size: 11)).foregroundStyle(MyraColor.text2)
+        Text(item.note).font(.ui(size: 11)).foregroundStyle(MyraColor.text2)
       }
       Spacer(minLength: 8)
       actions
@@ -231,9 +231,9 @@ private struct FixMatchSheet: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
-      Text("Fix the match").font(.title2.bold())
+      Text("Fix the match").font(.display(18))
       Text(item.fileNames.joined(separator: "\n"))
-        .font(.caption).foregroundStyle(.secondary).lineLimit(4)
+        .font(.ui(size: 10)).foregroundStyle(.secondary).lineLimit(4)
       Form {
         TextField("Title", text: $title)
         TextField("Year (optional)", text: $year)
@@ -243,7 +243,7 @@ private struct FixMatchSheet: View {
         }
       }
       if let message {
-        Text(message).font(.caption).foregroundStyle(.orange)
+        Text(message).font(.ui(size: 10)).foregroundStyle(.orange)
       }
       HStack {
         Spacer()

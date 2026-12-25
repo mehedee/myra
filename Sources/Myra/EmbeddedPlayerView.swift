@@ -43,6 +43,14 @@ struct LibraryPlayerContainer: View {
   }
 }
 
+/// Redraws its content as playback time moves, and nothing around it.
+private struct PlayerClockReader<Content: View>: View {
+  @ObservedObject var clock: PlayerClock
+  @ViewBuilder var content: () -> Content
+
+  var body: some View { content() }
+}
+
 struct EmbeddedPlayerView: View {
   var coordinator: AppCoordinator? = nil
   @ObservedObject var player: EmbeddedPlayerModel
@@ -55,18 +63,11 @@ struct EmbeddedPlayerView: View {
   private var chromeVisible: Bool { player.controlsVisible }
 
   var body: some View {
-    streamObserver { stream in
-      ZStack {
-        videoLayer(stream)
-        if PlayerBufferingPresentation.showsCard(
-          isBuffering: player.isBuffering, isTorrentStream: stream.streamingRow != nil)
-        {
-          PlayerBufferingCard(status: stream)
-        }
-        chrome(stream)
-      }
-      .background(.black)
+    ZStack {
+      videoLayer
+      chrome
     }
+    .background(.black)
     .environment(\.colorScheme, player.isFullscreen ? .dark : colorScheme)
     .ignoresSafeArea(edges: player.isFullscreen ? .all : [])
     .onAppear {
@@ -99,22 +100,10 @@ struct EmbeddedPlayerView: View {
       coordinator: coordinator, player: player, tab: $tab, picture: $picture)
   }
 
-  /// Observes torrent state only when a torrent controller exists; otherwise uses an empty status.
-  @ViewBuilder
-  private func streamObserver<Content: View>(
-    @ViewBuilder _ content: @escaping (PlayerStreamStatus) -> Content
-  ) -> some View {
-    if let torrents = coordinator?.torrents {
-      TorrentStreamObserver(torrents: torrents, player: player, content: content)
-    } else {
-      content(PlayerStreamStatus())
-    }
-  }
-
   /// Overlay the gap between the bars so the panel never takes space from either bar or the video.
-  private func chrome(_ stream: PlayerStreamStatus) -> some View {
+  private var chrome: some View {
     VStack(spacing: 0) {
-      topBar(stream)
+      topBar
       Spacer(minLength: 0)
         .frame(maxWidth: .infinity)
         .overlay {
@@ -138,7 +127,7 @@ struct EmbeddedPlayerView: View {
           }
         }
         .animation(reduceMotion ? nil : MyraMotion.standard, value: tab == nil)
-      controlsBar(stream)
+      controlsBar
     }
     .environment(\.colorScheme, .dark)
     .opacity(chromeVisible ? 1 : 0)
@@ -164,7 +153,7 @@ struct EmbeddedPlayerView: View {
     return parts.joined(separator: " · ")
   }
 
-  private func topBar(_ stream: PlayerStreamStatus) -> some View {
+  private var topBar: some View {
     HStack(spacing: 8) {
       Button {
         player.close()
@@ -175,9 +164,9 @@ struct EmbeddedPlayerView: View {
       .playbackHelp("Back to Library", fullscreen: player.isFullscreen)
       .accessibilityIdentifier("player.back")
       VStack(alignment: .leading, spacing: 2) {
-        Text(heading).font(.system(size: 15, weight: .bold)).lineLimit(1)
+        Text(heading).font(.ui(size: 15, weight: .bold)).lineLimit(1)
         if !subheading.isEmpty {
-          Text(subheading).font(.system(size: 12)).foregroundStyle(.white.opacity(0.75))
+          Text(subheading).font(.ui(size: 12)).foregroundStyle(.white.opacity(0.75))
             .monospacedDigit().lineLimit(1)
         }
       }
@@ -185,13 +174,10 @@ struct EmbeddedPlayerView: View {
       .allowsHitTesting(false)
       .help(entryName)
       .accessibilityElement(children: .combine)
-      if stream.isTorrentStream {
-        PlayerStatusPill(text: "Torrent stream").allowsHitTesting(false)
-      }
       Spacer(minLength: 8)
       if player.status != "Playing", player.status != "Paused" {
         Text(player.status).allowsHitTesting(false)
-          .font(.system(size: 12)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
+          .font(.ui(size: 12)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
       }
       // Picture in Picture floats the VLC video in its own panel. AirPlay is intentionally
       // absent: VLCKit has no AVPlayer output to route (see PlayerPictureInPictureSupport).
@@ -234,7 +220,7 @@ struct EmbeddedPlayerView: View {
     .onHover { player.hoverControls($0) }
   }
 
-  private func videoLayer(_ stream: PlayerStreamStatus) -> some View {
+  private var videoLayer: some View {
     ZStack {
       Color.black
       VLCVideoSurface(model: player)
@@ -248,22 +234,24 @@ struct EmbeddedPlayerView: View {
         }
         .padding(24).foregroundStyle(.white).background(
           .black.opacity(0.75), in: RoundedRectangle(cornerRadius: 12))
-      } else if player.isBuffering, stream.streamingRow == nil {
+      } else if player.isBuffering {
         ProgressView("Buffering…")
           .foregroundStyle(.white)
           .padding(.horizontal, 18)
           .padding(.vertical, 12)
           .playerGlass(radius: 12)
       }
-      if let skip = player.activeSkip, player.isSeekable {
-        VStack {
-          Spacer()
-          HStack {
+      PlayerClockReader(clock: player.clock) {
+        if let skip = player.activeSkip, player.isSeekable {
+          VStack {
             Spacer()
-            Button(skip.0) { player.seek(to: skip.1.end / player.duration) }.padding(16)
+            HStack {
+              Spacer()
+              Button(skip.0) { player.seek(to: skip.1.end / player.duration) }.padding(16)
+            }
           }
+          .padding(.bottom, 130)
         }
-        .padding(.bottom, 130)
       }
       if let resume = player.resumePosition, player.isSeekable,
         player.controlsVisible
@@ -285,29 +273,31 @@ struct EmbeddedPlayerView: View {
   }
 
   /// Scrub bar, elapsed and end time, then volume, transport and options in three groups.
-  private func controlsBar(_ stream: PlayerStreamStatus) -> some View {
-    VStack(alignment: .leading, spacing: 8) {
-      VLCSeekBar(
-        model: player,
-        bufferedFraction: PlayerScrubLayout.bufferedFraction(
-          position: player.position, bufferedSeconds: stream.bufferedSeconds,
-          duration: player.duration)
-      )
-      .frame(height: 16)
-      .disabled(!player.isSeekable)
+  private var controlsBar: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      VLCSeekBar(model: player, clock: player.clock)
+        .frame(height: 24)
+        .disabled(!player.isSeekable)
       HStack {
-        Text(
-          PlayerTime.string(
-            player.isScrubbing ? player.scrubPosition * player.duration : player.elapsed))
+        PlayerClockReader(clock: player.clock) {
+          Text(
+            PlayerTime.string(
+              player.isScrubbing ? player.scrubPosition * player.duration : player.elapsed))
+        }
         if !player.isSeekable && player.isPlaying {
           Text("This source does not support seeking.").foregroundStyle(.white.opacity(0.7))
         }
         Spacer()
-        Text(
-          PlayerScrubLayout.ending(
-            elapsed: player.elapsed, duration: player.duration, speed: Double(player.speed)))
+        PlayerClockReader(clock: player.clock) {
+          // The clock stands still while paused, but the finish time keeps moving.
+          TimelineView(.everyMinute) { _ in
+            Text(
+              PlayerScrubLayout.ending(
+                elapsed: player.elapsed, duration: player.duration, speed: Double(player.speed)))
+          }
+        }
       }
-      .font(.system(size: 12.5)).monospacedDigit().lineLimit(1)
+      .font(.ui(size: 12.5)).monospacedDigit().lineLimit(1)
       .foregroundStyle(.white)
       .padding(.horizontal, 9)
       HStack(spacing: 4) {
@@ -339,12 +329,6 @@ struct EmbeddedPlayerView: View {
       )
       .controlSize(.small).frame(width: 78).tint(.white).accessibilityLabel("Volume")
       .help("Volume \(Int(player.volume))%")
-      Button {
-        player.stop()
-      } label: {
-        Image(systemName: "stop.fill").font(.system(size: 13))
-      }
-      .buttonStyle(PlayerGlyphStyle()).help("Stop").accessibilityLabel("Stop")
     }
   }
 
@@ -372,7 +356,7 @@ struct EmbeddedPlayerView: View {
         player.togglePlayback()
       } label: {
         Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-          .font(.system(size: 22)).foregroundStyle(.black)
+          .font(.ui(size: 22)).foregroundStyle(.black)
           .frame(width: 54, height: 54).background(.white, in: Circle())
           .contentShape(Circle())
       }
@@ -411,7 +395,7 @@ struct EmbeddedPlayerView: View {
       option(.subtitles, "Subtitles") { Image(systemName: "captions.bubble") }
       option(.audio, "Audio") { Image(systemName: "waveform") }
       option(.playback, "Speed and playback") {
-        Text(String(format: "%.3g×", player.speed)).font(.system(size: 13, weight: .bold))
+        Text(String(format: "%.3g×", player.speed)).font(.ui(size: 13, weight: .bold))
           .monospacedDigit().fixedSize()
       }
       option(.picture, "Picture, chapters and markers") { Image(systemName: "gearshape") }
@@ -546,8 +530,7 @@ final class SeekSlider: NSSlider {
 
 private struct VLCSeekBar: NSViewRepresentable {
   @ObservedObject var model: EmbeddedPlayerModel
-  /// Fraction of the bar buffered ahead of the playhead; drawn translucent behind the played part.
-  var bufferedFraction: Double = 0
+  @ObservedObject var clock: PlayerClock
   func makeNSView(context: Context) -> SeekSlider {
     let slider = SeekSlider(value: 0, minValue: 0, maxValue: 1, target: nil, action: nil)
     let cell = PlayerSeekSliderCell()
@@ -573,14 +556,11 @@ private struct VLCSeekBar: NSViewRepresentable {
     slider.duration = model.duration
     slider.allowsTooltips = !model.isFullscreen
     let breaks = PlayerScrubLayout.breaks(model.chapters, duration: model.duration)
-    if let cell = slider.cell as? PlayerSeekSliderCell,
-      cell.bufferedFraction != bufferedFraction || cell.breaks != breaks
-    {
-      cell.bufferedFraction = bufferedFraction
+    if let cell = slider.cell as? PlayerSeekSliderCell, cell.breaks != breaks {
       cell.breaks = breaks
       slider.needsDisplay = true
     }
-    if !model.isScrubbing { slider.doubleValue = model.position }
+    if !model.isScrubbing { slider.doubleValue = clock.position }
   }
 }
 
@@ -595,8 +575,6 @@ enum SeekBarGeometry {
 }
 
 final class PlayerSeekSliderCell: NSSliderCell {
-  /// Buffered-ahead fraction of the bar, drawn as a translucent white part.
-  var bufferedFraction: Double = 0
   /// Where chapters start, as fractions. The bar is cut there, so chapters can be seen and hit.
   var breaks: [Double] = []
 
@@ -621,7 +599,7 @@ final class PlayerSeekSliderCell: NSSliderCell {
     return NSRect(
       x: track.minX + track.width * fraction - 8, y: track.midY - 8, width: 16, height: 16)
   }
-  /// The preview's scrub bar: a 5pt track, a translucent buffered part and a solid played part.
+  /// The preview's scrub bar: a 5pt track and a solid played part.
   /// The player sits over video and is pinned to the dark appearance; light drawing keeps contrast.
   override func drawBar(inside rect: NSRect, flipped: Bool) {
     let bar = barRect(flipped: flipped).insetBy(dx: 0, dy: 0.5)
@@ -629,12 +607,9 @@ final class PlayerSeekSliderCell: NSSliderCell {
     let dark = controlView?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
     let trackColor =
       dark ? NSColor.white.withAlphaComponent(0.20) : NSColor.black.withAlphaComponent(0.24)
-    let bufferedColor =
-      dark ? NSColor.white.withAlphaComponent(0.35) : NSColor.black.withAlphaComponent(0.12)
     let playedColor = dark ? NSColor.white : NSColor.black.withAlphaComponent(0.70)
     let fraction =
       maxValue > minValue ? min(1, max(0, (doubleValue - minValue) / (maxValue - minValue))) : 0
-    let buffered = min(1, max(fraction, bufferedFraction))
     let shape = NSBezierPath()
     for piece in Self.pieces(of: bar, breaks: breaks) {
       shape.append(NSBezierPath(roundedRect: piece, xRadius: radius, yRadius: radius))
@@ -643,13 +618,16 @@ final class PlayerSeekSliderCell: NSSliderCell {
     shape.addClip()
     trackColor.setFill()
     bar.fill(using: .sourceOver)
-    for (part, colour) in [(buffered, bufferedColor), (fraction, playedColor)] where part > 0 {
-      colour.setFill()
-      NSRect(x: bar.minX, y: bar.minY, width: bar.width * part, height: bar.height)
-        .fill(using: .sourceOver)
-    }
+    playedColor.setFill()
+    NSRect(x: bar.minX, y: bar.minY, width: bar.width * fraction, height: bar.height)
+      .fill(using: .sourceOver)
     NSGraphicsContext.restoreGraphicsState()
   }
-  /// The preview has no knob on the scrub bar; the played part shows the position.
-  override func drawKnob(_ knobRect: NSRect) {}
+  /// A round handle, so the bar reads as something to drag. A source that cannot seek has none.
+  override func drawKnob(_ knobRect: NSRect) {
+    guard isEnabled else { return }
+    let dark = controlView?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+    (dark ? NSColor.white : NSColor.black).setFill()
+    NSBezierPath(ovalIn: knobRect.insetBy(dx: 1, dy: 1)).fill()
+  }
 }

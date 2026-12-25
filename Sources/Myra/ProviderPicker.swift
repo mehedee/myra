@@ -36,7 +36,7 @@ struct ProviderPicker: View {
         VStack(alignment: .leading, spacing: 3) {
           Text(
             reviewing ? "Review provider" : base == nil ? "Add a Provider" : "Choose directories"
-          ).font(.title2.bold())
+          ).font(.display(18))
           Text(
             base?.absoluteString
               ?? "Connect an Apache or h5ai directory, or a page linking to directories."
@@ -148,7 +148,7 @@ struct ProviderPicker: View {
       }.buttonStyle(.plain).accessibilityLabel("Toggle \(host)").disabled(!query.isEmpty)
       check(host, full, mixed) { setServer(host, !full) }
       Image(systemName: "server.rack").foregroundStyle(Color.accentColor)
-      Text(host).font(.headline)
+      Text(host).font(.ui(size: 13, weight: .bold))
       Spacer()
       Text(mixed ? "Partial · \(links.count) links" : "\(count) / \(links.count) selected")
         .foregroundStyle(.secondary)
@@ -160,7 +160,7 @@ struct ProviderPicker: View {
   {
     Button(action: action) {
       Image(systemName: mixed ? "minus.square.fill" : checked ? "checkmark.square.fill" : "square")
-        .font(.system(size: 17)).foregroundStyle(mixed || checked ? Color.accentColor : .secondary)
+        .font(.ui(size: 17)).foregroundStyle(mixed || checked ? Color.accentColor : .secondary)
     }.buttonStyle(.plain).accessibilityLabel(name).accessibilityValue(
       mixed ? "Partially selected" : checked ? "Selected" : "Unselected")
   }
@@ -181,11 +181,11 @@ struct ProviderPicker: View {
       Image(systemName: "folder.fill").foregroundStyle(Color.accentColor)
       VStack(alignment: .leading, spacing: 2) {
         Text(entry.name).fontWeight(.medium)
-        Text(url.path).font(.caption).foregroundStyle(.secondary).truncationMode(.middle)
+        Text(url.path).font(.ui(size: 10)).foregroundStyle(.secondary).truncationMode(.middle)
       }.lineLimit(1).help(url.absoluteString)
       Spacer()
       if let list = children[url] {
-        Text("\(list.count) folders").foregroundStyle(.secondary).font(.caption)
+        Text("\(list.count) folders").foregroundStyle(.secondary).font(.ui(size: 10))
       }
     }.padding(.vertical, 9).padding(.leading, CGFloat(min(depth, 6)) * 18 + 30).padding(
       .trailing, 12)

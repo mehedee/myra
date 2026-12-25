@@ -24,11 +24,6 @@ final class ShellUXTests: XCTestCase {
 
   // MARK: Indexing indicator
 
-  func testIndicatorWidthIsFixedAtTheMockValue() {
-    XCTAssertEqual(IndexingIndicatorLayout.width, 204)
-    XCTAssertEqual(IndexingIndicatorLayout.countColumnWidth, 56)
-  }
-
   func testIdleSnapshotShowsUpToDateAndTheLibraryTotal() {
     let idle = IndexingSnapshot(libraryTotal: 1_284)
     XCTAssertEqual(idle.label, "Up to date")

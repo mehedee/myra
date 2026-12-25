@@ -20,7 +20,6 @@ for helper in "$SPARKLE"/Versions/Current/{XPCServices/*.xpc,Autoupdate,Updater.
 done
 sign_myra_code "$SPARKLE"
 sign_myra_code "$CONTENTS/Frameworks/VLCKit.framework"
-sign_myra_code "$CONTENTS/Helpers/myra-torrent-engine"
 sign_myra_code --entitlements "$PROJECT_ROOT/Config/MyraWidget.entitlements" "$WIDGET"
 sign_myra_code "$APP_PATH"
 codesign --verify --deep --strict --verbose=2 "$APP_PATH"

@@ -45,17 +45,17 @@ struct HomeChip: View {
       Text(title)
       if let count {
         Text(count)
-          .font(.system(size: 11))
+          .font(.ui(size: 11))
           .foregroundStyle(isOn ? Color.white.opacity(0.8) : MyraColor.text3)
           .monospacedDigit()
       }
       if caret {
         Text("▾")
-          .font(.system(size: 10))
+          .font(.ui(size: 10))
           .foregroundStyle(isOn ? Color.white.opacity(0.8) : MyraColor.text3)
       }
     }
-    .font(.system(size: 13))
+    .font(.ui(size: 13))
     .padding(.horizontal, 11)
     .padding(.vertical, 4)
     .foregroundStyle(isOn ? Color.white : MyraColor.text)

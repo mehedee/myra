@@ -1,12 +1,11 @@
 import SwiftUI
 
-/// Overall progress across the downloads that are still running: aria2 batches and torrents.
+/// Overall progress across the downloads that are still running.
 /// Built only from controller state, so the ring, the popover and the tests read the same numbers.
 struct DownloadOverview: Equatable {
   struct Row: Identifiable, Equatable {
     let id: String
     let title: String
-    /// "HTTP" for aria2 batches and "Torrent" for torrent transfers.
     let tag: String
     let details: [String]
     let fraction: Double
@@ -26,7 +25,7 @@ struct DownloadOverview: Equatable {
   /// Batch statuses that count as running. Completed, failed and cancelled batches are not downloads now.
   static let runningStatuses: Set<TransferStatus> = [.preparing, .queued, .active, .paused]
 
-  static func make(batches: [DownloadBatch], torrents: [TorrentTransferRow]) -> DownloadOverview {
+  static func make(batches: [DownloadBatch]) -> DownloadOverview {
     var rows: [Row] = []
     var completed: Int64 = 0
     var total: Int64 = 0
@@ -43,21 +42,6 @@ struct DownloadOverview: Equatable {
           fraction: batch.progress))
       completed += batch.completedBytes
       total += batch.totalBytes
-    }
-
-    for torrent in torrents where !torrent.isComplete {
-      rows.append(
-        Row(
-          id: "torrent-\(torrent.id)",
-          title: torrent.name,
-          tag: "Torrent",
-          details: details(
-            done: torrent.bytesDone, total: torrent.bytesTotal,
-            speed: torrent.downloadSpeed, paused: torrent.isPaused),
-          fraction: torrent.bytesTotal > 0
-            ? min(1, Double(torrent.bytesDone) / Double(torrent.bytesTotal)) : 0))
-      completed += torrent.bytesDone
-      total += torrent.bytesTotal
     }
 
     return DownloadOverview(rows: rows, completedBytes: completed, totalBytes: total)
@@ -97,7 +81,7 @@ struct DownloadsRingButton: View {
             .rotationEffect(.degrees(-90))
         }
         Image(systemName: "arrow.down")
-          .font(.system(size: 13, weight: .semibold))
+          .font(.ui(size: 13, weight: .semibold))
           .foregroundStyle(MyraColor.text)
       }
       .padding(4)
@@ -128,7 +112,7 @@ struct DownloadsPopover: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       Text("Downloads")
-        .font(.system(size: 13, weight: .bold))
+        .font(.ui(size: 13, weight: .bold))
       RowCard(
         rows: overview.rows.map { row in
           RowCardItem(

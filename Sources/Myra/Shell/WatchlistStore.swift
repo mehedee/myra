@@ -21,12 +21,10 @@ enum WatchlistStore {
   }
 }
 
-/// The bookmark on a poster (`.bm`), bottom right: a 28 pt dark disc that appears on hover and
-/// stays filled with the accent once the title is saved.
+/// The bookmark on a poster (`.bm`), bottom right: a 28 pt dark disc, filled with
+/// the accent once the title is saved. The card adds it on hover, or always for a saved title.
 struct WatchlistBookmarkButton: View {
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let isSaved: Bool
-  let isCardHovered: Bool
   let toggle: () -> Void
 
   @Environment(\.myraAccent) private var accent
@@ -34,7 +32,7 @@ struct WatchlistBookmarkButton: View {
   var body: some View {
     Button(action: toggle) {
       Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
-        .font(.system(size: 13, weight: .semibold))
+        .font(.ui(size: 13, weight: .semibold))
         .foregroundStyle(.white)
         .frame(width: 28, height: 28)
         .background {
@@ -43,12 +41,7 @@ struct WatchlistBookmarkButton: View {
         .contentShape(Circle())
     }
     .buttonStyle(.plain)
-    .opacity(isSaved || isCardHovered ? 1 : 0)
-    .animation(
-      MyraMotion.animation(.easeOut(duration: 0.15), reduceMotion: reduceMotion),
-      value: isCardHovered
-    )
-    .help(isSaved ? "Remove from Watchlist" : "Add to Watchlist")
+    .help(isSaved ? "Remove from Watchlist (B)" : "Add to Watchlist (B)")
     .accessibilityLabel(isSaved ? "Remove from Watchlist" : "Add to Watchlist")
     .accessibilityAddTraits(isSaved ? .isSelected : [])
   }

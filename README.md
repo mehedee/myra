@@ -1,6 +1,6 @@
 # Myra
 
-**Myra 5.2.0 · build 21** — a personal native macOS entertainment library, player, and downloader. Browse h5ai, Apache, and nginx HTTP directory listings, organise movies and series, and play directly from your sources or completed downloads.
+**Myra 5.3.0 · build 22** — a personal native macOS entertainment library, player, and downloader. Browse h5ai, Apache, and nginx HTTP directory listings, organise movies and series, and play directly from your sources or completed downloads.
 
 Version 5.0 is a new design: Home opens on your next action, the Tonight line fits titles into your evening, **Pick for Me** has **Suggest Another**, trailers play inside Myra, languages and Anime have their own categories, and series with many seasons stay easy to move through. See the [5.0 release notes](docs/release-notes-5.0.0.md). Version 5.0.1 brings back the missing window buttons.
 
@@ -134,14 +134,7 @@ A search/pick/plan may use two model generations (intent extraction and results)
 - The library status at the bottom of the sidebar opens indexing options. Low Impact indexing reduces concurrency and UI update churn.
 - Separate personal history survives rebuilding the index. Schema 4 adds search documents and backs up an older database before migration.
 
-Settings (⌘,) has tabs for General, Library, Downloads, Playback, AI, Torrents, Data and Advanced.
-
-## Experimental torrent discovery and playback
-
-- Search curated open movies, Internet Archive items with declared open licenses, or user-configured Torznab sources. Searches run on request; Torznab API keys are stored in the Mac's Keychain.
-- Import a `.torrent` file or add a magnet link, select video files, and stream through embedded VLC while managing transfers, cache limits, and seeding preferences.
-- Torrent networking stays off until enabled for the current session. Peers and trackers can see your IP address. Verify source rights and only use content you are permitted to access.
-- Saved transfers restart paused. The automated suite uses isolated fixtures; it does not validate public swarms or provider availability.
+Settings (⌘,) has tabs for General, Library, Downloads, Playback, AI, Data and Advanced.
 
 ## Playback and subtitles
 

@@ -48,13 +48,13 @@ struct SettingsGroup<Content: View>: View {
       .listRowSeparator(.hidden)
     } header: {
       Text(title)
-        .font(.system(size: 12, weight: .semibold))
+        .font(.ui(size: 12, weight: .semibold))
         .foregroundStyle(MyraColor.text2)
         .padding(.leading, 4)
     } footer: {
       if let note {
         Text(note)
-          .font(.system(size: 11))
+          .font(.ui(size: 11))
           .foregroundStyle(MyraColor.text2)
           .padding(.leading, 4)
       }
@@ -72,12 +72,12 @@ struct SettingsRow<Control: View>: View {
     HStack(spacing: SettingsMetrics.rowSpacing) {
       VStack(alignment: .leading, spacing: 2) {
         Text(title)
-          .font(.system(size: 13))
+          .font(.ui(size: 13))
           .foregroundStyle(MyraColor.text)
           .fixedSize(horizontal: false, vertical: true)
         if let detail {
           Text(detail)
-            .font(.system(size: 11))
+            .font(.ui(size: 11))
             .foregroundStyle(MyraColor.text2)
             .lineLimit(1)
             .truncationMode(.middle)
@@ -182,10 +182,10 @@ struct SettingsSelect<Value: Hashable>: View {
       HStack(spacing: 4) {
         Text(currentTitle)
         Image(systemName: "chevron.down")
-          .font(.system(size: 9, weight: .semibold))
+          .font(.ui(size: 9, weight: .semibold))
           .foregroundStyle(MyraColor.text2)
       }
-      .font(.system(size: 13))
+      .font(.ui(size: 13))
       .foregroundStyle(MyraColor.text)
       .padding(.horizontal, 8)
       .padding(.vertical, 3)
@@ -210,7 +210,7 @@ struct SettingsInlineMessage: View {
 
   var body: some View {
     Text(text)
-      .font(.system(size: 11))
+      .font(.ui(size: 11))
       .foregroundStyle(color)
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)

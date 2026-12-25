@@ -8,6 +8,8 @@ struct TonightActions {
   var play: (EntertainmentTitle) -> Void
   var notTonight: (EntertainmentTitle) -> Void
   var restoreDismissed: () -> Void
+  /// Nil while an update runs.
+  var updateMetadata: (() -> Void)?
   var customise: () -> Void
   var hide: () -> Void
 }
@@ -78,7 +80,7 @@ struct TonightLine: View {
       } label: {
         HStack(spacing: 6) {
           Text(mood?.title ?? "Any mood")
-          Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+          Image(systemName: "chevron.down").font(.ui(size: 9, weight: .semibold))
         }
         .modifier(TonightChip(on: mood != nil))
       }
@@ -115,7 +117,7 @@ struct TonightLine: View {
   {
     Button(action: action) {
       HStack(spacing: 5) {
-        Image(systemName: symbol).font(.system(size: 11, weight: .medium))
+        Image(systemName: symbol).font(.ui(size: 11, weight: .medium))
         Text(title)
       }
       .modifier(TonightChip(on: on))
@@ -171,7 +173,7 @@ struct TonightLine: View {
         }
       }
     }
-    .font(.system(size: 11)).foregroundStyle(MyraColor.text2).monospacedDigit()
+    .font(.ui(size: 11)).foregroundStyle(MyraColor.text2).monospacedDigit()
     .accessibilityHidden(true)
   }
 
@@ -186,7 +188,7 @@ struct TonightLine: View {
       Rectangle().fill(date == nil ? MyraColor.lineStrong : accent.color)
         .frame(width: 2, height: 26 + Self.blockHeight + 22)
       Text(label)
-        .font(.system(size: 12, weight: .semibold)).monospacedDigit()
+        .font(.ui(size: 12, weight: .semibold)).monospacedDigit()
         .foregroundStyle(date == nil ? MyraColor.text2 : accent.ink)
         .padding(.horizontal, 10).padding(.vertical, 4)
         .background(Capsule().fill(date == nil ? MyraColor.fill2 : accent.color))
@@ -279,7 +281,7 @@ struct TonightLine: View {
             Text(
               "\(MyraRecommender.duration(block.minutes))\(block.isResume ? " left" : "") · ends \(Self.clock(plan.date(atMinute: block.end)))"
             )
-            .font(.system(size: 12)).foregroundStyle(MyraColor.text2).monospacedDigit()
+            .font(.ui(size: 12)).foregroundStyle(MyraColor.text2).monospacedDigit()
           }
           Spacer()
           IconButton(systemName: "play.fill", help: "Play \(block.title.displayName)") {
@@ -312,13 +314,13 @@ struct TonightLine: View {
             .fontWeight(.semibold)
           Text(
             plan.unknownRuntime > 0
-              ? "\(plan.unknownRuntime.formatted()) titles have no running time. Update Metadata adds them."
+              ? "\(plan.unknownRuntime.formatted()) titles have no running time. Myra can look them up on TMDB."
               : "Try another mood, or clear the filters."
           )
           .foregroundStyle(MyraColor.text2)
         }
       }
-      .font(.system(size: 13)).monospacedDigit()
+      .font(.ui(size: 13)).monospacedDigit()
       Spacer()
       if let finishBy {
         Button("Extend by 30 Min") { self.finishBy = finishBy.addingTimeInterval(1800) }
@@ -326,6 +328,14 @@ struct TonightLine: View {
         Button("Clear Finish Time") { self.finishBy = nil }.buttonStyle(PageButtonStyle())
       } else if mood != nil {
         Button("Any Mood") { mood = nil }.buttonStyle(PageButtonStyle())
+      }
+      if finishBy == nil, plan.unknownRuntime > 0 {
+        Button(actions.updateMetadata == nil ? "Updating Metadata…" : "Update Metadata") {
+          actions.updateMetadata?()
+        }
+        .buttonStyle(PageButtonStyle(prominent: mood == nil))
+        .disabled(actions.updateMetadata == nil)
+        .accessibilityIdentifier("tonight.updateMetadata")
       }
     }
     .padding(18)
@@ -341,7 +351,7 @@ private struct TonightChip: ViewModifier {
 
   func body(content: Content) -> some View {
     content
-      .font(.system(size: 13))
+      .font(.ui(size: 13))
       .padding(.horizontal, 11).frame(height: 27)
       .foregroundStyle(on ? accent.ink : MyraColor.text)
       .background(Capsule().fill(on ? accent.color : MyraColor.fill2))
@@ -375,10 +385,10 @@ private struct TonightBlock: View {
                   .frame(width: min(width * 0.42, 180))
                   .clipShape(TrailingDiagonal(slant: 18))
                 VStack(alignment: .leading, spacing: 0) {
-                  Text(name).font(.system(size: 14, weight: .semibold)).lineLimit(2)
+                  Text(name).font(.ui(size: 14, weight: .semibold)).lineLimit(2)
                     .multilineTextAlignment(.leading)
                   Spacer(minLength: 2)
-                  Text("Ends \(ends)").font(.system(size: 12)).foregroundStyle(.white.opacity(0.8))
+                  Text("Ends \(ends)").font(.ui(size: 12)).foregroundStyle(.white.opacity(0.8))
                     .monospacedDigit().lineLimit(1)
                 }
                 .padding(10)
@@ -388,7 +398,7 @@ private struct TonightBlock: View {
               VStack(spacing: 0) {
                 FallbackArtworkView(title: name, candidates: art, showsName: false)
                 if width >= 70 {
-                  Text(name).font(.system(size: 11, weight: .semibold)).lineLimit(2)
+                  Text(name).font(.ui(size: 11, weight: .semibold)).lineLimit(2)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(6).frame(height: 38)
@@ -405,7 +415,7 @@ private struct TonightBlock: View {
             Button {
               actions.play(block.title)
             } label: {
-              Image(systemName: "play.fill").font(.system(size: 12)).foregroundStyle(.white)
+              Image(systemName: "play.fill").font(.ui(size: 12)).foregroundStyle(.white)
                 .frame(width: 30, height: 30).background(.black.opacity(0.65), in: Circle())
             }
             .buttonStyle(.plain).padding(6)
@@ -418,7 +428,7 @@ private struct TonightBlock: View {
       Text(
         "\(MyraRecommender.duration(block.minutes))\(block.isResume && width > 60 ? " left" : "")"
       )
-      .font(.system(size: 12, weight: .semibold)).monospacedDigit().lineLimit(1)
+      .font(.ui(size: 12, weight: .semibold)).monospacedDigit().lineLimit(1)
       // A very short block has no room for its time; the tooltip still says it.
       .opacity(width < 34 ? 0 : 1)
       .frame(width: width, alignment: .leading)

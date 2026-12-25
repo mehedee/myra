@@ -48,10 +48,12 @@ struct PlaybackBufferingState {
     lastProgressAt = now
   }
 
-  mutating func update(state: VLCMediaPlayerState, time: Double, now: Double, scrubbing: Bool)
-    -> Bool
-  {
-    let inactive = state == .paused || state == .stopped || state == .ended || state == .error
+  /// `paused` is for a seek made while paused: VLC then stays in its buffering state.
+  mutating func update(
+    state: VLCMediaPlayerState, time: Double, now: Double, scrubbing: Bool, paused: Bool = false
+  ) -> Bool {
+    let inactive =
+      paused || state == .paused || state == .stopped || state == .ended || state == .error
     if inactive || scrubbing || (lastTime.map { abs(time - $0) > 0.001 } ?? (time > 0)) {
       lastProgressAt = now
     }
@@ -79,8 +81,17 @@ struct PlayerControlsVisibility {
   }
 }
 
+/// Playback time, apart from the player because it changes several times a second. Only the views
+/// that show it observe it; everything watching the player would redraw on every tick.
+@MainActor
+final class PlayerClock: ObservableObject {
+  @Published fileprivate(set) var elapsed: Double = 0
+  @Published fileprivate(set) var position: Double = 0
+}
+
 @MainActor
 final class EmbeddedPlayerModel: ObservableObject {
+  let clock = PlayerClock()
   @Published private(set) var media: GlobalSearchResult?
   @Published private(set) var isPlaying = false
   @Published private(set) var isSeekable = false
@@ -88,9 +99,15 @@ final class EmbeddedPlayerModel: ObservableObject {
   @Published private(set) var isBuffering = false
   @Published private(set) var isFullscreen = false
   @Published private(set) var controlsVisible = true
-  @Published private(set) var elapsed: Double = 0
+  private(set) var elapsed: Double {
+    get { clock.elapsed }
+    set { if clock.elapsed != newValue { clock.elapsed = newValue } }
+  }
   @Published private(set) var duration: Double = 0
-  @Published private(set) var position: Double = 0
+  private(set) var position: Double {
+    get { clock.position }
+    set { if clock.position != newValue { clock.position = newValue } }
+  }
   @Published private(set) var audioTracks: [PlayerTrack] = []
   @Published private(set) var subtitleTracks: [PlayerTrack] = []
   @Published private(set) var chapters: [PlayerChapter] = []
@@ -106,7 +123,6 @@ final class EmbeddedPlayerModel: ObservableObject {
   /// Floating Picture in Picture panel. While set, VLC draws into the panel instead of the window.
   @Published private(set) var pictureInPicture = false
   private var pip: PlayerPictureInPictureWindow?
-  private var returnObserver: NSObjectProtocol?
   @Published var repeatEnabled = false
   @Published var isScrubbing = false
   @Published var scrubPosition: Double = 0
@@ -143,28 +159,20 @@ final class EmbeddedPlayerModel: ObservableObject {
   private var choosingInitialLocalVersion = false
   @Published var personalState = PlayerPersonalState.load()
   var onPlaybackEnded: ((GlobalSearchResult) -> Void)?
-  var externalCompletion: ((GlobalSearchResult) -> Bool?)?
   var onPlayerClosed: (() -> Void)?
   var onPlaybackStarted: ((GlobalSearchResult) -> Void)?
   var shouldRecordPosition: ((GlobalSearchResult) -> Bool)?
   var onPositionChanged: ((GlobalSearchResult, Double, Double) -> Void)?
   private var sequenceTask: Task<PlaybackSequence, Error>?
   private var automaticResumeSeconds: Double?
+  /// Where the last seek is heading. VLC reports the old time until the seek lands.
+  private var pendingSeek: (seconds: Double, expires: Double)?
   private var endTask: Task<Void, Never>?
   private var playbackObserver: NSObjectProtocol?
   private weak var activeMenu: NSMenu?
   @Published var subtitleSearch: OnlineSubtitleSearchModel?
   var onNotice: ((String) -> Void)?
   var playbackWindow: NSWindow? { window }
-
-  init() {
-    // The Transfers page's "Return to Player" posts this notification; it lives outside the player.
-    returnObserver = NotificationCenter.default.addObserver(
-      forName: .myraReturnToPlayer, object: nil, queue: .main
-    ) { [weak self] _ in
-      MainActor.assumeIsolated { self?.returnToPlayer() }
-    }
-  }
 
   /// The player fills the main window only while it is not floating in Picture in Picture.
   var showsPlayerInWindow: Bool { media != nil && !pictureInPicture }
@@ -176,7 +184,7 @@ final class EmbeddedPlayerModel: ObservableObject {
     resumeSeconds: Double? = nil,
     sequenceLoader: (@Sendable () async throws -> PlaybackSequence)? = nil
   ) {
-    // A new playback request from the library or Transfers replaces a floating panel.
+    // A new playback request from the library replaces a floating panel.
     dismissPictureInPicture()
     endTask?.cancel()
     endTask = nil
@@ -389,6 +397,7 @@ final class EmbeddedPlayerModel: ObservableObject {
     audioTracks = []
     subtitleTracks = []
     chapters = []
+    pendingSeek = nil
     elapsed = 0
     duration = 0
     position = 0
@@ -836,7 +845,10 @@ final class EmbeddedPlayerModel: ObservableObject {
     engine?.position = Float(value)
     position = value
     elapsed = value * duration
-    bufferingState.reset(now: ProcessInfo.processInfo.systemUptime)
+    let now = ProcessInfo.processInfo.systemUptime
+    // shortcut: a seek that takes over 10 s shows VLC's old time again, raise it for slower sources
+    pendingSeek = (elapsed, now + 10)
+    bufferingState.reset(now: now)
     noteInteraction()
   }
   func jump(seconds: Double) {
@@ -909,7 +921,7 @@ final class EmbeddedPlayerModel: ObservableObject {
     noteInteraction()
   }
 
-  /// Used by the Transfers "Return to Player" action: leaves Picture in Picture and raises the window.
+  /// Leaves Picture in Picture and raises the window.
   func returnToPlayer() {
     returnFromPictureInPicture()
     NSApp.activate(ignoringOtherApps: true)
@@ -988,19 +1000,29 @@ final class EmbeddedPlayerModel: ObservableObject {
     guard let engine, !isClosing else { return }
     if isPlaying != engine.isPlaying { isPlaying = engine.isPlaying }
     if isSeekable != engine.isSeekable { isSeekable = engine.isSeekable }
-    elapsed = max(0, Double(engine.time.intValue) / 1000)
+    let reported = max(0, Double(engine.time.intValue) / 1000)
     let now = ProcessInfo.processInfo.systemUptime
+    // A paused video keeps reporting the old time, so the wait starts when it plays.
+    if !engine.isPlaying { pendingSeek?.expires = now + 10 }
+    if let seek = pendingSeek, abs(reported - seek.seconds) < 2 || now > seek.expires {
+      pendingSeek = nil
+    }
+    if pendingSeek == nil { elapsed = reported }
+    let isPaused = !engine.isPlaying && reported > 0
     let buffering = bufferingState.update(
-      state: engine.state, time: elapsed, now: now, scrubbing: isScrubbing)
+      state: engine.state, time: reported, now: now, scrubbing: isScrubbing, paused: isPaused)
     if isBuffering != buffering { isBuffering = buffering }
-    duration = max(0, Double(engine.media?.length.intValue ?? 0) / 1000)
+    let length = max(0, Double(engine.media?.length.intValue ?? 0) / 1000)
+    if duration != length { duration = length }
     if let saved = automaticResumeSeconds, duration > 0, isSeekable {
       automaticResumeSeconds = nil
       seek(to: min(saved, max(0, duration - 1)) / duration)
     }
-    if !isScrubbing { position = max(0, min(1, Double(engine.position))) }
+    if !isScrubbing, pendingSeek == nil { position = max(0, min(1, Double(engine.position))) }
+    var status = status
     switch engine.state {
     case .opening: status = "Opening…"
+    case .buffering where isPaused: status = "Paused"
     case .buffering: status = isBuffering ? "Buffering…" : (elapsed > 0 ? "Playing" : "Opening…")
     case .playing: status = "Playing"
     case .paused: status = "Paused"
@@ -1013,6 +1035,7 @@ final class EmbeddedPlayerModel: ObservableObject {
         "VLC could not play this stream. Check the source connection or try the external VLC action."
     default: break
     }
+    if self.status != status { self.status = status }
     updateControls(now: now, state: engine.state)
     if personalState.automaticSkipping, isSeekable, let skip = activeSkip {
       seek(to: skip.1.end / duration)
@@ -1090,8 +1113,6 @@ final class EmbeddedPlayerModel: ObservableObject {
       if let media { onPlaybackEnded?(media) }
       if repeatEnabled, let media {
         openMedia(media, automatically: true)
-      } else if let media, let handled = externalCompletion?(media) {
-        if !handled { close() }
       } else if personalState.autoplay {
         advanceAfterCompletion()
       } else {

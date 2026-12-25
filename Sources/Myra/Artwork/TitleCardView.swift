@@ -41,7 +41,10 @@ struct TitleCardView: View {
           .padding(.leading, geometry.size.width * (wide ? 0.62 : 0.5))
         if showsName {
           Text(title)
-            .font(.display(max(9, min(30, side * (wide ? 0.15 : 0.135)))))
+            // Sized by the card, so the text size setting does not apply.
+            .font(
+              .system(size: max(9, min(30, side * (wide ? 0.15 : 0.135))), weight: .bold)
+                .width(.expanded))
             .foregroundStyle(.white)
             .shadow(color: .black.opacity(0.35), radius: 4)
             .multilineTextAlignment(.leading)

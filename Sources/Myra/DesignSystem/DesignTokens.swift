@@ -18,6 +18,42 @@ enum MyraRadius {
   static let panel: CGFloat = 12
 }
 
+/// The text size chosen in Settings. macOS has no text size setting that reaches this app.
+enum MyraTextSize: Double, CaseIterable, Identifiable {
+  case standard = 1
+  case large = 1.15
+  case larger = 1.3
+
+  static let defaultsKey = "myraTextSize"
+  /// Read by every font, so it is kept here. Views that depend on it are rebuilt by their `.id`.
+  @MainActor static var current = stored
+
+  static var stored: MyraTextSize {
+    MyraTextSize(rawValue: UserDefaults.standard.double(forKey: defaultsKey)) ?? .standard
+  }
+
+  var id: Double { rawValue }
+  var title: String {
+    switch self {
+    case .standard: "Standard"
+    case .large: "Large"
+    case .larger: "Larger"
+    }
+  }
+
+  /// Room for text inside a fixed height.
+  @MainActor static func scaled(_ length: CGFloat) -> CGFloat { length * current.rawValue }
+}
+
+extension Font {
+  /// The system font at a design size, scaled by the text size setting.
+  @MainActor static func ui(
+    size: CGFloat, weight: Weight = .regular, design: Design = .default
+  ) -> Font {
+    .system(size: MyraTextSize.scaled(size), weight: weight, design: design)
+  }
+}
+
 /// Surface and text colours from the approved redesign preview, resolved per appearance.
 /// The accent is deliberately absent: read it from `\.myraAccent` so the Settings choice applies.
 /// Status colours are system colours and are used directly by `StatusPill`.
@@ -33,7 +69,8 @@ enum MyraColor {
 
   static let text = dynamic((0x17181A, 1), (0xF4F4F3, 1))
   static let text2 = dynamic((0x5A5C62, 1), (0xACADB0, 1))
-  static let text3 = dynamic((0x74767C, 1), (0x8B8C91, 1))
+  /// At least 4.5:1 on the window, content and sidebar colours.
+  static let text3 = dynamic((0x64666C, 1), (0x93949A, 1))
 
   static let fill = dynamic((0x000000, 0.045), (0xFFFFFF, 0.06))
   static let fill2 = dynamic((0x000000, 0.08), (0xFFFFFF, 0.11))
