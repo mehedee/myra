@@ -61,7 +61,10 @@ only if you turn it on in Settings → General → Links.
 | Picture in Picture (keeps playback), trailers in the default browser | Ported. Wayland may not keep the small window on top; Myra says so |
 | Open in external VLC, copy link, reveal in Explorer, light/dark theme | Ported |
 | `Myra.exe <url-or-file>` plays a video directly | New |
-| Home (shelves, filters, Pick Something), Details, Watchlist/Collections, followed shows | Ported |
+| Home (Now plate, Tonight time line, movable sections, Browse tiles, filters), Pick for Me with Suggest Another (Ctrl+D) | Ported from macOS 5.0–5.3. The desktop keeps its Tonight mood row and recommendation rows |
+| Automatic downloads of new episodes of followed series in off-peak hours (Downloads → Scheduled; off by default) | Ported from macOS 5.x. Myra must be open |
+| Tray icon: now playing, indexing, downloads, pause indexing, quit (Settings → General; off by default) | Ported. Some Linux desktops have no tray |
+| Details, Watchlist/Collections, followed shows | Ported |
 | Clear Continue Watching with confirmation; hide empty Home shelves during search and show no-results guidance | Ported from macOS 3.0.2 |
 | OMDb/TMDB metadata, Correct Match, OpenSubtitles search, release versions and chooser | Ported |
 | Insights, Needs Attention and Collections (smart and personal) pages; one best-version rule with "Always use" per title (macOS 4.1–5.2) | Ported |
@@ -176,6 +179,7 @@ MYRA_LINUX_NATIVE_ONLY=1 MYRA_VLC_ARGS='--aout=dummy' dotnet run --project tools
 | Search index, resume points | `%APPDATA%\Myra\LibraryIndex.sqlite` | `~/.config/Myra/LibraryIndex.sqlite` |
 | Player preferences | `%APPDATA%\Myra\PlayerPreferences.json` | `~/.config/Myra/PlayerPreferences.json` |
 | Personal library, folder schedules | `%APPDATA%\Myra\EntertainmentPersonal.json`, `IndexPolicies.json` | `~/.config/Myra/` |
+| Automatic download list | `%APPDATA%\Myra\AutomaticDownloads.json` | `~/.config/Myra/AutomaticDownloads.json` |
 | Thumbs, ratings and notes (the one-time `EntertainmentPersonal.json.pre-discovery-v2.bak` sits beside them) | `%APPDATA%\Myra\DiscoveryPersonal.json` | `~/.config/Myra/DiscoveryPersonal.json` |
 | Backups (index copy and personal files; never API keys) and their settings | `%APPDATA%\Myra\Backups\`, `BackupSettings.json` | `~/.config/Myra/` |
 | API keys | `%APPDATA%\Myra\Secrets\` | `~/.config/Myra/Secrets/` |
