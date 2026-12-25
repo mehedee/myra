@@ -62,6 +62,8 @@ only if you turn it on in Settings → General → Links.
 | Home (shelves, filters, Pick Something), Details, Watchlist/Collections, followed shows | Ported |
 | Clear Continue Watching with confirmation; hide empty Home shelves during search and show no-results guidance | Ported from macOS 3.0.2 |
 | OMDb/TMDB metadata, Correct Match, OpenSubtitles search, release versions and chooser | Ported |
+| Insights, Needs Attention and Collections (smart and personal) pages; one best-version rule with "Always use" per title (macOS 4.1–5.2) | Ported |
+| Torrent search (Transfers → Search): Torznab indexers with Jackett and Prowlarr presets, Internet Archive, Blender films (macOS 5.x) | Ported |
 | Index Management (daily/weekly/manual schedules, staged refresh, full rescan), schema 4 index | Ported |
 | Fuzzy Global search (typos and reordered words, exact mode, provider-title aliases) | Ported |
 | Myra AI: the 16 on-demand experiences, reviewed actions with undo, daily limit, separate cloud/history/subtitle permissions | Ported with OpenAI and Claude (your own API key); Disabled by default |
