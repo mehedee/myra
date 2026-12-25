@@ -9,6 +9,30 @@ internal static class NativeVideoSurface
 {
     public static bool Supported => OperatingSystem.IsWindows() || OperatingSystem.IsLinux();
 
+    /// An X11 desktop without a compositor cannot show a see-through window over the video.
+    public static bool LacksCompositor()
+    {
+        if (!OperatingSystem.IsLinux()) return false;
+        var lacks = false;
+        WithDisplay(display =>
+        {
+            lacks = XGetSelectionOwner(display, XInternAtom(display, "_NET_WM_CM_S0", false)) == 0;
+            return IntPtr.Zero;
+        });
+        return lacks;
+    }
+
+    /// Puts an X11 window above its siblings. Some window managers leave the overlay under the player window.
+    public static void Raise(IntPtr window)
+    {
+        if (!OperatingSystem.IsLinux() || window == IntPtr.Zero) return;
+        WithDisplay(display =>
+        {
+            XRaiseWindow(display, (nuint)window);
+            return IntPtr.Zero;
+        });
+    }
+
     /// The window that holds child now, or zero.
     public static IntPtr Parent(IntPtr child)
     {
@@ -119,6 +143,12 @@ internal static class NativeVideoSurface
     [DllImport("user32.dll")] private static extern bool MoveWindow(IntPtr window, int x, int y, int width, int height, bool repaint);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr window, out Rect rect);
+
+    [DllImport("libX11.so.6")]
+    private static extern nuint XGetSelectionOwner(IntPtr display, nuint atom);
+
+    [DllImport("libX11.so.6")]
+    private static extern int XRaiseWindow(IntPtr display, nuint window);
 
     [DllImport("libX11.so.6")] private static extern IntPtr XOpenDisplay(IntPtr name);
     [DllImport("libX11.so.6")] private static extern int XCloseDisplay(IntPtr display);

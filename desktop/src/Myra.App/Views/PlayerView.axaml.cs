@@ -155,6 +155,8 @@ public partial class PlayerView : UserControl
         _topLevel = TopLevel.GetTopLevel(this);
         _topLevel?.AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
         _window = _topLevel as Window;
+        if (!_docked && _topLevel?.TryGetPlatformHandle()?.HandleDescriptor == "XID" && NativeVideoSurface.LacksCompositor())
+            DockControls();
         if (_window is not null)
         {
             _windowIsFullscreen = _window.WindowState == WindowState.FullScreen;
@@ -275,6 +277,35 @@ public partial class PlayerView : UserControl
         Chrome.IsVisible = visible;
         OverlayRoot.Cursor = visible ? Cursor.Default : new Cursor(StandardCursorType.None);
         PlaceSkipButton();
+        FitDockedVideo();
+        if (visible && !_docked && _window is { IsActive: true } && TopLevel.GetTopLevel(OverlayRoot) is Window overlay && overlay != _window)
+            NativeVideoSurface.Raise(overlay.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero);
+    }
+
+    // ---------- X11 without a compositor ----------
+
+    private bool _docked;
+
+    /// Moves header, controls and panel into the player's own window and gives the video the space between them.
+    /// Decided once, before the overlay window exists.
+    private void DockControls()
+    {
+        _docked = true;
+        OverlayRoot.Children.Remove(Chrome);
+        ((Grid)Video.Parent!).Children.Add(Chrome);
+        // The overlay window no longer passes these on.
+        Chrome.AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
+        foreach (var control in new Control[] { Header, Controls, Panel })
+            control.GetObservable(BoundsProperty).Subscribe(new AnonymousObserver<Rect>(_ => FitDockedVideo()));
+        Panel.GetObservable(IsVisibleProperty).Subscribe(new AnonymousObserver<bool>(_ => FitDockedVideo()));
+    }
+
+    private void FitDockedVideo()
+    {
+        if (!_docked) return;
+        Video.Margin = !Chrome.IsVisible ? default : new Thickness(0, Header.Bounds.Height,
+            Panel.IsVisible ? Panel.Width + Panel.Margin.Left + Panel.Margin.Right : 0,
+            Controls.Bounds.Height + Controls.Margin.Top + Controls.Margin.Bottom);
     }
 
     private void PlaceSkipButton() =>
@@ -287,6 +318,8 @@ public partial class PlayerView : UserControl
         Grid.SetRow(Panel, low ? 0 : 1);
         Grid.SetRowSpan(Panel, low ? 3 : 1);
         Panel.ZIndex = 1;
+        // Skip Intro is drawn after the chrome, so it would lie on top of a panel that covers the bars.
+        SkipButton.ZIndex = low && _vm?.OpenTab is not null ? -1 : 0;
     }
 
     private bool IsOverPlayer(PixelPoint cursor)
@@ -300,6 +333,8 @@ public partial class PlayerView : UserControl
     private bool OverlayIsActive => TopLevel.GetTopLevel(OverlayRoot) is Window { IsActive: true };
 
     // ---------- Picture in Picture ----------
+
+    private Window? _hiddenOverlay;
 
     /// The floating window while Picture in Picture is on.
     public PictureInPictureWindow? PictureInPicture => _pictureInPicture;
@@ -334,8 +369,14 @@ public partial class PlayerView : UserControl
             vm.RaiseNotice("Myra could not move the video into Picture in Picture.");
             LeavePictureInPicture(vm);
         });
-        // A separate player window would show an empty player behind the floating video.
-        if (_window is PlayerWindow host) host.Hide();
+        // A separate player window would show an empty player behind the floating video. Its overlay window is
+        // hidden first and shown again by hand: hiding the owner alone loses it for good.
+        if (_window is PlayerWindow host)
+        {
+            _hiddenOverlay = TopLevel.GetTopLevel(OverlayRoot) is Window overlay && overlay != host ? overlay : null;
+            _hiddenOverlay?.Hide();
+            host.Hide();
+        }
         vm.IsPictureInPicture = true;
     }
 
@@ -345,7 +386,12 @@ public partial class PlayerView : UserControl
         _pictureInPicture = null;
         window.ReturnSurface();
         window.Close();
-        if (_window is PlayerWindow host) host.Show();
+        if (_window is PlayerWindow host)
+        {
+            host.Show();
+            _hiddenOverlay?.Show(host);
+            _hiddenOverlay = null;
+        }
         vm.IsPictureInPicture = false;
         if (!vm.IsClosed && vm.Current is not null)
         {

@@ -171,6 +171,7 @@ public sealed class PictureInPictureWindow : Window
         // The video window must leave before this window is destroyed, or it is destroyed with it.
         ReturnSurface();
         base.OnClosing(e);
-        if (byUser) ClosedByUser?.Invoke();
+        // After this close has finished: the handler closes windows and stops playback.
+        if (byUser) Dispatcher.UIThread.Post(() => ClosedByUser?.Invoke());
     }
 }

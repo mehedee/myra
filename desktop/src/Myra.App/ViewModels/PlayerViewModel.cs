@@ -500,7 +500,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
             SelectedSubtitle = SubtitleTracks.FirstOrDefault(t => t.Id == MediaPlayer.Spu) ?? SubtitleTracks.FirstOrDefault();
 
             var chapters = MediaPlayer.Title >= 0 ? MediaPlayer.FullChapterDescriptions(MediaPlayer.Title) : [];
-            var described = chapters.Select((c, index) => new PlayerChapter(index, string.IsNullOrWhiteSpace(c.Name) ? $"Chapter {index + 1}" : c.Name!,
+            var described = chapters.Select((c, index) => new PlayerChapter(index, string.IsNullOrWhiteSpace(c.Name) ? $"Chapter {index + 1}" : c.Name!.Trim(),
                 c.TimeOffset / 1000.0, c.Duration > 0 ? c.Duration / 1000.0 : null)).ToList();
             if (!Chapters.SequenceEqual(described))
             {
