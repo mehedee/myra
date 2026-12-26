@@ -40,12 +40,18 @@ struct NeedsAttentionPage: View {
         }
         .padding(.top, 14)
 
-        if !analysed {
+        if let notice {
+          Text(notice).font(.ui(size: 12)).foregroundStyle(MyraColor.text2)
+        }
+        if !analysed || store.isPreparingCatalogue {
           ProgressView().frame(maxWidth: .infinity, minHeight: 220)
         } else if rows.isEmpty {
           ContentUnavailableView(
             "All clear", systemImage: "checkmark.circle",
-            description: Text("Nothing to fix in this tab.")
+            description: Text(
+              tab == .unmatched
+                ? "Titles appear here when a TMDB lookup finds no match."
+                : "Nothing to fix in this tab.")
           )
           .frame(minHeight: 260)
         } else {
@@ -57,7 +63,7 @@ struct NeedsAttentionPage: View {
                 item: item,
                 accept: { accept(item) },
                 fix: { fixing = item },
-                fetchPoster: { Task { await store.enrich() } },
+                fetchPoster: { fetchPoster(item) },
                 keepQuality: { quality in
                   store.setTitleQuality(titleID: item.titleID, quality: quality)
                 })
@@ -68,9 +74,6 @@ struct NeedsAttentionPage: View {
           .overlay(RoundedRectangle(cornerRadius: 10).stroke(MyraColor.line, lineWidth: 1))
         }
 
-        if let notice {
-          Text(notice).font(.ui(size: 12)).foregroundStyle(MyraColor.text2)
-        }
         Text(
           "Accepting a match saves a correction for that title. Original files are never renamed or moved."
         )
@@ -79,52 +82,99 @@ struct NeedsAttentionPage: View {
       }
       .padding(.horizontal, HomeLayout.pageInset)
     }
-    .task(id: store.projectionRevision) { await reanalyse() }
+    // A lookup without a match changes no title, so it does not raise the revision.
+    .task(id: [store.projectionRevision, store.unmatchedIDs.count]) { await reanalyse() }
     .onChange(of: pageAction) { _, action in
       guard let action else { return }
       pageAction = nil
       if action == .acceptConfident { acceptAllConfident() }
     }
     .sheet(item: $fixing) { item in
-      FixMatchSheet(item: item, store: store) { fixing = nil }
+      FixMatchSheet(item: item, store: store) { versionID, name in
+        fixing = nil
+        if let versionID { lookUp(versionID: versionID, name: name) }
+      }
     }
   }
 
   private func reanalyse() async {
     let snapshot = store.catalogue
+    let corrections = store.personal.matchCorrections
+    let qualities = store.personal.titleQualities ?? [:]
+    let unmatchedIDs = store.unmatchedIDs
     let result = await Task.detached(priority: .utility) {
-      AttentionAnalysis.items(for: snapshot)
+      AttentionAnalysis.items(
+        for: snapshot, unmatchedIDs: unmatchedIDs, corrections: corrections, qualities: qualities)
     }.value
+    // A newer change has its own pass; an older answer must not replace it.
+    guard !Task.isCancelled else { return }
     items = result
     analysed = true
   }
 
-  /// The corrections for one title: every file of it takes the guessed title, year and type.
-  private func corrections(for item: AttentionItem) -> [(
-    versionID: String, title: String, year: String?, kind: EntertainmentKind
-  )] {
-    guard let guess = item.guess,
-      let title = store.catalogue.first(where: { $0.id == item.titleID })
-    else { return [] }
-    return title.versions.map {
-      (versionID: $0.id, title: guess.title, year: guess.year, kind: guess.kind)
+  private func accept(_ item: AttentionItem) {
+    let batch = AttentionAnalysis.bulkCorrections(
+      for: [item], in: store.catalogue, fileLimit: Self.bulkFileLimit)
+    guard let versionID = batch.corrections.first?.versionID,
+      store.correctMatches(batch.corrections) > 0
+    else {
+      notice = "\(item.displayName) was not saved. \(store.errorMessage ?? "")"
+      return
+    }
+    lookUp(versionID: versionID, name: item.displayName)
+  }
+
+  /// Looks up the title that now holds this file, once the correction has regrouped the library.
+  private func lookUp(versionID: String, name: String) {
+    notice = "Accepted \(name). Looking up details…"
+    Task {
+      await store.reloadCatalogue()
+      guard
+        let title = store.catalogue.first(where: { $0.versions.contains { $0.id == versionID } })
+      else { return }
+      do {
+        if title.metadata == nil { _ = try await store.fetchDetails(titleID: title.id) }
+        notice = "Accepted \(name)."
+      } catch {
+        notice = "Accepted \(name), but no details were added. \(error.localizedDescription)"
+      }
     }
   }
 
-  private func accept(_ item: AttentionItem) {
-    let applied = store.correctMatches(corrections(for: item))
-    if applied > 0 { Task { await store.enrich() } }
-    notice = applied > 0 ? "Accepted \(item.displayName)." : nil
+  private func fetchPoster(_ item: AttentionItem) {
+    notice = "Looking for a poster for \(item.displayName)…"
+    Task {
+      do {
+        let metadata = try await store.fetchDetails(titleID: item.titleID)
+        notice =
+          metadata?.posterURL == nil
+          ? "TMDB has no poster for \(item.displayName)." : "Added a poster for \(item.displayName)."
+      } catch {
+        notice = "No poster for \(item.displayName). \(error.localizedDescription)"
+      }
+    }
   }
 
+  /// shortcut: 5,000 files per press, as every correction is kept in one JSON file that is
+  /// rewritten on each personal change. Store corrections per title to lift it.
+  private static let bulkFileLimit = 5_000
+
   private func acceptAllConfident() {
-    let batch = confident.flatMap { corrections(for: $0) }
-    let applied = store.correctMatches(batch)
+    let confident = confident
+    guard !confident.isEmpty else {
+      notice = "No confident matches to accept."
+      return
+    }
+    let batch = AttentionAnalysis.bulkCorrections(
+      for: confident, in: store.catalogue, fileLimit: Self.bulkFileLimit)
+    guard store.correctMatches(batch.corrections) > 0 else {
+      notice = "The matches were not saved. \(store.errorMessage ?? "")"
+      return
+    }
+    let left = confident.count - batch.accepted
     notice =
-      applied > 0
-      ? "Accepted \(confident.count) confident match\(confident.count == 1 ? "" : "es")."
-      : "No confident matches to accept."
-    if applied > 0 { Task { await store.enrich() } }
+      "Accepted \(batch.accepted) confident match\(batch.accepted == 1 ? "" : "es")."
+      + (left > 0 ? " \(left) left: choose Accept All Confident again to continue." : "")
   }
 }
 
@@ -187,6 +237,8 @@ private struct AttentionRow: View {
         ForEach(qualities, id: \.self) { quality in
           Button("Always use \(quality)") { keepQuality(quality) }
         }
+        // Files without a quality in their name had an empty menu and could not be resolved.
+        if qualities.isEmpty { Button("Keep the highest quality") { keepQuality("highest") } }
       }
       .fixedSize()
     }
@@ -208,14 +260,15 @@ private struct AttentionRow: View {
 private struct FixMatchSheet: View {
   let item: AttentionItem
   @ObservedObject var store: EntertainmentStore
-  let done: () -> Void
+  /// Called with a corrected file and its new title, or nil when nothing was changed.
+  let done: (String?, String) -> Void
 
   @State private var title: String
   @State private var year: String
   @State private var kind: EntertainmentKind
   @State private var message: String?
 
-  init(item: AttentionItem, store: EntertainmentStore, done: @escaping () -> Void) {
+  init(item: AttentionItem, store: EntertainmentStore, done: @escaping (String?, String) -> Void) {
     self.item = item
     self.store = store
     self.done = done
@@ -247,7 +300,7 @@ private struct FixMatchSheet: View {
       }
       HStack {
         Spacer()
-        Button("Cancel", action: done).keyboardShortcut(.cancelAction)
+        Button("Cancel") { done(nil, "") }.keyboardShortcut(.cancelAction)
         Button("Save") {
           let trimmedYear = year.trimmingCharacters(in: .whitespaces)
           let entries = versionIDs.map {
@@ -255,10 +308,9 @@ private struct FixMatchSheet: View {
           }
           let applied = store.correctMatches(entries)
           if applied == 0 {
-            message = "Enter a title, and a four-digit year if you give one."
+            message = "Not saved. Enter a title, and a four-digit year if you give one."
           } else {
-            Task { await store.enrich() }
-            done()
+            done(entries.first?.versionID, title)
           }
         }
         .keyboardShortcut(.defaultAction)

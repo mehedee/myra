@@ -43,13 +43,27 @@ struct AttentionItem: Identifiable, Equatable, Sendable {
   }
 }
 
+/// One file's correction, as `EntertainmentStore.correctMatches` takes it.
+typealias AttentionCorrection = (
+  versionID: String, title: String, year: String?, kind: EntertainmentKind
+)
+
 /// Finds titles that need a decision. Pure over the catalogue, so it can be tested without a library.
 enum AttentionAnalysis {
   static let confidentThreshold = 90
 
-  static func items(for titles: [EntertainmentTitle]) -> [AttentionItem] {
+  /// `corrections` (by file) and `qualities` (by title) are decisions already made: a confirmed
+  /// title is no longer unmatched or wrong, and a title with a chosen quality is no duplicate.
+  /// `unmatchedIDs` are the titles a lookup found no match for; one never looked up needs no decision.
+  static func items(
+    for titles: [EntertainmentTitle], unmatchedIDs: Set<String>,
+    corrections: [String: EntertainmentMatchCorrection] = [:],
+    qualities: [String: String] = [:]
+  ) -> [AttentionItem] {
     var result: [AttentionItem] = []
     for title in titles {
+      let confirmed =
+        !corrections.isEmpty && title.versions.contains { corrections[$0.id] != nil }
       let files = title.versions.map { $0.media.entry.name }
       let sources = Array(Set(title.versions.map { $0.media.categoryName })).sorted()
       func item(_ kind: AttentionKind, guess: AttentionGuess? = nil, note: String) -> AttentionItem {
@@ -58,7 +72,9 @@ enum AttentionAnalysis {
           sourceNames: sources, guess: guess, note: note)
       }
       if let metadata = title.metadata {
-        if let parsed = releaseYear(metadata.releaseDate), let year = title.year, parsed != year {
+        if !confirmed, let parsed = releaseYear(metadata.releaseDate), let year = title.year,
+          parsed != year
+        {
           result.append(
             item(
               .wrongMatch,
@@ -69,7 +85,7 @@ enum AttentionAnalysis {
         if metadata.posterURL == nil, title.posterURL == nil {
           result.append(item(.missingPoster, note: "No poster is saved for this title."))
         }
-      } else {
+      } else if !confirmed, unmatchedIDs.contains(title.id) {
         let guess = AttentionGuess(
           title: title.name, year: title.year, kind: title.kind,
           confidence: title.year == nil ? 60 : 95)
@@ -79,7 +95,7 @@ enum AttentionAnalysis {
           : "Best guess from the file name. Accept to confirm it and look up details."
         result.append(item(.unmatched, guess: guess, note: note))
       }
-      if hasDuplicateEpisodes(title.versions) {
+      if qualities[title.id] == nil, hasDuplicateEpisodes(title.versions) {
         result.append(item(.duplicate, note: duplicateNote(title.versions)))
       }
     }
@@ -98,6 +114,24 @@ enum AttentionAnalysis {
   /// The bulk action: every unmatched item whose guess reaches the threshold.
   static func confidentItems(_ items: [AttentionItem]) -> [AttentionItem] {
     items.filter(\.isConfident)
+  }
+
+  /// Corrections for as many whole titles as fit in `fileLimit` files, at least one title.
+  static func bulkCorrections(
+    for items: [AttentionItem], in titles: [EntertainmentTitle], fileLimit: Int
+  ) -> (corrections: [AttentionCorrection], accepted: Int) {
+    let byID = Dictionary(titles.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    var corrections: [AttentionCorrection] = []
+    var accepted = 0
+    for item in items {
+      guard let guess = item.guess, let title = byID[item.titleID] else { continue }
+      if accepted > 0, corrections.count + title.versions.count > fileLimit { break }
+      corrections += title.versions.map {
+        (versionID: $0.id, title: guess.title, year: guess.year, kind: guess.kind)
+      }
+      accepted += 1
+    }
+    return (corrections, accepted)
   }
 
   static func releaseYear(_ date: String?) -> String? {

@@ -158,6 +158,8 @@ final class EntertainmentStore: ObservableObject {
     seconds >= 5 && (duration == 0 || duration > seconds + 10)
   }
   private var enrichmentIDs: Set<String> = []
+  /// Titles without metadata whose last lookup found no confident match.
+  @Published private(set) var unmatchedIDs: Set<String> = []
   private let catalogueWorker = EntertainmentCatalogueWorker()
   private var loading = false
   private var reloadAgain = false
@@ -193,10 +195,25 @@ final class EntertainmentStore: ObservableObject {
   }
 
   func reload() async {
+    guard await reloadCatalogue() else { return }
+    // The startup index awaits this restore. Optional metadata credentials must not gate it, and
+    // the Keychain is never read on the main actor.
+    if automaticEnrichment, !enrichmentIDs.isEmpty, !library.isRefreshing {
+      let readToken = readMetadataToken
+      let hasToken =
+        (try? await Task.detached(priority: .utility) { try readToken().isEmpty }.value) == false
+      if hasToken, !Task.isCancelled { await enrich() }
+    }
+  }
+
+  /// Regroups the catalogue without looking up metadata. False when a reload that was already
+  /// running did the work; the catalogue is current either way.
+  @discardableResult
+  func reloadCatalogue() async -> Bool {
     if loading {
       reloadAgain = true
       await withCheckedContinuation { reloadWaiters.append($0) }
-      return
+      return false
     }
     loading = true
     repeat {
@@ -217,6 +234,7 @@ final class EntertainmentStore: ObservableObject {
             EntertainmentCatalogueWorker.settle(fresh, history: latest, reusing: previous)
           }.value
           enrichmentIDs = prepared.enrichmentIDs
+          unmatchedIDs = prepared.unmatchedIDs
           catalogueRoute = prepared.route
           // Shelves, traits, sort orders and facets are derived off the main actor, once per catalogue.
           let renderMark = MyraPerformance.begin(PerfMark.homeRender)
@@ -247,14 +265,7 @@ final class EntertainmentStore: ObservableObject {
     let waiters = reloadWaiters
     reloadWaiters.removeAll()
     for waiter in waiters { waiter.resume() }
-    // The startup index awaits this restore. Optional metadata credentials must not gate it, and
-    // the Keychain is never read on the main actor.
-    if automaticEnrichment, !enrichmentIDs.isEmpty, !library.isRefreshing {
-      let readToken = readMetadataToken
-      let hasToken =
-        (try? await Task.detached(priority: .utility) { try readToken().isEmpty }.value) == false
-      if hasToken, !Task.isCancelled { await enrich() }
-    }
+    return true
   }
 
   /// 5.0 groups episodes by their series folder, so some titles have a new identity. Watchlist,
@@ -328,6 +339,7 @@ final class EntertainmentStore: ObservableObject {
             payload: "ambiguous")
           try? await index.markCatalogueAttempt(titleID: target.id)
           enrichmentIDs.remove(target.id)
+          unmatchedIDs.insert(target.id)
         }
       }
       if uncertain > 0 {
@@ -335,6 +347,19 @@ final class EntertainmentStore: ObservableObject {
           "\(uncertain) titles need a confident match. Use Correct Match. Enrichment processes up to 50 titles per run."
       }
     } catch is CancellationError {} catch { errorMessage = error.localizedDescription }
+  }
+
+  /// Looks up one title now, when the user asks for it, whatever was saved or tried before.
+  func fetchDetails(titleID: String) async throws -> EntertainmentMetadata? {
+    guard let title = catalogue.first(where: { $0.id == titleID }) else { return nil }
+    let readToken = readMetadataToken
+    let token = try await Task.detached(priority: .userInitiated) { try readToken() }.value
+    let index = try await library.database()
+    let correction = title.versions.first.flatMap { personal.matchCorrections[$0.id] }
+    let metadata = try await service.lookup(
+      title: title, correction: correction, token: token, index: index, refresh: true)
+    await install(metadata, for: titleID, index: index)
+    return metadata
   }
 
   /// Finds one title's trailer when the user asks for it. A matched title needs one small request;
@@ -704,9 +729,7 @@ final class EntertainmentStore: ObservableObject {
       return
     }
     let previousID = catalogue.first(where: { $0.versions.contains { $0.id == versionID } })?.id
-    let normalized = name.folding(
-      options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
-    let nextID = "\(kind.rawValue)|\(normalized)|\(year ?? "")"
+    let nextID = Self.correctedID(title: name, year: year, kind: kind)
     mutate { data in
       data.matchCorrections[versionID] = EntertainmentMatchCorrection(
         title: name, year: year, kind: kind, providerID: providerID)
@@ -716,8 +739,15 @@ final class EntertainmentStore: ObservableObject {
     }
     Task { await reload() }
   }
+  /// The grouping ID a file has once it is corrected to this title, year and type.
+  private static func correctedID(title: String, year: String?, kind: EntertainmentKind) -> String {
+    let normalized = title.folding(
+      options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+    return "\(kind.rawValue)|\(normalized)|\(year ?? "")"
+  }
   /// Saves several corrections in one change and one regrouping. Each entry is a file, the title it
-  /// should join, and its year and type. Invalid entries are skipped and counted in the result.
+  /// should join, and its year and type. Invalid entries are skipped. Returns how many
+  /// were saved: 0 when the change could not be written.
   @discardableResult
   func correctMatches(
     _ corrections: [(versionID: String, title: String, year: String?, kind: EntertainmentKind)]
@@ -739,9 +769,19 @@ final class EntertainmentStore: ObservableObject {
       applied += 1
     }
     guard applied > 0 else { return 0 }
-    mutate { data in
-      for (versionID, correction) in accepted { data.matchCorrections[versionID] = correction }
+    // Watchlist, ratings, notes and the rest follow a title that gets a new identity.
+    let byVersion = Dictionary(accepted, uniquingKeysWith: { _, last in last })
+    let moves = catalogue.compactMap { title -> (from: String, to: String)? in
+      guard let correction = title.versions.first.flatMap({ byVersion[$0.id] }) else { return nil }
+      let next = Self.correctedID(
+        title: correction.title, year: correction.year, kind: correction.kind)
+      return next == title.id ? nil : (title.id, next)
     }
+    let saved = mutate { data in
+      for (versionID, correction) in accepted { data.matchCorrections[versionID] = correction }
+      for move in moves { Self.moveTitleReferences(&data, from: move.from, to: move.to) }
+    }
+    guard saved else { return 0 }
     Task { await reload() }
     return applied
   }
@@ -1141,10 +1181,11 @@ final class EntertainmentStore: ObservableObject {
       data.notes = notes.isEmpty ? nil : notes
     }
   }
-  private func mutate(_ change: (inout EntertainmentPersonalData) -> Void) {
+  @discardableResult
+  private func mutate(_ change: (inout EntertainmentPersonalData) -> Void) -> Bool {
     guard canWrite, let url else {
       errorMessage = "Personal data is read-only because the existing file could not be loaded."
-      return
+      return false
     }
     var updated = personal
     change(&updated)
@@ -1154,7 +1195,11 @@ final class EntertainmentStore: ObservableObject {
         at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
       try DiscoveryPersonalFile.write(updated, profile: url)
       personal = updated
-    } catch { errorMessage = error.localizedDescription }
+      return true
+    } catch {
+      errorMessage = error.localizedDescription
+      return false
+    }
   }
   nonisolated static func episodeID(_ version: EntertainmentVersion) -> String {
     let identity = MediaIdentity.parse(filename: version.media.entry.name)

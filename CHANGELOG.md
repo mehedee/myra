@@ -1,5 +1,15 @@
 # Changelog
 
+## 5.3.2 (build 24) — 2026-12-27
+
+- Needs Attention clears a title once you accept or correct its match, and a duplicate once you choose which quality to keep. Choices saved in earlier versions count too.
+- Unmatched lists only titles where a TMDB lookup found no match, not every title still waiting for a lookup.
+- Accept looks up that title straight away, and Fetch Poster fetches the title you chose. Both say what happened.
+- Accept All Confident saves at most about 5,000 files each time and says how many titles are left. A save that fails is reported, not shown as accepted.
+- Offer a choice for duplicates with no quality in their file names.
+- Keep the watchlist, rating, notes and collections of a title whose match you change in Needs Attention.
+- Regroup large libraries in seconds after many corrections, where it could take minutes.
+
 ## 5.3.1 (build 23) — 2026-12-26
 
 - Rebuild Settings as eight tabs: General, Appearance, Library, Playback, Downloads, Accounts, AI and Data. The highlight moves like droplets of glass, and the page slides in the direction of the tab you choose.

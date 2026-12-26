@@ -4,7 +4,7 @@
 
 Point Myra at an h5ai, Apache or nginx folder listing. It indexes the videos, groups them into movies and series, helps you choose something, and plays it. You can also download titles and watch them without the source.
 
-[Download the latest version](https://github.com/mehedee/myra/releases/latest) · Current release: **5.3.0 (build 22)** · [What's new](docs/release-notes-5.3.0.md) · [Changelog](CHANGELOG.md)
+[Download the latest version](https://github.com/mehedee/myra/releases/latest) · Current release: **5.3.2 (build 24)** · [What's new](docs/release-notes-5.3.2.md) · [Changelog](CHANGELOG.md)
 
 ![The Movies page with one row of filters, sorting, cover size and a grid of titles](docs/screenshots/movies.png)
 

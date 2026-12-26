@@ -38,6 +38,8 @@ struct CatalogueMetadataEntry: Sendable {
 struct CatalogueLoad: Sendable {
   var titles: [EntertainmentTitle]
   var enrichmentIDs: Set<String>
+  /// Titles without metadata whose last lookup found no confident match.
+  var unmatchedIDs: Set<String>
 }
 
 struct CatalogueUpdateSummary: Sendable, Equatable {
@@ -363,6 +365,7 @@ extension LibraryIndex {
     var versions: [RawVersion] = []
     var result: [EntertainmentTitle] = []
     var enrichment: Set<String> = []
+    var unmatched: Set<String> = []
     let cutoff = now.timeIntervalSince1970 - Self.metadataFreshness
     let retryCutoff = now.timeIntervalSince1970 - Self.discoveryRetryDelay
     let sourceTable = sources
@@ -426,6 +429,7 @@ extension LibraryIndex {
           enrichment.insert(raw.id)
         }
         guard !group.isEmpty else { continue }
+        if metadata[offset] == nil, raw.attempt > 0 { unmatched.insert(raw.id) }
         result.append(
           EntertainmentTitle(
             id: raw.id, name: raw.name, year: raw.year,
@@ -486,7 +490,7 @@ extension LibraryIndex {
     try Task.checkCancellation()
     flush()
     try Task.checkCancellation()
-    return CatalogueLoad(titles: result, enrichmentIDs: enrichment)
+    return CatalogueLoad(titles: result, enrichmentIDs: enrichment, unmatchedIDs: unmatched)
   }
 
   // MARK: - Incremental update
@@ -508,13 +512,16 @@ extension LibraryIndex {
     for key in previous.keys where corrections[key] == nil { changedIDs.insert(key) }
     var affected: Set<String> = []
     try transaction {
-      for id in changedIDs {
-        try execute(
-          "INSERT OR IGNORE INTO catalogue_dirty SELECT category,url FROM videos WHERE url=?", [id])
+      if !changedIDs.isEmpty {
+        // One pass for all of them: neither table has an index on the address alone, so a
+        // statement per file read the whole table each time.
+        let list = String(decoding: try JSONEncoder().encode(changedIDs), as: UTF8.self)
         // A corrected file that is no longer indexed still has a stale version row.
-        try execute(
-          "INSERT OR IGNORE INTO catalogue_dirty SELECT category,url FROM catalogue_versions WHERE url=?",
-          [id])
+        for table in ["videos", "catalogue_versions"] {
+          try execute(
+            "INSERT OR IGNORE INTO catalogue_dirty SELECT category,url FROM \(table) WHERE url IN (SELECT value FROM json_each(?))",
+            [list])
+        }
       }
       let removeVersion = try prepare("DELETE FROM catalogue_versions WHERE category=? AND url=?")
       let upsertVersion = try prepare("INSERT OR REPLACE INTO catalogue_versions VALUES(?,?,?,?,?)")

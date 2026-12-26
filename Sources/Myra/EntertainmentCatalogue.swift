@@ -84,6 +84,7 @@ actor EntertainmentCatalogueWorker {
   struct Prepared: Sendable {
     var titles: [EntertainmentTitle]
     let enrichmentIDs: Set<String>
+    let unmatchedIDs: Set<String>
     let metadataQueryCount: Int
     var route: CatalogueRoute = .saved
   }
@@ -167,8 +168,8 @@ actor EntertainmentCatalogueWorker {
       prepareMark.end(
         "\(route) \(loaded.titles.count) titles in \(Date.now.timeIntervalSince(started))s")
       return Prepared(
-        titles: loaded.titles, enrichmentIDs: loaded.enrichmentIDs, metadataQueryCount: queries,
-        route: route)
+        titles: loaded.titles, enrichmentIDs: loaded.enrichmentIDs,
+        unmatchedIDs: loaded.unmatchedIDs, metadataQueryCount: queries, route: route)
     } catch is CancellationError {
       prepareMark.end("cancelled")
       throw CancellationError()
@@ -179,6 +180,7 @@ actor EntertainmentCatalogueWorker {
       prepareMark.end("memory fallback")
       return Prepared(
         titles: fallback.titles, enrichmentIDs: fallback.enrichmentIDs,
+        unmatchedIDs: fallback.unmatchedIDs,
         metadataQueryCount: fallback.queries, route: .memoryFallback(error.localizedDescription))
     }
   }
@@ -244,6 +246,7 @@ actor EntertainmentCatalogueWorker {
   private struct MemoryResult {
     var titles: [EntertainmentTitle]
     var enrichmentIDs: Set<String>
+    var unmatchedIDs: Set<String>
     var queries: Int
   }
 
@@ -256,6 +259,7 @@ actor EntertainmentCatalogueWorker {
     let resolved = try await index.resolveCatalogueMetadata(for: titles, corrections: corrections)
     let decoder = JSONDecoder()
     var enrichment: Set<String> = []
+    var unmatched: Set<String> = []
     let cutoff = Date.now.timeIntervalSince1970 - LibraryIndex.metadataFreshness
     for offset in titles.indices {
       guard let entry = resolved.entries[titles[offset].id] else { continue }
@@ -263,6 +267,7 @@ actor EntertainmentCatalogueWorker {
         titles[offset].metadata = try? decoder.decode(
           EntertainmentMetadata.self, from: Data(payload.utf8))
       }
+      if titles[offset].metadata == nil, entry.attempt > 0 { unmatched.insert(titles[offset].id) }
       if entry.fetched < cutoff, entry.attempt < cutoff { enrichment.insert(titles[offset].id) }
       if titles[offset].metadata?.needsDiscoveryRefresh == true,
         entry.attempt < Date.now.timeIntervalSince1970 - LibraryIndex.discoveryRetryDelay
@@ -270,6 +275,8 @@ actor EntertainmentCatalogueWorker {
         enrichment.insert(titles[offset].id)
       }
     }
-    return MemoryResult(titles: titles, enrichmentIDs: enrichment, queries: resolved.queries)
+    return MemoryResult(
+      titles: titles, enrichmentIDs: enrichment, unmatchedIDs: unmatched,
+      queries: resolved.queries)
   }
 }

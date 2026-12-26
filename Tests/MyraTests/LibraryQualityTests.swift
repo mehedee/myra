@@ -216,9 +216,19 @@ final class LibraryQualityTests: XCTestCase {
 
   // MARK: - Needs Attention
 
+  /// Every title without metadata counts as looked up without a match.
+  private func attentionItems(
+    for titles: [EntertainmentTitle], corrections: [String: EntertainmentMatchCorrection] = [:],
+    qualities: [String: String] = [:]
+  ) -> [AttentionItem] {
+    AttentionAnalysis.items(
+      for: titles, unmatchedIDs: Set(titles.map(\.id)), corrections: corrections,
+      qualities: qualities)
+  }
+
   func testUnmatchedTitleWithoutYearHasLowConfidenceGuess() {
     let title = QualityFixture.title("IMG 4471", versions: [QualityFixture.version("IMG_4471.mov")])
-    let items = AttentionAnalysis.items(for: [title])
+    let items = attentionItems(for: [title])
     XCTAssertEqual(items.map(\.kind), [.unmatched])
     XCTAssertEqual(items.first?.isConfident, false)
     XCTAssertEqual(items.first?.guess?.confidence, 60)
@@ -228,7 +238,7 @@ final class LibraryQualityTests: XCTestCase {
     let year = QualityFixture.title(
       "Hero", versions: [QualityFixture.version("Hero.2018.1080p.mkv")], year: "2018")
     let noYear = QualityFixture.title("Spring", versions: [QualityFixture.version("spring.mp4")])
-    let items = AttentionAnalysis.items(for: [year, noYear])
+    let items = attentionItems(for: [year, noYear])
     let confident = AttentionAnalysis.confidentItems(items)
     XCTAssertEqual(confident.map(\.displayName), ["Hero"])
     XCTAssertEqual(confident.first?.guess?.year, "2018")
@@ -238,7 +248,7 @@ final class LibraryQualityTests: XCTestCase {
     let title = QualityFixture.title(
       "Charge", versions: [QualityFixture.version("Charge (2022).mkv")],
       metadata: QualityFixture.metadata(title: "Charge", year: "2017"), year: "2022")
-    let items = AttentionAnalysis.items(for: [title])
+    let items = attentionItems(for: [title])
     XCTAssertEqual(items.map(\.kind), [.wrongMatch])
     XCTAssertEqual(items.first?.guess?.year, "2017")
     XCTAssertFalse(items.first?.isConfident ?? true)
@@ -248,7 +258,7 @@ final class LibraryQualityTests: XCTestCase {
     let title = QualityFixture.title(
       "Safar", versions: [QualityFixture.version("Safar (2020).mkv")],
       metadata: QualityFixture.metadata(poster: false), year: "2020")
-    XCTAssertEqual(AttentionAnalysis.items(for: [title]).map(\.kind), [.missingPoster])
+    XCTAssertEqual(attentionItems(for: [title]).map(\.kind), [.missingPoster])
   }
 
   func testTwoFilesForOneMovieAreDuplicates() {
@@ -257,7 +267,7 @@ final class LibraryQualityTests: XCTestCase {
       versions: [
         QualityFixture.version("Sintel.2160p.mkv"), QualityFixture.version("Sintel.1080p.mkv"),
       ], metadata: QualityFixture.metadata(year: "2010"), year: "2010")
-    let items = AttentionAnalysis.items(for: [title])
+    let items = attentionItems(for: [title])
     XCTAssertEqual(items.map(\.kind), [.duplicate])
     XCTAssertTrue(items.first?.note.contains("2160p and 1080p") ?? false, items.first?.note ?? "")
   }
@@ -270,7 +280,7 @@ final class LibraryQualityTests: XCTestCase {
         QualityFixture.version("Show.S01E02.mkv", season: 1, episode: 2),
       ], metadata: QualityFixture.metadata(), year: nil)
     XCTAssertFalse(AttentionAnalysis.hasDuplicateEpisodes(episodes.versions))
-    XCTAssertFalse(AttentionAnalysis.items(for: [episodes]).contains { $0.kind == .duplicate })
+    XCTAssertFalse(attentionItems(for: [episodes]).contains { $0.kind == .duplicate })
   }
 
   func testItemsAreOrderedByKindThenName() {
@@ -278,6 +288,135 @@ final class LibraryQualityTests: XCTestCase {
       QualityFixture.title("Zed", versions: [QualityFixture.version("zed.mkv")]),
       QualityFixture.title("Alpha", versions: [QualityFixture.version("alpha.mkv")]),
     ]
-    XCTAssertEqual(AttentionAnalysis.items(for: titles).map(\.displayName), ["Alpha", "Zed"])
+    XCTAssertEqual(attentionItems(for: titles).map(\.displayName), ["Alpha", "Zed"])
+  }
+
+  func testAConfirmedMatchLeavesTheList() {
+    let unmatched = QualityFixture.title(
+      "Hero", versions: [QualityFixture.version("Hero.2018.mkv")], year: "2018")
+    let wrong = QualityFixture.title(
+      "Charge", versions: [QualityFixture.version("Charge (2022).mkv")],
+      metadata: QualityFixture.metadata(title: "Charge", year: "2017"), year: "2022")
+    let corrections = Dictionary(
+      uniqueKeysWithValues: [unmatched, wrong].map {
+        (
+          $0.versions[0].id,
+          EntertainmentMatchCorrection(
+            title: $0.name, year: $0.year, kind: $0.kind, providerID: nil)
+        )
+      })
+    XCTAssertEqual(attentionItems(for: [unmatched, wrong]).count, 2)
+    XCTAssertTrue(
+      attentionItems(for: [unmatched, wrong], corrections: corrections).isEmpty)
+  }
+
+  func testAChosenQualityResolvesTheDuplicate() {
+    let title = QualityFixture.title(
+      "Sintel",
+      versions: [
+        QualityFixture.version("Sintel.2160p.mkv"), QualityFixture.version("Sintel.1080p.mkv"),
+      ], metadata: QualityFixture.metadata(year: "2010"), year: "2010")
+    XCTAssertTrue(
+      attentionItems(for: [title], qualities: [title.id: "1080p"]).isEmpty)
+  }
+
+  func testBulkAcceptStopsAtTheFileLimitWithoutSplittingATitle() {
+    let titles = ["A", "B", "C"].map { name in
+      QualityFixture.title(
+        name, kind: .series,
+        versions: (1...2).map {
+          QualityFixture.version("\(name).S01E0\($0).mkv", season: 1, episode: $0)
+        }, year: "2018")
+    }
+    let items = attentionItems(for: titles)
+    let batch = AttentionAnalysis.bulkCorrections(for: items, in: titles, fileLimit: 5)
+    XCTAssertEqual(batch.accepted, 2)
+    XCTAssertEqual(batch.corrections.count, 4)
+    // A single title over the limit is still accepted, so the action can always progress.
+    XCTAssertEqual(
+      AttentionAnalysis.bulkCorrections(for: items, in: titles, fileLimit: 1).accepted, 1)
+  }
+
+  @MainActor
+  func testCorrectionsThatCannotBeSavedAreNotReportedAsApplied() throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: "Myra-bulk-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = EntertainmentStore(
+      library: LibraryController(), storageURL: directory.appending(path: "personal.json"),
+      automaticEnrichment: false)
+    let tooMany = (0...100_000).map {
+      (versionID: "file:///\($0)", title: "Hero", year: String?.none, kind: EntertainmentKind.movie)
+    }
+    XCTAssertEqual(store.correctMatches(tooMany), 0)
+    XCTAssertTrue(store.personal.matchCorrections.isEmpty)
+    XCTAssertNotNil(store.errorMessage)
+  }
+
+  /// Accepting saves the correction, moves personal data to the new identity and clears the item.
+  @MainActor
+  func testAcceptingRegroupsTheTitleAndKeepsItsPersonalData() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: "Myra-accept-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let index = try LibraryIndex(url: directory.appending(path: "index.sqlite"))
+    let root = URL(string: "https://media.example/")!
+    let source = UUID()
+    let files = ["Hero.2018.1080p.mkv", "Spring.2019.mkv"].map {
+      GlobalSearchResult(
+        categoryID: source, categoryName: "Movies", categoryRoot: root,
+        entry: DirectoryEntry(name: $0, url: root.appending(path: $0), kind: .file),
+        relativePath: $0, artworkURL: nil)
+    }
+    try await index.upsert(files, generation: UUID())
+    let store = EntertainmentStore(
+      library: LibraryController(index: index),
+      storageURL: directory.appending(path: "personal.json"), automaticEnrichment: false)
+    await store.reload()
+    let hero = try XCTUnwrap(store.catalogue.first { $0.name == "Hero" })
+    store.toggleWatchlist(hero.id)
+
+    XCTAssertEqual(
+      store.correctMatches([
+        (versionID: hero.versions[0].id, title: "Hero Returns", year: "2018", kind: .movie)
+      ]), 1)
+    await store.reloadCatalogue()
+
+    let moved = try XCTUnwrap(store.catalogue.first { $0.name == "Hero Returns" })
+    XCTAssertEqual(store.personal.watchlist, [moved.id])
+    XCTAssertFalse(store.catalogue.contains { $0.id == hero.id })
+    let left = attentionItems(
+      for: store.catalogue, corrections: store.personal.matchCorrections)
+    XCTAssertEqual(left.map(\.displayName), ["Spring"])
+  }
+
+  /// Only a title whose lookup ran and found nothing is unmatched, and that survives a reload.
+  @MainActor
+  func testATitleNeverLookedUpIsNotUnmatched() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: "Myra-tried-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let index = try LibraryIndex(url: directory.appending(path: "index.sqlite"))
+    let root = URL(string: "https://media.example/")!
+    let source = UUID()
+    let files = ["Hero.2018.mkv", "Spring.2019.mkv"].map {
+      GlobalSearchResult(
+        categoryID: source, categoryName: "Movies", categoryRoot: root,
+        entry: DirectoryEntry(name: $0, url: root.appending(path: $0), kind: .file),
+        relativePath: $0, artworkURL: nil)
+    }
+    try await index.upsert(files, generation: UUID())
+    let store = EntertainmentStore(
+      library: LibraryController(index: index),
+      storageURL: directory.appending(path: "personal.json"), automaticEnrichment: false)
+    await store.reload()
+    XCTAssertTrue(store.unmatchedIDs.isEmpty)
+    XCTAssertTrue(AttentionAnalysis.items(for: store.catalogue, unmatchedIDs: []).isEmpty)
+
+    let hero = try XCTUnwrap(store.catalogue.first { $0.name == "Hero" })
+    try await index.saveMetadata(
+      key: "tmdb-attempt|" + hero.metadataCacheKey(), payload: "ambiguous")
+    await store.reload()
+    XCTAssertEqual(store.unmatchedIDs, [hero.id])
+    XCTAssertEqual(
+      AttentionAnalysis.items(for: store.catalogue, unmatchedIDs: store.unmatchedIDs)
+        .map(\.displayName), ["Hero"])
   }
 }
