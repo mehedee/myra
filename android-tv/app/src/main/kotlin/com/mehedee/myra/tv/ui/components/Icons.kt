@@ -32,6 +32,7 @@ object MyraIcons {
   val bookmark = icon("bookmark", bookmarkPath)
   val bookmarkFilled = icon("bookmarkFilled", bookmarkPath, true)
   val settings = icon("settings", "M10 2h4l1 3 2 1 3 -.5 2 3 -2 3v2l2 3 -2 3 -3 -.5 -2 1 -1 3h-4l-1 -3 -2 -1 -3 .5 -2 -3 2 -3v-2l-2 -3 2 -3 3 .5 2 -1Z M8.5 12a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0")
+  val folder = icon("folder", "M2 5h7l2 3h11v12H2z")
   val play = icon("play", "M6 3Q6 1 8 2L22 11Q23 12 22 13L8 22Q6 23 6 21Z", true)
   val info = icon("info", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0M12 11v6m0 -11v.5")
   val check = icon("check", "M3 12l6 6L21 5")

@@ -38,7 +38,7 @@ private actor SearchSnapshotRecorder {
 
 final class DirectoryServiceTests: XCTestCase {
   private let root = URL(
-    string: "http://172.16.50.14/DHAKA-FLIX-14/English%20Movies%20%281080p%29/")!
+    string: "http://192.0.2.10/DHAKA-FLIX-14/English%20Movies%20%281080p%29/")!
 
   func testParsesH5AIFallbackTable() throws {
     let html = """
@@ -90,8 +90,8 @@ final class DirectoryServiceTests: XCTestCase {
     let boundary = try URLBoundary(root: root)
     XCTAssertTrue(
       boundary.contains(
-        URL(string: "http://172.16.50.14/DHAKA-FLIX-14/English%20Movies%20%281080p%29/2026/")!))
-    XCTAssertFalse(boundary.contains(URL(string: "http://172.16.50.14/DHAKA-FLIX-14/")!))
+        URL(string: "http://192.0.2.10/DHAKA-FLIX-14/English%20Movies%20%281080p%29/2026/")!))
+    XCTAssertFalse(boundary.contains(URL(string: "http://192.0.2.10/DHAKA-FLIX-14/")!))
     XCTAssertFalse(
       boundary.contains(
         URL(string: "http://example.com/DHAKA-FLIX-14/English%20Movies%20%281080p%29/")!))

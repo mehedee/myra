@@ -17,29 +17,28 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.LocalContentColor
 import coil3.BitmapImage
@@ -187,7 +186,7 @@ fun OnPlane(plane: Plane, ink: State<Color> = plane.ink, content: @Composable ()
 @Composable
 fun rememberPlaneColour(art: Art): State<Color> {
   val context = LocalContext.current
-  val colour = remember(art) { mutableStateOf(Color(art.source?.let(planes::get) ?: art.startColor)) }
+  val colour = remember(art) { mutableStateOf(Color(art.url?.let(planes::get) ?: art.startColor)) }
   LaunchedEffect(art) {
     colour.value = Color(planeColour(context, art) ?: art.startColor)
   }
@@ -197,7 +196,6 @@ fun rememberPlaneColour(art: Art): State<Color> {
 private suspend fun load(context: Context, art: Art): Layer = coroutineScope {
   val colour = async { planeColour(context, art) }
   val picture = when {
-    art.drawable != null -> bundled(context, art.drawable)
     art.url != null -> picture(context, art.url, PICTURE_WIDTH, PICTURE_HEIGHT, measured = false)?.asImageBitmap()
     else -> null
   }
@@ -207,22 +205,16 @@ private suspend fun load(context: Context, art: Art): Layer = coroutineScope {
 /** Where pictures that the image loader does not handle are decoded and measured; tests replace it. */
 internal var decoding: CoroutineDispatcher = Dispatchers.Default
 
-private suspend fun bundled(context: Context, id: Int): ImageBitmap =
-  withContext(decoding) { ImageBitmap.imageResource(context.resources, id) }
-
-/** What the picture of [Art] is read from; null for a generated one. */
-private val Art.source: String? get() = drawable?.let { "drawable:$it" } ?: url
-
 private const val PICTURE_WIDTH = 1076
 private const val PICTURE_HEIGHT = 636
 
-/** Planes by [source]. A colour is eight bytes, a picture is read once. */
+/** Planes by address. A colour is eight bytes, a picture is read once. */
 private val planes = LruCache<String, Long>(2_000)
 
 private suspend fun planeColour(context: Context, art: Art): Long? {
-  val source = art.source ?: return null
+  val source = art.url ?: return null
   planes[source]?.let { return it }
-  val small = if (art.drawable != null) bundled(context, art.drawable) else picture(context, source, 64, 64)?.asImageBitmap() ?: return null
+  val small = picture(context, source, 64, 64)?.asImageBitmap() ?: return null
   return withContext(decoding) { small.planeColour() }.also { planes.put(source, it) }
 }
 

@@ -10,12 +10,6 @@ val versionParts = requireNotNull(Regex("""(\d{1,3})\.(\d{1,2})\.(\d{1,2})""").m
   "myraTvVersion must be MAJOR.MINOR.PATCH with MINOR and PATCH below 100, not '$versionText'."
 }.destructured.toList().map(String::toInt)
 
-// The commit the build was made from, so a rebuilt APK of the same version never reads another build's catalogue.
-val gitCommit = runCatching {
-  providers.exec { commandLine("git", "rev-parse", "--short", "HEAD"); isIgnoreExitValue = true }
-    .standardOutput.asText.get().trim()
-}.getOrDefault("").ifEmpty { "unknown" }
-
 // The release key stays outside the repository. HOME, not user.home, so a build can point elsewhere.
 val signingFile = File(providers.environmentVariable("HOME").orElse(System.getProperty("user.home")).get())
   .resolve(".config/myra-tv/signing.properties")
@@ -27,12 +21,11 @@ android {
   namespace = "com.mehedee.myra.tv"
   compileSdk = 35
   defaultConfig {
-    applicationId = "com.mehedee.myra.tv"
+    applicationId = "com.mehedee.myra.tv.sony"
     minSdk = 26
     targetSdk = 35
     versionCode = versionParts[0] * 10_000 + versionParts[1] * 100 + versionParts[2]
     versionName = versionText
-    buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
   }
   signingConfigs {
     if (releaseKey != null) create("release") {
@@ -59,8 +52,9 @@ android {
   }
   buildFeatures {
     compose = true
-    buildConfig = true
   }
+  // The made-up library is shared with the tests of data.
+  sourceSets["test"].kotlin.srcDir("../data/src/testSupport/kotlin")
   testOptions {
     unitTests {
       isIncludeAndroidResources = true
@@ -87,7 +81,6 @@ dependencies {
   implementation(libs.paging.compose)
   implementation(libs.coil.compose)
   implementation(libs.coil.network.okhttp)
-  implementation(libs.zxing.core)
   implementation(libs.okhttp)
   implementation(libs.serialization.json)
   implementation(libs.profileinstaller)

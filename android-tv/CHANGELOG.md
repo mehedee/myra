@@ -1,5 +1,17 @@
 # Myra TV changelog
 
+## Sony 1.0.0
+
+A separate, lighter app for one Android 12 Sony TV. It installs beside the public Myra TV and starts again at 1.0.0.
+
+- The library comes from Myra for Mac, over the home network, and stays on disk. The TV no longer reads whole servers or looks titles up.
+- Home, Channels, Search and Settings as tabs. Each of your servers' libraries is a channel.
+- Check one folder or one series for new files from the TV. Nothing is refreshed by itself.
+- A light check, at most every 6 hours, only asks whether the servers answer.
+- English is the first choice for audio and subtitles, and can be changed.
+- The player has a VLC-like bar: tracks, previous, 10 seconds back and forward, play, next, picture and more.
+- Removed for memory: recommendations, Tonight, franchises, Insights, collections, TMDB lookups, phone setup and the in-app updater.
+
 ## 0.6.0
 
 Myra TV gets the look of Myra for Mac, and Movies and Series now suggest what to watch.

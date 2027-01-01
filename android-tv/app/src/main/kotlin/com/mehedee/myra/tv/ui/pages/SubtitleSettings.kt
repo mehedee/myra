@@ -6,7 +6,26 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -15,6 +34,10 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -30,7 +53,6 @@ import com.mehedee.myra.tv.player.ui.SubtitlePreview
 import com.mehedee.myra.tv.ui.components.FocusSurface
 import com.mehedee.myra.tv.ui.components.ReturnLabel
 import com.mehedee.myra.tv.ui.components.TvClock
-import com.mehedee.myra.tv.ui.model.LibrarySettings
 import com.mehedee.myra.tv.ui.shell.LocalShell
 import com.mehedee.myra.tv.ui.theme.MyraColors
 import com.mehedee.myra.tv.ui.theme.MyraShapes
@@ -172,22 +194,15 @@ internal fun SubtitleSettingsPage(
 /** The page of the shell. It follows the saved style and languages and saves each change. */
 @Composable
 internal fun SubtitleSettingsScreen() {
-  val shell = LocalShell.current
-  val library = shell.source as? LibrarySettings
+  val library = LocalShell.current.library
   val scope = rememberCoroutineScope()
-  LaunchedEffect(library) { library?.loadPlayerSettings() }
-  var demoStyle by remember { mutableStateOf(SubtitleStyle.DEFAULT) }
-  var demoLanguages by remember { mutableStateOf(PreferredLanguages()) }
-  val savedStyle = library?.subtitleStyle?.collectAsState()?.value
-  val savedLanguages = library?.languagePreferences?.collectAsState()?.value
+  LaunchedEffect(library) { library.loadPlayerSettings() }
+  val style by library.subtitleStyle.collectAsState()
+  val languages by library.languages.collectAsState()
   SubtitleSettingsPage(
-    style = savedStyle ?: demoStyle,
-    languages = savedLanguages ?: demoLanguages,
-    onStyle = { next ->
-      if (library == null) demoStyle = next else scope.launch { library.saveSubtitleStyle(next) }
-    },
-    onLanguages = { next ->
-      if (library == null) demoLanguages = next else scope.launch { library.saveLanguagePreferences(next) }
-    },
+    style = style ?: return,
+    languages = languages ?: return,
+    onStyle = { scope.launch { library.saveSubtitleStyle(it) } },
+    onLanguages = { scope.launch { library.saveLanguages(it) } },
   )
 }

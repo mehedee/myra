@@ -5,7 +5,6 @@ package com.mehedee.myra.tv.player.engine
 import android.app.ActivityManager
 import android.content.Context
 import android.net.Uri
-import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C

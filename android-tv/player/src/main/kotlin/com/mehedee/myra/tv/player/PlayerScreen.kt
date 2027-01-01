@@ -10,7 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -28,7 +27,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -41,7 +39,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Text
-import androidx.compose.ui.platform.testTag
 import com.mehedee.myra.tv.player.engine.PlayerController
 import com.mehedee.myra.tv.player.engine.playbackFacts
 import com.mehedee.myra.tv.player.subtitles.applyStyle
@@ -55,21 +52,16 @@ import com.mehedee.myra.tv.player.ui.DefaultInfoSheet
 import com.mehedee.myra.tv.player.ui.InfoContext
 import com.mehedee.myra.tv.player.ui.MessagePanel
 import com.mehedee.myra.tv.player.ui.OverlayState
-import com.mehedee.myra.tv.player.ui.QuickValues
+import com.mehedee.myra.tv.player.ui.BarActions
 import com.mehedee.myra.tv.player.ui.Scrub
-import com.mehedee.myra.tv.player.ui.Sheet
 import com.mehedee.myra.tv.player.ui.SheetActions
 import com.mehedee.myra.tv.player.ui.SheetHost
 import com.mehedee.myra.tv.player.ui.SkipHost
 import com.mehedee.myra.tv.player.ui.rememberSkipState
 import com.mehedee.myra.tv.player.ui.StillWatchingPrompt
 import com.mehedee.myra.tv.player.ui.Zone
-import com.mehedee.myra.tv.player.ui.sleepValue
-import com.mehedee.myra.tv.player.ui.speedLabel
-import com.mehedee.myra.tv.player.ui.trackTitle
 import com.mehedee.myra.tv.player.viewing.SleepOption
 import com.mehedee.myra.tv.player.ui.PlayerTheme
-import com.mehedee.myra.tv.player.ui.SkipIntroButton
 import com.mehedee.myra.tv.player.ui.UpNextCard
 import kotlinx.coroutines.delay
 
@@ -92,10 +84,11 @@ private const val VLC_REFUSED = "VLC could not open this file."
  * [viewing] holds what outlives one episode: the sleep timer, the "Still watching?" prompt, the
  * remembered track choices and the subtitle style. The caller keeps it for the whole session.
  *
+ * [onPrevious] asks for the episode before the one at a URL. The caller passes a new request when there is one.
+ *
  * [onLanguagesChange] reports the "Prefer English audio" switch in the Audio menu. The caller saves
- * it; it applies to the next title that starts. [info] draws the Info button's panel; the default
- * shows the playback health, the versions and "Play in VLC". [onTracksKnown] reports the audio and subtitle
- * languages (two letter codes) that the player found in a file, so that cards can show them after the first play.
+ * it; it applies to the next title that starts. [info] draws the File info panel; the default
+ * shows the playback health, the versions and "Play in VLC".
  */
 @Composable
 fun PlayerScreen(
@@ -110,7 +103,7 @@ fun PlayerScreen(
   onHoldingMedia: (Boolean) -> Unit = {},
   viewing: ViewingSession = remember { ViewingSession(initialStyle = preferences.subtitleStyle) },
   onLanguagesChange: (PreferredLanguages) -> Unit = {},
-  onTracksKnown: (url: String, audio: List<String>, subtitles: List<String>) -> Unit = { _, _, _ -> },
+  onPrevious: (url: String) -> Unit = {},
   /** The viewer set or cleared where the intro or the credits are. The caller saves it. */
   onMarkersChange: (MarkerEdit) -> Unit = {},
   info: @Composable (InfoContext) -> Unit = { DefaultInfoSheet(it) },
@@ -185,6 +178,14 @@ fun PlayerScreen(
     exited = true
     closePlayer()
     exitScreen()
+  }
+
+  /** As in VLC: the first press starts the file again, and one near the start goes to the episode before. */
+  fun playPrevious() {
+    val player = controller ?: return
+    val near = player.positionMs < 5_000
+    player.seekTo(0)
+    if (near) onPrevious(current.url)
   }
 
   fun playNext(countdownFinished: Boolean = false) {
@@ -316,15 +317,6 @@ fun PlayerScreen(
     if (!preferences.autoSkip || !playing || skipBlocked || overlay.sheet != null || !autoSkipped.add(part.key)) return@LaunchedEffect
     controller?.seekTo(part.targetMs)
     Toast.makeText(context, if (part.kind == SkipKind.INTRO) "Skipped the intro" else "Skipped the credits", Toast.LENGTH_SHORT).show()
-  }
-
-  // The languages that the player found in this file, so cards can show them after the first play.
-  val knownTracks by rememberUpdatedState(onTracksKnown)
-  val audioLanguages = tracks.audio.mapNotNull { it.language }.distinct()
-  val subtitleLanguages = tracks.subtitles.mapNotNull { it.language }.distinct()
-  val playingUrl = active?.request?.url
-  LaunchedEffect(playingUrl, audioLanguages, subtitleLanguages) {
-    if (playingUrl != null && audioLanguages.isNotEmpty()) knownTracks(playingUrl, audioLanguages, subtitleLanguages)
   }
 
   LaunchedEffect(active) {
@@ -468,6 +460,7 @@ fun PlayerScreen(
       KeyEvent.KEYCODE_MEDIA_PAUSE -> if (press) { player.pause(); show() }
       KeyEvent.KEYCODE_MEDIA_STOP -> if (press) exit()
       KeyEvent.KEYCODE_MEDIA_NEXT -> if (press) playNext()
+      KeyEvent.KEYCODE_MEDIA_PREVIOUS -> if (press) playPrevious()
       KeyEvent.KEYCODE_MEDIA_REWIND -> if (down) scrub(-1, event.repeatCount) else commitScrub()
       KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> if (down) scrub(1, event.repeatCount) else commitScrub()
       else -> {
@@ -519,7 +512,7 @@ fun PlayerScreen(
       AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = {
-          PlayerView(it).apply {
+          ShapedPlayerView(it).apply {
             useController = false
             isFocusable = false
             descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
@@ -528,8 +521,9 @@ fun PlayerScreen(
         update = {
           it.player = controller?.player
           it.subtitleView?.applyStyle(subtitleStyle)
+          it.shape = viewing.picture.ratio
           it.resizeMode = when (viewing.picture) {
-            PictureMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+            PictureMode.FIT, PictureMode.WIDE, PictureMode.CLASSIC -> AspectRatioFrameLayout.RESIZE_MODE_FIT
             PictureMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
             PictureMode.STRETCH -> AspectRatioFrameLayout.RESIZE_MODE_FILL
           }
@@ -547,13 +541,12 @@ fun PlayerScreen(
           paused = active?.wantsToPlay == false,
           scrub = scrubMs?.let { Scrub(scrubFromMs ?: it, it) },
           state = overlay,
-          values = QuickValues(
-            audio = tracks.audio.firstOrNull { it.selected }?.languageName.orEmpty(),
-            subtitles = if (tracks.subtitlesOff) "Off" else tracks.subtitles.firstOrNull { it.selected }?.languageName ?: "Off",
-            speed = speedLabel(active?.speed ?: 1f),
-            sleep = sleepValue(sleepState),
+          actions = BarActions(
+            previous = ::playPrevious,
+            seekBy = { step -> controller?.let { it.seekTo((it.positionMs + step).coerceIn(0, it.durationMs.takeIf { end -> end > 0 } ?: Long.MAX_VALUE)) } },
+            togglePlay = { controller?.togglePlay() },
+            next = if (next == null) null else ({ playNext() }),
           ),
-          onOpen = { overlay.open(it) },
         )
       }
       if (showStillWatching && next != null) {
@@ -618,6 +611,7 @@ fun PlayerScreen(
               if (option == null) viewing.sleepTimer.cancel() else viewing.sleepTimer.start(option, current.url)
               if (option != null) lastSleep = option
             },
+            onSeek = { active.seekTo(it) },
             onPicture = { viewing.picture = it },
             onMarkers = { intro, credits, whole ->
               val edit = MarkerEdit(current.url, intro, credits, duration, whole)
@@ -661,5 +655,22 @@ fun PlayerScreen(
         )
       }
     }
+  }
+}
+
+/** A player whose picture can be held to one [shape], for files that carry a wrong one. */
+private class ShapedPlayerView(context: android.content.Context) : PlayerView(context) {
+  private var frame: AspectRatioFrameLayout? = null
+  private var own = 0f
+  var shape: Float? = null
+    set(value) {
+      field = value
+      frame?.setAspectRatio(value ?: own)
+    }
+
+  override fun onContentAspectRatioChanged(contentFrame: AspectRatioFrameLayout?, aspectRatio: Float) {
+    frame = contentFrame
+    own = aspectRatio
+    super.onContentAspectRatioChanged(contentFrame, if (aspectRatio > 0) shape ?: aspectRatio else aspectRatio)
   }
 }

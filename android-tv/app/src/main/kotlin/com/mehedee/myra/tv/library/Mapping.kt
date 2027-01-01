@@ -1,31 +1,23 @@
 package com.mehedee.myra.tv.library
 
+import com.mehedee.myra.tv.core.BestVersionPicker
 import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.SeriesOutline
 import com.mehedee.myra.tv.core.Version
-import com.mehedee.myra.tv.core.home.HomeGenre
-import com.mehedee.myra.tv.core.home.AudioLanguageParser
-import com.mehedee.myra.tv.core.home.AudioLanguages
-import com.mehedee.myra.tv.core.home.TitleFacetDerivation
-import com.mehedee.myra.tv.core.home.TitleRecord
 import com.mehedee.myra.tv.core.home.TitleYears
 import com.mehedee.myra.tv.data.ContinueWatching
 import com.mehedee.myra.tv.data.TitleSummary
-import com.mehedee.myra.tv.data.index.IndexProgress
-import com.mehedee.myra.tv.data.index.ScanState
-import com.mehedee.myra.tv.ui.model.*
-import java.time.DayOfWeek
+import com.mehedee.myra.tv.player.tracks.Languages
+import com.mehedee.myra.tv.ui.model.Art
+import com.mehedee.myra.tv.ui.model.EpisodeItem
+import com.mehedee.myra.tv.ui.model.ResumeInfo
+import com.mehedee.myra.tv.ui.model.TitleCard
+import com.mehedee.myra.tv.ui.model.TitleKind
+import com.mehedee.myra.tv.ui.model.VersionInfo
 import com.mehedee.myra.tv.ui.model.artOf
 import java.util.Locale
 import kotlin.math.ceil
-
-/** The personal facts that decorate every card. */
-data class Marks(
-  val personal: EntertainmentPersonalData,
-  /** Most recently played first. */
-  val resume: Map<String, ResumeInfo>,
-)
 
 internal fun durationLabel(minutes: Int): String =
   listOfNotNull("${minutes / 60}h".takeIf { minutes >= 60 }, "${minutes % 60}m".takeIf { minutes % 60 > 0 })
@@ -33,77 +25,44 @@ internal fun durationLabel(minutes: Int): String =
 
 internal fun qualityLabel(value: String) = if (value == "2160p") "4K" else value
 
-internal fun qualityValue(label: String) = if (label == "4K") "2160p" else label
-
-internal fun seasonsLabel(count: Int) = "$count ${if (count == 1) "season" else "seasons"}"
-
 internal fun episodeLabel(season: Int?, episode: Int?): String? =
   episode?.let { "S${season ?: 1} · E$it" }
 
-internal fun ContinueWatching.resumeInfo(): ResumeInfo = ResumeInfo(
-  versionId = fileUrl,
+private fun resume(url: String, seconds: Double, duration: Double, season: Int?, episode: Int?) = ResumeInfo(
+  versionId = url,
   progress = if (duration > 0) (seconds / duration).toFloat().coerceIn(0f, 1f) else 0f,
   remainingMinutes = if (duration > seconds) ceil((duration - seconds) / 60).toInt() else 0,
   episodeLabel = episodeLabel(season, episode),
 )
 
-/** The display form of [languages], or null when there is nothing to show. */
-internal fun languageInfo(languages: AudioLanguages): LanguageInfo? {
-  val badge = AudioLanguageParser.badge(languages, TitleFacetDerivation::languageLabel)
-  if (badge == null && languages.audio.isEmpty() && languages.subtitles.isEmpty()) return null
-  val plan = AudioLanguageParser.plays(languages)
-  val plays = plan.audio?.let { audio ->
-    val name = TitleFacetDerivation.languageLabel(audio)
-    plan.subtitles?.let { "Plays in $name · ${TitleFacetDerivation.languageLabel(it)} subtitles" } ?: "Plays in $name"
-  } ?: plan.subtitles?.let { "Plays with ${TitleFacetDerivation.languageLabel(it)} subtitles" }
-  return LanguageInfo(
-    badge = badge,
-    audio = languages.audio.map(TitleFacetDerivation::languageLabel),
-    subtitles = languages.subtitles.map(TitleFacetDerivation::languageLabel),
-    plays = plays,
-    tag = when {
-      languages.audio.size >= 3 -> "Multi audio"
-      languages.hasMultipleAudio -> "Dual audio"
-      else -> null
-    },
-  )
-}
+internal fun ContinueWatching.resumeInfo() = resume(fileUrl, seconds, duration, season, episode)
 
-internal fun favouritesFirst(genres: List<String>, favourites: Set<String>): List<String> =
-  if (favourites.isEmpty()) genres else genres.sortedBy { HomeGenre.canonical(it) !in favourites }
+internal fun Version.resumeInfo(entry: SeriesOutline.Entry?) =
+  resume(id, progressSeconds, duration, entry?.season, entry?.number).copy(episodeTitle = entry?.name)
 
-internal fun card(summary: TitleSummary, record: TitleRecord?, marks: Marks, seasons: Int?, favourites: Set<String> = emptySet()): TitleCard {
-  val series = summary.kind == Kind.SERIES
-  val resume = marks.resume[summary.id]
-  val length = if (series) seasons?.takeIf { it > 0 }?.let(::seasonsLabel)
-  else (record?.runtimeMinutes ?: summary.runtimeMinutes)?.takeIf { it > 0 }?.let(::durationLabel)
-  val language = summary.language.ifEmpty { record?.traits?.language.orEmpty() }
+internal fun card(
+  summary: TitleSummary, personal: EntertainmentPersonalData, resume: ResumeInfo? = null, versions: List<Version> = emptyList(), seasons: Int? = null,
+): TitleCard {
+  val minutes = summary.runtimeMinutes?.takeIf { it > 0 }
   // Without a backdrop the poster stands in, cropped to the picture's place.
   val poster = artOf(summary.name, summary.posterUrl)
-  val backdrop = summary.backdropUrl?.let { poster.copy(url = it) } ?: poster
   return TitleCard(
     id = summary.id,
-    kind = if (series) TitleKind.Series else TitleKind.Movie,
+    kind = if (summary.kind == Kind.SERIES) TitleKind.Series else TitleKind.Movie,
     title = summary.name,
     poster = poster,
-    backdrop = backdrop,
-    // The record's year already skips a number that belongs to the title ("Blade Runner 2049").
-    year = record?.year ?: TitleYears.valid(summary.year)?.toIntOrNull(),
-    lengthLabel = resume?.episodeLabel ?: length,
-    minutes = (record?.runtimeMinutes ?: summary.runtimeMinutes)?.takeIf { it > 0 },
-    // The best release, which is also the one that plays.
-    quality = record?.height?.takeIf { it > 0 }?.let { qualityLabel("${it}p") }
-      ?: record?.traits?.qualities?.firstOrNull()?.let(::qualityLabel),
-    synopsis = summary.overview,
-    watchlisted = summary.id in marks.personal.watchlist,
-    watched = summary.id in marks.personal.watched,
+    backdrop = summary.backdropUrl?.let { poster.copy(url = it) } ?: poster,
+    year = TitleYears.valid(summary.year)?.toIntOrNull(),
+    lengthLabel = seasons?.takeIf { it > 0 }?.let { "$it ${if (it == 1) "season" else "seasons"}" }
+      ?: minutes?.takeIf { summary.kind == Kind.MOVIE }?.let(::durationLabel),
+    minutes = minutes,
+    quality = versions.maxOfOrNull(BestVersionPicker::height)?.takeIf { it > 0 }?.let { qualityLabel("${it}p") },
+    watchlisted = summary.id in personal.watchlist,
+    watched = summary.id in personal.watched,
     resume = resume,
-    language = language.takeIf { it.isNotEmpty() }?.let(TitleFacetDerivation::languageLabel),
-    // One genre fits. A favourite says more to the viewer than TMDB's first.
-    genre = favouritesFirst(summary.genres, favourites).firstOrNull() ?: record?.traits?.genres?.firstOrNull(),
+    language = summary.language.takeIf { it.isNotEmpty() }?.let { Languages.displayName(it, Locale.ENGLISH) },
+    genre = summary.genres.firstOrNull(),
     score = summary.rating?.takeIf { it > 0 }?.let { String.format(Locale.US, "%.1f", it) },
-    tile = backdrop,
-    languages = record?.languages?.let(::languageInfo),
   )
 }
 
@@ -114,15 +73,11 @@ internal fun sizeLabel(bytes: Long?): String? = bytes?.takeIf { it > 0 }?.let {
 }
 
 internal fun Version.info(): VersionInfo {
-  // A release that names two or more audio languages says so in the Versions list.
-  val languages = AudioLanguageParser.forRelease(this, null).let { found ->
-    AudioLanguageParser.badge(found, TitleFacetDerivation::languageLabel)
-  }
   val tokens = Version.qualityTokens(media.entry.name).map(::qualityLabel).distinct()
   return VersionInfo(
     id = id,
     label = if (tokens.isEmpty()) media.entry.name else tokens.joinToString(" · "),
-    detail = listOfNotNull(languages, sizeLabel(media.entry.size), media.sourceName.takeIf { it.isNotEmpty() }).joinToString(" · "),
+    detail = listOfNotNull(sizeLabel(media.entry.size), media.sourceName.takeIf { it.isNotEmpty() }).joinToString(" · "),
   )
 }
 
@@ -143,20 +98,3 @@ internal fun SeriesOutline.Entry.item(fallbackStill: Art?, best: Version? = vers
     versionId = best?.id,
   )
 }
-
-/** "Indexing 1,240 files" while any source is queued or scanning, else null. */
-internal fun indexingLabel(progress: IndexProgress): String? {
-  if (!progress.isRunning) return null
-  val files = progress.sources.values
-    .filter { it.state == ScanState.QUEUED || it.state == ScanState.SCANNING }
-    .sumOf { it.files }
-  return if (files == 0) "Indexing…" else "Indexing ${String.format(Locale.US, "%,d", files)} files"
-}
-
-/** Weekend days from `Calendar.WeekData`, whose days count from 1 (Sunday) to 7 (Saturday). */
-internal fun weekendDays(onset: Int, cease: Int): Set<DayOfWeek> =
-  generateSequence(onset) { if (it == cease) null else it % 7 + 1 }.take(7)
-    .mapTo(LinkedHashSet()) { DayOfWeek.of((it + 5) % 7 + 1) }
-
-internal fun deviceWeekend(): Set<DayOfWeek> =
-  android.icu.util.Calendar.getInstance().weekData.let { weekendDays(it.weekendOnset, it.weekendCease) }

@@ -8,6 +8,7 @@ android {
   namespace = "com.mehedee.myra.tv.data"
   compileSdk = 35
   defaultConfig { minSdk = 26 }
+  sourceSets["test"].kotlin.srcDir("src/testSupport/kotlin")
   testOptions { unitTests.isIncludeAndroidResources = true }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_17
@@ -20,9 +21,7 @@ dependencies {
   api(project(":core"))
   implementation(libs.room.runtime)
   implementation(libs.room.ktx)
-  implementation(libs.room.paging)
   ksp(libs.room.compiler)
-  api(libs.paging.runtime)
   implementation(libs.work.runtime)
   implementation(libs.okhttp)
   implementation(libs.serialization.json)

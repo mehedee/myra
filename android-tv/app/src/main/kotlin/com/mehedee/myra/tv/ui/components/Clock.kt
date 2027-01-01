@@ -16,9 +16,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.tv.material3.Text
 import com.mehedee.myra.tv.ui.theme.MyraType
 import com.mehedee.myra.tv.ui.theme.Quiet
-import com.mehedee.myra.tv.ui.model.timeAfter
 import java.time.LocalTime
-import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -64,7 +63,7 @@ fun EndsAt(minutes: Int, left: Boolean, modifier: Modifier = Modifier) {
   val fixed = LocalFixedTime.current
   val now = rememberTime()
   val ends = remember(now, minutes) {
-    fixed?.plusMinutes(minutes.toLong()) ?: timeAfter(System.currentTimeMillis(), minutes, ZoneId.systemDefault())
+    fixed?.plusMinutes(minutes.toLong()) ?: ZonedDateTime.now().plusMinutes(minutes.toLong()).toLocalTime()
   }
   Text("${duration(minutes)}${if (left) " left" else ""}, ends ${clockText(ends, hours24())}", modifier, style = MyraType.detail, color = Quiet.text2, maxLines = 1)
 }

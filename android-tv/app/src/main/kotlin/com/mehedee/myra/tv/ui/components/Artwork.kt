@@ -2,7 +2,6 @@ package com.mehedee.myra.tv.ui.components
 
 import android.content.Context
 import android.graphics.Bitmap
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,7 +20,6 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -39,9 +37,9 @@ import com.mehedee.myra.tv.ui.model.Art
 import com.mehedee.myra.tv.ui.theme.MyraType
 import okio.Path.Companion.toOkioPath
 
-/** The global image loader, within the memory budget in ARCHITECTURE.md. */
+/** The global image loader, with little memory: a film needs it more. */
 fun myraImageLoader(context: Context): ImageLoader = ImageLoader.Builder(context)
-  .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.15).build() }
+  .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.10).build() }
   .diskCache {
     DiskCache.Builder()
       .directory(context.cacheDir.resolve("images").toOkioPath())
@@ -88,13 +86,6 @@ private fun BoxScope.CoverName(name: String, size: DpSize) {
  */
 @Composable
 fun CardArt(art: Art, size: DpSize, modifier: Modifier = Modifier, name: String? = null) {
-  if (art.drawable != null) {
-    Box(modifier) {
-      Image(painterResource(art.drawable), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-      if (art.overlayTitle && name != null) CoverName(name, size)
-    }
-    return
-  }
   // The picture fills the card, so the cover under it is drawn only until it is there.
   val loaded = remember(art.url) { mutableStateOf(false) }
   Box(modifier.coverArt(art) { loaded.value }) {

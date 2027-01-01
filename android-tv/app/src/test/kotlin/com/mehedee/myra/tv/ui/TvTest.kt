@@ -5,28 +5,32 @@ package com.mehedee.myra.tv.ui
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
-import com.mehedee.myra.tv.ui.pages.SetupUiState
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import com.mehedee.myra.tv.data.Film
+import com.mehedee.myra.tv.data.TestLibrary
+import com.mehedee.myra.tv.data.receive.ReceiverState
+import com.mehedee.myra.tv.library.Receiving
+import com.mehedee.myra.tv.library.TvLibrary
 import com.mehedee.myra.tv.ui.components.LocalFixedTime
 import java.time.LocalTime
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.test.platform.app.InstrumentationRegistry
 import com.github.takahirom.roborazzi.captureRoboImage
-import com.mehedee.myra.tv.ui.model.LibraryUiSource
-import com.mehedee.myra.tv.ui.sample.SampleLibrary
 import com.mehedee.myra.tv.ui.shell.MyraApp
 import com.mehedee.myra.tv.ui.shell.PlayActions
 import com.mehedee.myra.tv.ui.shell.PlaybackHost
 import com.mehedee.myra.tv.ui.components.decoding
 import kotlinx.coroutines.Dispatchers
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.runner.RunWith
@@ -55,15 +59,37 @@ abstract class TvTest {
     decoding = Dispatchers.Unconfined
   }
 
-  protected fun launch(source: LibraryUiSource = SampleLibrary(), playback: PlaybackHost? = null) {
+  protected val disk by lazy { TestLibrary() }
+  protected val receiver = MutableStateFlow(ReceiverState(address = "192.0.2.7:47820"))
+  protected val asked = mutableListOf<String>()
+  protected val library by lazy {
+    TvLibrary(disk.library, Receiving(
+      receiver,
+      startPairing = { receiver.value = receiver.value.copy(code = "482716") }, stopPairing = { receiver.value = receiver.value.copy(code = null) },
+      forget = { asked += "forget:${it.id}" }, seen = { receiver.value = receiver.value.copy(transfer = com.mehedee.myra.tv.data.receive.Transfer.Idle) },
+    ), today = { "2026-01-01" })
+  }
+
+  /** Two channels: films, and films with two series. One series lacks an episode. */
+  protected fun install() = runBlocking {
+    disk.install(
+      (1..124).map { Film("", "Film%20$it%20(2020)%201080p.mkv", added = 1_000L + it) } +
+        listOf("2160p", "1080p").map { Film("", "Dune%20(2021)%20$it.mkv", added = 2_000) } +
+        listOf(1 to 1, 1 to 2, 1 to 4, 2 to 1).map { (s, e) -> Film("Ember%20Tide/", "Ember.Tide.S0${s}E0$e.mkv", added = 1_500, channel = 2) } +
+        Film("", "Orbit%20(2019).mkv", added = 1_400, channel = 2),
+      roots = listOf("http://127.0.0.1:9/Movies/", "http://127.0.0.1:9/Series/"),
+    )
+  }
+
+  protected fun launch(installed: Boolean = true, playback: PlaybackHost? = null) {
+    if (installed) install()
     val play = PlayActions(
       onPlay = { id, version -> played += id to version },
-      onPlayInVlc = { id, version -> played += id to version },
-      onTrailer = {},
+      onPlayInVlc = { id, version -> played += "vlc:$id" to version },
     )
     rule.setContent {
       CompositionLocalProvider(LocalFixedTime provides LocalTime.of(20, 18)) {
-        MyraApp(source, play, onExit = { exits++ }, setup = flowOf(SetupUiState("http://192.168.1.42:8080", "482716")), playback = playback)
+        MyraApp(library, play, onExit = { exits++ }, playback = playback)
       }
     }
     settle()
@@ -72,6 +98,8 @@ abstract class TvTest {
   /** Lets focus requests, scrolls and the delayed backdrop crossfade finish. */
   protected fun settle() {
     repeat(3) {
+      // The library is read on other threads.
+      Thread.sleep(15)
       rule.mainClock.advanceTimeBy(500)
       rule.waitForIdle()
     }
@@ -102,7 +130,10 @@ abstract class TvTest {
     press(Key.DirectionCenter)
   }
 
-  protected fun assertFocused(tag: String) = rule.onNodeWithTag(tag).assertIsFocused()
+  protected fun assertFocused(tag: String) {
+    val focused = rule.onAllNodes(isFocused()).fetchSemanticsNodes().mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag) }
+    assertEquals(listOf(tag), focused)
+  }
 
   protected fun shot(name: String) = rule.onRoot().captureRoboImage("screenshots/$name.png")
 }

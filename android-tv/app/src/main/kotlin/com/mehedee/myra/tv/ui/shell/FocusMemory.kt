@@ -101,20 +101,20 @@ internal fun KeepsRowFocus(
     val next = instead(memory.key)
     memory.key = next ?: fallback
     if (next != null) row.scrollToItem(keys.indexOf(next))
-    if (shell.menu == null && !shell.formOpen) memory.restore()
+    if (shell.menu == null) memory.restore()
   }
 }
 
 /**
  * Gives the page focus when it appears, and lets the shell return focus to it. A page that comes late, while the
- * viewer is in the rail, leaves the focus there: a key press meant for the rail must not start a film.
+ * viewer is in the top row, leaves the focus there: a key press meant for the row must not start a film.
  */
 @Composable
 fun PageFocus(memory: FocusMemory) {
   val shell = LocalShell.current
   LaunchedEffect(memory) {
     shell.page = memory
-    val entered = shell.entering || !shell.railFocused
+    val entered = shell.entering || !shell.tabsFocused
     shell.entering = false
     if (entered) memory.restore()
   }

@@ -11,7 +11,7 @@ import org.junit.Test
 class GoldenTitleIdTest {
   private data class Golden(val path: String, val id: String, val season: Int? = null, val episode: Int? = null)
 
-  private val root = "http://172.16.50.14/DHAKA-FLIX-14/"
+  private val root = "http://192.0.2.10/DHAKA-FLIX-14/"
   private val english = "English%20Movies%20%281080p%29"
   private val onePiece =
     "Anime-TV%20Series%20%E2%99%A6%20N%20%E2%80%94%20S/One%20Piece%20%28TV%20Cartoon%201999%E2%80%93%20%29%201080p%20%5BDual%20Audio%5D"

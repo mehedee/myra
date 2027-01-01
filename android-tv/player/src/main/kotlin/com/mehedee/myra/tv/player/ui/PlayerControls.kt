@@ -1,6 +1,21 @@
 package com.mehedee.myra.tv.player.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,7 +30,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.focusGroup
@@ -30,13 +44,8 @@ private val episodePart = Regex("""^S(\d+)\s*(?:·\s*)?(E\d+)""", RegexOption.IG
 /** True when the item is an episode: its second line starts with "S4 E5". */
 internal fun PlaybackRequest.isEpisode(): Boolean = subtitle?.let { episodePart.containsMatchIn(it) } == true
 
-/** What the quick buttons show next to their names. A null [sleep] shows no value. */
-internal data class QuickValues(
-  val audio: String,
-  val subtitles: String,
-  val speed: String,
-  val sleep: String? = null,
-)
+/** What the buttons that open no menu do. A null [next] means that nothing follows, and hides its button. */
+internal class BarActions(val previous: () -> Unit, val seekBy: (Long) -> Unit, val togglePlay: () -> Unit, val next: (() -> Unit)?)
 
 /**
  * The seek bar scrub while the remote is held: where it started, and where it will land.
@@ -53,8 +62,7 @@ internal fun ControlsOverlay(
   paused: Boolean,
   scrub: Scrub?,
   state: OverlayState,
-  values: QuickValues,
-  onOpen: (Sheet) -> Unit,
+  actions: BarActions,
   nowMs: Long = System.currentTimeMillis(),
 ) {
   Box(Modifier.fillMaxSize().filmShade()) {
@@ -81,46 +89,70 @@ internal fun ControlsOverlay(
         ).filter { it.isNotEmpty() }.joinToString("   ·   ")
         Text(tail, color = Tokens.text, fontSize = 16.sp)
       }
-      QuickButtons(state, values, onOpen, Modifier.padding(top = 19.dp))
+      QuickButtons(state, paused, actions, Modifier.padding(top = 17.dp))
     }
   }
 }
 
 @Composable
-internal fun QuickButtons(state: OverlayState, values: QuickValues, onOpen: (Sheet) -> Unit, modifier: Modifier = Modifier) {
-  Row(modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+internal fun QuickButtons(state: OverlayState, paused: Boolean, actions: BarActions, modifier: Modifier = Modifier) {
+  Row(modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    var named by remember { mutableStateOf<QuickButton?>(null) }
     QuickButton.entries.forEach { button ->
-      val sheet = when (button) {
-        QuickButton.AUDIO -> Sheet.AUDIO
-        QuickButton.SUBTITLES -> Sheet.SUBTITLES
-        QuickButton.SPEED -> Sheet.SPEED
-        QuickButton.SLEEP -> Sheet.SLEEP
-        QuickButton.MORE -> Sheet.MORE
-        QuickButton.INFO -> Sheet.INFO
-      }
-      val value = when (button) {
-        QuickButton.AUDIO -> values.audio
-        QuickButton.SUBTITLES -> values.subtitles
-        QuickButton.SPEED -> values.speed
-        QuickButton.SLEEP -> values.sleep
-        QuickButton.MORE, QuickButton.INFO -> null
-      }
-      val isOpen = state.sheet == sheet || (sheet == Sheet.SUBTITLES && state.sheet == Sheet.SYNC)
+      if (button == QuickButton.NEXT && actions.next == null) return@forEach
+      val name = if (button == QuickButton.PLAY) (if (paused) "Play" else "Pause") else button.label
       PlayerAction(
-        { onOpen(sheet) },
-        Modifier.height(38.dp)
+        {
+          state.lastButton = button
+          state.show()
+          when (button) {
+            QuickButton.PREVIOUS -> actions.previous()
+            QuickButton.BACK -> actions.seekBy(-STEP_MS)
+            QuickButton.PLAY -> actions.togglePlay()
+            QuickButton.FORWARD -> actions.seekBy(STEP_MS)
+            QuickButton.NEXT -> actions.next?.invoke()
+            // The intro's start is marked already: its end is what comes next.
+            QuickButton.MORE -> state.open(if (state.introDraft == null) Sheet.MORE else Sheet.SKIP)
+            else -> button.sheet?.let(state::open)
+          }
+        },
+        Modifier.size(if (button == QuickButton.PLAY || button == QuickButton.BACK || button == QuickButton.FORWARD) 66.dp else 54.dp, 40.dp).testTag("player:${button.name}")
+          .semantics { contentDescription = name }
           .focusRequester(state.buttons.getValue(button))
+          .onFocusChanged { if (it.isFocused) named = button else if (named == button) named = null }
           .onGloballyPositioned { state.buttonLeft[button] = it.positionInRoot().x },
         pill = true,
-        open = isOpen,
+        open = state.sheet != null && state.lastButton == button,
       ) { ink ->
-        Text(button.label, color = ink, letterSpacing = 0.sp, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-        if (!value.isNullOrEmpty()) {
-          Text(value, color = if (ink == Tokens.text) Tokens.text2 else ink, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        when (button) {
+          QuickButton.BACK, QuickButton.FORWARD ->
+            Text(if (button == QuickButton.BACK) "−10" else "+10", color = ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+          else -> Image(glyphs.getValue(if (button == QuickButton.PLAY && !paused) null else button), null, Modifier.size(21.dp), colorFilter = ColorFilter.tint(ink))
         }
       }
     }
+    // The buttons are pictures, so the one with the focus says its name.
+    Text(
+      named?.let { if (it == QuickButton.PLAY) (if (paused) "Play" else "Pause") else it.label }.orEmpty(),
+      Modifier.padding(start = 8.dp).clearAndSetSemantics { }, color = Tokens.text2, fontSize = 14.sp, maxLines = 1,
+    )
   }
+}
+
+private const val STEP_MS = 10_000L
+
+/** The pictures of the buttons; null is Pause. */
+private val glyphs: Map<QuickButton?, ImageVector> = mapOf(
+  QuickButton.TRACKS to "M3 5h18v14H3zM6 12v2h5v-2zM13 12v2h5v-2zM6 9v1.5h8V9z",
+  QuickButton.PREVIOUS to "M5 4h3v16H5zM20 4v16L9 12z",
+  null to "M6 4h4v16H6zM14 4h4v16h-4z",
+  QuickButton.PLAY to "M6 3.5v17L20.5 12z",
+  QuickButton.NEXT to "M16 4h3v16h-3zM4 4v16l11-8z",
+  QuickButton.PICTURE to "M3 5h18v14H3zM5 7v10h14V7z",
+  QuickButton.MORE to "M4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4z",
+).mapValues { (_, path) ->
+  ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+    .addPath(PathParser().parsePathString(path).toNodes(), PathFillType.EvenOdd, fill = SolidColor(Color.White)).build()
 }
 
 @Composable

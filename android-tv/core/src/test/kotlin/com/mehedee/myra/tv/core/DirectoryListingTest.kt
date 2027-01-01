@@ -10,7 +10,7 @@ import org.junit.Test
 
 /** Port of the parser, boundary and sort cases in Swift `DirectoryServiceTests`. */
 class DirectoryListingTest {
-  private val root = "http://172.16.50.14/DHAKA-FLIX-14/English%20Movies%20%281080p%29/"
+  private val root = "http://192.0.2.10/DHAKA-FLIX-14/English%20Movies%20%281080p%29/"
   private val boundary = UrlBoundary.of(root)
 
   private fun parse(html: String) = DirectoryListingParser.parse(html, root, boundary, ZoneOffset.UTC)
@@ -89,7 +89,7 @@ class DirectoryListingTest {
   @Test
   fun boundaryRejectsParentAndCrossOrigin() {
     assertTrue(boundary.contains(root + "2026/"))
-    assertFalse(boundary.contains("http://172.16.50.14/DHAKA-FLIX-14/"))
+    assertFalse(boundary.contains("http://192.0.2.10/DHAKA-FLIX-14/"))
     assertFalse(boundary.contains("http://example.com/DHAKA-FLIX-14/English%20Movies%20%281080p%29/"))
     assertFalse(boundary.contains(root + "%252e%252e/"))
     assertThrows(DirectoryException.InvalidUrl::class.java) { UrlBoundary.of("ftp://host/") }

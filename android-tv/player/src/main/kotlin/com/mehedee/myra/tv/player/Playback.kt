@@ -71,10 +71,12 @@ data class PlayerPreferences(
 )
 
 /** How the picture fills the screen. */
-enum class PictureMode(val label: String, val detail: String) {
+enum class PictureMode(val label: String, val detail: String, internal val ratio: Float? = null) {
   FIT("Fit", "The whole picture"),
   FILL("Fill", "No black bars; the edges are cut"),
   STRETCH("Stretch", "No black bars; the shape changes"),
+  WIDE("16:9", "For a picture that looks too narrow", 16f / 9),
+  CLASSIC("4:3", "For a picture that looks too wide", 4f / 3),
 }
 
 /** The intro and credits that the viewer set in the player; null clears one. */

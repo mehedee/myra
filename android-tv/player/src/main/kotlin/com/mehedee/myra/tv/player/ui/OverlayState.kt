@@ -7,13 +7,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
 
-/** The quick buttons under the seek bar, in order. */
-internal enum class QuickButton(val label: String) {
-  AUDIO("Audio"), SUBTITLES("Subtitles"), SPEED("Speed"), SLEEP("Sleep timer"), MORE("Picture and skip"), INFO("Info")
+/** The buttons under the seek bar, in VLC's order. [sheet] is what one opens; the others act at once. */
+internal enum class QuickButton(val label: String, val sheet: Sheet? = null) {
+  TRACKS("Audio and subtitles", Sheet.TRACKS), PREVIOUS("Previous"), BACK("Back 10 seconds"), PLAY("Play or pause"),
+  FORWARD("Forward 10 seconds"), NEXT("Next"), PICTURE("Picture", Sheet.PICTURE), MORE("More", Sheet.MORE)
 }
 
-/** What a quick button opens. Audio and Subtitles share one sheet that opens on one of its columns. */
-internal enum class Sheet { AUDIO, SUBTITLES, SPEED, SLEEP, MORE, INFO, SYNC }
+/** The menus. Those without a button of their own are in More. */
+internal enum class Sheet { TRACKS, PICTURE, MORE, SPEED, JUMP, CHAPTERS, SLEEP, SYNC, SKIP, INFO }
 
 /** Where the remote's arrow keys act: on the seek bar, or on the quick buttons. */
 internal enum class Zone { SEEK, BUTTONS }
@@ -26,7 +27,7 @@ internal class OverlayState {
   var visible by mutableStateOf(true)
   var zone by mutableStateOf(Zone.SEEK)
   var sheet by mutableStateOf<Sheet?>(null)
-  var lastButton by mutableStateOf(QuickButton.AUDIO)
+  var lastButton by mutableStateOf(QuickButton.PLAY)
 
   /** The list of versions inside the Info sheet is open. Back closes it before the sheet. */
   var versionsOpen by mutableStateOf(false)
@@ -50,12 +51,12 @@ internal class OverlayState {
     interaction++
   }
 
-  /** Down from the film or the seek bar: the controls show and Audio has focus. */
+  /** Down from the film or the seek bar: the controls show and Play has focus, or More while an intro is being marked. */
   fun down(): Boolean {
     if (sheet != null) return false
     if (zone == Zone.SEEK) {
       zone = Zone.BUTTONS
-      lastButton = QuickButton.AUDIO
+      lastButton = if (introDraft == null) QuickButton.PLAY else QuickButton.MORE
       show()
     }
     // In the buttons Down goes nowhere.
@@ -73,14 +74,7 @@ internal class OverlayState {
   }
 
   fun open(next: Sheet) {
-    lastButton = when (next) {
-      Sheet.AUDIO -> QuickButton.AUDIO
-      Sheet.SUBTITLES, Sheet.SYNC -> QuickButton.SUBTITLES
-      Sheet.SPEED -> QuickButton.SPEED
-      Sheet.SLEEP -> QuickButton.SLEEP
-      Sheet.MORE -> QuickButton.MORE
-      Sheet.INFO -> QuickButton.INFO
-    }
+    lastButton = QuickButton.entries.firstOrNull { it.sheet == next } ?: QuickButton.MORE.takeIf { next != Sheet.SYNC } ?: lastButton
     zone = Zone.BUTTONS
     sheet = next
     show()

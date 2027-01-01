@@ -64,28 +64,9 @@ object SourceLibraries {
     libraries.distinct().sortedWith(compareBy<String> { known.indexOf(it).let { i -> if (i < 0) known.size else i } }.thenBy { it.lowercase() })
 }
 
-/** The resolution and layout of one release, from its names. */
+/** The layout of one release, from its names. */
 object ReleaseFacts {
   private val threeD = setOf("3d", "sbs", "hsbs")
-
-  private fun heightIn(text: String): Int {
-    val lower = text.lowercase()
-    // A word can only be there if its letters are, so most names are never split into words.
-    fun hasWord(word: String) = word in lower && word in lettersAndNumbers(lower)
-    return when {
-      "2160p" in lower || hasWord("4k") || hasWord("uhd") -> 2160
-      "1080p" in lower -> 1080
-      "720p" in lower -> 720
-      "480p" in lower || "576p" in lower || "dvdrip" in lower -> 480
-      else -> 0
-    }
-  }
-
-  /** The file name decides; without a tag there, its folders and source do. 0 when unknown. */
-  fun height(version: Version): Int =
-    heightIn(version.media.entry.name).takeIf { it > 0 }
-      ?: heightIn(version.media.relativePath).takeIf { it > 0 }
-      ?: heightIn(version.media.sourceName)
 
   fun is3D(version: Version): Boolean {
     val name = version.media.entry.name
@@ -94,8 +75,4 @@ object ReleaseFacts {
     val tagged = ("3d" in lower || "sbs" in lower) && lettersAndNumbers(name).any { it in threeD }
     return tagged || SourceLibraries.of(version.media) == SourceLibraries.THREE_D
   }
-
-  /** The height of the best release; a 3D one counts only when there is no other. */
-  fun bestHeight(versions: List<Version>): Int =
-    (versions.filterNot(::is3D).ifEmpty { versions }).maxOfOrNull(::height) ?: 0
 }

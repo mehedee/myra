@@ -1,24 +1,22 @@
-@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package com.mehedee.myra.tv.ui.components
 
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewResponder
+import androidx.compose.foundation.relocation.bringIntoViewResponder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
@@ -30,11 +28,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import com.mehedee.myra.tv.ui.model.TitleCard
-import com.mehedee.myra.tv.ui.model.TitleInsight
 import com.mehedee.myra.tv.ui.theme.LocalPlane
 import com.mehedee.myra.tv.ui.theme.MyraType
-import com.mehedee.myra.tv.ui.theme.Quiet
 import kotlin.math.ceil
+import kotlin.math.max
+import kotlinx.coroutines.flow.firstOrNull
 
 /** Text on a hero ends before the diagonal, which starts at 422 dp. */
 val HeroText = 330.dp
@@ -64,15 +62,13 @@ fun PlaneTitle(title: String, width: Dp = HeroText, large: TextStyle = MyraType.
 }
 
 /**
- * What a hero says: a plain [line], the title, one facts line, one [reason] or the progress, then
+ * What a hero says: a plain [line], the title, one facts line or the progress, then
  * [buttons] and when it ends. Nothing more, so that it is read in one glance.
  */
 @Composable
 fun HeroContent(
   line: String,
   card: TitleCard,
-  insight: TitleInsight?,
-  reason: String?,
   modifier: Modifier = Modifier,
   buttons: @Composable () -> Unit,
 ) {
@@ -89,20 +85,11 @@ fun HeroContent(
         style = MyraType.menu, maxLines = 1, overflow = TextOverflow.Ellipsis,
       )
     } else {
-      val match = card.match ?: insight?.match
-      MetadataLine(
-        listOfNotNull((insight?.year ?: card.year)?.toString(), card.genre ?: insight?.genres?.firstOrNull(), match?.let { "$it% match" }),
-        Modifier.testTag("facts"), score = insight?.tmdbRating ?: card.score,
-      )
+      MetadataLine(listOfNotNull(card.year?.toString(), card.genre, card.language), Modifier.testTag("facts"), score = card.score)
     }
     if (resume != null) {
       Spacer(Modifier.height(14.dp))
       ProgressBar(resume.progress, Modifier.width(250.dp))
-    } else reason?.let {
-      Text(
-        it, Modifier.padding(top = 5.dp).widthIn(max = HeroText).testTag("hero:reason"), style = MyraType.detail,
-        color = Quiet.text2, maxLines = 1, overflow = TextOverflow.Ellipsis,
-      )
     }
     Spacer(Modifier.height(18.dp))
     buttons()
@@ -113,19 +100,20 @@ fun HeroContent(
   }
 }
 
-/** The buttons of a hero, at most three. Up from below lands on [first]; Left from the row opens [left]. */
+/**
+ * A focused button of the hero shows the page from its top, as far down as the button. A TV scrolls the focused
+ * element to a fixed height by itself, which would push the title out of view. What no longer fits scrolls as usual.
+ */
 @Composable
-fun HeroButtonRow(first: FocusRequester, left: FocusRequester, content: @Composable RowScope.() -> Unit) {
-  Row(
-    Modifier
-      .focusProperties {
-        enter = { if (it == FocusDirection.Up) first else FocusRequester.Default }
-        exit = { if (it == FocusDirection.Left) left else FocusRequester.Default }
-      }
-      .focusGroup(),
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-    content = content,
-  )
+internal fun Modifier.showsFromTop(): Modifier {
+  val screen = with(LocalDensity.current) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
+  return bringIntoViewResponder(remember(screen) { FromTheTop(screen) })
+}
+
+private class FromTheTop(private val screen: Float) : BringIntoViewResponder {
+  override fun calculateRectForParent(localRect: Rect) =
+    if (localRect.bottom <= screen) Rect(localRect.left, 0f, localRect.right, localRect.bottom) else localRect
+  override suspend fun bringChildIntoView(localRect: () -> Rect?) {}
 }
 
 /** True on a hero's plane. */

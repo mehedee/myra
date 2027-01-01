@@ -4,10 +4,8 @@ package com.mehedee.myra.tv.playback
 
 import com.mehedee.myra.tv.core.MarkerKeys
 import com.mehedee.myra.tv.player.MarkerEdit
-import com.mehedee.myra.tv.player.vlc.VlcResults
-import com.mehedee.myra.tv.ui.shell.Completion
 import androidx.lifecycle.SavedStateHandle
-import com.mehedee.myra.tv.data.index.PlaybackGate
+import com.mehedee.myra.tv.data.PlaybackGate
 import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.EntertainmentPreferences
 import com.mehedee.myra.tv.core.Kind
@@ -16,10 +14,7 @@ import com.mehedee.myra.tv.core.SkipMarkers
 import com.mehedee.myra.tv.core.SkipRange
 import com.mehedee.myra.tv.core.Title
 import com.mehedee.myra.tv.core.Version
-import com.mehedee.myra.tv.data.TitleDetail
-import com.mehedee.myra.tv.library.FakeData
-import com.mehedee.myra.tv.library.LibraryData
-import com.mehedee.myra.tv.library.version
+import com.mehedee.myra.tv.library.PlaybackData
 import com.mehedee.myra.tv.player.PlaybackResult
 import com.mehedee.myra.tv.player.PlayerEngine
 import com.mehedee.myra.tv.player.PlayerPreferences
@@ -236,7 +231,7 @@ class PlaybackTest {
     messages: MutableList<String> = ArrayList(),
     rows: Rows = Rows(),
     store: PendingVlcStore = MemoryVlcStore(),
-    data2: LibraryData? = null,
+    data2: PlaybackData? = null,
     gate: PlaybackGate = PlaybackGate(),
     watch: VlcWatch = VlcWatch.None,
   ) = PlaybackController(
@@ -407,10 +402,10 @@ class PlaybackTest {
     val id = "folder|http://nas.invalid/a b/|x+y&z"
     val file = "http://nas.invalid/a%20b/x+y.mkv"
     assertEquals(DeepLink(true, id, file), DeepLinks.parse(DeepLinks.play(id, file)))
-    assertEquals(DeepLink(false, "movie|dune|2021"), DeepLinks.parse("myra://title?title=movie%7Cdune%7C2021&file=x"))
+    assertEquals(DeepLink(false, "movie|dune|2021"), DeepLinks.parse("myra-sony://title?title=movie%7Cdune%7C2021&file=x"))
     listOf(
-      null, "http://play?title=a", "myra://settings?title=a", "myra://play", "myra://play?title=",
-      "myra://play?title=%zz", "myra://play?title=${"a".repeat(9_000)}",
+      null, "http://play?title=a", "myra-sony://settings?title=a", "myra-sony://play", "myra-sony://play?title=",
+      "myra-sony://play?title=%zz", "myra-sony://play?title=${"a".repeat(9_000)}",
     ).forEach { assertNull(it.toString(), DeepLinks.parse(it)) }
   }
 
@@ -441,7 +436,6 @@ class PlaybackTest {
     val recorder = PlaybackRecorder(data, rows, backgroundScope, { 1 }, { TODAY })
     recorder.recordDurably("movie|dune|2021", PlaybackResult(hd.id, 300_000, 6_000_000, true), session = 499)
     assertTrue(data.ended.isEmpty())
-    assertNull(recorder.completion.value)
     assertTrue(rows.published.isEmpty())
     // A clear right after the save has emptied the row before this result reaches it.
     data.afterRecord = { data.clearedAt = 900 }
@@ -634,7 +628,7 @@ class PlaybackTest {
   }
 
   /** The fake, but a save can be made to fail. */
-  private class FlakyData(val fake: FakeData, var failing: Boolean = true) : LibraryData by fake {
+  private class FlakyData(val fake: FakeData, var failing: Boolean = true) : PlaybackData by fake {
     override suspend fun recordPlayback(
       titleId: String, fileUrl: String, session: Long, ended: Boolean, next: (Pair<Double, Double>?) -> Pair<Double, Double>?,
     ): Boolean {
@@ -709,7 +703,7 @@ class PlaybackTest {
   }
 
   /** The fake with resume positions in the titles it returns, and a gate on lookups. */
-  private class StoredData(titles: List<Title>, val fake: FakeData = FakeData(titles)) : LibraryData by fake {
+  private class StoredData(titles: List<Title>, val fake: FakeData = FakeData(titles)) : PlaybackData by fake {
     var gate: CompletableDeferred<Unit>? = null
     var saveGate: CompletableDeferred<Unit>? = null
     override suspend fun recordPlayback(
@@ -718,63 +712,26 @@ class PlaybackTest {
       saveGate?.await()
       return fake.recordPlayback(titleId, fileUrl, session, ended, next)
     }
-    override suspend fun title(titleId: String): TitleDetail? {
+    override suspend fun title(titleId: String): Title? {
       gate?.await()
       val stored = fake.title(titleId) ?: return null
-      val versions = stored.title.versions.map { version ->
+      val versions = stored.versions.map { version ->
         fake.playbackPosition(version.id)
           ?.let { version.copy(progressSeconds = it.first, duration = it.second, lastPlayed = 1) } ?: version
       }
-      return stored.copy(title = stored.title.copy(versions = versions))
+      return stored.copy(versions = versions)
     }
   }
 
-  @Test fun onlyThePlayersOwnCompletionAsksForAThumb() = runTest {
-    val data = FakeData(listOf(dune(hd)))
-    val recorder = PlaybackRecorder(data, Rows(), backgroundScope, { 1 }, { TODAY })
-    val twoHoursForty = 9_600_000L
-    // 90 percent of a long film: the player does not count it as finished.
-    val stopped = VlcResults.toResult(
-      hd.id, 0, twoHoursForty, VlcSnapshot(8_640_000, twoHoursForty, playing = false, updatedAt = 1), 1,
-    )
-    assertFalse(stopped.completed)
-    recorder.record("movie|dune|2021", stopped, 1)
-    recorder.flush()
-    assertNull(recorder.completion.value)
-    // Marking it watched by hand is no playback.
-    data.data.value = data.data.value.copy(watched = setOf("movie|dune|2021"))
-    recorder.flush()
-    assertNull(recorder.completion.value)
-    val ended = PlaybackResult(hd.id, twoHoursForty, twoHoursForty, true)
-    recorder.record("movie|dune|2021", ended, 2)
-    recorder.flush()
-    val completion = recorder.completion.value!!
-    assertEquals(Completion("movie|dune|2021", hd.id), completion)
-    recorder.consume(completion)
-    // The same run reports again as the player closes.
-    recorder.record("movie|dune|2021", ended, 2)
-    recorder.flush()
-    assertNull(recorder.completion.value)
-  }
-
-  @Test fun aVlcReturnAnnouncesCompletionOnceItIsSaved() = runTest {
-    val data = StoredData(listOf(dune(hd)))
-    val controller = controller(
-      data.fake, data2 = data, watch = FakeWatch(VlcSnapshot(6_000_000, 6_000_000, playing = false, updatedAt = 20_000)),
-    )
-    controller.play("movie|dune|2021", null, vlc = true)
+  @Test fun previousGoesToTheEpisodeBeforeAndStopsAtTheFirst() = runTest {
+    val controller = controller(FakeData(listOf(show(episode(1, 1), episode(1, 2), episode(2, 1)))))
+    controller.play("series|show|", episode(2, 1).id)
     testScheduler.runCurrent()
-    val launched = controller.session!!
-    assertTrue(controller.launchVlc(launched, launched.request) { true })
-    data.saveGate = CompletableDeferred()
-    controller.onAppPaused()
-    controller.onAppResumed()
+    controller.previous("series|show|", controller.session!!.request.url)
     testScheduler.runCurrent()
-    // VLC is gone but the write still waits: nothing to ask about yet.
-    assertFalse(controller.active)
-    assertNull(controller.completion.value)
-    data.saveGate!!.complete(Unit)
+    assertEquals(episode(1, 2).id, controller.session!!.request.url)
+    controller.previous("series|show|", episode(1, 1).id)
     testScheduler.runCurrent()
-    assertEquals(Completion("movie|dune|2021", hd.id), controller.completion.value)
+    assertEquals(episode(1, 2).id, controller.session!!.request.url)
   }
 }

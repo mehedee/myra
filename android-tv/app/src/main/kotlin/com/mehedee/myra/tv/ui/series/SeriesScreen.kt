@@ -2,8 +2,6 @@
 
 package com.mehedee.myra.tv.ui.series
 
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -24,12 +22,12 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -37,59 +35,38 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Icon
-import androidx.tv.material3.LocalContentColor
-import androidx.tv.material3.Text
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.mehedee.myra.tv.ui.components.HeroPlane
-import com.mehedee.myra.tv.ui.components.OnPlane
-import com.mehedee.myra.tv.ui.components.PlaneTitle
-import com.mehedee.myra.tv.ui.components.rememberPlane
-import com.mehedee.myra.tv.ui.theme.Quiet
-import com.mehedee.myra.tv.ui.title.FranchiseLinkRow
+import androidx.tv.material3.Icon
+import androidx.tv.material3.Text
 import com.mehedee.myra.tv.ui.components.CardArt
 import com.mehedee.myra.tv.ui.components.Chip
 import com.mehedee.myra.tv.ui.components.ErrorState
 import com.mehedee.myra.tv.ui.components.FocusSurface
+import com.mehedee.myra.tv.ui.components.HeroPlane
 import com.mehedee.myra.tv.ui.components.MetadataLine
 import com.mehedee.myra.tv.ui.components.MyraIcons
-import com.mehedee.myra.tv.ui.components.PageSkeleton
-import com.mehedee.myra.tv.ui.components.ReturnLabel
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.input.key.*
-import com.mehedee.myra.tv.ui.components.ProgressBar
-import com.mehedee.myra.tv.ui.components.SkeletonBlock
-import com.mehedee.myra.tv.ui.model.EpisodeItem
-import com.mehedee.myra.tv.ui.model.LibraryPages
-import com.mehedee.myra.tv.ui.pages.addToCollection
+import com.mehedee.myra.tv.ui.components.OnPlane
 import com.mehedee.myra.tv.ui.components.PillButton
-import com.mehedee.myra.tv.ui.model.SeasonInfo
-import com.mehedee.myra.tv.ui.model.TitleChoices
+import com.mehedee.myra.tv.ui.components.PlaneTitle
+import com.mehedee.myra.tv.ui.components.ProgressBar
+import com.mehedee.myra.tv.ui.components.ReturnLabel
+import com.mehedee.myra.tv.ui.components.rememberPlane
+import com.mehedee.myra.tv.ui.model.EpisodeItem
 import com.mehedee.myra.tv.ui.model.TitleDetail
-import com.mehedee.myra.tv.ui.title.fixItem
-import com.mehedee.myra.tv.ui.title.noteItem
-import com.mehedee.myra.tv.ui.title.qualityItem
-import com.mehedee.myra.tv.ui.title.ratePanel
-import com.mehedee.myra.tv.ui.title.ratingText
 import com.mehedee.myra.tv.ui.shell.FocusMemory
-import com.mehedee.myra.tv.ui.shell.KeepsRowFocus
-import com.mehedee.myra.tv.ui.shell.LocalShell
 import com.mehedee.myra.tv.ui.shell.Load
+import com.mehedee.myra.tv.ui.shell.LocalShell
 import com.mehedee.myra.tv.ui.shell.MenuItem
 import com.mehedee.myra.tv.ui.shell.MenuSpec
 import com.mehedee.myra.tv.ui.shell.PageFocus
@@ -101,341 +78,151 @@ import com.mehedee.myra.tv.ui.theme.Layout
 import com.mehedee.myra.tv.ui.theme.MyraColors
 import com.mehedee.myra.tv.ui.theme.MyraShapes
 import com.mehedee.myra.tv.ui.theme.MyraType
+import com.mehedee.myra.tv.ui.theme.Quiet
 import com.mehedee.myra.tv.ui.theme.Spacing
+import com.mehedee.myra.tv.ui.title.WatchlistButton
+import kotlin.math.max
+import kotlin.math.min
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
-import com.mehedee.myra.tv.ui.components.LandscapeTile
-import com.mehedee.myra.tv.ui.shell.PageIcons
 
-private val stillSize = DpSize(112.dp, 63.dp)
-private val episodeHeight = 78.dp
+private val stillSize = DpSize(96.dp, 54.dp)
+private val episodeHeight = 68.dp
 
 @Composable
-fun SeriesScreen(titleId: String, showSimilar: Boolean = false) {
+fun SeriesScreen(titleId: String) {
   val shell = LocalShell.current
-  val (detail, retryDetail) = rememberLoad("title:$titleId") { shell.source.title(titleId) }
-  val (seasons, retrySeasons) = rememberLoad("seasons:$titleId") { shell.source.seasons(titleId) }
-  when {
-    detail is Load.Ready && seasons is Load.Ready && detail.value != null && seasons.value.isNotEmpty() ->
-      Content(detail.value, seasons.value, showSimilar)
-    detail == Load.Loading || seasons == Load.Loading -> PageSkeleton(Layout.safeX)
-    else -> {
-      val memory = rememberFocusMemory("retry")
-      ErrorState(
-        (detail as? Load.Failed)?.message ?: (seasons as? Load.Failed)?.message ?: "This series is no longer in the library.",
-        onRetry = {
-          retryDetail()
-          retrySeasons()
-        },
-        buttonModifier = Modifier.remembersFocus(memory, "retry"),
-      )
-      PageFocus(memory)
-    }
-  }
+  val (load, retry) = rememberLoad("title:$titleId") { shell.library.detail(titleId) }
+  val detail = (load as? Load.Ready)?.value
+  if (load == Load.Loading) return Spacer(Modifier.fillMaxSize())
+  if (detail != null && (detail.seasons.isNotEmpty() || detail.otherFiles.isNotEmpty())) return Content(detail)
+  val memory = rememberFocusMemory("retry")
+  ErrorState((load as? Load.Failed)?.message ?: "This series is no longer in the library.", retry, buttonModifier = Modifier.remembersFocus(memory, "retry"))
+  PageFocus(memory)
 }
 
-@Composable
-private fun Content(detail: TitleDetail, seasons: List<SeasonInfo>, showSimilar: Boolean) {
-  val shell = LocalShell.current
-  val card = detail.card
-  val next = detail.nextEpisode
-  // Both are fixed on the first visit: marking an episode watched must not move the page.
-  val start = rememberSaveable { next?.season ?: seasons.first().number }
-  var season by rememberSaveable { mutableIntStateOf(start) }
-  val similarFirst = showSimilar && detail.moreLikeThis.isNotEmpty()
-  val memory = rememberFocusMemory(
-    if (similarFirst) "more:${detail.moreLikeThis.first().id}" else next?.let { "ep:${it.id}" } ?: "season:$season",
-  )
-  val scope = rememberCoroutineScope()
-  val insight by remember(card.id) { shell.source.insight(card.id) }.collectAsStateWithLifecycle(null)
-  val tab = remember { FocusRequester() }
-  val more = remember { FocusRequester() }
-  val choices = shell.source as? TitleChoices
-  val pages = shell.source as? LibraryPages
-  // What Home called new is seen now.
-  LaunchedEffect(card.id, detail.followed) { if (detail.followed) runCatching { choices?.episodesSeen(card.id) } }
-  val rating by rememberUpdatedState(ratingText(insight?.thumb, detail.userStars) ?: "Not rated")
-  fun moreMenu() {
-    lateinit var menu: MenuSpec
-    menu = MenuSpec(card.title, "Series", listOfNotNull(
-      MenuItem("Trailer", MyraIcons.trailer) {
-        shell.close(false, scope)
-        shell.play.onTrailer(card.id)
-      }.takeIf { insight?.hasTrailer == true },
-      MenuItem("Your rating", MyraIcons.star, liveDetail = { rating }) {
-        shell.showMenu(ratePanel(shell, detail, menu))
-      },
-      noteItem(shell, detail) { shell.close(false, scope) },
-      qualityItem(shell, detail, scope) { menu },
-      fixItem(shell, detail),
-      pages?.let { MenuItem("Add to collection", PageIcons.collection) { addToCollection(shell, it.collections, card.id, card.title, scope, menu) } },
-    ))
-    shell.showMenu(menu)
-  }
-  val (episodes, retry) = rememberLoad("episodes:${card.id}:$season") { shell.source.episodes(card.id, season) }
-  // The franchise this series is part of (a series joins one only through the curated list).
-  val links by remember(card.id) { shell.source.titleFranchises(card.id) }.collectAsStateWithLifecycle(emptyList())
-  val link = links.firstOrNull()
+internal fun seasonName(number: Int) = if (number == 0) "Specials" else "Season $number"
 
-  val selected = seasons.firstOrNull { it.number == season } ?: seasons.first()
-  LaunchedEffect(selected.number) {
-    if (selected.number != season) season = selected.number
+@Composable
+private fun Content(detail: TitleDetail) {
+  val shell = LocalShell.current
+  val data = shell.library.data
+  val scope = rememberCoroutineScope()
+  val card = detail.card
+  val seasons = detail.seasons
+  // Fixed on the first visit: marking an episode watched must not move the page.
+  var season by rememberSaveable { mutableIntStateOf(detail.nextEpisode?.season ?: seasons.firstOrNull()?.number ?: 1) }
+  val selected = seasons.firstOrNull { it.number == season } ?: seasons.firstOrNull()
+  val episodes = detail.episodes[selected?.number].orEmpty()
+  val memory = rememberFocusMemory(
+    detail.nextEpisode?.takeIf { it.versionId != null }?.let { "ep:${it.id}" } ?: selected?.let { "season:${it.number}" } ?: "btn:check",
+  )
+  val tab = remember { FocusRequester() }
+  val check by data.checkProgress.collectAsStateWithLifecycle()
+  val checking = check?.let { it.running && it.target == "title:${card.id}" } == true
+  LaunchedEffect(detail) {
+    val gone = memory.key.startsWith("ep:") && episodes.none { !it.missing && "ep:${it.id}" == memory.key } ||
+      memory.key.startsWith("season:") && seasons.none { "season:${it.number}" == memory.key }
+    if (gone) {
+      memory.key = selected?.let { "season:${it.number}" } ?: "btn:check"
+      if (shell.menu == null) memory.restore()
+    }
   }
-  val tabs = rememberLazyListState(maxOf(0, seasons.indexOf(selected) - 5))
-  val plane = rememberPlane(detail.seriesBackdrop ?: card.backdrop)
-  Column(Modifier.fillMaxSize().padding(bottom = 12.dp)) {
+  val plane = rememberPlane(card.backdrop)
+  Column(Modifier.fillMaxSize()) {
     // The plane is low here: the episodes are what this page is for.
-    Box(Modifier.fillMaxWidth()) {
+    Box(Modifier.fillMaxWidth().height(206.dp)) {
       HeroPlane(plane, Modifier.matchParentSize())
       OnPlane(plane) {
-        Column(Modifier.padding(start = Layout.titleStart, top = 34.dp, bottom = 14.dp).widthIn(max = 380.dp)) {
-          ReturnLabel("Series")
+        Column(Modifier.padding(start = Layout.safeX, top = 30.dp).widthIn(max = 380.dp)) {
+          ReturnLabel("Back")
           Spacer(Modifier.height(10.dp))
-          PlaneTitle(card.title, 380.dp, MyraType.headline, lines = 1)
+          PlaneTitle(card.title, 380.dp, MyraType.headline)
           Spacer(Modifier.height(5.dp))
-          val match = insight?.match ?: card.match
-          MetadataLine(
-            listOfNotNull(
-              card.yearRange ?: card.year?.toString(),
-              card.genre ?: detail.genres.firstOrNull(), match?.let { "$it% match" },
-            ),
-            Modifier.testTag("series:match"), quality = card.quality, score = insight?.tmdbRating ?: card.score,
+          MetadataLine(listOfNotNull(card.year?.toString(), card.genre, card.lengthLabel), score = card.score)
+          Text(
+            detail.description.ifEmpty { "No description for this series yet. It still plays." }, Modifier.padding(top = 7.dp),
+            style = MyraType.body, color = Quiet.text2, maxLines = 2, overflow = TextOverflow.Ellipsis,
           )
-          if (link != null) {
-            Spacer(Modifier.height(8.dp))
-            FranchiseLinkRow(link, links.drop(1), onOpen = { shell.openFranchise(link.franchiseId, card.id) }, tab, memory)
-          }
-          Column(Modifier.padding(top = 7.dp).testTag("series:about")) {
-            Text(
-              detail.description ?: card.synopsis, style = MyraType.body, color = Quiet.text2,
-              maxLines = if (link == null) 2 else 1, overflow = TextOverflow.Ellipsis,
-            )
-            // For a series the runtime is that of one episode.
-            listOfNotNull(
-              insight?.runtime?.let { "$it episodes" },
-              insight?.directors?.takeIf { it.isNotEmpty() }?.let { "Created by ${it.joinToString(", ")}" },
-            ).takeIf { it.isNotEmpty() }?.let {
-              Text(
-                it.joinToString(" · "), Modifier.padding(top = 4.dp).testTag("series:credits"), style = MyraType.detail,
-                color = Quiet.text2, maxLines = 1, overflow = TextOverflow.Ellipsis,
-              )
-            }
-          }
         }
       }
     }
-    Row(Modifier.padding(start = Layout.titleStart, end = Layout.titleStart, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-      Text("Season $season", style = MyraType.title)
-      Text(
-        listOfNotNull(
-        "${selected.watchedCount} of ${selected.episodeCount} watched",
-        (episodes as? Load.Ready)?.value?.count { it.missing }?.takeIf { it > 0 }?.let { "$it missing" },
-      ).joinToString(" · "),
-        Modifier.padding(start = 14.dp), style = MyraType.label, color = MyraColors.text2,
-      )
-      Spacer(Modifier.weight(1f))
-      if (choices != null) {
-        PillButton(
-          if (detail.followed) "Following" else "Follow",
-          { scope.launch { choices.setFollowed(card.id, !detail.followed) } },
-          Modifier.focusProperties { down = tab }.remembersFocus(memory, "btn:follow").testTag("btn:follow"),
-          if (detail.followed) MyraIcons.check else MyraIcons.bell,
-        )
-      }
-      PillButton(
-        if (card.watchlisted) "In Watchlist" else "Watchlist", { scope.launch { shell.source.toggleWatchlist(card.id) } },
-        Modifier.padding(horizontal = 10.dp).focusProperties { down = tab }.remembersFocus(memory, "btn:watchlist").testTag("btn:watchlist"),
-        if (card.watchlisted) MyraIcons.bookmarkFilled else MyraIcons.bookmark,
-      )
-      PillButton(
-        "More", ::moreMenu,
-        Modifier.focusRequester(more).focusProperties { down = tab }.remembersFocus(memory, "btn:more").testTag("btn:more"),
-      )
-    }
-    Spacer(Modifier.height(8.dp))
-    LazyRow(
-      Modifier
-        .fillMaxWidth()
-        .focusProperties {
+    Row(Modifier.padding(top = 8.dp, end = Layout.safeX), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+      LazyRow(
+        Modifier.weight(1f).focusProperties {
           enter = { if (it == FocusDirection.Up || it == FocusDirection.Down) tab else FocusRequester.Default }
-          exit = { if (it == FocusDirection.Left || it == FocusDirection.Right) FocusRequester.Cancel else FocusRequester.Default }
+        }.focusGroup(),
+        rememberLazyListState(maxOf(0, seasons.indexOf(selected) - 2)), PaddingValues(start = Layout.safeX, end = 8.dp, top = 7.dp, bottom = 7.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        items(seasons, key = { it.number }) { info ->
+          val current = info == selected
+          Chip(
+            seasonName(info.number), current, { season = info.number },
+            Modifier.testTag("season:${info.number}").then(if (current) Modifier.focusRequester(tab) else Modifier)
+              .onFocusChanged { if (it.isFocused) season = info.number }
+              .remembersFocus(memory, "season:${info.number}"),
+          )
         }
-        .focusGroup(),
-      state = tabs,
-      contentPadding = PaddingValues(horizontal = Layout.titleStart, vertical = 6.dp),
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-      items(seasons, key = { it.number }) { info ->
-        Chip(
-          "S${info.number}",
-          selected = info.number == season,
-          onClick = { season = info.number },
-          modifier = Modifier
-            .width(78.dp)
-            .testTag("season:${info.number}")
-            .then(if (info.number == season) Modifier.focusRequester(tab) else Modifier)
-            .onFocusChanged { if (it.isFocused) season = info.number }
-            .focusProperties { up = more }
-            .remembersFocus(memory, "season:${info.number}"),
-          leading = { SeasonRing(info) },
-        )
       }
+      PillButton(
+        if (checking) "Stop" else "Check for new episodes", { if (checking) scope.launch { data.stopCheck() } else data.checkTitle(card.id) },
+        Modifier.remembersFocus(memory, "btn:check").testTag("btn:check"),
+      )
+      WatchlistButton(card, memory)
     }
-    Spacer(Modifier.height(10.dp))
-    when (episodes) {
-      Load.Loading -> SkeletonBlock(Modifier.padding(horizontal = Layout.safeX).fillMaxWidth().height(episodeHeight))
-      is Load.Failed -> {
-        val failure = rememberFocusMemory("retry")
-        ErrorState(episodes.message, retry, buttonModifier = Modifier.remembersFocus(failure, "retry"))
-        PageFocus(failure)
-      }
-      // Keyed by season: each season has its own scroll position and remembered row.
-      is Load.Ready -> key(season) {
-        Episodes(detail, episodes.value, memory, tab, similarFirst, Modifier.weight(1f))
-      }
-    }
-  }
-  if (episodes is Load.Ready) {
-    LaunchedEffect(episodes) {
-      if (memory.key.startsWith("ep:") && episodes.value.none { !it.missing && "ep:${it.id}" == memory.key }) {
-        memory.key = "season:$season"
-        memory.restore()
-      }
-    }
-    PageFocus(memory)
-  }
-}
-
-/** Small ring showing how much of a season has been watched. */
-@Composable
-private fun SeasonRing(info: SeasonInfo) {
-  val fraction = if (info.episodeCount == 0) 0f else info.watchedCount.toFloat() / info.episodeCount
-  Spacer(
-    Modifier.size(15.dp).drawBehind {
-      val stroke = Stroke(2.5.dp.toPx())
-      val diameter = size.width - stroke.width
-      drawCircle(MyraColors.track, diameter / 2, style = stroke)
-      drawArc(
-        MyraColors.accent, -90f, 360f * fraction, useCenter = false,
-        topLeft = Offset(stroke.width / 2, stroke.width / 2), size = Size(diameter, diameter), style = stroke,
+    selected?.let {
+      Text(
+        listOfNotNull("${it.watchedCount} of ${it.episodeCount} watched", episodes.count { it.missing }.takeIf { it > 0 }?.let { "$it missing" }).joinToString(" · "),
+        Modifier.padding(start = Layout.safeX, top = 2.dp, bottom = 4.dp), style = MyraType.caption, color = MyraColors.text2,
       )
     }
-  )
+    // Keyed by season: each season has its own scroll position and remembered row.
+    key(selected?.number) { Episodes(detail, episodes, memory, tab, Modifier.weight(1f)) }
+  }
+  PageFocus(memory)
 }
 
 @Composable
-private fun Episodes(
-  detail: TitleDetail,
-  episodes: List<EpisodeItem>,
-  memory: FocusMemory,
-  tab: FocusRequester,
-  similarFirst: Boolean,
-  modifier: Modifier,
-) {
-  val target = remember(episodes) {
-    episodes.firstOrNull { it.id == detail.nextEpisode?.id }
-      ?: episodes.firstOrNull { !it.watched && !it.missing }
-      ?: episodes.firstOrNull { !it.missing }
-  }
-  val inList = rememberFocusMemory("ep:${target?.id}")
-  // Start one row above the next episode, so the previous one gives context.
-  val otherFiles = detail.otherFiles
-  val similar = detail.moreLikeThis
-  val similarAt = episodes.size + if (otherFiles.isEmpty()) 0 else otherFiles.size + 1
-  val list = rememberLazyListState(
-    if (similarFirst) similarAt else maxOf(0, episodes.indexOfFirst { it.id == target?.id } - 1),
-  )
-  val similarState = rememberLazyListState()
-  KeepsRowFocus(memory, "more:", similar.map { "more:${it.id}" }, similarState, "season:${episodes.firstOrNull()?.season ?: 1}")
-  // Left and Right move within "More Like This"; elsewhere Left goes to the season tabs.
-  var inSimilar by remember { mutableStateOf(false) }
+private fun Episodes(detail: TitleDetail, episodes: List<EpisodeItem>, memory: FocusMemory, tab: FocusRequester, modifier: Modifier) {
   val shell = LocalShell.current
-
-  val view = LocalView.current
-  var previous by remember { mutableIntStateOf(-1) }
-  Pivot(episodeHeight + 21.dp) {
+  val target = remember {
+    episodes.firstOrNull { it.id == detail.nextEpisode?.id } ?: episodes.firstOrNull { !it.watched && !it.missing } ?: episodes.firstOrNull { !it.missing }
+  }
+  val inList = rememberFocusMemory(target?.let { "ep:${it.id}" } ?: detail.otherFiles.firstOrNull()?.let { "file:${it.id}" }.orEmpty())
+  // Start one row above the next episode, so the previous one gives context.
+  val list = rememberLazyListState(maxOf(0, episodes.indexOfFirst { it.id == target?.id } - 1))
+  Pivot(episodeHeight + 16.dp) {
     LazyColumn(
-      modifier
-        .fillMaxWidth()
-        .clipToBounds()
-        .onPreviewKeyEvent {
-          if (it.key == Key.DirectionLeft && !inSimilar) {
-            if (it.type == KeyEventType.KeyDown) tab.requestFocus()
-            true
-          } else false
-        }
-        .focusProperties {
-          enter = { if (it == FocusDirection.Down) inList.entry else FocusRequester.Default }
-          exit = {
-            when (it) {
-              FocusDirection.Up -> tab
-              FocusDirection.Left, FocusDirection.Right -> FocusRequester.Cancel
-              else -> FocusRequester.Default
-            }
+      modifier.fillMaxWidth().clipToBounds().focusProperties {
+        enter = { if (it == FocusDirection.Down) inList.entry else FocusRequester.Default }
+        exit = {
+          when (it) {
+            FocusDirection.Up -> if (episodes.isEmpty()) FocusRequester.Default else tab
+            FocusDirection.Left, FocusDirection.Right -> FocusRequester.Cancel
+            else -> FocusRequester.Default
           }
         }
-        .focusGroup(),
-      state = list,
-      contentPadding = PaddingValues(horizontal = Layout.titleStart, vertical = 6.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
+      }.focusGroup(),
+      list, PaddingValues(start = Layout.safeX, end = Layout.safeX, top = 6.dp, bottom = 60.dp), verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
       items(episodes, key = { it.id }, contentType = { it.missing }) { episode ->
-        if (episode.missing) {
-          MissingEpisode(episode)
-        } else {
-          val key = "ep:${episode.id}"
-          val modifier = Modifier.remembersFocus(memory, key).remembersFocus(inList, key).testTag(key)
-            .onFocusChanged { focus ->
-              if (focus.isFocused) {
-                if (previous >= 0) {
-                  val range = minOf(previous, episode.number)..maxOf(previous, episode.number)
-                  val gaps = episodes.filter { it.missing && it.number in range }
-                  if (gaps.isNotEmpty()) {
-                    @Suppress("DEPRECATION")
-                    view.announceForAccessibility(gaps.joinToString { "Episode ${it.number} missing" })
-                  }
-                }
-                previous = episode.number
-              }
-            }
-          Episode(detail, episode, modifier)
-        }
+        val key = "ep:${episode.id}"
+        if (episode.missing) MissingEpisode(episode)
+        else Episode(detail, episode, Modifier.remembersFocus(memory, key).remembersFocus(inList, key).testTag(key))
       }
-      if (otherFiles.isNotEmpty()) {
-        item(key = "other", contentType = "header") {
-          Text("Other Files", Modifier.padding(top = Spacing.l, bottom = Spacing.xs), style = MyraType.title)
-        }
-        items(otherFiles, key = { it.id }, contentType = { "file" }) { file ->
+      if (detail.otherFiles.isNotEmpty()) {
+        item(key = "other", contentType = "header") { Text("Other files", Modifier.padding(top = Spacing.l, bottom = Spacing.xs), style = MyraType.title) }
+        items(detail.otherFiles, key = { it.id }, contentType = { "file" }) { file ->
+          val key = "file:${file.id}"
           FocusSurface(
-            onClick = { shell.play.onPlay(detail.card.id, file.id) },
-            description = file.label,
-            shape = MyraShapes.card,
-            focusedContainerColor = MyraColors.surfaceRaised,
-            modifier = Modifier.fillMaxWidth().height(48.dp).remembersFocus(memory, "file:${file.id}"),
+            { shell.play.onPlay(detail.card.id, file.id) }, file.label, MyraShapes.card,
+            Modifier.fillMaxWidth().height(48.dp).remembersFocus(memory, key).remembersFocus(inList, key),
+            containerColor = MyraColors.surface, focusedContainerColor = MyraColors.surfaceRaised,
           ) {
-            Row(Modifier.align(Alignment.CenterStart).padding(horizontal = Spacing.m)) {
-              Text(file.label, Modifier.weight(1f), style = MyraType.label, maxLines = 1)
+            Row(Modifier.align(Alignment.CenterStart).padding(horizontal = Spacing.l)) {
+              Text(file.label, Modifier.weight(1f), style = MyraType.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
               Text(file.detail, style = MyraType.caption, color = MyraColors.text2)
-            }
-          }
-        }
-      }
-      if (similar.isNotEmpty()) {
-        item(key = "similar", contentType = "similar") {
-          Column(Modifier.onFocusChanged { inSimilar = it.hasFocus }.testTag("series:similar")) {
-            Text("More like this", Modifier.padding(bottom = Spacing.xs), style = MyraType.title)
-            LazyRow(
-              Modifier.focusGroup(), state = similarState, contentPadding = PaddingValues(6.dp),
-              horizontalArrangement = Arrangement.spacedBy(13.dp),
-            ) {
-              items(similar, key = { it.id }) { other ->
-                LandscapeTile(
-                  other, similar = true,
-                  onClick = { shell.open(other, "More like this") },
-                  modifier = Modifier.remembersFocus(memory, "more:${other.id}").testTag("more:${other.id}"),
-                  onLongClick = { shell.showCardMenu(other) },
-                  onPlayKey = { shell.playCard(other) },
-                )
-              }
             }
           }
         }
@@ -450,33 +237,29 @@ private fun Episode(detail: TitleDetail, episode: EpisodeItem, modifier: Modifie
   val scope = rememberCoroutineScope()
   val card = detail.card
   val label = "E${episode.number}   ${episode.title}"
-  val minutesLeft = episode.runtimeMinutes?.takeIf { episode.progress > 0f }?.let { (it * (1 - episode.progress)).toInt() }
+  val minutesLeft = episode.runtimeMinutes?.takeIf { episode.progress > 0f && !episode.watched }?.let { (it * (1 - episode.progress)).toInt() }
+  val play = { shell.play.onPlay(card.id, episode.versionId) }
   FocusSurface(
-    onClick = { shell.play.onPlay(card.id, episode.versionId) },
-    onPlayKey = { shell.play.onPlay(card.id, episode.versionId) },
+    play, listOfNotNull(label, "watched".takeIf { episode.watched }, minutesLeft?.let { "$it minutes left" }).joinToString(", "), MyraShapes.card,
+    modifier.fillMaxWidth().height(episodeHeight),
     onLongClick = {
-      shell.showMenu(
-        MenuSpec(label, card.title, listOf(
-          MenuItem(if (episode.watched) "Mark unwatched" else "Mark watched", MyraIcons.check) {
-            scope.launch {
-              shell.source.setWatched(card.id, !episode.watched, episode.id)
-              shell.close(false, scope)
-            }
-          },
-          MenuItem("Play in VLC", MyraIcons.external) {
-            shell.close(false, scope)
-            shell.play.onPlayInVlc(card.id, episode.versionId)
-          },
-        ))
-      )
+      shell.showMenu(MenuSpec(label, card.title, listOf(
+        MenuItem(if (episode.watched) "Mark unwatched" else "Mark watched", MyraIcons.check) {
+          scope.launch {
+            shell.library.setEpisodeWatched(card.id, episode.id, !episode.watched)
+            shell.close(scope)
+          }
+        },
+        MenuItem("Play in VLC", MyraIcons.external) {
+          shell.close(scope)
+          shell.play.onPlayInVlc(card.id, episode.versionId)
+        },
+      )))
     },
-    description = listOfNotNull(label, "watched".takeIf { episode.watched }, minutesLeft?.let { "$it minutes left" }).joinToString(", "),
-    shape = MyraShapes.card,
-    containerColor = MyraColors.surface,
-    focusedContainerColor = MyraColors.surfaceRaised,
-    modifier = modifier.fillMaxWidth().height(episodeHeight),
+    onPlayKey = play,
+    containerColor = MyraColors.surface, focusedContainerColor = MyraColors.surfaceRaised,
   ) {
-    Row(Modifier.align(Alignment.CenterStart).padding(start = 8.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.align(Alignment.CenterStart).padding(start = 7.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
       Box(Modifier.size(stillSize).clip(MyraShapes.still).background(MyraColors.surfaceRaised)) {
         if (episode.still != null) CardArt(episode.still, stillSize, Modifier.fillMaxSize())
         else Text("${episode.number}", Modifier.align(Alignment.Center), style = MyraType.title)
@@ -484,24 +267,13 @@ private fun Episode(detail: TitleDetail, episode: EpisodeItem, modifier: Modifie
       Spacer(Modifier.width(Spacing.l))
       Column(Modifier.weight(1f).padding(end = 12.dp)) {
         Text(label, style = MyraType.episode, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(5.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          if (minutesLeft != null) {
-            ProgressBar(episode.progress, Modifier.width(82.5.dp))
-            Spacer(Modifier.width(10.dp))
-          }
-          Text(
-            if (minutesLeft == null) episode.synopsis else "$minutesLeft min left · ${episode.runtimeMinutes} min",
-            style = MyraType.detail, color = MyraColors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis,
-          )
+        if (minutesLeft != null) Row(Modifier.padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+          ProgressBar(episode.progress, Modifier.width(82.dp))
+          Text("$minutesLeft min left", Modifier.padding(start = 10.dp), style = MyraType.detail, color = MyraColors.text2, maxLines = 1)
         }
       }
-      val status = when {
-        episode.watched -> "Watched"
-        minutesLeft != null -> "Resume"
-        else -> "Play"
-      }
       Icon(if (episode.watched) MyraIcons.check else MyraIcons.play, null, Modifier.size(15.dp))
+      val status = if (episode.watched) "Watched" else if (minutesLeft != null) "Resume" else "Play"
       val runtime = episode.runtimeMinutes?.takeIf { minutesLeft == null }?.let { " · $it min" }.orEmpty()
       Text(status + runtime, Modifier.padding(start = 7.dp), style = MyraType.label)
     }
@@ -511,9 +283,7 @@ private fun Episode(detail: TitleDetail, episode: EpisodeItem, modifier: Modifie
 @Composable
 private fun MissingEpisode(episode: EpisodeItem) {
   Box(
-    Modifier.fillMaxWidth().height(40.dp).background(Color.White.copy(alpha = .03f), MyraShapes.card).padding(start = 136.dp),
+    Modifier.fillMaxWidth().height(36.dp).background(Color.White.copy(alpha = .03f), MyraShapes.card).padding(start = 119.dp),
     contentAlignment = Alignment.CenterStart,
-  ) {
-    Text("E${episode.number} · Missing from your library", style = MyraType.detail, color = MyraColors.text3)
-  }
+  ) { Text("E${episode.number} is missing from your library", style = MyraType.detail, color = MyraColors.text3) }
 }

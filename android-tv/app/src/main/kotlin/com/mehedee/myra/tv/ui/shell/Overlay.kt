@@ -5,11 +5,6 @@ package com.mehedee.myra.tv.ui.shell
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.input.key.*
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.runtime.key
-import com.mehedee.myra.tv.ui.components.MyraIcons
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -35,13 +31,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.mehedee.myra.tv.ui.components.FocusSurface
+import com.mehedee.myra.tv.ui.components.MyraIcons
 import com.mehedee.myra.tv.ui.theme.Layout
 import com.mehedee.myra.tv.ui.theme.MyraColors
 import com.mehedee.myra.tv.ui.theme.MyraShapes
@@ -81,7 +81,7 @@ fun SidePanel(menu: MenuSpec, onDismiss: () -> Unit) = key(menu) {
         .padding(25.dp)
         .testTag("panel")
         .onPreviewKeyEvent {
-          if (menu.leftCloses && it.key == Key.DirectionLeft) {
+          if (menu.parent != null && it.key == Key.DirectionLeft) {
             if (it.type == KeyEventType.KeyDown) onDismiss()
             true
           } else false
@@ -98,8 +98,8 @@ fun SidePanel(menu: MenuSpec, onDismiss: () -> Unit) = key(menu) {
         Text(it, Modifier.padding(top = 8.dp), style = MyraType.detail, color = MyraColors.text2, maxLines = 5)
       }
       Spacer(Modifier.height(18.dp))
-      if (menu.body != null) menu.body.invoke(this, first)
-      else Column(
+      menu.body?.invoke(this)
+      Column(
         Modifier.verticalScroll(rememberScrollState()).padding(vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {

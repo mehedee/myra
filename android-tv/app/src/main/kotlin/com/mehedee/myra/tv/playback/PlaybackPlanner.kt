@@ -2,8 +2,8 @@ package com.mehedee.myra.tv.playback
 
 import com.mehedee.myra.tv.core.EntertainmentPersonalData
 import com.mehedee.myra.tv.core.Kind
-import com.mehedee.myra.tv.core.SeriesOutline
 import com.mehedee.myra.tv.core.MarkerKeys
+import com.mehedee.myra.tv.core.SeriesOutline
 import com.mehedee.myra.tv.core.SkipMarkers
 import com.mehedee.myra.tv.core.Title
 import com.mehedee.myra.tv.core.Version

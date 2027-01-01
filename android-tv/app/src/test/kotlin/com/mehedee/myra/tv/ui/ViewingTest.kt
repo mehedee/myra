@@ -4,8 +4,7 @@ package com.mehedee.myra.tv.ui
 
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import com.mehedee.myra.tv.player.ExternalPlayer
 import com.mehedee.myra.tv.player.NextUp
@@ -84,19 +83,18 @@ class ViewingTest : TvTest() {
   }
 
   @Test
-  fun inTheRealScreenDownReachesAudioOkOpensTheSheetAndBackClosesItThenTheControls() {
+  fun inTheRealScreenDownReachesPlayAMenuOpensAndBackClosesItThenTheControls() {
     player()
-    rule.onNodeWithText("Sleep timer").assertExists()
     press(Key.DirectionDown)
-    rule.onNodeWithText("Audio").assertIsFocused()
+    assertFocused("player:PLAY")
+    press(Key.DirectionLeft, 3)
     press(Key.DirectionCenter)
-    // The heading of the sheet, beside the button of the same name.
-    rule.onAllNodesWithText("Subtitles").assertCountEquals(2)
+    rule.onNodeWithText("Subtitles").assertExists()
     press(Key.Back)
-    rule.onAllNodesWithText("Subtitles").assertCountEquals(1)
-    rule.onNodeWithText("Audio").assertIsFocused()
+    rule.onNodeWithText("Subtitles").assertDoesNotExist()
+    assertFocused("player:TRACKS")
     press(Key.Back)
-    rule.onNodeWithText("Audio").assertDoesNotExist()
+    rule.onNodeWithTag("player:TRACKS").assertDoesNotExist()
     assertEquals(0, exits)
     press(Key.Back)
     assertEquals(1, exits)
@@ -106,14 +104,16 @@ class ViewingTest : TvTest() {
   fun theSleepMenuStartsTheTimerOfTheScreen() {
     player()
     press(Key.DirectionDown)
+    // A film has no Next button.
     press(Key.DirectionRight, 3)
     press(Key.DirectionCenter)
-    rule.onAllNodesWithText("Sleep timer").assertCountEquals(2)
+    choose("Sleep timer")
+    assertFocused("sleep:MINUTES_30")
     press(Key.DirectionUp)
     press(Key.DirectionCenter)
     val running = viewing.sleepTimer.state.value as SleepTimerState.Running
     assertEquals(SleepOption.MINUTES_15, running.option)
-    rule.onAllNodesWithText("Sleep timer").assertCountEquals(1)
+    rule.onNodeWithText("Sleep timer").assertDoesNotExist()
   }
 
   private fun duePrompt() {

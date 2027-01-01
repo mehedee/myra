@@ -185,7 +185,7 @@ data class MediaUrl(
 private fun hex(c: Char): Int = Character.digit(c, 16).takeIf { c.code < 128 } ?: -1
 
 /** `String.removingPercentEncoding`: null for a broken escape or bytes that are not UTF-8. */
-internal fun percentDecode(text: String): String? {
+fun percentDecode(text: String): String? {
   if (!text.contains('%')) return text
   val bytes = ByteArrayOutputStream()
   var i = 0

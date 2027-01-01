@@ -1,7 +1,5 @@
 package com.mehedee.myra.tv.core
 
-import com.mehedee.myra.tv.core.home.HomeShelves
-import java.time.ZoneId
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Required
 import kotlinx.serialization.SerialName
@@ -127,22 +125,9 @@ data class MatchCorrection(
 data class RecommendationFeedback(
   @Required val liked: Set<String> = emptySet(),
   @Required val disliked: Set<String> = emptySet(),
-  /**
-   * "Not tonight" dismissals; each lasts [DISMISSAL_SECONDS], and at least until the next 5 in the
-   * morning.
-   */
+  /** "Not tonight" dismissals, with the time of each. */
   @Required val dismissed: Map<String, AppleDate> = emptyMap(),
-) {
-  fun activeDismissals(atEpochMillis: Long, zone: ZoneId = ZoneId.systemDefault()): Set<String> =
-    dismissed.filterValues {
-      atEpochMillis - it.epochMillis < DISMISSAL_SECONDS * 1000 ||
-        atEpochMillis < HomeShelves.nextRollover(it.epochMillis, zone)
-    }.keys
-
-  companion object {
-    const val DISMISSAL_SECONDS = 18 * 3600L
-  }
-}
+)
 
 @Serializable(with = HomeCategoryPreferencesSerializer::class)
 data class HomeCategoryPreferences(

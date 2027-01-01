@@ -2,16 +2,11 @@ package com.mehedee.myra.tv.player.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Text
 import com.mehedee.myra.tv.player.PictureMode
 import com.mehedee.myra.tv.player.PlaybackFacts
 import com.mehedee.myra.tv.player.PlaybackRequest
@@ -52,6 +47,7 @@ internal class SheetActions(
   val onStyle: (SubtitleStyle) -> Unit,
   val onSpeed: (Float) -> Unit,
   val onSleep: (SleepOption?) -> Unit,
+  val onSeek: (Long) -> Unit = {},
   val onPicture: (PictureMode) -> Unit = {},
   val onMarkers: (introRange: LongRange?, creditsStartMs: Long?, wholeSeries: Boolean) -> Unit = { _, _, _ -> },
 )
@@ -87,9 +83,9 @@ internal fun SheetHost(
     val episode = request.isEpisode()
     val at = Modifier.align(Alignment.BottomStart)
     when (open) {
-      Sheet.AUDIO, Sheet.SUBTITLES -> TrackSheet(
+      Sheet.TRACKS -> TrackSheet(
         tracks = tracks, remembered = remembered, languages = languages, title = request.title, episode = episode,
-        startOn = if (open == Sheet.AUDIO) TrackKind.AUDIO else TrackKind.SUBTITLE,
+        startOn = TrackKind.AUDIO,
         syncSummary = syncSummary(delayMs, style),
         onSelect = actions.onSelect, onSubtitlesOff = actions.onSubtitlesOff,
         onLanguagesChange = actions.onLanguages, onSyncAndStyle = { state.open(Sheet.SYNC) },
@@ -97,18 +93,27 @@ internal fun SheetHost(
       )
       Sheet.SYNC -> SyncStyleSheet(
         delayMs, style, actions.onDelay, actions.onStyle,
-        at.padding(start = start(QuickButton.SUBTITLES, 360.dp), bottom = 93.dp),
+        at.padding(start = start(state.lastButton, 360.dp), bottom = 93.dp),
       )
-      Sheet.SPEED -> SpeedSheet(speed, { actions.onSpeed(it); state.closeSheet() }, at.padding(start = start(QuickButton.SPEED, 240.dp), bottom = 93.dp))
+      Sheet.SPEED -> SpeedSheet(speed, { actions.onSpeed(it); state.closeSheet() }, at.padding(start = start(QuickButton.MORE, 240.dp), bottom = 93.dp))
       Sheet.SLEEP -> SleepSheet(
         sleep, lastSleep, episode, nowMs, positionMs, durationMs, speed,
         { actions.onSleep(it); state.closeSheet() },
-        at.padding(start = start(QuickButton.SLEEP, 330.dp), bottom = 93.dp),
+        at.padding(start = start(QuickButton.MORE, 330.dp), bottom = 93.dp),
       )
+      Sheet.PICTURE -> PictureSheet(picture, actions.onPicture, at.padding(start = start(QuickButton.PICTURE, 330.dp), bottom = 93.dp))
       Sheet.MORE -> MoreSheet(
-        picture, request.introRange, request.creditsStartMs, positionMs, episode,
-        actions.onPicture, actions.onMarkers, state,
-        at.padding(start = start(QuickButton.MORE, 600.dp), bottom = 93.dp),
+        speedLabel(speed), sleepValue(sleep), syncSummary(delayMs, style), request.chapterMarks.isNotEmpty(),
+        { state.open(it) }, infoContext.onPlayInVlc.takeIf { infoContext.vlcInstalled },
+        at.padding(start = start(QuickButton.MORE, 330.dp), bottom = 93.dp),
+      )
+      Sheet.JUMP -> JumpSheet(positionMs, durationMs, { actions.onSeek(it); state.closeSheet() }, at.padding(start = start(QuickButton.MORE, 300.dp), bottom = 93.dp))
+      Sheet.CHAPTERS -> ChapterSheet(
+        positionMs, request.chapterMarks, { actions.onSeek(it); state.closeSheet() }, at.padding(start = start(QuickButton.MORE, 300.dp), bottom = 93.dp),
+      )
+      Sheet.SKIP -> SkipSheet(
+        request.introRange, request.creditsStartMs, positionMs, episode, actions.onMarkers, state,
+        at.padding(start = start(QuickButton.MORE, 360.dp), bottom = 93.dp),
       )
       // The Info panel sits at the right, so the film stays in view; it places itself.
       Sheet.INFO -> Box(Modifier.fillMaxSize()) { info(infoContext) }

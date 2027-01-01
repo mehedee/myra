@@ -14,12 +14,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.onNodeWithTag
 import com.mehedee.myra.tv.player.VersionOption
@@ -89,6 +90,8 @@ class PlayerOverlayTest : TvTest() {
   private val switched = mutableListOf<String>()
   private val state = OverlayState()
 
+  private val pressed = mutableListOf<String>()
+  private val seeks = mutableListOf<Long>()
   private var picture by mutableStateOf(PictureMode.FIT)
   private var place by mutableLongStateOf(1_302_000L)
   private var marks by mutableStateOf<Triple<LongRange?, Long?, Boolean>>(Triple(null, null, false))
@@ -114,6 +117,7 @@ class PlayerOverlayTest : TvTest() {
         if (option == null) timer.cancel() else timer.start(option, "fixture")
         sleepState = timer.state.value
       },
+      onSeek = { seeks += it },
       onPicture = { picture = it },
       onMarkers = { intro, credits, whole -> marks = Triple(intro, credits, whole) },
     )
@@ -138,12 +142,7 @@ class PlayerOverlayTest : TvTest() {
           if (state.visible) {
             ControlsOverlay(
               request, scrub?.toMs ?: positionMs, 2_640_000L, 1f, false, scrub, state,
-              QuickValues(
-                audio = tracks.audio.firstOrNull { it.selected }?.languageName.orEmpty(),
-                subtitles = tracks.subtitles.firstOrNull { it.selected }?.languageName ?: "Off",
-                speed = speedLabel(speed), sleep = sleepValue(sleepState),
-              ),
-              { state.open(it) }, clock,
+              BarActions({ pressed += "previous" }, { pressed += "$it" }, { pressed += "play" }, { pressed += "next" }), clock,
             )
           }
           SheetHost(
@@ -162,37 +161,98 @@ class PlayerOverlayTest : TvTest() {
     settle()
   }
 
-  @Test fun downShowsTheButtonsWithAudioFocused() {
+  /** Opens [sheet] from More with the remote. */
+  private fun more(sheet: Sheet) {
+    press(Key.DirectionDown)
+    press(Key.DirectionRight, 4)
+    assertFocused("player:MORE")
+    press(Key.DirectionCenter)
+    while (state.sheet == Sheet.MORE && rule.onAllNodes(isFocused() and hasTestTag("more:${sheet.name}")).fetchSemanticsNodes().isEmpty()) press(Key.DirectionDown)
+    press(Key.DirectionCenter)
+    assertEquals(sheet, state.sheet)
+  }
+
+  /** Opens the menu with the two lists, on the audio list. */
+  private fun openTracks() {
+    press(Key.DirectionDown)
+    press(Key.DirectionLeft, 3)
+    assertFocused("player:TRACKS")
+    press(Key.DirectionCenter)
+    assertEquals(Sheet.TRACKS, state.sheet)
+  }
+
+  @Test fun downShowsTheButtonsWithPlayFocusedAndEachOneActs() {
     setUp()
     state.visible = false
     settle()
     press(Key.DirectionDown)
     assertTrue(state.visible)
-    rule.onNodeWithText("Audio").assertIsFocused()
+    assertFocused("player:PLAY")
+    press(Key.DirectionCenter)
     press(Key.DirectionRight)
-    rule.onNodeWithText("Subtitles").assertIsFocused()
+    press(Key.DirectionCenter)
+    press(Key.DirectionRight)
+    press(Key.DirectionCenter)
+    press(Key.DirectionLeft, 3)
+    press(Key.DirectionCenter)
+    press(Key.DirectionLeft)
+    press(Key.DirectionCenter)
+    assertEquals(listOf("play", "10000", "next", "-10000", "previous"), pressed)
     press(Key.DirectionUp)
     assertEquals(Zone.SEEK, state.zone)
-    rule.onNodeWithText("Audio").assertIsNotFocused()
+    rule.onNodeWithTag("player:PREVIOUS").assertIsNotFocused()
   }
 
-  @Test fun quickButtonsShowTheCurrentValues() {
+  @Test fun moreListsTheRestWithItsValues() {
     setUp()
-    rule.onNodeWithText("Speed").assertExists()
-    rule.onNodeWithText("1×").assertExists()
-    rule.onNodeWithText("Sleep timer").assertExists()
-    rule.onNodeWithText("Info").assertExists()
-  }
-
-  @Test fun pictureAndSkipTimesAreSetInOneSheet() {
-    setUp(positionMs = 62_000)
     state.open(Sheet.MORE)
     settle()
-    assertFocused("picture:FIT")
+    assertFocused("more:SPEED")
+    rule.onNodeWithText("1×").assertExists()
+    listOf("Jump to time", "Chapters", "Sleep timer", "Subtitle delay and style", "File info", "Open in VLC").forEach { rule.onNodeWithText(it).assertExists() }
+    shot("player_more")
+  }
+
+  @Test fun jumpToTimeStepsAndSeeks() {
+    setUp(positionMs = 62_000)
+    more(Sheet.JUMP)
+    press(Key.DirectionRight, 2)
+    press(Key.DirectionDown)
+    press(Key.DirectionRight)
+    press(Key.DirectionUp, 2)
+    // The film is 44 minutes long: an hour more stops at its end, and an hour less at its start.
+    press(Key.DirectionCenter)
+    assertEquals(listOf(187_000L), seeks)
+    assertEquals(null, state.sheet)
+  }
+
+  @Test fun chaptersOpenOnTheCurrentOneAndSeek() {
+    setUp()
+    more(Sheet.CHAPTERS)
+    assertFocused("chapter:3")
     press(Key.DirectionDown)
     press(Key.DirectionCenter)
-    assertEquals(PictureMode.FILL, picture)
-    press(Key.DirectionRight)
+    assertEquals(listOf(1_531_200L), seeks)
+  }
+
+  @Test fun theShapeOfThePictureIsChosen() {
+    setUp()
+    press(Key.DirectionDown)
+    press(Key.DirectionRight, 3)
+    press(Key.DirectionCenter)
+    assertFocused("picture:FIT")
+    shot("player_picture")
+    press(Key.DirectionDown, 3)
+    press(Key.DirectionCenter)
+    assertEquals(PictureMode.WIDE, picture)
+    press(Key.DirectionDown)
+    press(Key.DirectionCenter)
+    assertEquals(PictureMode.CLASSIC, picture)
+  }
+
+  @Test fun introAndCreditsAreMarked() {
+    setUp(positionMs = 62_000)
+    more(Sheet.SKIP)
     assertFocused("skip:start")
     // The start alone is a draft. The menu closes, so that the viewer can seek to the end.
     press(Key.DirectionCenter)
@@ -200,10 +260,11 @@ class PlayerOverlayTest : TvTest() {
     assertEquals(null, marks.first)
     place = 151_000
     settle()
+    // More goes straight on with the intro that is half marked.
     press(Key.DirectionCenter)
-    assertEquals(Sheet.MORE, state.sheet)
+    assertEquals(Sheet.SKIP, state.sheet)
     assertFocused("skip:end")
-    shot("player_picture_skip")
+    shot("player_skip_times")
     press(Key.DirectionCenter)
     assertEquals(62_000L..151_000L, marks.first)
     press(Key.DirectionDown, 2)
@@ -216,11 +277,9 @@ class PlayerOverlayTest : TvTest() {
     assertFocused("skip:start")
   }
 
-  @Test fun audioButtonOpensTheSheetOnTheAudioColumn() {
+  @Test fun theTracksButtonOpensTheSheetOnTheAudioColumn() {
     setUp()
-    press(Key.DirectionDown)
-    press(Key.DirectionCenter)
-    assertEquals(Sheet.AUDIO, state.sheet)
+    openTracks()
     // Hindi is the audio that plays now.
     assertFocused("audio:0:0")
     press(Key.DirectionRight)
@@ -233,9 +292,7 @@ class PlayerOverlayTest : TvTest() {
     // Buffering, or a file with no playable audio.
     tracks = tracks.copy(audio = emptyList())
     setUp()
-    press(Key.DirectionDown)
-    press(Key.DirectionCenter)
-    assertEquals(Sheet.AUDIO, state.sheet)
+    openTracks()
     rule.onNodeWithText(NO_AUDIO_TITLE).assertExists()
     assertFocused("audio:none")
     press(Key.DirectionRight)
@@ -247,24 +304,14 @@ class PlayerOverlayTest : TvTest() {
     assertTrue(selected.isEmpty())
   }
 
-  @Test fun subtitlesButtonOpensTheSheetOnTheSubtitleColumn() {
-    setUp()
-    press(Key.DirectionDown)
-    press(Key.DirectionRight)
-    press(Key.DirectionCenter)
-    assertEquals(Sheet.SUBTITLES, state.sheet)
-    assertFocused("sub:1:0")
-  }
-
   @Test fun selectingATrackCallsSelectAndKeepsTheSheetOpen() {
     setUp()
-    press(Key.DirectionDown)
-    press(Key.DirectionCenter)
+    openTracks()
     press(Key.DirectionDown)
     assertFocused("audio:0:1")
     press(Key.DirectionCenter)
     assertEquals(listOf("0:1"), selected)
-    assertEquals(Sheet.AUDIO, state.sheet)
+    assertEquals(Sheet.TRACKS, state.sheet)
     rule.onNodeWithText("Remembered for this series").assertExists()
     rule.onNodeWithText("Every episode of Ember Tide opens with these tracks.").assertExists()
     press(Key.DirectionRight)
@@ -275,9 +322,8 @@ class PlayerOverlayTest : TvTest() {
 
   @Test fun offSwitchesSubtitlesOff() {
     setUp()
-    press(Key.DirectionDown)
+    openTracks()
     press(Key.DirectionRight)
-    press(Key.DirectionCenter)
     press(Key.DirectionUp)
     assertFocused("sub:off")
     press(Key.DirectionCenter)
@@ -286,13 +332,11 @@ class PlayerOverlayTest : TvTest() {
 
   @Test fun backClosesTheSheetThenTheControlsThenLeaves() {
     setUp()
-    press(Key.DirectionDown)
-    press(Key.DirectionCenter)
-    assertEquals(Sheet.AUDIO, state.sheet)
+    openTracks()
     press(Key.Back)
     assertEquals(null, state.sheet)
     assertTrue(state.visible)
-    rule.onNodeWithText("Audio").assertIsFocused()
+    assertFocused("player:TRACKS")
     press(Key.Back)
     assertFalse(state.visible)
     assertEquals(0, exits2)
@@ -302,20 +346,18 @@ class PlayerOverlayTest : TvTest() {
 
   @Test fun preferAudioSwitchChangesTheLanguages() {
     setUp()
-    press(Key.DirectionDown)
-    press(Key.DirectionCenter)
+    openTracks()
     press(Key.DirectionDown, 3)
     assertFocused("prefer-audio")
     press(Key.DirectionCenter)
     assertEquals(null, languages.audio)
-    assertEquals(Sheet.AUDIO, state.sheet)
+    assertEquals(Sheet.TRACKS, state.sheet)
   }
 
   @Test fun syncAndStyleOpensAndChangesValues() {
     setUp()
-    press(Key.DirectionDown)
+    openTracks()
     press(Key.DirectionRight)
-    press(Key.DirectionCenter)
     press(Key.DirectionDown, 4)
     assertFocused("sync")
     press(Key.DirectionCenter)
@@ -327,16 +369,12 @@ class PlayerOverlayTest : TvTest() {
     assertEquals(SubtitleStyle.DEFAULT.size.ordinal + 1, style.size.ordinal)
     press(Key.Back)
     assertEquals(null, state.sheet)
-    rule.onNodeWithText("Subtitles").assertIsFocused()
+    assertFocused("player:TRACKS")
   }
 
   @Test fun sleepOptionStartsTheTimerAndClosesTheMenu() {
     setUp()
-    press(Key.DirectionDown)
-    press(Key.DirectionRight, 3)
-    rule.onNodeWithText("Sleep timer").assertIsFocused()
-    press(Key.DirectionCenter)
-    assertEquals(Sheet.SLEEP, state.sheet)
+    more(Sheet.SLEEP)
     // It opens on 30 minutes; Up goes to 15.
     assertFocused("sleep:MINUTES_30")
     press(Key.DirectionUp)
@@ -345,16 +383,14 @@ class PlayerOverlayTest : TvTest() {
     assertEquals(null, state.sheet)
     val running = timer.state.value as SleepTimerState.Running
     assertEquals(SleepOption.MINUTES_15, running.option)
-    rule.onNodeWithText("Sleep timer").assertIsFocused()
+    assertFocused("player:MORE")
+    press(Key.DirectionCenter)
     rule.onNodeWithText("15 min").assertExists()
   }
 
   @Test fun speedOptionChangesTheSpeed() {
     setUp()
-    press(Key.DirectionDown)
-    press(Key.DirectionRight, 2)
-    press(Key.DirectionCenter)
-    assertEquals(Sheet.SPEED, state.sheet)
+    more(Sheet.SPEED)
     assertFocused("speed:1.0")
     press(Key.DirectionDown)
     press(Key.DirectionCenter)
@@ -362,12 +398,9 @@ class PlayerOverlayTest : TvTest() {
     assertEquals(null, state.sheet)
   }
 
-  @Test fun infoButtonOpensTheInfoSlot() {
+  @Test fun fileInfoOpensThePanel() {
     setUp()
-    press(Key.DirectionDown)
-    press(Key.DirectionRight, 5)
-    press(Key.DirectionCenter)
-    assertEquals(Sheet.INFO, state.sheet)
+    more(Sheet.INFO)
     rule.onNodeWithText("Play in VLC").assertIsFocused()
   }
 
@@ -414,31 +447,27 @@ class PlayerOverlayTest : TvTest() {
   @Test fun quickButtonsFrame() {
     setUp()
     press(Key.DirectionDown)
-    rule.onNodeWithText("Audio").assertIsFocused()
+    assertFocused("player:PLAY")
     shot("player_buttons")
   }
 
   @Test fun audioSheetFrame() {
     setUp()
-    press(Key.DirectionDown)
-    press(Key.DirectionCenter)
+    openTracks()
     shot("player_audio_sheet")
   }
 
   @Test fun subtitleSheetFrame() {
     remembered = RememberedChoices(audio = RememberedTrack.of(tracks.audio[0]))
     setUp()
-    press(Key.DirectionDown)
+    openTracks()
     press(Key.DirectionRight)
-    press(Key.DirectionCenter)
     shot("player_subtitle_sheet")
   }
 
   @Test fun sleepMenuFrame() {
     setUp()
-    press(Key.DirectionDown)
-    press(Key.DirectionRight, 3)
-    press(Key.DirectionCenter)
+    more(Sheet.SLEEP)
     shot("player_sleep_menu")
   }
 

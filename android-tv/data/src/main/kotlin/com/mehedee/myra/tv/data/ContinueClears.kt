@@ -1,13 +1,12 @@
 package com.mehedee.myra.tv.data
 
-import com.mehedee.myra.tv.core.PlaybackRecord
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 
 /**
  * When Continue Watching was cleared, by title, as a setting of this device. Progress from before that
- * time must not come back: not from a player that was still open, and not from a merged archive. Call
- * inside the transaction that also touches the history.
+ * time must not come back, for example from a player that was still open. Call inside
+ * the transaction that also touches the history.
  */
 internal class ContinueClears(private val personal: PersonalStore) {
   private suspend fun times(): Map<String, Long> =
@@ -32,23 +31,10 @@ internal class ContinueClears(private val personal: PersonalStore) {
     save((next.take(MAXIMUM) + next.drop(MAXIMUM).filter { it.key == EVERY_TITLE }).associate { it.key to it.value })
   }
 
-  /** A corrected title keeps its entry under its new id. */
-  suspend fun move(from: String, to: String) {
-    val times = times()
-    val time = times[from] ?: return
-    if (from != to) save(times - from + (to to maxOf(time, times[to] ?: 0)))
-  }
-
-  suspend fun reset() = save(emptyMap())
-
-  companion object {
-    private const val KEY = "tv.continue.cleared"
-    private const val EVERY_TITLE = "*"
-    private const val MAXIMUM = 2_000
-    private val format = MapSerializer(String.serializer(), Long.serializer())
-
-    /** Stopped part way, as `HistoryDao.unfinished` and the Mac define it. */
-    fun isUnfinished(record: PlaybackRecord) =
-      record.seconds >= 5 && (record.duration == 0.0 || record.duration > record.seconds + 10)
+  private companion object {
+    const val KEY = "tv.continue.cleared"
+    const val EVERY_TITLE = "*"
+    const val MAXIMUM = 2_000
+    val format = MapSerializer(String.serializer(), Long.serializer())
   }
 }

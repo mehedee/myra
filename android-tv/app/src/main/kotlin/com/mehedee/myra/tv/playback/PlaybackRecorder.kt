@@ -1,18 +1,15 @@
 package com.mehedee.myra.tv.playback
 
-import com.mehedee.myra.tv.library.LibraryData
+import com.mehedee.myra.tv.library.PlaybackData
 import com.mehedee.myra.tv.player.PlaybackResult
 import com.mehedee.myra.tv.player.SavedProgress
 import com.mehedee.myra.tv.player.watchnext.WatchNextEntry
 import com.mehedee.myra.tv.player.watchnext.WatchNextPublisher
-import com.mehedee.myra.tv.ui.shell.Completion
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -35,7 +32,7 @@ internal fun WatchNextPublisher.sink() = object : WatchNextSink {
  * outlives the screen, which may be gone before a write ends.
  */
 internal class PlaybackRecorder(
-  private val data: LibraryData,
+  private val data: PlaybackData,
   private val watchNext: WatchNextSink,
   scope: CoroutineScope,
   private val clock: () -> Long = System::currentTimeMillis,
@@ -53,19 +50,6 @@ internal class PlaybackRecorder(
   private val queue = Channel<Job>(Channel.UNLIMITED)
   /** The newest session that saved each file. Only the queue's consumer reads it. */
   private val newest = HashMap<String, Long>()
-  /** Runs already announced as finished: the player reports one run more than once. */
-  private val announced = HashSet<Pair<Long, String>>()
-  private val finished = MutableStateFlow<Completion?>(null)
-
-  /**
-   * The latest item that the player itself marked finished, set after its save, so that nothing reads
-   * it too early. Marking a title watched by hand does not come through here. Held until [consume].
-   */
-  val completion: StateFlow<Completion?> = finished
-
-  fun consume(shown: Completion) {
-    finished.compareAndSet(shown, null)
-  }
 
   init {
     scope.launch {
@@ -109,10 +93,6 @@ internal class PlaybackRecorder(
     // Nothing was played, for example when a file could not be opened.
     if (result.positionMs <= 0 && result.durationMs <= 0 && !result.completed) return
     if (session < (newest[result.url] ?: 0)) return
-    // The same run went on and was left unfinished after all.
-    if (!result.completed && announced.remove(session to result.url)) {
-      finished.value?.takeIf { it.url == result.url }?.let(::consume)
-    }
     var before: Pair<Double, Double>? = null
     // VLC may still report a run that began before the viewer cleared Continue Watching: that saves nothing.
     val saved = data.recordPlayback(titleId, result.url, session, result.completed) { stored ->
@@ -123,8 +103,7 @@ internal class PlaybackRecorder(
     }
     if (!saved) return
     newest[result.url] = session
-    if (result.completed && announced.add(session to result.url)) finished.value = Completion(titleId, result.url)
-    val title = data.title(titleId)?.title ?: return
+    val title = data.title(titleId) ?: return
     when (val action = watchNextAction(title, result, data.personal.first(), today(), clock(), before)) {
       is WatchNextAction.Publish -> {
         watchNext.publish(action.entry)

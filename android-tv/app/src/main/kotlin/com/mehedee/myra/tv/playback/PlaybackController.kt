@@ -14,14 +14,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.SavedStateHandle
-import com.mehedee.myra.tv.core.BestVersionPicker
 import com.mehedee.myra.tv.core.Kind
 import com.mehedee.myra.tv.core.MarkerKeys
+import com.mehedee.myra.tv.core.SeriesOutline
 import com.mehedee.myra.tv.core.SkipMarkers
 import com.mehedee.myra.tv.core.SkipRange
-import com.mehedee.myra.tv.data.SavedReleaseTracks
-import com.mehedee.myra.tv.data.index.PlaybackGate
-import com.mehedee.myra.tv.library.LibraryData
+import com.mehedee.myra.tv.data.PlaybackGate
+import com.mehedee.myra.tv.library.PlaybackData
 import com.mehedee.myra.tv.player.ExternalPlayer
 import com.mehedee.myra.tv.player.MarkerEdit
 import com.mehedee.myra.tv.player.PlaybackRequest
@@ -34,11 +33,10 @@ import com.mehedee.myra.tv.player.VersionOption
 import com.mehedee.myra.tv.player.subtitles.SubtitleStyle
 import com.mehedee.myra.tv.player.tracks.PreferredLanguages
 import com.mehedee.myra.tv.player.tracks.TrackChoices
+import com.mehedee.myra.tv.player.viewing.ViewingSession
 import com.mehedee.myra.tv.player.vlc.VlcResults
 import com.mehedee.myra.tv.player.vlc.isVlcInstalled
-import com.mehedee.myra.tv.player.viewing.ViewingSession
 import com.mehedee.myra.tv.ui.model.TitleKind
-import com.mehedee.myra.tv.ui.shell.Completion
 import com.mehedee.myra.tv.ui.shell.PlaybackHost
 import com.mehedee.myra.tv.ui.shell.TitleLink
 import java.time.LocalDate
@@ -68,7 +66,7 @@ internal data class PlayerSession(
  */
 internal class PlaybackController(
   /** Null in demo mode, which has no files. */
-  private val data: LibraryData?,
+  private val data: PlaybackData?,
   private val recorder: PlaybackRecorder?,
   private val watchNext: WatchNextSink?,
   private val preferences: suspend () -> PlayerPreferences,
@@ -95,10 +93,6 @@ internal class PlaybackController(
     private set
   override val active: Boolean get() = session != null || restoring
   private var pending: Job? = null
-  override val completion get() = recorder?.completion ?: super.completion
-  override fun completionShown(shown: Completion) {
-    recorder?.consume(shown)
-  }
   private var counter = state.get<Int>(ID) ?: 0
   private var lastStamp = 0L
   /** Set when Myra left the screen after VLC started. A Myra that was started again has left already. */
@@ -141,7 +135,7 @@ internal class PlaybackController(
       try {
         // The position to resume from may still be on its way to the database.
         recorder?.flush()
-        val title = data.title(titleId)?.title
+        val title = data.title(titleId)
         if (title == null) {
           watchNext?.remove(titleId)
           fail("This title is no longer in the library.")
@@ -183,7 +177,7 @@ internal class PlaybackController(
    * The same title keeps its sleep timer and picks when it switches version. A new one starts with what
    * the user picked for this title before, and saves each new pick.
    */
-  private suspend fun viewingFor(titleId: String, player: PlayerPreferences, data: LibraryData): ViewingSession {
+  private suspend fun viewingFor(titleId: String, player: PlayerPreferences, data: PlaybackData): ViewingSession {
     session?.takeIf { it.titleId == titleId }?.let { return it.viewing }
     val remembered = TrackMemory.recall(data.trackChoices(titleId))
     return ViewingSession(
@@ -211,7 +205,7 @@ internal class PlaybackController(
     val data = data ?: return message("Sample titles cannot be played.")
     pending?.cancel()
     pending = scope.launch {
-      val title = data.title(link.titleId)?.title ?: return@launch fail("This title is no longer in the library.")
+      val title = data.title(link.titleId) ?: return@launch fail("This title is no longer in the library.")
       session?.let { close(it.id) }
       // Cancelling a restore above must not leave the player route open.
       if (restoring) {
@@ -293,6 +287,17 @@ internal class PlaybackController(
     start(current.titleId, version.url, null, positionMs, if (height > 0) "${height}p" else current.quality)
   }
 
+  /** The episode before the file at [url]; nothing for a film or a first episode. */
+  internal fun previous(titleId: String, url: String) {
+    val data = data ?: return
+    scope.launch {
+      val title = data.title(titleId)?.takeIf { it.kind == Kind.SERIES } ?: return@launch
+      val episodes = SeriesOutline(title, today()).playable
+      val entry = episodes.getOrNull(episodes.indexOfFirst { entry -> entry.versions.any { it.id == url } } - 1) ?: return@launch
+      if (session?.titleId == titleId) start(titleId, Releases.choose(entry.versions, titleId, data.personal.first())?.id, null)
+    }
+  }
+
   private fun height(version: VersionOption): Int =
     listOf("2160p" to 2160, "4K" to 2160, "1080p" to 1080, "720p" to 720, "480p" to 480)
       .firstOrNull { version.label.contains(it.first, ignoreCase = true) }?.second ?: 0
@@ -302,7 +307,7 @@ internal class PlaybackController(
     val data = data ?: return
     scope.launch {
       runCatching {
-        val name = data.title(titleId)?.title?.versions?.firstOrNull { it.id == edit.url }?.media?.entry?.name ?: return@launch
+        val name = data.title(titleId)?.versions?.firstOrNull { it.id == edit.url }?.media?.entry?.name ?: return@launch
         data.updatePlayerState { it.copy(markers = edited(it.markers, name, edit)) }
       }.onFailure { message("The skip times could not be saved.") }
     }
@@ -383,14 +388,11 @@ internal class PlaybackController(
           externalPlayer = external,
           progress = item.progress,
           onSwitchVersion = ::switchVersion,
+          onPrevious = { previous(item.titleId, it) },
           onHoldingMedia = gate::player,
           viewing = item.viewing,
           onMarkersChange = { saveMarkers(item.titleId, it) },
           onLanguagesChange = { languages -> scope.launch { runCatching { saveLanguages(languages) } } },
-          onTracksKnown = { url, audio, subtitles ->
-            // A failed save only means the badge keeps reading the file name.
-            scope.launch { runCatching { data?.saveReleaseTracks(SavedReleaseTracks(url, item.titleId, audio, subtitles)) } }
-          },
         )
       }
     }

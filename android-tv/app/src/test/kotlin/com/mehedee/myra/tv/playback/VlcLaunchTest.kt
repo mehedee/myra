@@ -20,6 +20,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 
 @RunWith(RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(application = android.app.Application::class)
 class VlcLaunchTest {
   private val request = PlaybackRequest(
     url = "http://tv.local/Dune.mkv", title = "Dune", startPositionMs = 90_000,
@@ -71,7 +72,7 @@ class VlcLaunchTest {
   @Test fun theNotificationAccessCommandNamesTheListener() {
     val context = ApplicationProvider.getApplicationContext<Application>()
     assertEquals(
-      "adb shell cmd notification allow_listener com.mehedee.myra.tv/com.mehedee.myra.tv.playback.MyraMediaListener",
+      "adb shell cmd notification allow_listener com.mehedee.myra.tv.sony/com.mehedee.myra.tv.playback.MyraMediaListener",
       VlcAccess.adbCommand(context),
     )
     assertFalse(VlcAccess.isGranted(context))
