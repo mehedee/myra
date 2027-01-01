@@ -85,6 +85,10 @@ final class AppCoordinator: ObservableObject {
     personalURL: personalStorageURL
       ?? Self.defaultDataFolder.appending(path: "EntertainmentPersonal.json"),
     backupRoot: Self.defaultDataFolder.appending(path: "Backups", directoryHint: .isDirectory))
+  /// Settings > Library > Send to TV. Kept here so that a send outlives the Settings window.
+  lazy var tvSender = TVSender(
+    source: { [unowned self] in (try await library.database().url, searchRoots) },
+    personal: { [unowned self] in entertainment.canWrite ? entertainment.personal : nil })
   /// `<Application Support>/com.mehedee.Myra`, or the isolated profile folder.
   static var defaultDataFolder: URL {
     (try? AppPersistence.persistentStoreURL().deletingLastPathComponent())

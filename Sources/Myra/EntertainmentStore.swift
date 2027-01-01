@@ -51,7 +51,8 @@ final class EntertainmentStore: ObservableObject {
   private let service = DiscoveryService()
   private let automaticEnrichment: Bool
   private let readMetadataToken: @Sendable () throws -> String
-  private var canWrite = true
+  /// False when the personal file could not be read.
+  private(set) var canWrite = true
   @Published private(set) var isClearingContinueWatching = false
   private var clearedPlaybackIDs: Set<String> = []
 

@@ -12,6 +12,11 @@
   <key>SURequireSignedFeed</key><true/>
   <key>SUSignedFeedFailureExpirationInterval</key><integer>0</integer>
   <key>SUVerifyUpdateBeforeExtraction</key><true/>
+  <key>NSLocalNetworkUsageDescription</key><string>Myra sends your library to Myra on a TV in your home.</string>
+  <key>NSBonjourServices</key>
+  <array><string>_myra-tv._tcp</string></array>
+  <key>NSAppTransportSecurity</key>
+  <dict><key>NSAllowsLocalNetworking</key><true/></dict>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>

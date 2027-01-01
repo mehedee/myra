@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.4.0 (build 25) — 2027-01-02
+
+- Add Send to TV in Settings > Library. Pair with Myra on an Android TV by a 6-digit code, then send the library over the home network when you press the button.
+- The first send also takes your Watchlist, watched marks and playback positions. After that the TV keeps its own.
+- A send continues when you close Settings, survives a short loss of Wi-Fi, and can be cancelled. The TV keeps its library when a send fails.
+- macOS asks once for access to the local network. Nothing is sent without a press.
+
 ## 5.3.2 (build 24) — 2026-12-27
 
 - Needs Attention clears a title once you accept or correct its match, and a duplicate once you choose which quality to keep. Choices saved in earlier versions count too.

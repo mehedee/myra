@@ -4,7 +4,7 @@
 
 Point Myra at an h5ai, Apache or nginx folder listing. It indexes the videos, groups them into movies and series, helps you choose something, and plays it. You can also download titles and watch them without the source.
 
-[Download the latest version](https://github.com/mehedee/myra/releases/latest) · Current release: **5.3.2 (build 24)** · [What's new](docs/release-notes-5.3.2.md) · [Changelog](CHANGELOG.md)
+[Download the latest version](https://github.com/mehedee/myra/releases/latest) · Current release: **5.4.0 (build 25)** · [What's new](docs/release-notes-5.4.0.md) · [Changelog](CHANGELOG.md)
 
 ![The Movies page with one row of filters, sorting, cover size and a grid of titles](docs/screenshots/movies.png)
 
@@ -98,6 +98,12 @@ These use a demo library, not a personal one. Myra draws the coloured covers whe
 - Optionally download new episodes of series you follow, within hours you set.
 - Downloads pause when free space falls below a limit you choose. When all finish, Myra can show the folder in Finder or put the Mac to sleep.
 - Titles are saved in `~/Downloads/Myra` unless you choose another folder.
+
+## Send to a TV
+
+- **Settings > Library > Send to TV** sends your library to Myra on an Android TV at home. Pair once with the 6-digit code on the TV, then press **Send to TV** whenever you want it updated.
+- It needs the [Myra TV for Sony](https://github.com/mehedee/myra/releases/tag/tv-sony-v1.0.0) build. The TV and the Mac must be on the same network, with Myra open on the TV.
+- The library goes straight from the Mac to the TV. It is encrypted with a key that only the two share. Pair on a network you trust.
 
 ## Use it with macOS
 

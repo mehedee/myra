@@ -29,6 +29,15 @@
 		EEF10B71F3EED7817753F167 /* IndexingState.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8CDEC114A2D7D20E4538412 /* IndexingState.swift */; };
 		65C5FBF6E88474D65D6718E5 /* CatalogueBenchmarkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F263B34C9E79213A2FE9C673 /* CatalogueBenchmarkTests.swift */; };
 		BC56BA884510F2024195DE42 /* MemoryHarnessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EC7DD63FF50AD92868AD466 /* MemoryHarnessTests.swift */; };
+		A7E100000000000000000001 /* TVLibraryBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7F100000000000000000001 /* TVLibraryBuilder.swift */; };
+		A7E100000000000000000002 /* TVPairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7F100000000000000000002 /* TVPairing.swift */; };
+		A7E100000000000000000003 /* TVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7F100000000000000000003 /* TVClient.swift */; };
+		A7E100000000000000000004 /* TVSender.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7F100000000000000000004 /* TVSender.swift */; };
+		A7E100000000000000000005 /* SendToTVSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7F100000000000000000005 /* SendToTVSection.swift */; };
+		A7E100000000000000000006 /* TVLibraryBuilderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7F100000000000000000006 /* TVLibraryBuilderTests.swift */; };
+		A7E100000000000000000007 /* TVStubServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7F100000000000000000007 /* TVStubServer.swift */; };
+		A7E100000000000000000008 /* TVTransferTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7F100000000000000000008 /* TVTransferTests.swift */; };
+		A7E100000000000000000009 /* TVEndToEndTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7F100000000000000000009 /* TVEndToEndTests.swift */; };
 		561C56F02FA361F79D204FBD /* FixtureDirectoryServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 876E3FFF9B740675DAE2BEC6 /* FixtureDirectoryServer.swift */; };
 		11AADEC76751E934ABA23083 /* LibraryFixtureBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CF09AADF239E94CA339E1A7 /* LibraryFixtureBuilder.swift */; };
 		BF55BCE23ADC10471182AD0A /* PerformanceMarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB32EF333B08F6AB93C4CBCD /* PerformanceMarks.swift */; };
@@ -237,6 +246,15 @@
 		D8CDEC114A2D7D20E4538412 /* IndexingState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndexingState.swift; sourceTree = "<group>"; };
 		F263B34C9E79213A2FE9C673 /* CatalogueBenchmarkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogueBenchmarkTests.swift; sourceTree = "<group>"; };
 		5EC7DD63FF50AD92868AD466 /* MemoryHarnessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryHarnessTests.swift; sourceTree = "<group>"; };
+		A7F100000000000000000001 /* TVLibraryBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TV/TVLibraryBuilder.swift; sourceTree = "<group>"; };
+		A7F100000000000000000002 /* TVPairing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TV/TVPairing.swift; sourceTree = "<group>"; };
+		A7F100000000000000000003 /* TVClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TV/TVClient.swift; sourceTree = "<group>"; };
+		A7F100000000000000000004 /* TVSender.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TV/TVSender.swift; sourceTree = "<group>"; };
+		A7F100000000000000000005 /* SendToTVSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TV/SendToTVSection.swift; sourceTree = "<group>"; };
+		A7F100000000000000000006 /* TVLibraryBuilderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVLibraryBuilderTests.swift; sourceTree = "<group>"; };
+		A7F100000000000000000007 /* TVStubServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVStubServer.swift; sourceTree = "<group>"; };
+		A7F100000000000000000008 /* TVTransferTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVTransferTests.swift; sourceTree = "<group>"; };
+		A7F100000000000000000009 /* TVEndToEndTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVEndToEndTests.swift; sourceTree = "<group>"; };
 		876E3FFF9B740675DAE2BEC6 /* FixtureDirectoryServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FixtureDirectoryServer.swift; sourceTree = "<group>"; };
 		2CF09AADF239E94CA339E1A7 /* LibraryFixtureBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryFixtureBuilder.swift; sourceTree = "<group>"; };
 		AB32EF333B08F6AB93C4CBCD /* PerformanceMarks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerformanceMarks.swift; sourceTree = "<group>"; };
@@ -527,6 +545,11 @@
 				D16A00000000000000000001 /* PlaybackRequest.swift */,
 				9E1000000000000000000004 /* ScheduledDownloadsView.swift */,
 				9E1000000000000000000005 /* SystemSettingsSections.swift */,
+				A7F100000000000000000001 /* TVLibraryBuilder.swift */,
+				A7F100000000000000000002 /* TVPairing.swift */,
+				A7F100000000000000000003 /* TVClient.swift */,
+				A7F100000000000000000004 /* TVSender.swift */,
+				A7F100000000000000000005 /* SendToTVSection.swift */,
 				F930CAE7B29D2030E4BCF10D /* HomeCategoryShelves.swift */,
 				8A1A18C5BE964EC075D60F1B /* ArtworkImages.swift */,
 				152D502A7DE666719FA2D403 /* HomeRows.swift */,
@@ -617,6 +640,10 @@
 		C01000000000000000000004 /* MyraTests */ = {
 			isa = PBXGroup;
 			children = (
+				A7F100000000000000000006 /* TVLibraryBuilderTests.swift */,
+				A7F100000000000000000007 /* TVStubServer.swift */,
+				A7F100000000000000000008 /* TVTransferTests.swift */,
+				A7F100000000000000000009 /* TVEndToEndTests.swift */,
 				AE7719509FBA4A5193708363 /* LibraryQualityFixtures.swift */,
 				AB1700000000000000000004 /* WidgetTests.swift */,
 				42B16DF1FD1B43588C6D8124 /* LibraryQualityTests.swift */,
@@ -845,6 +872,11 @@ F44000000000000000000001, F44000000000000000000002,
 				BBA5356BEF8E062A01354F84 /* TrailerController.swift in Sources */,
 				20E6444BDFB39D339DF2F4E8 /* TrailerOverlay.swift in Sources */,
 				4939FA4428AB0767C3830B02 /* PageCommands.swift in Sources */,
+				A7E100000000000000000001 /* TVLibraryBuilder.swift in Sources */,
+				A7E100000000000000000002 /* TVPairing.swift in Sources */,
+				A7E100000000000000000003 /* TVClient.swift in Sources */,
+				A7E100000000000000000004 /* TVSender.swift in Sources */,
+				A7E100000000000000000005 /* SendToTVSection.swift in Sources */,
 				1A1FB1DB67BF6BD988E791FF /* SettingsPage.swift in Sources */,
 				C0A100000000000000000001 /* ProviderPicker.swift in Sources */,
 				C0A100000000000000000000 /* ProviderDiscovery.swift in Sources */,
@@ -913,6 +945,10 @@ F44000000000000000000001, F44000000000000000000002,
 				5D82B83981773C65C76DBFCB /* IndexingStateTests.swift in Sources */,
 				65C5FBF6E88474D65D6718E5 /* CatalogueBenchmarkTests.swift in Sources */,
 				BC56BA884510F2024195DE42 /* MemoryHarnessTests.swift in Sources */,
+				A7E100000000000000000006 /* TVLibraryBuilderTests.swift in Sources */,
+				A7E100000000000000000007 /* TVStubServer.swift in Sources */,
+				A7E100000000000000000008 /* TVTransferTests.swift in Sources */,
+				A7E100000000000000000009 /* TVEndToEndTests.swift in Sources */,
 				561C56F02FA361F79D204FBD /* FixtureDirectoryServer.swift in Sources */,
 				11AADEC76751E934ABA23083 /* LibraryFixtureBuilder.swift in Sources */,
 				F42000000000000000000007,
@@ -975,12 +1011,12 @@ F44000000000000000000001, F44000000000000000000002,
 			SWIFT_VERSION = 6.0;
 		}; name = Release; };
 		F00000000000000000000001 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {
-			CURRENT_PROJECT_VERSION = 24;
-			MARKETING_VERSION = 5.3.2;
+			CURRENT_PROJECT_VERSION = 25;
+			MARKETING_VERSION = 5.4.0;
 			ARCHS = arm64; CLANG_ENABLE_MODULES = YES; MACOSX_DEPLOYMENT_TARGET = 14.0; ONLY_ACTIVE_ARCH = YES; SDKROOT = macosx; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)"; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
 		F00000000000000000000002 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {
-			CURRENT_PROJECT_VERSION = 24;
-			MARKETING_VERSION = 5.3.2;
+			CURRENT_PROJECT_VERSION = 25;
+			MARKETING_VERSION = 5.4.0;
 			ARCHS = arm64; CLANG_ENABLE_MODULES = YES; MACOSX_DEPLOYMENT_TARGET = 14.0; ONLY_ACTIVE_ARCH = YES; SDKROOT = macosx; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; }; name = Release; };
 		F00100000000000000000001 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {
 			ASSETCATALOG_COMPILER_APPICON_NAME = aperture;

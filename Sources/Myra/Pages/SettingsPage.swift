@@ -386,6 +386,7 @@ struct LibrarySettingsSection: View {
       }
       SettingsToggleRow(title: "Pause during video", isOn: $pauseForVideo)
     }
+    SendToTVSection(sender: coordinator.tvSender)
     SettingsGroup(
       title: "Clean up",
       note:
