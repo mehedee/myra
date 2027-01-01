@@ -27,4 +27,10 @@ cp "$PROJECT_ROOT/docs/release-notes-$VERSION.md" "$FEED_STAGE/Myra.md"
 "$TOOLS/sign_update" --account com.mehedee.Myra --verify "$FEED_STAGE/appcast.xml"
 ditto "$FEED_STAGE" "$PROJECT_ROOT/dist/update"
 (cd "$PROJECT_ROOT/dist/update" && shasum -a 256 Myra.dmg > Myra.dmg.sha256)
+# The site links releases/latest/download/MyraTV-Sony.apk, so every Mac release carries the newest TV app.
+TV_TAG="$(gh release list -R mehedee/myra --limit 100 --json tagName,createdAt \
+  -q '[.[] | select(.tagName | startswith("tv-sony-v"))] | max_by(.createdAt).tagName')"
+[[ -n "$TV_TAG" ]] || { print -u2 "No TV release was found."; exit 1; }
+gh release download "$TV_TAG" -R mehedee/myra --pattern 'MyraTV-Sony.apk*' --dir dist/update --clobber
+(cd "$PROJECT_ROOT/dist/update" && shasum -a 256 -c MyraTV-Sony.apk.sha256)
 print "Prepared signed update files in dist/update. Nothing was published."

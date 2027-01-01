@@ -30,7 +30,8 @@ recovery; Myra does not rewrite profile data as part of an update.
    Run `zsh Scripts/check-upgrade-launch.sh PREVIOUS_APP NEW_APP`, which installs one
    version over the other in an isolated profile and checks that one window opens.
 6. Only after explicit publication authorization: create the matching `vVERSION`
-   GitHub release and attach `Myra.dmg`, `appcast.xml` and checksum. Keep each
+   GitHub release and attach `Myra.dmg`, `appcast.xml`, `MyraTV-Sony.apk` and both
+   checksums. The site links the APK of the latest release. Keep each
    version's DMG available. Do not edit a signed feed after generation.
 
 Until an appcast is published, update checks will report that the feed is unavailable;
